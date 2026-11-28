@@ -762,35 +762,124 @@ fn is_device_name(name: &str) -> bool {
     matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || port("COM") || port("LPT")
 }
 
-/// Removes all cached artwork and waveforms from a project folder.
-///
-/// The cache is entirely regenerable, so the whole folder goes, subfolders
-/// (`art/`, peaks and all) included. `remove_file` alone would skip them:
-/// it refuses directories.
+/// Removes regenerable cached artwork, waveforms, proxies and scratch data
+/// from a project folder while keeping derived media (`freeze-*`, `enhance-*`,
+/// `reverse-*`) and any file in `cache/` referenced by the saved document.
 pub fn clear_cache(path: &str) -> Result<usize, String> {
-    let cache_dir = Path::new(path).join("cache");
+    let root = Path::new(path);
+    let cache_dir = root.join("cache");
     if !cache_dir.exists() {
         return Ok(0);
     }
-    let count = count_files(&cache_dir);
-    std::fs::remove_dir_all(&cache_dir)
-        .map_err(|error| format!("cannot remove {}: {error}", cache_dir.display()))?;
-    Ok(count)
+    let referenced = referenced_paths(root);
+    let (removed, empty) = sweep_dir(&cache_dir, &cache_dir, &referenced)?;
+    if empty {
+        std::fs::remove_dir(&cache_dir)
+            .map_err(|error| format!("cannot remove {}: {error}", cache_dir.display()))?;
+    }
+    Ok(removed)
 }
 
-/// Recursively counts the files under a directory, for the clear-cache toast.
-fn count_files(dir: &Path) -> usize {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return 0;
+/// Paths inside the project's saved document (`media` and `fonts`) that must
+/// not be swept if they live inside `cache/`.
+fn referenced_paths(root: &Path) -> Vec<PathBuf> {
+    let Ok(Some(document)) = crate::session::read_document(root) else {
+        return Vec::new();
     };
-    entries
-        .filter_map(|entry| entry.ok())
-        .map(|entry| {
-            let path = entry.path();
-            if path.is_dir() { count_files(&path) } else { 1 }
-        })
-        .sum()
+    let resolve = |raw: &str| {
+        let path = Path::new(raw);
+        if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            root.join(path)
+        }
+    };
+    let mut paths: Vec<PathBuf> = document
+        .media
+        .iter()
+        .filter(|(_, media)| !media.path.is_empty())
+        .map(|(_, media)| resolve(&media.path))
+        .collect();
+    paths.extend(
+        document
+            .fonts
+            .iter()
+            .filter(|font| !font.path.is_empty())
+            .map(|font| resolve(&font.path)),
+    );
+    paths
 }
+
+/// Whether a top-level filename in `cache/` is project-owned derived media
+/// rather than regenerable cache data. Preserved even when an edit has not
+/// been saved to disk yet.
+fn is_derived_media(name: &str) -> bool {
+    !name.ends_with(".part")
+        && (name.starts_with("freeze-")
+            || name.starts_with("enhance-")
+            || name.starts_with("reverse-"))
+}
+
+/// Whether `file` inside `cache_dir` should be spared by [`clear_cache`].
+fn is_kept(file: &Path, cache_dir: &Path, referenced: &[PathBuf]) -> bool {
+    if file.parent() == Some(cache_dir)
+        && file
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(is_derived_media)
+    {
+        return true;
+    }
+    let file_str = file.to_string_lossy();
+    let canonical = std::fs::canonicalize(file).ok();
+    referenced.iter().any(|target| {
+        if same_path(&file_str, &target.to_string_lossy()) {
+            return true;
+        }
+        let Some(canon) = canonical.as_ref() else {
+            return false;
+        };
+        std::fs::canonicalize(target).ok().as_ref() == Some(canon)
+    })
+}
+
+/// Recursively removes regenerable files under `dir`, returning how many files
+/// were removed and whether `dir` is now empty.
+fn sweep_dir(
+    dir: &Path,
+    cache_dir: &Path,
+    referenced: &[PathBuf],
+) -> Result<(usize, bool), String> {
+    let entries = std::fs::read_dir(dir)
+        .map_err(|error| format!("cannot read {}: {error}", dir.display()))?;
+    let mut removed = 0;
+    let mut kept_any = false;
+    for entry in entries {
+        let entry = entry.map_err(|error| format!("cannot read {}: {error}", dir.display()))?;
+        let entry_path = entry.path();
+        let file_type = entry
+            .file_type()
+            .map_err(|error| format!("cannot inspect {}: {error}", entry_path.display()))?;
+        if file_type.is_dir() {
+            let (sub_removed, empty) = sweep_dir(&entry_path, cache_dir, referenced)?;
+            removed += sub_removed;
+            if empty {
+                std::fs::remove_dir(&entry_path)
+                    .map_err(|error| format!("cannot remove {}: {error}", entry_path.display()))?;
+            } else {
+                kept_any = true;
+            }
+        } else if is_kept(&entry_path, cache_dir, referenced) {
+            kept_any = true;
+        } else {
+            std::fs::remove_file(&entry_path)
+                .map_err(|error| format!("cannot remove {}: {error}", entry_path.display()))?;
+            removed += 1;
+        }
+    }
+    Ok((removed, !kept_any))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1069,6 +1158,82 @@ mod tests {
         assert_eq!(temporaries(&root), 0, "no temporary is left behind");
 
         let _ = std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn clear_cache_preserves_derived_media_and_referenced_files() {
+        use crate::test_doc::Doc;
+        use concat_doc::model::{Media, MediaKind, Size};
+
+        let root = scratch("clear-cache-keeps");
+        let root_path = Path::new(&root);
+        std::fs::write(root_path.join(MANIFEST), b"{}").expect("manifest");
+        let cache = root_path.join("cache");
+        std::fs::create_dir_all(cache.join("art")).expect("art dir");
+        std::fs::create_dir_all(cache.join("audio")).expect("audio dir");
+
+        let custom_still = cache.join("custom-still.png");
+        let mut doc = Doc::new();
+        doc.media(Media {
+            path: custom_still.to_string_lossy().into_owned(),
+            name: "custom-still.png".to_owned(),
+            kind: MediaKind::Image,
+            size: Size::new(16, 9),
+            ..Media::default()
+        });
+        concat_doc::save::save_document(&crate::session::document_path(root_path), &doc.0)
+            .expect("saves document");
+
+        let kept = [
+            cache.join("freeze-c1-500.png"),
+            cache.join("freeze-c2-1000.jpg"),
+            cache.join("enhance-deadbeef-2x.png"),
+            cache.join("reverse-deadbeef-0-1000.mp4"),
+            custom_still,
+        ];
+        let swept = [
+            cache.join("poster.jpg"),
+            cache.join("abc-b1000.peaks"),
+            cache.join("art").join("thumb.jpg"),
+            cache.join("audio").join("clip.pcm"),
+            cache.join(".freeze-c1-0.png.1.0.part"),
+            cache.join("freeze-partial.png.part"),
+        ];
+        for file in kept.iter().chain(swept.iter()) {
+            std::fs::write(file, b"data").expect("writes file");
+        }
+
+        let removed = clear_cache(&root).expect("clears");
+        assert_eq!(removed, swept.len());
+        for file in &kept {
+            assert!(
+                file.is_file(),
+                "expected {} to be preserved",
+                file.display()
+            );
+        }
+        for file in &swept {
+            assert!(!file.exists(), "expected {} to be removed", file.display());
+        }
+        assert!(!cache.join("art").exists());
+        assert!(!cache.join("audio").exists());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn clear_cache_removes_empty_cache_folder_when_nothing_is_kept() {
+        let root = scratch("clear-cache-empty");
+        let cache = Path::new(&root).join("cache");
+        std::fs::create_dir_all(cache.join("art")).expect("art dir");
+        std::fs::write(cache.join("poster.jpg"), b"poster").expect("poster");
+        std::fs::write(cache.join("art").join("thumb.jpg"), b"thumb").expect("thumb");
+
+        assert_eq!(clear_cache(&root).expect("clears"), 2);
+        assert!(!cache.exists());
+        assert_eq!(clear_cache(&root).expect("idempotent"), 0);
+
         let _ = std::fs::remove_dir_all(&root);
     }
 }
