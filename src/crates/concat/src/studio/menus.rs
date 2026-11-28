@@ -733,8 +733,8 @@ impl Studio {
 
     /// A freeze frame at the playhead on a picture clip.
     ///
-    /// Video extracts a JPEG still into the project cache; images reuse their
-    /// media. The engine command splits the clip, inserts the hold, and
+    /// Video extracts a lossless PNG still into the project cache; images reuse
+    /// their media. The engine command splits the clip, inserts the hold, and
     /// ripples the rest of the lane.
     pub fn freeze_at_playhead(&mut self) {
         let at = doc_view::tick(f64::from(self.playhead));
@@ -765,7 +765,14 @@ impl Studio {
                 return;
             };
             let source_time = doc_view::source_second(&clip, doc_view::secs(at));
-            match media::freeze_still(session.path(), &media.path, &id.to_string(), source_time) {
+            let range = media.range.as_ref().and_then(concat_export::engine_range);
+            match media::freeze_still(
+                session.path(),
+                &media.path,
+                &id.to_string(),
+                source_time,
+                range,
+            ) {
                 Ok(still) => Some(still),
                 Err(error) => {
                     self.notify(&error, true);

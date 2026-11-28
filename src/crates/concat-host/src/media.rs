@@ -5,7 +5,9 @@
 //! filmstrip, a project's poster - and the caches beside the project that
 //! keep each of those from being computed twice.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use concat_core::frame::{Frame, Signal};
 use concat_core::time::Rational;
@@ -431,6 +433,9 @@ pub fn read_artwork(project: &str, key: &str) -> Result<Vec<u8>, String> {
     std::fs::read(&file).map_err(|error| format!("no cached artwork {key}: {error}"))
 }
 
+/// Sequence number for temporary artwork files so concurrent writes never collide.
+static PARTIAL_SEQ: AtomicU64 = AtomicU64::new(0);
+
 /// Stores one artwork file in the project's cache. Best-effort in spirit: a
 /// failed write only means regenerating next launch.
 pub fn write_artwork(project: &str, key: &str, bytes: &[u8]) -> Result<(), String> {
@@ -439,7 +444,17 @@ pub fn write_artwork(project: &str, key: &str, bytes: &[u8]) -> Result<(), Strin
         std::fs::create_dir_all(parent)
             .map_err(|error| format!("could not create {}: {error}", parent.display()))?;
     }
-    std::fs::write(&file, bytes).map_err(|error| format!("could not write {key}: {error}"))
+    let seq = PARTIAL_SEQ.fetch_add(1, Ordering::Relaxed);
+    let partial = file.with_file_name(format!(".{key}.{}.{seq}.part", std::process::id()));
+    if let Err(error) = std::fs::write(&partial, bytes) {
+        let _ = std::fs::remove_file(&partial);
+        return Err(format!("could not write {key}: {error}"));
+    }
+    if let Err(error) = std::fs::rename(&partial, &file) {
+        let _ = std::fs::remove_file(&partial);
+        return Err(format!("could not write {key}: {error}"));
+    }
+    Ok(())
 }
 
 /// A file with this many frames or fewer gets its filmstrip from one pass
@@ -929,22 +944,73 @@ fn poster_moments(project: &str) -> Result<Vec<(String, f64)>, String> {
 }
 
 /// The picture a freeze of clip `clip_id` holds: the frame `seconds` into
-/// the video at `path`, 1280 across, written as a JPEG into project
-/// `project`'s cache and probed the way an import is - what
-/// `Command::FreezeFrame` takes as its `still`. The window and the API both
-/// freeze through this, so a hold looks the same from either.
+/// the video at `path`, at its full displayed resolution, written as a
+/// lossless PNG into project `project`'s cache and probed the way an import
+/// is - what `Command::FreezeFrame` takes as its `still`. The window and the
+/// API both freeze through this, so a hold looks the same from either.
 pub fn freeze_still(
     project: &str,
     path: &str,
     clip_id: &str,
     seconds: f64,
+    color_range: Option<concat_media::ColorRange>,
 ) -> Result<concat_doc::model::Media, String> {
-    let frame = still_at(path, seconds, 1280)?;
-    let bytes = concat_media::jpeg(&frame, 4).map_err(|error| error.to_string())?;
-    let key = format!("freeze-{clip_id}-{}.jpg", (seconds * 1000.0).round() as i64);
+    let frame = frame_at(path, seconds, color_range)?;
+    let bytes = encode_png(&frame)?;
+    let key = format!("freeze-{clip_id}-{}.png", (seconds * 1000.0).round() as i64);
     write_artwork(project, &key, &bytes)?;
     let file = artwork_file(project, &key)?;
     Ok(probe(&file.to_string_lossy())?.to_new_media())
+}
+
+/// One frame of `path` at `seconds`, at its full displayed resolution, decoded
+/// in software. Falls back to the first frame if `seconds` is past the end.
+pub fn frame_at(
+    path: &str,
+    seconds: f64,
+    color_range: Option<concat_media::ColorRange>,
+) -> Result<Frame, String> {
+    let mut options = DecodeOptions::default().in_software().in_range(color_range);
+    if seconds > 0.0 {
+        options = options.starting_at(Rational::approximate(seconds).unwrap_or(Rational::ZERO));
+    }
+    let mut decoder = Decoder::open(path, &options).map_err(describe)?;
+    match decoder.next_frame().map_err(describe)? {
+        Some(frame) => Ok(frame),
+        // Past the end: the file's first frame beats nothing.
+        None => {
+            decoder.seek(Rational::ZERO).map_err(describe)?;
+            decoder
+                .next_frame()
+                .map_err(describe)?
+                .ok_or_else(|| format!("no frame to show for {path}"))
+        }
+    }
+}
+
+/// Encodes an 8-bit RGBA frame as a lossless PNG, dropping the alpha channel
+/// when every pixel is opaque.
+fn encode_png(frame: &Frame) -> Result<Vec<u8>, String> {
+    let opaque = frame.pixels().chunks_exact(4).all(|pixel| pixel[3] == 255);
+    let (colour, data) = if opaque {
+        let mut rgb = Vec::with_capacity(frame.width() as usize * frame.height() as usize * 3);
+        for pixel in frame.pixels().chunks_exact(4) {
+            rgb.extend_from_slice(&pixel[..3]);
+        }
+        (png::ColorType::Rgb, Cow::Owned(rgb))
+    } else {
+        (png::ColorType::Rgba, Cow::Borrowed(frame.pixels()))
+    };
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, frame.width(), frame.height());
+    encoder.set_color(colour);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::Fast);
+    let fail = |error: png::EncodingError| format!("could not encode PNG: {error}");
+    let mut writer = encoder.write_header().map_err(fail)?;
+    writer.write_image_data(&data).map_err(fail)?;
+    writer.finish().map_err(fail)?;
+    Ok(bytes)
 }
 
 /// One frame of `path` at `seconds`, scaled to `width` across with the
@@ -1423,6 +1489,95 @@ mod tests {
             !poster_cache(&black).is_file(),
             "and nothing black was cached"
         );
+
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    #[test]
+    fn encode_png_preserves_alpha_and_drops_opaque_alpha() {
+        let mut opaque = Frame::black(8, 6);
+        opaque.fill([10, 120, 230, 255]);
+        let bytes = encode_png(&opaque).expect("encodes opaque");
+        let decoder = png::Decoder::new(std::io::Cursor::new(&bytes));
+        let mut reader = decoder.read_info().expect("header");
+        let mut buf = vec![0u8; reader.output_buffer_size()];
+        let info = reader.next_frame(&mut buf).expect("pixels");
+        buf.truncate(info.buffer_size());
+        assert_eq!((info.width, info.height), (8, 6));
+        assert_eq!(info.bit_depth, png::BitDepth::Eight);
+        assert_eq!(info.color_type, png::ColorType::Rgb);
+        assert!(buf.chunks_exact(3).all(|p| p == [10, 120, 230]));
+
+        let mut translucent = Frame::black(4, 4);
+        translucent.fill([40, 80, 160, 128]);
+        let bytes = encode_png(&translucent).expect("encodes translucent");
+        let decoder = png::Decoder::new(std::io::Cursor::new(&bytes));
+        let mut reader = decoder.read_info().expect("header");
+        let mut buf = vec![0u8; reader.output_buffer_size()];
+        let info = reader.next_frame(&mut buf).expect("pixels");
+        buf.truncate(info.buffer_size());
+        assert_eq!((info.width, info.height), (4, 4));
+        assert_eq!(info.bit_depth, png::BitDepth::Eight);
+        assert_eq!(info.color_type, png::ColorType::Rgba);
+        assert!(buf.chunks_exact(4).all(|p| p == [40, 80, 160, 128]));
+    }
+
+    #[test]
+    fn freeze_still_writes_full_resolution_lossless_png() {
+        use concat_core::time::FrameRate;
+        use concat_media::{EncodeOptions, Encoder, FrameSink};
+
+        let scratch =
+            std::env::temp_dir().join(format!("concat-freeze-still-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&scratch);
+        let project_dir = scratch.join("proj");
+        std::fs::create_dir_all(&project_dir).expect("project dir");
+        std::fs::write(project_dir.join("concat.json"), b"{}").expect("manifest");
+        let project = project_dir.to_string_lossy().into_owned();
+
+        let write_clip = |name: &str, width: u32, height: u32, fill: [u8; 4]| -> String {
+            let path = scratch.join(name);
+            let mut encoder = Encoder::create(
+                &path,
+                width,
+                height,
+                FrameRate::THIRTY,
+                &EncodeOptions::default(),
+            )
+            .expect("encodes");
+            let mut frame = Frame::black(width, height);
+            frame.fill(fill);
+            for _ in 0..15u32 {
+                encoder.write_frame(&frame).expect("writes");
+            }
+            encoder.finish().expect("finishes");
+            path.to_string_lossy().into_owned()
+        };
+
+        let big_path = write_clip("big.mp4", 1440, 810, [200, 90, 40, 255]);
+        let frozen = freeze_still(&project, &big_path, "c1", 0.25, None).expect("freezes big");
+        assert_eq!(frozen.kind, concat_doc::model::MediaKind::Image);
+        assert_eq!(frozen.name, "freeze-c1-250.png");
+        assert!(frozen.path.ends_with("freeze-c1-250.png"));
+        assert_eq!(frozen.size, concat_doc::model::Size::new(1440, 810));
+        assert_eq!(frozen.video_codec.as_deref(), Some("png"));
+
+        let png_bytes = std::fs::read(&frozen.path).expect("reads png");
+        let decoder = png::Decoder::new(std::io::Cursor::new(&png_bytes));
+        let reader = decoder.read_info().expect("valid png");
+        assert_eq!((reader.info().width, reader.info().height), (1440, 810));
+        assert_eq!(reader.info().bit_depth, png::BitDepth::Eight);
+        assert_eq!(reader.info().color_type, png::ColorType::Rgb);
+
+        assert_eq!(
+            frame_at(&frozen.path, 0.0, None).expect("reads png"),
+            frame_at(&big_path, 0.25, None).expect("reads video"),
+        );
+
+        let small_path = write_clip("small.mp4", 320, 180, [40, 140, 210, 255]);
+        let small_frozen =
+            freeze_still(&project, &small_path, "c2", 0.0, None).expect("freezes small");
+        assert_eq!(small_frozen.size, concat_doc::model::Size::new(320, 180));
 
         let _ = std::fs::remove_dir_all(&scratch);
     }
