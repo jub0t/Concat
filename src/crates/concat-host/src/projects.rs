@@ -341,11 +341,14 @@ impl Temporary {
     /// symlink someone planted and fails rather than sharing a temporary
     /// with another save; a leftover from a crashed run makes it try another
     /// name.
-    fn open(root: &Path) -> Result<Temporary, String> {
+    ///
+    /// Named after the file it will replace, `name`, in the folder `dir`
+    /// that file is in: a rename only stays atomic within one file system.
+    fn open(dir: &Path, name: &str) -> Result<Temporary, String> {
         let mut attempts = 0;
         loop {
             let nonce = NEXT_TEMPORARY.fetch_add(1, Ordering::Relaxed);
-            let path = root.join(format!("{MANIFEST}.saving.{}.{nonce}", std::process::id()));
+            let path = dir.join(format!("{name}.saving.{}.{nonce}", std::process::id()));
             match std::fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -435,7 +438,7 @@ static NEXT_TEMPORARY: AtomicU64 = AtomicU64::new(0);
 /// loses the project, while a failed rename leaves the previous one intact.
 fn write_manifest(root: &Path, encoded: &[u8]) -> Result<(), String> {
     let manifest = manifest_path(root);
-    let mut temporary = Temporary::open(root)?;
+    let mut temporary = Temporary::open(root, MANIFEST)?;
     temporary.write(encoded)?;
     temporary.commit(&manifest)
 }
@@ -494,7 +497,7 @@ pub fn opened_copy_path(root: &Path) -> PathBuf {
 /// Written like the manifest: a temporary of its own, flushed, renamed.
 pub fn keep_opened_copy(path: &str, bytes: &[u8]) -> Result<(), String> {
     let root = Path::new(path);
-    let mut temporary = Temporary::open(root)?;
+    let mut temporary = Temporary::open(root, MANIFEST)?;
     temporary.write(bytes)?;
     temporary.commit(&opened_copy_path(root))
 }
@@ -535,7 +538,7 @@ pub fn keep_earlier_copy(path: &str, bytes: &[u8]) -> Result<PathBuf, String> {
             Err(error) => return Err(format!("could not read {}: {error}", copy.display())),
         }
     }
-    let mut temporary = Temporary::open(root)?;
+    let mut temporary = Temporary::open(root, MANIFEST)?;
     temporary.write(bytes)?;
     temporary.commit(&copy)?;
     Ok(copy)
@@ -620,6 +623,7 @@ pub fn save_document_ordered(
 
 /// Moves a project to the front of the recents list.
 pub fn remember(config: &Path, project: &ProjectInfo) -> Result<(), String> {
+    let _changing = recents_lock();
     let mut entries = read_recents(config);
     entries.retain(|entry| !same_path(&entry.path, &project.path));
     entries.insert(0, project.clone());
@@ -681,6 +685,7 @@ pub fn recents(config: &Path) -> Vec<Recent> {
 
 /// Removes one project from the list. The folder itself is left alone.
 pub fn forget(config: &Path, path: &str) -> Result<(), String> {
+    let _changing = recents_lock();
     let mut entries = read_recents(config);
     entries.retain(|entry| !same_path(&entry.path, path));
     write_recents(config, &entries)
@@ -695,14 +700,28 @@ fn read_recents(config: &Path) -> Vec<ProjectInfo> {
         .unwrap_or_default()
 }
 
+/// Writes the list the way a manifest is written: a temporary of its own,
+/// flushed, renamed over the list. Written in place, two writes at once -
+/// the window and the API both remember projects - could leave the end of
+/// a longer list behind a shorter one, a file that no longer reads, and so
+/// a launch screen with no recents at all.
 fn write_recents(config: &Path, entries: &[ProjectInfo]) -> Result<(), String> {
     std::fs::create_dir_all(config)
         .map_err(|error| format!("could not create {}: {error}", config.display()))?;
 
     let encoded = serde_json::to_vec_pretty(entries)
         .map_err(|error| format!("could not encode the recents list: {error}"))?;
-    std::fs::write(config.join(RECENTS), encoded)
-        .map_err(|error| format!("could not write the recents list: {error}"))
+    let mut temporary = Temporary::open(config, RECENTS)?;
+    temporary.write(&encoded)?;
+    temporary.commit(&config.join(RECENTS))
+}
+
+/// Held across a read of the list and the write made from it, so two
+/// changes in this process cannot both start from the same reading and the
+/// second drop the first's project.
+fn recents_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Compares paths case-insensitively, because Windows does, and on Windows
@@ -809,6 +828,45 @@ mod tests {
         let read: Vec<ProjectInfo> = serde_json::from_str(&list).expect("reads");
         assert_eq!(read[0].canvas, [0, 177, 64, 255]);
         assert_eq!(read[1].canvas, [0, 0, 0, 0]);
+    }
+
+    /// Projects remembered from many threads at once leave a list that
+    /// reads and holds every one of them, and no temporary behind.
+    #[test]
+    fn recents_remembered_at_once_all_land_and_still_read() {
+        let config = PathBuf::from(scratch("recents-at-once"));
+        let threads: Vec<_> = (0..8)
+            .map(|thread| {
+                let config = config.clone();
+                std::thread::spawn(move || {
+                    for round in 0..10 {
+                        let info = ProjectInfo {
+                            path: format!("/projects/{thread}-{round}-{}", "x".repeat(thread * 40)),
+                            name: format!("{thread}-{round}"),
+                            width: 8,
+                            height: 8,
+                            rate_num: 30,
+                            rate_den: 1,
+                            canvas: [0, 0, 0, 255],
+                            opened_at: round,
+                        };
+                        remember(&config, &info).expect("remembers");
+                    }
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().expect("a thread");
+        }
+        let bytes = std::fs::read(config.join(RECENTS)).expect("a list");
+        let read: Vec<ProjectInfo> = serde_json::from_slice(&bytes).expect("reads");
+        assert_eq!(read.len(), 80.min(MAX_RECENTS));
+        let left: Vec<_> = std::fs::read_dir(&config)
+            .expect("the folder")
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".saving."))
+            .collect();
+        assert!(left.is_empty(), "no temporary is left behind");
     }
 
     #[test]
