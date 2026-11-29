@@ -1,0 +1,753 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Concat contributors
+
+//! Beginner-friendly per-frame quick editor inside the Media sidebar's "Frames" view.
+//!
+//! Gives each Post and Comment its own control card (add meme image/video after the
+//! frame, pick a sound effect, adjust entrance motion) plus global Video Background
+//! and Subtitle visibility toggles — zero manual timeline dragging required.
+
+import { I18n } from "../i18n.slint";
+import { Theme, Glyph, Icon, Tip } from "../primitives/primitives.slint";
+import { Select } from "../primitives/select.slint";
+import { Rail } from "../inspector/controls.slint";
+import { PaneScroll } from "pane.slint";
+import { Branding, BrandingQuickBar, MemeVaultGrid } from "../branding.slint";
+
+export struct FrameCardData {
+    index: int,
+    label: string,
+    author: string,
+    snippet: string,
+    spoken-text: string,
+    voice-busy: bool,
+    duration: string,
+    is-post: bool,
+    meme-file: string,
+    meme-duration: string,
+    meme-scale: float,
+    sfx-preset: int,
+    sfx-file: string,
+    motion: int,
+}
+
+component CompactButton inherits Rectangle {
+    in property <Glyph> glyph: Glyph.none;
+    in property <string> label;
+    in property <bool> primary: false;
+    in property <bool> danger: false;
+    in property <bool> ghost: false;
+    in property <bool> enabled: true;
+    in property <string> tip;
+
+    callback clicked();
+
+    property <bool> lit: touch.has-hover && root.enabled;
+
+    height: 24px;
+    border-radius: Theme.r-sm;
+    opacity: root.enabled ? 1.0 : 0.4;
+    background: root.primary ? (root.lit ? Theme.accent-hover : Theme.accent)
+        : root.danger && root.lit ? Theme.danger-wash
+        : root.ghost ? (root.lit ? Theme.field-hover : Colors.transparent)
+        : (root.lit ? Theme.field-hover : Theme.field);
+    border-width: root.ghost || root.primary ? 0px : 1px;
+    border-color: root.danger && root.lit ? Theme.danger-edge : Theme.line;
+
+    HorizontalLayout {
+        padding-left: root.label == "" ? 6px : 8px;
+        padding-right: root.label == "" ? 6px : 8px;
+        spacing: 5px;
+        alignment: center;
+
+        if root.glyph != Glyph.none: VerticalLayout {
+            alignment: center;
+            Icon {
+                glyph: root.glyph;
+                size: 12px;
+                tint: root.primary ? Theme.on-accent
+                    : root.danger && root.lit ? Theme.danger
+                    : root.lit ? Theme.fg
+                    : Theme.fg-muted;
+            }
+        }
+        if root.label != "": Text {
+            text: root.label;
+            color: root.primary ? Theme.on-accent
+                : root.danger && root.lit ? Theme.danger
+                : Theme.fg;
+            font-size: Theme.fs-xs;
+            font-weight: root.primary ? Theme.weight-title : 500;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.clicked(); }
+    }
+
+    Tip {
+        text: root.tip;
+        active: root.tip != "" && touch.has-hover && root.enabled;
+    }
+}
+
+component CompactSwitch inherits Rectangle {
+    in property <bool> checked;
+    in property <string> label;
+    in property <string> tip;
+    callback toggled();
+
+    property <bool> lit: touch.has-hover;
+
+    height: 22px;
+    background: Colors.transparent;
+
+    HorizontalLayout {
+        spacing: 8px;
+
+        Text {
+            text: root.label;
+            color: root.lit ? Theme.fg : Theme.fg-muted;
+            font-size: Theme.fs-xs;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 28px;
+                height: 16px;
+                border-radius: 8px;
+                background: root.checked ? Theme.accent : Theme.well;
+                border-width: 1px;
+                border-color: root.checked ? Theme.accent : Theme.line;
+
+                Rectangle {
+                    x: root.checked ? parent.width - self.width - 2px : 2px;
+                    y: 2px;
+                    width: 12px;
+                    height: 12px;
+                    border-radius: 6px;
+                    background: root.checked ? Theme.on-accent : Theme.fg-muted;
+                    animate x { duration: 120ms; easing: ease-out; }
+                }
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.toggled(); }
+    }
+
+    Tip {
+        text: root.tip;
+        active: root.tip != "" && touch.has-hover;
+    }
+}
+
+component FrameVoiceRow inherits VerticalLayout {
+    in property <string> value;
+    in property <bool> busy;
+    callback edited(text: string);
+    callback regenerate();
+
+    property <string> draft: root.value;
+    property <bool> typing: false;
+
+    changed value => {
+        if (!root.typing) {
+            root.draft = root.value;
+        }
+    }
+
+    spacing: 4px;
+
+    HorizontalLayout {
+        spacing: 6px;
+        VerticalLayout {
+            alignment: center;
+            Icon { glyph: Glyph.mic; size: 12px; tint: Theme.accent; }
+        }
+        Text {
+            text: I18n.t("frames.voiceScript");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-xs;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        CompactButton {
+            primary: true;
+            glyph: Glyph.reset;
+            label: root.busy ? I18n.t("threads.loadingVoice") : I18n.t("frames.regenVoice");
+            enabled: !root.busy;
+            clicked => { root.regenerate(); }
+        }
+    }
+
+    Rectangle {
+        height: 44px;
+        border-radius: Theme.r-sm;
+        background: Theme.field;
+        border-width: 1px;
+        border-color: input.has-focus ? Theme.accent : Theme.line;
+        clip: true;
+
+        input := TextInput {
+            x: 7px;
+            y: 5px;
+            width: parent.width - 14px;
+            height: parent.height - 10px;
+            text <=> root.draft;
+            color: Theme.fg;
+            font-size: Theme.fs-xs;
+            single-line: false;
+            wrap: word-wrap;
+            enabled: !root.busy;
+            selection-background-color: Theme.accent;
+            selection-foreground-color: Theme.on-accent;
+            changed has-focus => { root.typing = self.has-focus; }
+            edited => { root.edited(self.text); }
+        }
+
+        if input.text == "": Text {
+            x: 7px;
+            y: 5px;
+            width: parent.width - 14px;
+            text: I18n.t("frames.voiceScriptPlaceholder");
+            color: Theme.fg-dim;
+            font-size: Theme.fs-xs;
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component FramesPanel inherits Rectangle {
+    in property <[FrameCardData]> frames;
+    in property <string> bg-name;
+    in property <bool> auto-fit-bg: true;
+    in property <int> bgm-preset: 0;
+    in property <string> bgm-name;
+    in property <float> bgm-volume: 0.18;
+    in property <bool> bgm-playing: false;
+    in property <bool> has-subtitles;
+    in property <bool> subtitles-visible;
+
+    callback jump-frame(index: int);
+    callback choose-meme(index: int);
+    callback remove-meme(index: int);
+    callback set-sfx-preset(index: int, preset: int);
+    callback choose-sfx(index: int);
+    callback remove-sfx(index: int);
+    callback preview-sfx(index: int);
+    callback set-motion(index: int, motion: int);
+    callback choose-bg-video();
+    callback choose-bg-pool();
+    callback reset-bg-video();
+    callback toggle-auto-fit-bg();
+    callback set-bgm-preset(preset: int);
+    callback choose-bgm();
+    callback set-bgm-volume(volume: float);
+    callback preview-bgm();
+    callback toggle-subtitles();
+    callback edit-spoken-text(index: int, text: string);
+    callback regenerate-voice(index: int);
+
+    property <int> open-vault-frame: -1;
+
+    background: Colors.transparent;
+
+    PaneScroll {
+        width: 100%;
+        height: 100%;
+
+        VerticalLayout {
+            padding: 8px;
+            spacing: 8px;
+            alignment: start;
+
+            // Global Video Background control
+            Rectangle {
+                border-radius: Theme.r;
+                background: Theme.raised;
+                border-width: 1px;
+                border-color: Theme.line;
+
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 6px;
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            Icon { glyph: Glyph.film; size: 13px; tint: Theme.accent; }
+                        }
+                        Text {
+                            text: I18n.t("frames.bgTitle");
+                            color: Theme.fg;
+                            font-size: Theme.fs-sm;
+                            font-weight: Theme.weight-title;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: root.bg-name == ""
+                                ? I18n.t("threads.bgVideoDefault")
+                                : root.bg-name;
+                            color: root.bg-name == "" ? Theme.fg-dim : Theme.fg-muted;
+                            font-size: Theme.fs-xs;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        CompactButton {
+                            primary: true;
+                            glyph: Glyph.film;
+                            label: root.bg-name == ""
+                                ? I18n.t("threads.chooseBgVideo")
+                                : I18n.t("threads.changeBgVideo");
+                            clicked => { root.choose-bg-video(); }
+                        }
+                        CompactButton {
+                            glyph: Glyph.folder;
+                            tip: I18n.t("branding.chooseBgPool");
+                            clicked => { root.choose-bg-pool(); }
+                        }
+                        if root.bg-name != "": CompactButton {
+                            ghost: true;
+                            glyph: Glyph.reset;
+                            tip: I18n.t("threads.resetBgVideo");
+                            clicked => { root.reset-bg-video(); }
+                        }
+                    }
+
+                    CompactSwitch {
+                        checked: root.auto-fit-bg;
+                        label: I18n.t("frames.autoFitBg");
+                        tip: I18n.t("frames.autoFitBgTip");
+                        toggled => { root.toggle-auto-fit-bg(); }
+                    }
+                }
+            }
+
+            // Global Background Music (BGM) setup card
+            Rectangle {
+                border-radius: Theme.r;
+                background: Theme.raised;
+                border-width: 1px;
+                border-color: Theme.line;
+
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 6px;
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            Icon {
+                                glyph: Glyph.music;
+                                size: 13px;
+                                tint: root.bgm-preset != 0 ? Theme.accent : Theme.fg-dim;
+                            }
+                        }
+                        Text {
+                            text: I18n.t("frames.bgmTitle");
+                            color: Theme.fg;
+                            font-size: Theme.fs-sm;
+                            font-weight: Theme.weight-title;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Select {
+                            horizontal-stretch: 1;
+                            options: [
+                                I18n.t("threads.bgmOff"),
+                                I18n.t("threads.bgmLofi"),
+                                I18n.t("threads.bgmUpbeat"),
+                                I18n.t("threads.bgmDramatic"),
+                                I18n.t("threads.bgmCustom"),
+                            ];
+                            current: root.bgm-preset;
+                            changed(preset) => { root.set-bgm-preset(preset); }
+                        }
+                        CompactButton {
+                            horizontal-stretch: 0;
+                            primary: root.bgm-preset == 4 && root.bgm-name == "";
+                            glyph: Glyph.folder;
+                            tip: I18n.t("threads.chooseBgm");
+                            clicked => { root.choose-bgm(); }
+                        }
+                        if root.bgm-preset != 0: CompactButton {
+                            horizontal-stretch: 0;
+                            primary: root.bgm-playing;
+                            glyph: root.bgm-playing ? Glyph.stop : Glyph.play;
+                            tip: root.bgm-playing
+                                ? I18n.t("threads.stopPreview")
+                                : I18n.t("threads.previewBgm");
+                            clicked => { root.preview-bgm(); }
+                        }
+                    }
+
+                    if root.bgm-preset == 4 && root.bgm-name != "": HorizontalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: root.bgm-name;
+                            color: Theme.fg-muted;
+                            font-size: Theme.fs-xs;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        CompactButton {
+                            horizontal-stretch: 0;
+                            glyph: Glyph.music;
+                            label: I18n.t("frames.changeMeme");
+                            clicked => { root.choose-bgm(); }
+                        }
+                    }
+
+                    if root.bgm-preset != 0: HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: I18n.t("frames.bgmVolume");
+                            color: Theme.fg-muted;
+                            font-size: Theme.fs-xs;
+                            vertical-alignment: center;
+                            horizontal-stretch: 0;
+                        }
+                        Rail {
+                            horizontal-stretch: 1;
+                            value: root.bgm-volume;
+                            minimum: 0.05;
+                            maximum: 0.55;
+                            step: 0.01;
+                            default-value: 0.18;
+                            changed(v) => { root.set-bgm-volume(v); }
+                        }
+                        Text {
+                            width: 36px;
+                            text: "\{Math.round(root.bgm-volume * 100)}%";
+                            color: Theme.fg;
+                            font-size: Theme.fs-xs;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                            horizontal-stretch: 0;
+                        }
+                    }
+
+                    if root.bgm-preset != 0: Text {
+                        text: I18n.t("threads.bgmDuckNote");
+                        color: Theme.fg-dim;
+                        font-size: Theme.fs-xs;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            // Compact Account Profile quick bar (Logo + Affiliate & Subscribe Outro toggles)
+            BrandingQuickBar {
+                compact: true;
+                show-apply: true;
+            }
+
+            // Optional Subtitle track visibility toggle (when subtitles exist in project)
+            if root.has-subtitles: Rectangle {
+                border-radius: Theme.r;
+                background: Theme.raised;
+                border-width: 1px;
+                border-color: Theme.line;
+
+                HorizontalLayout {
+                    padding: 8px;
+                    padding-left: 10px;
+                    spacing: 8px;
+
+                    VerticalLayout {
+                        alignment: center;
+                        Icon { glyph: Glyph.text-mark; size: 13px; tint: Theme.fg-muted; }
+                    }
+                    Text {
+                        text: I18n.t("threads.karaoke");
+                        color: Theme.fg;
+                        font-size: Theme.fs-sm;
+                        font-weight: Theme.weight-title;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    CompactButton {
+                        primary: root.subtitles-visible;
+                        label: root.subtitles-visible
+                            ? I18n.t("threads.subtitlesShow")
+                            : I18n.t("threads.subtitlesHide");
+                        clicked => { root.toggle-subtitles(); }
+                    }
+                }
+            }
+
+            // Empty state when no Threads frame cards are on the timeline
+            if root.frames.length == 0: Rectangle {
+                border-radius: Theme.r;
+                background: Theme.raised;
+                border-width: 1px;
+                border-color: Theme.line;
+
+                VerticalLayout {
+                    padding: 16px;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        alignment: center;
+                        Icon { glyph: Glyph.film; size: 20px; tint: Theme.fg-dim; }
+                    }
+                    Text {
+                        text: I18n.t("frames.empty");
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-sm;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            // Per-Post & Per-Comment quick control cards
+            for frame in root.frames: Rectangle {
+                border-radius: Theme.r;
+                background: Theme.raised;
+                border-width: 1px;
+                border-color: frame.is-post ? Theme.accent-soft : Theme.line;
+
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 7px;
+
+                    // Header row: label, author, duration, jump button
+                    HorizontalLayout {
+                        spacing: 6px;
+
+                        Rectangle {
+                            height: 20px;
+                            border-radius: Theme.r-xs;
+                            background: frame.is-post ? Theme.accent-soft : Theme.well;
+                            HorizontalLayout {
+                                padding-left: 6px;
+                                padding-right: 6px;
+                                Text {
+                                    text: "\{frame.index + 1}. " + frame.label;
+                                    color: frame.is-post ? Theme.accent : Theme.fg;
+                                    font-size: Theme.fs-xs;
+                                    font-weight: Theme.weight-title;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+
+                        Text {
+                            text: frame.author;
+                            color: Theme.fg-muted;
+                            font-size: Theme.fs-xs;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+
+                        Text {
+                            text: frame.duration;
+                            color: Theme.fg-dim;
+                            font-size: Theme.fs-xs;
+                            vertical-alignment: center;
+                        }
+
+                        CompactButton {
+                            ghost: true;
+                            glyph: Glyph.play;
+                            tip: I18n.t("frames.jumpTo");
+                            clicked => { root.jump-frame(frame.index); }
+                        }
+                    }
+
+                    if frame.snippet != "": Text {
+                        text: frame.snippet;
+                        color: Theme.fg-dim;
+                        font-size: Theme.fs-xs;
+                        overflow: elide;
+                    }
+
+                    // Spoken-only voice script + Regenerate Voice button (keeps card image untouched)
+                    FrameVoiceRow {
+                        value: frame.spoken-text;
+                        busy: frame.voice-busy;
+                        edited(text) => { root.edit-spoken-text(frame.index, text); }
+                        regenerate => { root.regenerate-voice(frame.index); }
+                    }
+
+                    // Meme after this post/comment
+                    HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            Icon {
+                                glyph: Glyph.sticker;
+                                size: 12px;
+                                tint: frame.meme-file != "" ? Theme.accent : Theme.fg-dim;
+                            }
+                        }
+                        Text {
+                            text: frame.meme-file == ""
+                                ? I18n.t("frames.noMeme")
+                                : frame.meme-duration != ""
+                                    ? "\{frame.meme-file} (\{frame.meme-duration})"
+                                    : frame.meme-file;
+                            color: frame.meme-file == "" ? Theme.fg-dim : Theme.fg;
+                            font-size: Theme.fs-xs;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        CompactButton {
+                            primary: root.open-vault-frame == frame.index;
+                            glyph: Glyph.sticker;
+                            label: I18n.t("branding.memeVaultToggle");
+                            clicked => {
+                                root.open-vault-frame = root.open-vault-frame == frame.index
+                                    ? -1 : frame.index;
+                            }
+                        }
+                        CompactButton {
+                            glyph: Glyph.image;
+                            tip: frame.meme-file == ""
+                                ? I18n.t("frames.addMeme")
+                                : I18n.t("frames.changeMeme");
+                            clicked => { root.choose-meme(frame.index); }
+                        }
+                        if frame.meme-file != "": CompactButton {
+                            ghost: true;
+                            danger: true;
+                            glyph: Glyph.trash;
+                            tip: I18n.t("threads.removeMeme");
+                            clicked => { root.remove-meme(frame.index); }
+                        }
+                    }
+
+                    if frame.meme-file != "": HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: I18n.t("branding.memeScale");
+                            color: Theme.fg-muted;
+                            font-size: Theme.fs-xs;
+                            vertical-alignment: center;
+                            horizontal-stretch: 0;
+                        }
+                        Rail {
+                            horizontal-stretch: 1;
+                            value: frame.meme-scale;
+                            minimum: 0.25;
+                            maximum: 1.50;
+                            step: 0.05;
+                            default-value: 1.0;
+                            changed(v) => { Branding.set-frame-meme-scale(frame.index, v); }
+                        }
+                        Text {
+                            width: 36px;
+                            text: "\{Math.round(frame.meme-scale * 100)}%";
+                            color: Theme.fg;
+                            font-size: Theme.fs-xs;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                            horizontal-stretch: 0;
+                        }
+                    }
+
+                    if root.open-vault-frame == frame.index: MemeVaultGrid {
+                        frame-index: frame.index;
+                        show-scale: frame.meme-file == "";
+                        picked => { root.open-vault-frame = -1; }
+                    }
+
+                    // Sound effect (SFX) after this post/comment
+                    HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            Icon {
+                                glyph: Glyph.music;
+                                size: 12px;
+                                tint: frame.sfx-preset != 0 ? Theme.accent : Theme.fg-dim;
+                            }
+                        }
+                        Select {
+                            horizontal-stretch: 1;
+                            options: [
+                                I18n.t("threads.sfxOff"),
+                                I18n.t("threads.sfxPop"),
+                                I18n.t("threads.sfxWhoosh"),
+                                I18n.t("threads.sfxBoom"),
+                                I18n.t("threads.sfxDing"),
+                                I18n.t("threads.sfxRimshot"),
+                                I18n.t("threads.sfxCustom"),
+                            ];
+                            current: frame.sfx-preset;
+                            changed(preset) => { root.set-sfx-preset(frame.index, preset); }
+                        }
+                        if frame.sfx-preset == 6: CompactButton {
+                            glyph: Glyph.music;
+                            label: frame.sfx-file == ""
+                                ? I18n.t("threads.chooseSfx")
+                                : frame.sfx-file;
+                            clicked => { root.choose-sfx(frame.index); }
+                        }
+                        if frame.sfx-preset != 0: CompactButton {
+                            ghost: true;
+                            glyph: Glyph.play;
+                            tip: I18n.t("threads.previewSfx");
+                            clicked => { root.preview-sfx(frame.index); }
+                        }
+                        if frame.sfx-preset != 0: CompactButton {
+                            ghost: true;
+                            danger: true;
+                            glyph: Glyph.trash;
+                            tip: I18n.t("threads.removeMeme");
+                            clicked => { root.remove-sfx(frame.index); }
+                        }
+                    }
+
+                    // Card entrance animation
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: I18n.t("frames.motion");
+                            color: Theme.fg-dim;
+                            font-size: Theme.fs-xs;
+                            vertical-alignment: center;
+                        }
+                        Select {
+                            horizontal-stretch: 1;
+                            options: [
+                                I18n.t("frames.motionPop"),
+                                I18n.t("frames.motionSlide"),
+                                I18n.t("frames.motionFade"),
+                                I18n.t("frames.motionNone"),
+                            ];
+                            current: frame.motion;
+                            changed(m) => { root.set-motion(frame.index, m); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

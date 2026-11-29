@@ -10,7 +10,7 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::io::{Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -25,6 +25,7 @@ const CHROMIUM_MAJOR_VERSION: &str = "143";
 const WIN_EPOCH_SECS: i64 = 11_644_473_600;
 const AUDIO_FORMAT: &str = "audio-24khz-48kbitrate-mono-mp3";
 const MAX_CHUNK_BYTES: usize = 1_800;
+const MAX_ATTEMPTS: usize = 5;
 
 static NONCE_COUNTER: AtomicU64 = AtomicU64::new(1);
 
@@ -92,9 +93,11 @@ fn synthesize_chunk_with_retries(
 ) -> Result<SynthesisResult, String> {
     let mut clock_skew = 0.0f64;
     let mut last_error = String::new();
+    let mut skew_adjusted = false;
+    let mut attempt = 0usize;
 
-    for attempt in 0..3 {
-        match synthesize_once(text, voice, rate, clock_skew) {
+    while attempt < MAX_ATTEMPTS {
+        match synthesize_once(text, voice, rate, clock_skew, attempt) {
             Ok(result) if !result.bytes.is_empty() => return Ok(result),
             Ok(_) => {
                 last_error = "Edge TTS returned empty audio.".to_owned();
@@ -102,19 +105,29 @@ fn synthesize_chunk_with_retries(
             Err(AttemptError::ClockSkew(new_skew, msg)) => {
                 clock_skew = new_skew;
                 last_error = msg;
-                continue;
+                if !skew_adjusted {
+                    skew_adjusted = true;
+                    continue;
+                }
             }
             Err(AttemptError::Other(msg)) => {
                 last_error = msg;
             }
         }
-        if attempt < 2 {
-            std::thread::sleep(Duration::from_millis(650 * (attempt as u64 + 1)));
+        attempt += 1;
+        if attempt < MAX_ATTEMPTS {
+            let backoff_ms = match attempt {
+                1 => 400,
+                2 => 800,
+                3 => 1_400,
+                _ => 2_200,
+            };
+            std::thread::sleep(Duration::from_millis(backoff_ms));
         }
     }
 
     Err(format!(
-        "Native Edge TTS synthesis failed after 3 attempts: {last_error}"
+        "Native Edge TTS synthesis failed after {MAX_ATTEMPTS} attempts: {last_error}"
     ))
 }
 
@@ -123,19 +136,41 @@ enum AttemptError {
     Other(String),
 }
 
+/// Converts a short Edge voice ID (e.g. `"vi-VN-HoaiMyNeural"`) into Microsoft Edge's
+/// canonical SSML voice name (`"Microsoft Server Speech Text to Speech Voice (vi-VN, HoaiMyNeural)"`),
+/// matching `rany2/edge-tts` and the Edge browser client.
+fn format_ssml_voice_name(voice: &str) -> String {
+    let trimmed = voice.trim();
+    if trimmed.starts_with("Microsoft Server Speech Text to Speech Voice (") {
+        return trimmed.to_owned();
+    }
+    let mut parts = trimmed.splitn(3, '-');
+    if let (Some(lang), Some(region), Some(name)) = (parts.next(), parts.next(), parts.next())
+        && lang.len() >= 2
+        && lang.chars().all(|c| c.is_ascii_lowercase())
+        && region.len() >= 2
+        && region.chars().all(|c| c.is_ascii_uppercase())
+        && !name.is_empty()
+    {
+        return format!("Microsoft Server Speech Text to Speech Voice ({lang}-{region}, {name})");
+    }
+    trimmed.to_owned()
+}
+
 fn synthesize_once(
     text: &str,
     voice: &str,
     rate: &str,
     clock_skew_secs: f64,
+    attempt: usize,
 ) -> Result<SynthesisResult, AttemptError> {
     let conn_id = random_hex_16();
     let gec = generate_sec_ms_gec(unix_now_secs() + clock_skew_secs);
     let path = format!(
-        "/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken={TRUSTED_CLIENT_TOKEN}&Sec-MS-GEC={gec}&Sec-MS-GEC-Version={SEC_MS_GEC_VERSION}&ConnectionId={conn_id}"
+        "/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken={TRUSTED_CLIENT_TOKEN}&ConnectionId={conn_id}&Sec-MS-GEC={gec}&Sec-MS-GEC-Version={SEC_MS_GEC_VERSION}"
     );
 
-    let mut ws = WsClient::connect(EDGE_HOST, EDGE_PORT, &path)?;
+    let mut ws = WsClient::connect(EDGE_HOST, EDGE_PORT, &path, attempt)?;
 
     let ts = format_edge_timestamp(unix_now_secs() + clock_skew_secs);
     let config_msg = format!(
@@ -146,10 +181,11 @@ fn synthesize_once(
 
     let req_id = random_hex_16();
     let escaped = escape_xml(text);
+    let ssml_voice = escape_xml(&format_ssml_voice_name(voice));
     let ssml_msg = format!(
         "X-RequestId:{req_id}\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:{ts}Z\r\nPath:ssml\r\n\r\n\
          <speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='en-US'>\
-         <voice name='{voice}'><prosody pitch='+0Hz' rate='{rate}' volume='+0%'>{escaped}</prosody></voice></speak>"
+         <voice name='{ssml_voice}'><prosody pitch='+0Hz' rate='{rate}' volume='+0%'>{escaped}</prosody></voice></speak>"
     );
     ws.send_text(&ssml_msg).map_err(AttemptError::Other)?;
 
@@ -735,15 +771,46 @@ struct WsClient {
 }
 
 impl WsClient {
-    fn connect(host: &str, port: u16, path: &str) -> Result<Self, AttemptError> {
-        let addr = format!("{host}:{port}")
+    fn connect(host: &str, port: u16, path: &str, attempt: usize) -> Result<Self, AttemptError> {
+        let mut addrs: Vec<SocketAddr> = Vec::new();
+        for addr in format!("{host}:{port}")
             .to_socket_addrs()
             .map_err(|e| AttemptError::Other(format!("DNS lookup failed for {host}: {e}")))?
-            .next()
-            .ok_or_else(|| AttemptError::Other(format!("No IP address resolved for {host}")))?;
+        {
+            if !addrs.contains(&addr) {
+                addrs.push(addr);
+            }
+        }
+        if addrs.is_empty() {
+            return Err(AttemptError::Other(format!(
+                "No IP address resolved for {host}"
+            )));
+        }
+        // Rotate resolved IPv6/IPv4 Anycast endpoints across retry attempts so a
+        // transient reset on one Microsoft edge POP automatically fails over to another.
+        let rotate_by = attempt % addrs.len();
+        addrs.rotate_left(rotate_by);
 
-        let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(12))
-            .map_err(|e| AttemptError::Other(format!("Could not connect to Edge TTS: {e}")))?;
+        let mut last_connect_err = None;
+        let mut tcp = None;
+        for addr in &addrs {
+            match TcpStream::connect_timeout(addr, Duration::from_secs(10)) {
+                Ok(stream) => {
+                    tcp = Some(stream);
+                    break;
+                }
+                Err(err) => {
+                    last_connect_err = Some(err);
+                }
+            }
+        }
+        let tcp = tcp.ok_or_else(|| {
+            let detail = last_connect_err
+                .map(|e| e.to_string())
+                .unwrap_or_else(|| "no reachable address".to_owned());
+            AttemptError::Other(format!("Could not connect to Edge TTS: {detail}"))
+        })?;
+        let _ = tcp.set_nodelay(true);
         let _ = tcp.set_read_timeout(Some(Duration::from_secs(45)));
         let _ = tcp.set_write_timeout(Some(Duration::from_secs(15)));
 
@@ -767,7 +834,7 @@ impl WsClient {
              Origin: chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold\r\n\
              Cookie: muid={muid};\r\n\
              User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{CHROMIUM_MAJOR_VERSION}.0.0.0 Safari/537.36 Edg/{CHROMIUM_MAJOR_VERSION}.0.0.0\r\n\
-             Accept-Encoding: identity\r\n\
+             Accept-Encoding: gzip, deflate, br, zstd\r\n\
              Accept-Language: en-US,en;q=0.9\r\n\r\n"
         );
         stream
@@ -781,9 +848,15 @@ impl WsClient {
         let mut raw = Vec::with_capacity(1024);
         let mut chunk = [0u8; 512];
         let header_end = loop {
-            let n = stream.read(&mut chunk).map_err(|e| {
-                AttemptError::Other(format!("WebSocket handshake read failed: {e}"))
-            })?;
+            let n = match stream.read(&mut chunk) {
+                Ok(n) => n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => {
+                    return Err(AttemptError::Other(format!(
+                        "WebSocket handshake read failed: {e}"
+                    )));
+                }
+            };
             if n == 0 {
                 return Err(AttemptError::Other(
                     "Edge TTS closed the connection during handshake.".to_owned(),
@@ -862,10 +935,11 @@ impl WsClient {
             filled += take;
         }
         while filled < out.len() {
-            let n = self
-                .stream
-                .read(&mut out[filled..])
-                .map_err(|e| format!("WebSocket read failed: {e}"))?;
+            let n = match self.stream.read(&mut out[filled..]) {
+                Ok(n) => n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(format!("WebSocket read failed: {e}")),
+            };
             if n == 0 {
                 return Err("Unexpected EOF while reading Edge TTS stream.".to_owned());
             }
@@ -1035,6 +1109,24 @@ mod tests {
         assert!((out[0].duration - 0.325).abs() < 1e-6);
         assert_eq!(out[1].text, "chào");
         assert!((out[1].start - 0.4).abs() < 1e-6);
+    }
+
+    #[test]
+    fn formats_canonical_edge_ssml_voice_names() {
+        assert_eq!(
+            format_ssml_voice_name("vi-VN-HoaiMyNeural"),
+            "Microsoft Server Speech Text to Speech Voice (vi-VN, HoaiMyNeural)"
+        );
+        assert_eq!(
+            format_ssml_voice_name("en-US-AvaNeural"),
+            "Microsoft Server Speech Text to Speech Voice (en-US, AvaNeural)"
+        );
+        assert_eq!(
+            format_ssml_voice_name(
+                "Microsoft Server Speech Text to Speech Voice (vi-VN, NamMinhNeural)"
+            ),
+            "Microsoft Server Speech Text to Speech Voice (vi-VN, NamMinhNeural)"
+        );
     }
 
     #[test]

@@ -582,6 +582,12 @@ impl Studio {
                 pane.update(msg, self);
                 self.threads = pane;
             }
+            crate::panes::Msg::Frames(msg) => {
+                crate::panes::frames::handle(msg, self);
+            }
+            crate::panes::Msg::Branding(msg) => {
+                crate::panes::branding::handle(msg, self);
+            }
             crate::panes::Msg::Media(msg) => {
                 let mut pane = std::mem::take(&mut self.media);
                 pane.update(msg, self);

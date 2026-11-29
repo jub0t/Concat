@@ -108,7 +108,7 @@ impl Move {
         };
         let mut pose = Pose::REST;
         match self {
-            Move::Fade => pose.opacity = 1.0 - gone,
+            Move::Fade => pose.opacity = smoothstep(1.0 - gone),
             Move::SlideLeft => pose.dx = -travel,
             Move::SlideRight => pose.dx = travel,
             Move::SlideUp => pose.dy = -travel,
@@ -124,11 +124,12 @@ impl Move {
             Move::Pop => {
                 if s < 0.0 {
                     let p = 1.0 - gone;
-                    pose.scale = back_out(p).max(0.0);
-                    pose.opacity = (p * 5.0).min(1.0);
+                    let spring = back_out_soft(p);
+                    pose.scale = (0.82 + 0.18 * spring).max(0.0);
+                    pose.opacity = smoothstep((p * 2.5).min(1.0));
                 } else {
                     pose.scale = 1.0 - back_in(gone);
-                    pose.opacity = ((1.0 - gone) * 5.0).min(1.0);
+                    pose.opacity = smoothstep(((1.0 - gone) * 2.5).min(1.0));
                 }
             }
             Move::Drop => {
@@ -395,17 +396,22 @@ impl Pose {
     }
 }
 
+fn smoothstep(p: f64) -> f64 {
+    let p = p.clamp(0.0, 1.0);
+    p * p * (3.0 - 2.0 * p)
+}
+
 fn ease_out(p: f64) -> f64 {
-    1.0 - (1.0 - p).powi(3)
+    1.0 - (1.0 - p).powi(4)
 }
 
 fn ease_in(p: f64) -> f64 {
     p * p * p
 }
 
-/// Past the end and back: an overshoot of about a tenth.
-fn back_out(p: f64) -> f64 {
-    let c = 1.70158;
+/// Gentle spring overshoot for card/title pop entrances: settles smoothly without harsh snap.
+fn back_out_soft(p: f64) -> f64 {
+    let c = 1.25;
     let q = p - 1.0;
     1.0 + (c + 1.0) * q.powi(3) + c * q * q
 }

@@ -10,11 +10,39 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::edge_tts::{self, WordTiming};
 use crate::threads_scraper;
+use crate::vieneu_tts;
+
+/// Available speech synthesis engines for Threads voiceovers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TtsEngine {
+    /// Built-in Microsoft Edge neural TTS (fast, online, word-level timings).
+    #[default]
+    EdgeTts,
+    /// Local VieNeu-TTS v3 Turbo bridge (`Start-VieNeu.cmd`, 48 kHz + voice cloning).
+    VieNeuTurbo,
+}
+
+impl TtsEngine {
+    pub fn from_index(index: i32) -> Self {
+        if index == 1 {
+            Self::VieNeuTurbo
+        } else {
+            Self::EdgeTts
+        }
+    }
+
+    pub fn index(self) -> i32 {
+        match self {
+            Self::EdgeTts => 0,
+            Self::VieNeuTurbo => 1,
+        }
+    }
+}
 
 /// Playback-speed presets accepted by the TGS Edge TTS endpoint.
 pub const VOICE_RATES: &[(&str, &str)] = &[
@@ -65,12 +93,21 @@ pub struct Frame {
     pub media_url: Option<String>,
     pub media_bytes: Option<Vec<u8>>,
     pub media_is_video: bool,
+    /// Direct MP4 video URL when the Threads post/comment attaches a video (`video_versions`).
+    pub video_url: Option<String>,
+    /// Downloaded raw MP4 video bytes for posts/comments with an embedded video.
+    pub video_bytes: Option<Vec<u8>>,
     pub text: String,
+    /// Optional spoken-only script override for TTS (e.g. expanding teencode or
+    /// abbreviations) without changing the displayed `text` on the Threads card.
+    pub spoken_text: String,
     pub likes: String,
     pub replies: String,
     pub reposts: String,
     pub is_post: bool,
     pub meme_path: Option<PathBuf>,
+    pub sfx_preset: crate::threads_sfx::SfxPreset,
+    pub sfx_path: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -496,22 +533,52 @@ fn build_comment_pool(
         .collect()
 }
 
-/// Generates one voiceover per requested `(frame_index, Frame)` natively via
-/// Concat's built-in Microsoft Edge neural TTS client using `voice` (e.g.
-/// `"vi-VN-HoaiMyNeural"`) and `rate` (e.g. `"+15%"`), returning
-/// `(frame_index, audio)` with `WordBoundary` timings for karaoke subtitles.
+/// Returns the effective spoken script for `frame`: uses `spoken_text` when
+/// the user provided a custom pronunciation override, otherwise falls back to
+/// the card's display `text` (or `label — author` if both are empty).
+pub fn spoken_text_for(frame: &Frame) -> String {
+    if !frame.spoken_text.trim().is_empty() {
+        frame.spoken_text.trim().to_owned()
+    } else if !frame.text.trim().is_empty() {
+        frame.text.trim().to_owned()
+    } else {
+        format!("{} — {}", frame.label, frame.author)
+    }
+}
+
+/// Synthesizes one utterance using either Edge TTS or the local VieNeu-TTS v3 Turbo bridge.
+pub fn synthesize_voice(
+    engine: TtsEngine,
+    text: &str,
+    voice_id: &str,
+    rate: &str,
+    ref_audio: Option<&Path>,
+) -> Result<edge_tts::SynthesisResult, String> {
+    match engine {
+        TtsEngine::EdgeTts => edge_tts::synthesize(text, voice_id, rate),
+        TtsEngine::VieNeuTurbo => vieneu_tts::synthesize(text, "default", ref_audio),
+    }
+}
+
+/// Generates one voiceover per requested `(frame_index, Frame)` using the selected
+/// TTS engine (`EdgeTts` or local `VieNeuTurbo`).
 pub fn generate_voiceovers(
     _project_id: &str,
     frames: &[(usize, Frame)],
+    engine: TtsEngine,
     voice: &str,
     rate: &str,
+    ref_audio: Option<&Path>,
     mut progress: impl FnMut(String),
 ) -> Result<Vec<(usize, VoiceoverAudio)>, String> {
-    let (voice_id, voice_label) = VOICES
-        .iter()
-        .copied()
-        .find(|&(id, _)| id == voice)
-        .unwrap_or(VOICES[0]);
+    let (voice_id, voice_label) = match engine {
+        TtsEngine::EdgeTts => VOICES
+            .iter()
+            .copied()
+            .find(|&(id, _)| id == voice)
+            .unwrap_or(VOICES[0]),
+        TtsEngine::VieNeuTurbo => ("default", "VieNeu-TTS v3 Turbo"),
+    };
     let rate = if VOICE_RATES.iter().any(|&(_, value)| value == rate) {
         rate
     } else {
@@ -526,12 +593,8 @@ pub fn generate_voiceovers(
             step + 1,
             total
         ));
-        let text = if frame.text.trim().is_empty() {
-            format!("{} — {}", frame.label, frame.author)
-        } else {
-            frame.text.trim().to_owned()
-        };
-        let synth = edge_tts::synthesize(&text, voice_id, rate)?;
+        let text = spoken_text_for(frame);
+        let synth = synthesize_voice(engine, &text, voice_id, rate, ref_audio)?;
         audio.push((
             *index,
             VoiceoverAudio {

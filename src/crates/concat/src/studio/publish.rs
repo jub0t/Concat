@@ -84,6 +84,163 @@ impl Studio {
         });
     }
 
+    /// Publishes the shared `Branding` global (Logo anti-reup + 2-part Outro + saved Presets)
+    /// consumed by both the Threads Creator dialog and the in-editor Frames sidebar.
+    pub fn publish_branding(&self, app: &App) {
+        let b = app.global::<Branding>();
+        let store = &self.branding.store;
+        let cfg = &store.current;
+
+        let mut preset_labels: Vec<SharedString> = Vec::with_capacity(store.presets.len() + 1);
+        preset_labels.push(t("branding.presetCustom").into());
+        for preset in &store.presets {
+            preset_labels.push(preset.name.as_str().into());
+        }
+        let shown = b.get_preset_names();
+        let same_presets = shown.row_count() == preset_labels.len()
+            && preset_labels
+                .iter()
+                .enumerate()
+                .all(|(i, lbl)| shown.row_data(i).as_ref() == Some(lbl));
+        if !same_presets {
+            b.set_preset_names(ModelRc::from(Rc::new(VecModel::from(preset_labels))));
+        }
+
+        let basename = |raw: &str| -> String {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                String::new()
+            } else {
+                std::path::Path::new(trimmed)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| trimmed.to_owned())
+            }
+        };
+
+        b.set_profile_open(self.branding.profile_open);
+        b.set_profile_tab(self.branding.profile_tab);
+        b.set_has_open_project(self.session.is_some());
+        b.set_preview_image(crate::panes::branding::render_profile_preview(self));
+
+        if b.get_meme_revision() != self.branding.meme_revision {
+            let folder_name = self
+                .branding
+                .meme_dir
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            b.set_meme_folder_name(folder_name.into());
+            let items: Vec<MemeVaultItem> = self
+                .branding
+                .meme_assets
+                .iter()
+                .map(|asset| MemeVaultItem {
+                    path: asset.path.to_string_lossy().into_owned().into(),
+                    name: asset.display_name.as_str().into(),
+                    thumb: crate::threads_assets::load_meme_thumbnail(&asset.path)
+                        .unwrap_or_default(),
+                    is_video: asset.is_video,
+                })
+                .collect();
+            b.set_meme_items(ModelRc::from(Rc::new(VecModel::from(items))));
+            b.set_meme_revision(self.branding.meme_revision);
+        }
+
+        b.set_meme_scale(store.normalized_meme_scale());
+        b.set_preset_index(store.active_preset_index() as i32);
+        b.set_preset_name(self.branding.preset_name_draft.as_str().into());
+        b.set_can_delete_preset(!store.active_preset.trim().is_empty());
+        b.set_revision(self.branding.revision);
+
+        let intro_img_file = basename(&cfg.intro.image_path);
+        let intro_audio_file = basename(&cfg.intro.audio_path);
+        let mut intro_parts: Vec<String> = Vec::new();
+        intro_parts.push(format!("{:.1}s", cfg.intro.duration.clamp(0.5, 8.0)));
+        if !intro_audio_file.is_empty() {
+            intro_parts.push(format!(
+                "{intro_audio_file} ({}%)",
+                (cfg.intro.audio_volume.clamp(0.0, 1.0) * 100.0).round() as i32
+            ));
+        } else if !intro_img_file.is_empty() {
+            intro_parts.push(intro_img_file.clone());
+        } else if !cfg.intro.title.trim().is_empty() {
+            intro_parts.push(cfg.intro.title.trim().to_owned());
+        }
+        b.set_intro_summary(intro_parts.join(" · ").into());
+        b.set_intro_enabled(cfg.intro.enabled);
+        b.set_intro_image_file(intro_img_file.into());
+        b.set_intro_icon(cfg.intro.icon.index());
+        b.set_intro_title(cfg.intro.title.as_str().into());
+        b.set_intro_duration(cfg.intro.duration);
+        b.set_intro_audio_file(intro_audio_file.into());
+        b.set_intro_audio_volume(cfg.intro.audio_volume);
+        b.set_intro_audio_playing(self.branding.intro_audio_playing);
+
+        let logo_file = basename(&cfg.logo.image_path);
+        let mut logo_parts: Vec<String> = Vec::new();
+        if !cfg.logo.tiktok.trim().is_empty() {
+            logo_parts.push(cfg.logo.tiktok.trim().to_owned());
+        }
+        if !cfg.logo.fanpage.trim().is_empty() {
+            logo_parts.push(cfg.logo.fanpage.trim().to_owned());
+        }
+        if !cfg.logo.youtube.trim().is_empty() {
+            logo_parts.push(cfg.logo.youtube.trim().to_owned());
+        }
+        if logo_parts.is_empty() && !logo_file.is_empty() {
+            logo_parts.push(logo_file.clone());
+        }
+        b.set_logo_summary(logo_parts.join(" · ").into());
+
+        let aff_file = basename(&cfg.outro.affiliate_video_path);
+        b.set_affiliate_summary(aff_file.as_str().into());
+
+        let thanks_title = cfg.outro.thank_you_title.trim();
+        let thanks_summary = if thanks_title.is_empty() {
+            String::new()
+        } else if cfg.outro.thank_you_voice_enabled {
+            format!("{thanks_title} · {}", t("branding.withVoiceBadge"))
+        } else {
+            thanks_title.to_owned()
+        };
+        b.set_thank_you_summary(thanks_summary.into());
+
+        b.set_logo_enabled(cfg.logo.enabled);
+        b.set_logo_file(logo_file.into());
+        b.set_logo_tiktok(cfg.logo.tiktok.as_str().into());
+        b.set_logo_fanpage(cfg.logo.fanpage.as_str().into());
+        b.set_logo_youtube(cfg.logo.youtube.as_str().into());
+        b.set_logo_position(cfg.logo.position.index());
+        b.set_logo_opacity(cfg.logo.opacity);
+        b.set_logo_scale(cfg.logo.scale);
+        b.set_logo_watermark_mode(cfg.logo.watermark_mode.index());
+
+        b.set_affiliate_enabled(cfg.outro.affiliate_enabled);
+        b.set_affiliate_file(basename(&cfg.outro.affiliate_video_path).into());
+        b.set_affiliate_keep_audio(cfg.outro.affiliate_keep_audio);
+        b.set_affiliate_cta(cfg.outro.affiliate_cta_text.as_str().into());
+
+        b.set_thank_you_enabled(cfg.outro.thank_you_enabled);
+        b.set_thank_you_title(cfg.outro.thank_you_title.as_str().into());
+        b.set_thank_you_body(cfg.outro.thank_you_body.as_str().into());
+        b.set_thank_you_cta(cfg.outro.thank_you_cta.as_str().into());
+        b.set_thank_you_duration(cfg.outro.thank_you_duration);
+        b.set_thank_you_show_socials(cfg.outro.thank_you_show_socials);
+        b.set_thank_you_voice_enabled(cfg.outro.thank_you_voice_enabled);
+        b.set_thank_you_voice_script(cfg.outro.thank_you_voice_script.as_str().into());
+        let cached_voice = crate::panes::branding::fresh_outro_voice(self);
+        b.set_outro_voice_ready(cached_voice.is_some());
+        b.set_outro_voice_duration(
+            cached_voice
+                .map(|audio| format!("{:.1}s", audio.duration_seconds.max(0.5)))
+                .unwrap_or_default()
+                .into(),
+        );
+        b.set_outro_voice_busy(self.branding.outro_voice_busy);
+        b.set_outro_voice_playing(self.branding.outro_voice_playing);
+    }
+
     pub fn publish_dock(&self, _app: &App, models: &Models) {
         let out = self.dock_layout();
         sync(&models.seats, out.seats);
@@ -218,6 +375,14 @@ impl Studio {
 
     /// The timeline and the readouts that follow it: what runs on every
     /// event of a scrub, a drag, a trim or a knob.
+    /// Lightweight playhead-only update for each playback frame so the UI
+    /// thread does not rebuild all timeline tracks/clips/waveforms 30-60x/sec.
+    pub fn publish_playhead(&self, app: &App) {
+        let editor = app.global::<Editor>();
+        editor.set_playhead(self.playhead);
+        editor.set_scroll_left(self.lanes.scroll_left);
+    }
+
     pub fn publish_lanes(&self, app: &App, models: &Models) {
         let editor = app.global::<Editor>();
         let beats = self.beats_shown();

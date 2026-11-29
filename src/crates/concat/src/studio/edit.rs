@@ -386,11 +386,30 @@ impl Studio {
         // Anything but an inspector commit ends the coalescing window; the
         // commit path sets `last_commit` again right after calling here.
         self.last_commit = None;
+        let auto_fit = !self.frames_state.syncing_bg && crate::panes::frames::auto_fit_active(self);
         let session = self.session.as_mut()?;
+        let before_fit = auto_fit
+            .then(|| crate::panes::frames::AutoFitStamp::capture(session.project()));
         let chosen = matches!(command, Command::SetTimelineVideo { .. });
         let before = session.video().color_space;
-        match session.apply(command) {
+        let result = if before_fit.is_some() {
+            // Start a fresh Undo step for this edit so any automatic T1/T4
+            // auto-fit folds into the same single-step Undo snapshot.
+            session.end_gesture();
+            session.apply_within(Some("__threads_autofit__"), command)
+        } else {
+            session.apply(command)
+        };
+        match result {
             Ok(view) => {
+                if let Some(stamp) = before_fit {
+                    crate::panes::frames::auto_fit_after_edit(
+                        session,
+                        &stamp,
+                        Some("__threads_autofit__"),
+                    );
+                    session.end_gesture();
+                }
                 let after = session.video().color_space;
                 self.after_change();
                 if !chosen {
@@ -399,6 +418,9 @@ impl Studio {
                 view.created_id
             }
             Err(error) => {
+                if before_fit.is_some() {
+                    session.end_gesture();
+                }
                 log::warn!("edit: {words} was asked for and refused: {error}; nothing changed");
                 self.notify(&error, true);
                 None
@@ -415,10 +437,16 @@ impl Studio {
         let words = command_words(&command);
         log::debug!("edit: {words} (part of one gesture)");
         self.echo = None;
+        let auto_fit = !self.frames_state.syncing_bg && crate::panes::frames::auto_fit_active(self);
         let session = self.session.as_mut()?;
+        let before_fit = auto_fit
+            .then(|| crate::panes::frames::AutoFitStamp::capture(session.project()));
         let before = session.video().color_space;
         match session.apply_within(Some(gesture), command) {
             Ok(view) => {
+                if let Some(stamp) = before_fit {
+                    crate::panes::frames::auto_fit_after_edit(session, &stamp, Some(gesture));
+                }
                 let after = session.video().color_space;
                 self.after_change();
                 self.tell_of_hdr(before, after);
@@ -439,6 +467,21 @@ impl Studio {
         match gesture {
             Some(gesture) => self.apply_within(gesture, command),
             None => self.apply(command),
+        }
+    }
+
+    /// Runs smart background (`T1`) and BGM (`T4`) length sync in one undo step
+    /// and updates editor caches if any clip changed.
+    pub(crate) fn sync_threads_bg_now(&mut self) {
+        let Some(session) = self.session.as_mut() else {
+            return;
+        };
+        session.end_gesture();
+        let changed =
+            crate::panes::frames::sync_bg_and_bgm_in_session(session, Some("__threads_autofit__"));
+        session.end_gesture();
+        if changed {
+            self.after_change();
         }
     }
 

@@ -17,8 +17,9 @@ import { ContextMenu, MenuItemData } from "../primitives/context-menu.slint";
 import { SourcePreview } from "source-preview.slint";
 import { Sounds, SoundList, VoiceList } from "audio-page.slint";
 import { CaptionsForm, CaptionsSheetData } from "../dialogs/captions.slint";
+import { FrameCardData, FramesPanel } from "frames-panel.slint";
 
-export { SourcePreview }
+export { SourcePreview, FrameCardData }
 
 // The library pane: a strip of pages across the top, then a narrow category
 // sidebar and the browsing area beside it. Media is the bin; Audio keeps
@@ -33,7 +34,7 @@ export enum MediaKind { video, audio, image }
 /// the row that is highlighted when every import is on, which is why it is a
 /// value here and not the absence of one. `speech` is the Generated group's
 /// shelf: what the editor read aloud, which the Media rows leave out.
-export enum MediaFilter { all, video, audio, images, speech, processed }
+export enum MediaFilter { all, video, audio, images, speech, processed, frames }
 
 export struct MediaItemData {
     id: int,
@@ -1764,6 +1765,35 @@ export component MediaPane inherits Rectangle {
     /// What the editor made, by origin; not in `count-all`.
     in property <int> count-speech;
     in property <int> count-processed;
+    in property <int> count-frames;
+    in property <[FrameCardData]> frame-cards;
+    in property <string> frame-bg-name;
+    in property <bool> frame-auto-fit-bg: true;
+    in property <int> frame-bgm-preset: 0;
+    in property <string> frame-bgm-name;
+    in property <float> frame-bgm-volume: 0.18;
+    in property <bool> frame-bgm-playing: false;
+    in property <bool> frame-has-subtitles;
+    in property <bool> frame-subtitles-visible;
+    callback frame-jump(index: int);
+    callback frame-choose-meme(index: int);
+    callback frame-remove-meme(index: int);
+    callback frame-set-sfx-preset(index: int, preset: int);
+    callback frame-choose-sfx(index: int);
+    callback frame-remove-sfx(index: int);
+    callback frame-preview-sfx(index: int);
+    callback frame-set-motion(index: int, motion: int);
+    callback frame-choose-bg-video();
+    callback frame-choose-bg-pool();
+    callback frame-reset-bg-video();
+    callback frame-toggle-auto-fit-bg();
+    callback frame-set-bgm-preset(preset: int);
+    callback frame-choose-bgm();
+    callback frame-set-bgm-volume(volume: float);
+    callback frame-preview-bgm();
+    callback frame-toggle-subtitles();
+    callback frame-edit-spoken-text(index: int, text: string);
+    callback frame-regenerate-voice(index: int);
     /// how many of the whole bin are selected, not how many of `items` are
     in property <int> selected-count;
     in property <bool> importing;
@@ -2234,6 +2264,21 @@ export component MediaPane inherits Rectangle {
                             current: root.filter == MediaFilter.processed;
                             clicked => { root.narrow(MediaFilter.processed); }
                         }
+
+                        // Beginner-friendly per-frame editor (Post + Comments)
+                        // with one-click meme, SFX, motion, and video background.
+                        CategoryHeading {
+                            height: 26px;
+                            title: I18n.t("frames.section");
+                            open: true;
+                        }
+                        CategoryRow {
+                            height: 24px;
+                            label: I18n.t("frames.title");
+                            count: root.count-frames;
+                            current: root.filter == MediaFilter.frames;
+                            clicked => { root.narrow(MediaFilter.frames); }
+                        }
                     }
 
                     // Audio: the user's own sounds.
@@ -2487,7 +2532,42 @@ export component MediaPane inherits Rectangle {
                 }
             }
 
+            if root.tab == 0 && root.filter == MediaFilter.frames: FramesPanel {
+                x: root.sidebar + 1px;
+                width: Math.max(0px, parent.width - root.sidebar - 1px);
+                height: parent.height;
+                frames: root.frame-cards;
+                bg-name: root.frame-bg-name;
+                auto-fit-bg: root.frame-auto-fit-bg;
+                bgm-preset: root.frame-bgm-preset;
+                bgm-name: root.frame-bgm-name;
+                bgm-volume: root.frame-bgm-volume;
+                bgm-playing: root.frame-bgm-playing;
+                has-subtitles: root.frame-has-subtitles;
+                subtitles-visible: root.frame-subtitles-visible;
+                jump-frame(index) => { root.frame-jump(index); }
+                choose-meme(index) => { root.frame-choose-meme(index); }
+                remove-meme(index) => { root.frame-remove-meme(index); }
+                set-sfx-preset(index, preset) => { root.frame-set-sfx-preset(index, preset); }
+                choose-sfx(index) => { root.frame-choose-sfx(index); }
+                remove-sfx(index) => { root.frame-remove-sfx(index); }
+                preview-sfx(index) => { root.frame-preview-sfx(index); }
+                set-motion(index, motion) => { root.frame-set-motion(index, motion); }
+                choose-bg-video => { root.frame-choose-bg-video(); }
+                choose-bg-pool => { root.frame-choose-bg-pool(); }
+                reset-bg-video => { root.frame-reset-bg-video(); }
+                toggle-auto-fit-bg => { root.frame-toggle-auto-fit-bg(); }
+                set-bgm-preset(preset) => { root.frame-set-bgm-preset(preset); }
+                choose-bgm => { root.frame-choose-bgm(); }
+                set-bgm-volume(volume) => { root.frame-set-bgm-volume(volume); }
+                preview-bgm => { root.frame-preview-bgm(); }
+                toggle-subtitles => { root.frame-toggle-subtitles(); }
+                edit-spoken-text(index, text) => { root.frame-edit-spoken-text(index, text); }
+                regenerate-voice(index) => { root.frame-regenerate-voice(index); }
+            }
+
             pages := PaneScroll {
+                visible: !(root.tab == 0 && root.filter == MediaFilter.frames);
                 x: root.sidebar + 1px;
                 width: Math.max(0px, parent.width - root.sidebar - 1px);
                 height: parent.height;

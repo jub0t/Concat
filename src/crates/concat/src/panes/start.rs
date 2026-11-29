@@ -90,7 +90,7 @@ struct ThreadsProjectSetup {
     saved: SavedProjectSetup,
 }
 
-const THREADS_MEME_DURATION: f64 = 1.5;
+pub(crate) const THREADS_MEME_DURATION: f64 = 1.5;
 const CONCAT_DEFAULT_IMAGE_DURATION: f64 = 5.0;
 
 /// The recents the grid shows: those whose name or folder holds every
@@ -303,10 +303,28 @@ impl StartPane {
             .iter()
             .position(|(name, _)| *name == "1080p")
             .unwrap_or(1);
-        self.rate = RATES
-            .iter()
-            .position(|(name, _, _)| *name == "30")
-            .unwrap_or(6);
+        // Match the background video's exact native FPS if chosen (avoiding 30->59.94 judder),
+        // otherwise default to crisp, beginner-safe 30 fps.
+        let bg_rate = options
+            .bg_video_path
+            .as_deref()
+            .and_then(probe_native_video_rate);
+        self.rate = if let Some((num, den)) = bg_rate {
+            RATES
+                .iter()
+                .position(|&(_, n, d)| n * den == num * d)
+                .unwrap_or_else(|| {
+                    RATES
+                        .iter()
+                        .position(|(name, _, _)| *name == "30")
+                        .unwrap_or(6)
+                })
+        } else {
+            RATES
+                .iter()
+                .position(|(name, _, _)| *name == "30")
+                .unwrap_or(6)
+        };
         self.composing = true;
         self.error.clear();
         self.dropped.clear();
@@ -327,12 +345,12 @@ impl StartPane {
         project_path: &Path,
         studio: &mut Studio,
     ) {
+        studio.frames_state.syncing_bg = true;
         let extraction = &options.extraction;
         let voiceovers = &options.voiceovers;
         let video = studio.project().active().video;
         let frame_w = video.width.max(360);
         let frame_h = video.height.max(640);
-        let frame_rate = (video.rate_num, video.rate_den.max(1));
 
         let media_dir = project_path.join("media");
         let audio_dir = project_path.join("audio");
@@ -354,8 +372,8 @@ impl StartPane {
             }
         };
 
-        // Import deduplicated per-scene meme images into the project media folder.
-        let mut meme_ids: HashMap<PathBuf, Option<String>> = HashMap::new();
+        // Import deduplicated per-scene meme images/videos into the project media folder.
+        let mut meme_ids: HashMap<PathBuf, Option<(String, f64, bool)>> = HashMap::new();
         let mut requested_memes = 0usize;
         let mut placed_memes = 0usize;
         if media_dir_ready {
@@ -368,12 +386,12 @@ impl StartPane {
                     continue;
                 }
                 let idx = meme_ids.len() + 1;
-                let id = import_threads_meme(source, idx, &media_dir, studio);
-                meme_ids.insert(source.clone(), id);
+                let info = import_threads_meme(source, idx, &media_dir, studio);
+                meme_ids.insert(source.clone(), info);
             }
         }
 
-        // Render and import vertical gradient backdrop for bottom track T1.
+        // Render and import vertical gradient backdrop for bottom track T1 (always kept as fallback).
         let backdrop_rgb = if media_dir_ready {
             render_backdrop_rgb(options.card_theme, frame_w, frame_h)
         } else {
@@ -385,22 +403,44 @@ impl StartPane {
 
         let fonts = concat_text::Fonts::new();
         let mut at = 0.0f64;
+        let mut scene_cuts: Vec<f64> = Vec::with_capacity(extraction.frames.len());
         let mut last_card_clip: Option<String> = None;
         let mut cards_placed = 0usize;
         let mut audio_clips = Vec::with_capacity(extraction.frames.len());
+        let mut sfx_placements: Vec<(f64, crate::threads_sfx::SfxPreset, Option<PathBuf>)> =
+            Vec::new();
         let mut audio_count = 0usize;
-        let mut speech_spans: Vec<(f64, f64)> = Vec::with_capacity(extraction.frames.len());
+        let mut speech_spans: Vec<(f64, f64)> = Vec::with_capacity(extraction.frames.len() + 2);
         let mut karaoke_scenes: Vec<(String, f64, f64, Vec<crate::edge_tts::WordTiming>)> =
             Vec::with_capacity(extraction.frames.len());
 
+        // Optional opening Intro card (Logo/Icon + opening sound) at t = 0.0 before Post & Comments.
+        if options.branding.intro.has_content() {
+            let (intro_dur, has_intro_audio) = crate::panes::branding::apply_intro_sequence(
+                &options.branding,
+                options.card_theme,
+                project_path,
+                studio,
+            );
+            if intro_dur > 0.0 {
+                scene_cuts.push(0.0);
+                if has_intro_audio {
+                    speech_spans.push((0.0, intro_dur));
+                }
+                at = intro_dur;
+            }
+        }
+
         for (index, frame) in extraction.frames.iter().enumerate() {
+            scene_cuts.push(at);
             let mut audio_duration = voiceovers
                 .get(index)
                 .map(|audio| audio.duration_seconds)
                 .unwrap_or_default();
             let mut voice_media_id = None;
             if audio_dir_ready && let Some(audio) = voiceovers.get(index) {
-                let path = audio_dir.join(format!("threads-frame-{}.mp3", index + 1));
+                let ext = crate::vieneu_tts::audio_extension(&audio.bytes);
+                let path = audio_dir.join(format!("threads-frame-{}.{ext}", index + 1));
                 match std::fs::write(&path, &audio.bytes) {
                     Ok(()) => match concat_host::media::probe(&path.to_string_lossy()) {
                         Ok(summary) => {
@@ -426,11 +466,7 @@ impl StartPane {
 
             let scene_duration = audio_duration.max(3.5) + 0.35;
             speech_spans.push((at, at + scene_duration));
-            let spoken_text = if frame.text.trim().is_empty() {
-                format!("{} — {}", frame.label, frame.author)
-            } else {
-                frame.text.trim().to_owned()
-            };
+            let spoken_text = crate::tgs::spoken_text_for(frame);
             let word_timings = voiceovers
                 .get(index)
                 .map(|audio| audio.word_timings.clone())
@@ -443,6 +479,7 @@ impl StartPane {
             ));
 
             // Render authentic Threads mock post card PNG on T2 with subtle pop entrance.
+            let has_post_video = frame.video_bytes.as_ref().is_some_and(|b| !b.is_empty());
             if media_dir_ready {
                 let replying_to = if !frame.is_post
                     && !frame.id.starts_with("custom-")
@@ -490,8 +527,28 @@ impl StartPane {
                     "T2",
                     at,
                     scene_duration,
-                    Some(0.25),
+                    Some(0.40),
                 ) {
+                    if has_post_video {
+                        // Fade the post card out right as narration finishes so the full post video fades in seamlessly.
+                        studio.apply(Command::UpdateClip {
+                            clip_id: clip_id.clone(),
+                            patch: ClipPatch {
+                                motion: Some(Some(ClipMotion {
+                                    enter: Some(ClipMove {
+                                        kind: "pop".to_owned(),
+                                        seconds: 0.40,
+                                    }),
+                                    exit: Some(ClipMove {
+                                        kind: "fade".to_owned(),
+                                        seconds: 0.35,
+                                    }),
+                                    cycle: None,
+                                })),
+                                ..Default::default()
+                            },
+                        });
+                    }
                     last_card_clip = Some(clip_id);
                     cards_placed += 1;
                 }
@@ -507,32 +564,147 @@ impl StartPane {
                 });
             }
 
+            // If this Threads post/comment attaches a video, fade it in right after narration ends
+            // and play the full video clip (keeping its original audio and ducking BGM under it).
+            let mut post_video_dur = 0.0f64;
+            if media_dir_ready
+                && let Some(video_bytes) = frame.video_bytes.as_deref()
+                && !video_bytes.is_empty()
+                && let Some((vid_media_id, vid_dur, vid_has_audio)) =
+                    import_threads_post_video(video_bytes, index + 1, &media_dir, studio)
+            {
+                let video_start = at + scene_duration;
+                if let Some(vid_clip_id) = studio.apply(Command::AddClip {
+                    media_id: vid_media_id,
+                    track_id: "T2".to_owned(),
+                    start: video_start,
+                    ripple: false,
+                }) {
+                    let fade_in_s = 0.45f64.min(vid_dur * 0.25);
+                    let fade_out_s = 0.35f64.min(vid_dur * 0.25);
+                    studio.apply(Command::UpdateClip {
+                        clip_id: vid_clip_id.clone(),
+                        patch: ClipPatch {
+                            name: Some(format!("threads-post-video-{}", index + 1)),
+                            volume: Some(1.0),
+                            fade_in: Some(0.20f64.min(vid_dur * 0.20)),
+                            fade_out: Some(0.25f64.min(vid_dur * 0.20)),
+                            motion: Some(Some(ClipMotion {
+                                enter: Some(ClipMove {
+                                    kind: "fade".to_owned(),
+                                    seconds: fade_in_s,
+                                }),
+                                exit: Some(ClipMove {
+                                    kind: "fade".to_owned(),
+                                    seconds: fade_out_s,
+                                }),
+                                cycle: None,
+                            })),
+                            ..Default::default()
+                        },
+                    });
+                    let actual_end = studio
+                        .project()
+                        .active()
+                        .clip(&vid_clip_id)
+                        .map(|c| c.start + c.duration)
+                        .unwrap_or(video_start + vid_dur);
+                    post_video_dur = (actual_end - video_start).max(0.5);
+                    scene_cuts.push(video_start);
+                    if vid_has_audio {
+                        speech_spans.push((video_start, video_start + post_video_dur));
+                    }
+                    last_card_clip = Some(vid_clip_id);
+                }
+            }
+
+            let after_scene_end = at + scene_duration + post_video_dur;
+            if frame.sfx_preset != crate::threads_sfx::SfxPreset::Off {
+                sfx_placements.push((after_scene_end, frame.sfx_preset, frame.sfx_path.clone()));
+            }
+
             if let Some(source) = frame.meme_path.as_ref() {
                 let meme_media = meme_ids.get(source).and_then(Option::as_ref).cloned();
-                if let Some(media_id) = meme_media {
-                    if place_still_clip(
-                        studio,
-                        media_id,
-                        "T2",
-                        at + scene_duration,
-                        THREADS_MEME_DURATION,
-                        Some(0.18),
-                    )
-                    .is_some()
-                    {
+                if let Some((media_id, meme_dur, is_image)) = meme_media {
+                    let placed_id = if is_image {
+                        place_still_clip(
+                            studio,
+                            media_id,
+                            "T2",
+                            after_scene_end,
+                            meme_dur,
+                            Some(0.30),
+                        )
+                    } else {
+                        place_video_clip_trimmed(
+                            studio,
+                            media_id,
+                            "T2",
+                            after_scene_end,
+                            meme_dur,
+                            false,
+                        )
+                    };
+                    if let Some(clip_id) = placed_id {
+                        let meme_scale = if options.meme_scale.is_finite() && options.meme_scale > 0.0
+                        {
+                            options.meme_scale.clamp(0.25, 1.50)
+                        } else {
+                            1.0
+                        };
+                        if (meme_scale - 1.0).abs() > 1e-4 {
+                            studio.apply(Command::SetClipTransform {
+                                clip_id,
+                                scale: Some(f64::from(meme_scale)),
+                                offset_x: None,
+                                offset_y: None,
+                                rotation: None,
+                                stretch_x: None,
+                                stretch_y: None,
+                            });
+                        }
                         placed_memes += 1;
                     }
-                    at += scene_duration + THREADS_MEME_DURATION;
+                    at = after_scene_end + meme_dur;
                 } else {
-                    at += scene_duration;
+                    at = after_scene_end;
                 }
             } else {
-                at += scene_duration;
+                at = after_scene_end;
             }
         }
 
-        let total_duration = at.max(1.0);
-        if let Some(media_id) = backdrop_media_id {
+        let main_end = at.max(1.0);
+        // Append optional 2-part Outro (Part 1: Affiliate video; Part 2: Thank-You / Subscribe card + voice)
+        // right after the Threads Post + Comments + Memes.
+        let (total_duration, affiliate_kept_audio, thank_you_speech_span) =
+            if options.branding.outro.has_any() {
+                crate::panes::branding::apply_outro_sequence(
+                    &options.branding,
+                    options.card_theme,
+                    main_end,
+                    options.outro_voice.as_ref(),
+                    project_path,
+                    studio,
+                )
+            } else {
+                (main_end, false, None)
+            };
+        if let Some(span) = thank_you_speech_span {
+            speech_spans.push(span);
+        }
+        let total_duration = total_duration.max(main_end);
+
+        let placed_custom_bg = if let Some(pool_dir) = options.bg_pool_dir.as_ref() {
+            place_threads_broll_pool(pool_dir, &scene_cuts, total_duration, studio)
+        } else if let Some(bg_path) = options.bg_video_path.as_ref() {
+            place_threads_background(bg_path, total_duration, studio)
+        } else {
+            false
+        };
+        if !placed_custom_bg
+            && let Some(media_id) = backdrop_media_id
+        {
             let _ = place_still_clip(studio, media_id, "T1", 0.0, total_duration, None);
         }
 
@@ -550,9 +722,24 @@ impl StartPane {
             false
         };
 
+        // Per-scene sound effects on a dedicated SFX track.
+        if audio_dir_ready && !sfx_placements.is_empty() {
+            place_threads_sfx(&sfx_placements, &audio_dir, studio);
+        }
+
+        // Persist lightweight frame metadata so the in-editor Frames panel shows friendly labels
+        // and remembers voice settings + spoken scripts for regenerating voiceovers.
+        write_threads_frames_metadata(project_path, options);
+
         // 6.2 Auto-BGM loop on T4 with fade-in/out and ducking under voiceovers.
+        // If the Affiliate video keeps its own audio, BGM fades out cleanly right before it!
         if audio_dir_ready && options.bgm_preset != crate::threads_bgm::BgmPreset::Off {
-            place_threads_bgm(options, total_duration, &speech_spans, &audio_dir, studio);
+            let bgm_duration = if affiliate_kept_audio {
+                main_end
+            } else {
+                total_duration
+            };
+            place_threads_bgm(options, bgm_duration, &speech_spans, &audio_dir, studio);
         }
 
         // 7.1 Dynamic word-by-word karaoke subtitles on a dedicated top track.
@@ -580,6 +767,17 @@ impl StartPane {
             }
         }
 
+        // 8. Channel Logo / Anti-Reup Watermark placed LAST on the topmost track
+        // so it covers every frame cleanly (cards, memes, subtitles, and outro).
+        if options.branding.logo.has_content() {
+            let _ = crate::panes::branding::apply_logo_overlay(
+                &options.branding.logo,
+                total_duration,
+                project_path,
+                studio,
+            );
+        }
+
         if cards_placed == extraction.frames.len()
             && voice_clips_added
             && audio_count == extraction.frames.len()
@@ -595,7 +793,10 @@ impl StartPane {
                 studio.notify(&t("threads.memeImportPartial"), true);
             }
         }
-        studio.export.apply_tiktok_preset_for_rate(frame_rate);
+        let mut export = std::mem::take(&mut studio.export);
+        export.apply_tiktok_preset(studio);
+        studio.export = export;
+        studio.frames_state.syncing_bg = false;
     }
 
     /// Applies one message. The studio is the rest of the window; while
@@ -1139,7 +1340,7 @@ mod tests {
     }
 }
 
-fn import_media_item(
+pub(crate) fn import_media_item(
     item: NewMedia,
     stored_path: &str,
     studio: &mut Studio,
@@ -1154,42 +1355,618 @@ fn import_media_item(
     })
 }
 
+/// Saves and imports a downloaded Threads post/comment video file (`MP4`) for full playback.
+/// Returns `(media_id, full_duration_seconds, has_audio)`.
+fn import_threads_post_video(
+    video_bytes: &[u8],
+    index: usize,
+    media_dir: &Path,
+    studio: &mut Studio,
+) -> Option<(String, f64, bool)> {
+    let path = media_dir.join(format!("threads-post-video-{index}.mp4"));
+    if let Err(error) = std::fs::write(&path, video_bytes) {
+        log::error!("threads: could not write post video #{index}: {error}");
+        return None;
+    }
+    match concat_host::media::probe(&path.to_string_lossy()) {
+        Ok(summary) if summary.kind == MediaKind::Video => {
+            let dur = summary.duration.unwrap_or(5.0).max(0.5);
+            let has_audio = summary.audio.is_some();
+            let stored = summary.path.clone();
+            let id = import_media_item(summary.to_new_media(), &stored, studio)?;
+            Some((id, dur, has_audio))
+        }
+        Ok(summary) => {
+            log::warn!(
+                "threads: post video #{index} probed as {:?}, skipping playback",
+                summary.kind
+            );
+            None
+        }
+        Err(error) => {
+            log::error!("threads: could not probe post video #{index}: {error}");
+            None
+        }
+    }
+}
+
 fn import_threads_meme(
     source: &Path,
     idx: usize,
     media_dir: &Path,
     studio: &mut Studio,
-) -> Option<String> {
+) -> Option<(String, f64, bool)> {
     let extension = source
         .extension()
         .and_then(|extension| extension.to_str())
         .map(str::to_ascii_lowercase)
-        .filter(|extension| matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "webp"));
+        .filter(|extension| {
+            matches!(
+                extension.as_str(),
+                "png" | "jpg" | "jpeg" | "webp" | "gif" | "mp4" | "mov" | "webm" | "mkv"
+            )
+        });
     let Some(extension) = extension else {
         studio.notify(&t("threads.memeUnsupported"), true);
         return None;
     };
     let path = media_dir.join(format!("threads-meme-{idx}.{extension}"));
     if let Err(error) = std::fs::copy(source, &path) {
-        studio.notify(&format!("Could not copy the meme image: {error}"), true);
+        studio.notify(&format!("Could not copy the meme file: {error}"), true);
         return None;
     }
     match concat_host::media::probe(&path.to_string_lossy()) {
         Ok(summary) if summary.kind == MediaKind::Image => {
             let stored_path = summary.path.clone();
-            import_media_item(summary.to_new_media(), &stored_path, studio)
+            let id = import_media_item(summary.to_new_media(), &stored_path, studio)?;
+            Some((id, THREADS_MEME_DURATION, true))
+        }
+        Ok(summary) if summary.kind == MediaKind::Video => {
+            let dur = summary
+                .duration
+                .unwrap_or(THREADS_MEME_DURATION)
+                .clamp(0.5, 5.0);
+            let stored_path = summary.path.clone();
+            let id = import_media_item(summary.to_new_media(), &stored_path, studio)?;
+            Some((id, dur, false))
         }
         _ => {
             // Fallback for FFmpeg builds without PNG/WebP decoders: transcode to JPEG.
             let bytes = std::fs::read(&path).ok()?;
             let rgb = image::load_from_memory(&bytes).ok()?.to_rgb8();
             let _ = std::fs::remove_file(&path);
-            save_and_import_jpeg(&rgb, &format!("threads-meme-{idx}.jpg"), media_dir, studio)
+            let id =
+                save_and_import_jpeg(&rgb, &format!("threads-meme-{idx}.jpg"), media_dir, studio)?;
+            Some((id, THREADS_MEME_DURATION, true))
         }
     }
 }
 
-fn render_backdrop_rgb(
+pub(crate) fn place_video_clip_trimmed(
+    studio: &mut Studio,
+    media_id: String,
+    track_id: &str,
+    start: f64,
+    target_duration: f64,
+    mute: bool,
+) -> Option<String> {
+    let source_dur = studio
+        .project()
+        .media
+        .iter()
+        .find(|m| m.id == media_id)
+        .and_then(|m| m.duration)
+        .unwrap_or(target_duration);
+    let clip_id = studio.apply(Command::AddClip {
+        media_id,
+        track_id: track_id.to_owned(),
+        start,
+        ripple: false,
+    })?;
+    let delta = target_duration.max(0.25) - source_dur;
+    if delta < -0.02 {
+        studio.apply(Command::TrimClip {
+            clip_id: clip_id.clone(),
+            edge: TrimEdge::End,
+            delta,
+            ripple: false,
+        });
+    }
+    if mute {
+        studio.apply(Command::UpdateClip {
+            clip_id: clip_id.clone(),
+            patch: ClipPatch {
+                muted: Some(true),
+                volume: Some(0.0),
+                ..Default::default()
+            },
+        });
+    }
+    Some(clip_id)
+}
+
+fn parse_rate_fraction(raw: &str) -> Option<(i64, i64)> {
+    let (n, d) = raw.split_once('/')?;
+    let num = n.trim().parse::<i64>().ok()?;
+    let den = d.trim().parse::<i64>().ok()?;
+    (num > 0 && den > 0).then_some((num, den))
+}
+
+fn probe_native_video_rate(path: &Path) -> Option<(i64, i64)> {
+    let summary = concat_host::media::probe(&path.to_string_lossy()).ok()?;
+    if summary.kind != MediaKind::Video {
+        return None;
+    }
+    let video = summary.video.as_ref()?;
+    snap_standard_rate(
+        parse_rate_fraction(&video.frame_rate_fraction),
+        Some(video.frame_rate),
+    )
+}
+
+/// Snaps a video's reported frame rate to the nearest standard Concat rate
+/// within `23.9..=60.0 fps` so exports keep exact 1:1 native motion cadence.
+pub(crate) fn snap_standard_rate(
+    fraction: Option<(i64, i64)>,
+    float_fps: Option<f64>,
+) -> Option<(i64, i64)> {
+    let fps = match fraction {
+        Some((num, den)) if num > 0 && den > 0 => num as f64 / den as f64,
+        _ => float_fps?,
+    };
+    if !fps.is_finite() || !(10.0..=120.0).contains(&fps) {
+        return None;
+    }
+    // Prefer an exact standard rate when within 0.08 fps; otherwise cap smoothly at 30 or 60 fps.
+    const CANDIDATES: &[(i64, i64)] = &[
+        (24000, 1001),
+        (24, 1),
+        (25, 1),
+        (30000, 1001),
+        (30, 1),
+        (48, 1),
+        (50, 1),
+        (60000, 1001),
+        (60, 1),
+    ];
+    let best = CANDIDATES
+        .iter()
+        .copied()
+        .min_by(|&(n1, d1), &(n2, d2)| {
+            let e1 = ((n1 as f64 / d1 as f64) - fps).abs();
+            let e2 = ((n2 as f64 / d2 as f64) - fps).abs();
+            e1.total_cmp(&e2)
+        })?;
+    let best_fps = best.0 as f64 / best.1 as f64;
+    if (best_fps - fps).abs() <= 0.15 {
+        Some(best)
+    } else if fps >= 45.0 {
+        Some((60, 1))
+    } else {
+        Some((30, 1))
+    }
+}
+
+/// Returns the bottom background track id (`T1` when present, or the lowest
+/// non-card / non-audio track if `T1` was deleted by the user).
+pub(crate) fn background_track_id(project: &concat_project::model::Project) -> Option<String> {
+    let timeline = project.active();
+    if timeline.tracks.iter().any(|t| t.id == "T1") {
+        return Some("T1".to_owned());
+    }
+    let bottom = timeline.tracks.first()?;
+    if matches!(bottom.id.as_str(), "T2" | "T3" | "T4") {
+        return None;
+    }
+    let has_non_bg = timeline.clips.iter().any(|c| {
+        if c.track_id != bottom.id {
+            return false;
+        }
+        if matches!(
+            c.kind,
+            concat_project::model::ClipKind::Audio | concat_project::model::ClipKind::Text
+        ) {
+            return true;
+        }
+        let name = project
+            .media
+            .iter()
+            .find(|m| m.id == c.media_id)
+            .map(|m| m.name.to_ascii_lowercase())
+            .unwrap_or_else(|| c.name.to_ascii_lowercase());
+        name.starts_with("threads-card-")
+    });
+    (!has_non_bg).then(|| bottom.id.clone())
+}
+
+/// Ensures a bottom background track exists beneath `T2` and returns its id.
+pub(crate) fn ensure_background_track_id(studio: &mut Studio) -> Option<String> {
+    if let Some(id) = background_track_id(studio.project()) {
+        return Some(id);
+    }
+    studio.apply(Command::AddTrack { bottom: true })
+}
+
+/// Imports and places a background video/image directly from its original path
+/// (matching manual Media Bin import: no large file copy, zero proxy duplication).
+pub(crate) fn place_threads_background(
+    source: &Path,
+    total_duration: f64,
+    studio: &mut Studio,
+) -> bool {
+    let summary = match concat_host::media::probe(&source.to_string_lossy()) {
+        Ok(summary) if matches!(summary.kind, MediaKind::Video | MediaKind::Image) => summary,
+        _ => {
+            studio.notify(&t("threads.bgVideoUnsupported"), true);
+            return false;
+        }
+    };
+    place_threads_background_summary(summary, total_duration, studio)
+}
+
+/// Places an already-probed background video/image summary onto the bottom track,
+/// matching Concat's manual import & placement path and auto-matching timeline FPS 1:1.
+pub(crate) fn place_threads_background_summary(
+    summary: concat_host::media::MediaSummary,
+    total_duration: f64,
+    studio: &mut Studio,
+) -> bool {
+    if !matches!(summary.kind, MediaKind::Video | MediaKind::Image) {
+        studio.notify(&t("threads.bgVideoUnsupported"), true);
+        return false;
+    }
+    let kind = summary.kind;
+    let loop_dur = summary.duration.unwrap_or(total_duration).max(0.5);
+    let native_rate = (kind == MediaKind::Video)
+        .then(|| {
+            summary.video.as_ref().and_then(|v| {
+                snap_standard_rate(parse_rate_fraction(&v.frame_rate_fraction), Some(v.frame_rate))
+            })
+        })
+        .flatten();
+    let stored = summary.path.clone();
+    let Some(media_id) = import_media_item(summary.to_new_media(), &stored, studio) else {
+        return false;
+    };
+
+    // Auto-match the active timeline & export preset to the background video's exact native FPS
+    // (e.g. 30/1 for 30fps footage, 60/1 for 60fps footage) so preview and exported MP4 have
+    // exact 1:1 cadence with zero frame-duplication judder.
+    if let Some((rate_num, rate_den)) = native_rate {
+        let timeline_id = studio.project().active_timeline_id.clone();
+        let mut video = studio.project().active().video;
+        if video.rate_num * rate_den != rate_num * video.rate_den.max(1) {
+            video.rate_num = rate_num;
+            video.rate_den = rate_den;
+            studio.apply(Command::SetTimelineVideo { timeline_id, video });
+        }
+        let mut export = std::mem::take(&mut studio.export);
+        export.apply_tiktok_preset(studio);
+        studio.export = export;
+    }
+
+    // Proxy creation is handled automatically by Studio::request_media_art() on the exact same
+    // path as manual Media Bin import (respecting scrub_copies & reusing cached proxies).
+    place_background_media_on_t1(&media_id, kind, loop_dur, total_duration, studio)
+}
+
+/// Probes all video/image files inside `pool_dir` and lays out varied rotating B-roll clips
+/// across `[0 .. total_duration]` on `T1` (zero file copy, native FPS match).
+pub(crate) fn place_threads_broll_pool(
+    pool_dir: &Path,
+    scene_cuts: &[f64],
+    total_duration: f64,
+    studio: &mut Studio,
+) -> bool {
+    let paths = crate::threads_assets::scan_bg_pool_folder(pool_dir);
+    let summaries: Vec<concat_host::media::MediaSummary> = paths
+        .into_iter()
+        .filter_map(|p| concat_host::media::probe(&p.to_string_lossy()).ok())
+        .filter(|s| matches!(s.kind, MediaKind::Video | MediaKind::Image))
+        .collect();
+    place_broll_pool_summaries(summaries, scene_cuts, total_duration, studio)
+}
+
+/// Lays out already-probed B-roll pool summaries across `[0 .. total_duration]` on the bottom
+/// background track, switching clips naturally at `scene_cuts` (and ~5s beats) to prevent
+/// repetitive visuals while keeping exact 1:1 native FPS and smooth manual-import proxies.
+pub(crate) fn place_broll_pool_summaries(
+    summaries: Vec<concat_host::media::MediaSummary>,
+    scene_cuts: &[f64],
+    total_duration: f64,
+    studio: &mut Studio,
+) -> bool {
+    if summaries.is_empty() {
+        return false;
+    }
+
+    // Match active timeline & export preset to the first video's native FPS.
+    let native_rate = summaries.iter().find_map(|s| {
+        if s.kind != MediaKind::Video {
+            return None;
+        }
+        s.video.as_ref().and_then(|v| {
+            snap_standard_rate(parse_rate_fraction(&v.frame_rate_fraction), Some(v.frame_rate))
+        })
+    });
+
+    let mut imported: Vec<(String, MediaKind, f64)> = Vec::with_capacity(summaries.len());
+    for summary in summaries {
+        let kind = summary.kind;
+        let dur = summary.duration.unwrap_or(total_duration).max(0.5);
+        let stored = summary.path.clone();
+        if let Some(id) = import_media_item(summary.to_new_media(), &stored, studio) {
+            imported.push((id, kind, dur));
+        }
+    }
+    if imported.is_empty() {
+        return false;
+    }
+
+    if let Some((rate_num, rate_den)) = native_rate {
+        let timeline_id = studio.project().active_timeline_id.clone();
+        let mut video = studio.project().active().video;
+        if video.rate_num * rate_den != rate_num * video.rate_den.max(1) {
+            video.rate_num = rate_num;
+            video.rate_den = rate_den;
+            studio.apply(Command::SetTimelineVideo { timeline_id, video });
+        }
+        let mut export = std::mem::take(&mut studio.export);
+        export.apply_tiktok_preset(studio);
+        studio.export = export;
+    }
+
+    let Some(track_id) = ensure_background_track_id(studio) else {
+        return false;
+    };
+
+    let segments = crate::threads_assets::plan_broll_segments(
+        imported.len(),
+        scene_cuts,
+        total_duration.max(1.0),
+    );
+    let mut placed_any = false;
+    for (seg_start, seg_dur, pool_idx) in segments {
+        let (ref media_id, kind, media_dur) = imported[pool_idx % imported.len()];
+        let fill = needs_fill_framing(media_id, studio);
+        if kind == MediaKind::Image {
+            if let Some(clip_id) =
+                place_still_clip(studio, media_id.clone(), &track_id, seg_start, seg_dur, None)
+            {
+                if fill {
+                    studio.apply(Command::FrameClip {
+                        clip_id,
+                        framing: concat_project::model::Framing::Fill,
+                        at: 0.0,
+                    });
+                }
+                placed_any = true;
+            }
+            continue;
+        }
+        // Tile cleanly inside [seg_start .. seg_start + seg_dur] if source clip is shorter than segment.
+        let mut at = seg_start;
+        let seg_end = seg_start + seg_dur;
+        let safe_dur = media_dur.max(0.5);
+        for _ in 0..40 {
+            let rem = seg_end - at;
+            if rem <= 0.05 {
+                break;
+            }
+            let clip_dur = rem.min(safe_dur);
+            let Some(clip_id) =
+                place_video_clip_trimmed(studio, media_id.clone(), &track_id, at, clip_dur, true)
+            else {
+                break;
+            };
+            if fill {
+                studio.apply(Command::FrameClip {
+                    clip_id,
+                    framing: concat_project::model::Framing::Fill,
+                    at: 0.0,
+                });
+            }
+            placed_any = true;
+            at += clip_dur;
+        }
+    }
+    placed_any
+}
+
+/// Returns true when the media's aspect ratio differs meaningfully from the active timeline
+/// (e.g. 16:9 landscape footage on a 9:16 vertical timeline) and therefore needs `Framing::Fill`.
+pub(crate) fn needs_fill_framing(media_id: &str, studio: &Studio) -> bool {
+    let project = studio.project();
+    let video = project.active().video;
+    let Some(item) = project.media.iter().find(|m| m.id == media_id) else {
+        return false;
+    };
+    let (Some(mw), Some(mh)) = (item.width, item.height) else {
+        return false;
+    };
+    if mw == 0 || mh == 0 || video.width == 0 || video.height == 0 {
+        return false;
+    }
+    let media_aspect = f64::from(mw) / f64::from(mh);
+    let frame_aspect = f64::from(video.width) / f64::from(video.height);
+    (media_aspect - frame_aspect).abs() / frame_aspect > 0.01
+}
+
+/// Places an already-imported background image or looped video across `[0, total_duration]`
+/// on the bottom background track (recreating a bottom track if `T1` was deleted),
+/// applying `Framing::Fill` only when aspect ratios differ, and keeping loop cuts clean.
+pub(crate) fn place_background_media_on_t1(
+    media_id: &str,
+    kind: MediaKind,
+    loop_dur: f64,
+    total_duration: f64,
+    studio: &mut Studio,
+) -> bool {
+    let Some(track_id) = ensure_background_track_id(studio) else {
+        return false;
+    };
+    let fill = needs_fill_framing(media_id, studio);
+
+    if kind == MediaKind::Image {
+        let Some(clip_id) =
+            place_still_clip(studio, media_id.to_owned(), &track_id, 0.0, total_duration, None)
+        else {
+            return false;
+        };
+        if fill {
+            studio.apply(Command::FrameClip {
+                clip_id,
+                framing: concat_project::model::Framing::Fill,
+                at: 0.0,
+            });
+        }
+        return true;
+    }
+
+    let safe_loop = loop_dur.max(0.5);
+    let mut at = 0.0f64;
+    let mut placed_any = false;
+    for _ in 0..200 {
+        let remaining = total_duration - at;
+        if remaining <= 0.05 {
+            break;
+        }
+        let clip_dur = remaining.min(safe_loop);
+        let Some(clip_id) =
+            place_video_clip_trimmed(studio, media_id.to_owned(), &track_id, at, clip_dur, true)
+        else {
+            break;
+        };
+        // Only apply Framing::Fill when aspect ratios differ (e.g. 16:9 on 9:16);
+        // same-aspect 9:16 clips stay at native default scale 1.0 like manual placement.
+        if fill {
+            studio.apply(Command::FrameClip {
+                clip_id,
+                framing: concat_project::model::Framing::Fill,
+                at: 0.0,
+            });
+        }
+        placed_any = true;
+        at += clip_dur;
+    }
+    placed_any
+}
+
+fn place_threads_sfx(
+    placements: &[(f64, crate::threads_sfx::SfxPreset, Option<PathBuf>)],
+    audio_dir: &Path,
+    studio: &mut Studio,
+) {
+    let Some(sfx_track_id) = studio.apply(Command::AddTrack { bottom: true }) else {
+        return;
+    };
+    let mut cached_media: HashMap<PathBuf, Option<String>> = HashMap::new();
+    for (idx, (at, preset, custom_path)) in placements.iter().enumerate() {
+        let src_path = match preset {
+            crate::threads_sfx::SfxPreset::Off => continue,
+            crate::threads_sfx::SfxPreset::Custom => {
+                let Some(path) = custom_path.clone() else {
+                    continue;
+                };
+                path
+            }
+            p => match crate::threads_sfx::ensure_preset_wav(&studio.host.dirs.data, *p) {
+                Ok(path) => path,
+                Err(_) => continue,
+            },
+        };
+        let media_id = if let Some(existing) = cached_media.get(&src_path) {
+            existing.clone()
+        } else {
+            let ext = src_path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(str::to_ascii_lowercase)
+                .filter(|e| !e.is_empty())
+                .unwrap_or_else(|| "wav".to_owned());
+            let stem = preset.slug().unwrap_or("custom");
+            let dest = audio_dir.join(format!("threads-sfx-{stem}-{}.{ext}", idx + 1));
+            let imported = if std::fs::copy(&src_path, &dest).is_ok() {
+                concat_host::media::probe(&dest.to_string_lossy())
+                    .ok()
+                    .filter(|s| s.kind == MediaKind::Audio)
+                    .and_then(|s| {
+                        let stored = s.path.clone();
+                        import_media_item(s.to_new_media(), &stored, studio)
+                    })
+            } else {
+                None
+            };
+            cached_media.insert(src_path, imported.clone());
+            imported
+        };
+        if let Some(media_id) = media_id {
+            if let Some(clip_id) = studio.apply(Command::AddClip {
+                media_id,
+                track_id: sfx_track_id.clone(),
+                start: at.max(0.0),
+                ripple: false,
+            }) {
+                studio.apply(Command::UpdateClip {
+                    clip_id,
+                    patch: ClipPatch {
+                        volume: Some(0.8),
+                        ..Default::default()
+                    },
+                });
+            }
+        }
+    }
+}
+
+fn write_threads_frames_metadata(project_path: &Path, options: &ThreadsBuildOptions) {
+    let entries: Vec<serde_json::Value> = options
+        .extraction
+        .frames
+        .iter()
+        .enumerate()
+        .map(|(i, frame)| {
+            serde_json::json!({
+                "index": i + 1,
+                "label": frame.label,
+                "author": if frame.username.is_empty() { frame.author.clone() } else { format!("@{}", frame.username) },
+                "text": frame.text,
+                "spokenText": crate::tgs::spoken_text_for(frame),
+                "isPost": frame.is_post,
+            })
+        })
+        .collect();
+    let payload = serde_json::json!({
+        "ttsEngine": options.tts_engine.index(),
+        "refAudioPath": options.ref_audio_path.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
+        "voiceId": options.voice_id,
+        "voiceRate": options.voice_rate,
+        "karaokeStyle": options.karaoke_style.index(),
+        "cardTheme": match options.card_theme {
+            concat_text::threads_card::ThreadsCardTheme::Dark => 0,
+            concat_text::threads_card::ThreadsCardTheme::Light => 1,
+        },
+        "autoFitBg": true,
+        "bgmPreset": options.bgm_preset.index(),
+        "bgmName": if options.bgm_preset == crate::threads_bgm::BgmPreset::Custom {
+            options
+                .bgm_custom_path
+                .as_ref()
+                .and_then(|p| p.file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        } else {
+            String::new()
+        },
+        "bgmVolume": options.bgm_volume,
+        "frames": entries,
+    });
+    if let Ok(bytes) = serde_json::to_vec_pretty(&payload) {
+        let _ = std::fs::write(project_path.join("threads-frames.json"), bytes);
+    }
+}
+
+pub(crate) fn render_backdrop_rgb(
     theme: concat_text::threads_card::ThreadsCardTheme,
     width: u32,
     height: u32,
@@ -1210,7 +1987,7 @@ fn render_backdrop_rgb(
     }
 }
 
-fn save_and_import_jpeg(
+pub(crate) fn save_and_import_jpeg(
     rgb: &image::RgbImage,
     filename: &str,
     media_dir: &Path,
@@ -1264,6 +2041,20 @@ fn render_and_import_card(
             return None;
         }
     };
+    // Save transparent RGBA PNG first so any Background Video on T1 shows through behind the card.
+    let png_path = media_dir.join(format!("threads-card-{number}.png"));
+    if std::fs::write(&png_path, &rendered.png).is_ok() {
+        if let Ok(summary) = concat_host::media::probe(&png_path.to_string_lossy())
+            && summary.kind == MediaKind::Image
+        {
+            let stored = summary.path.clone();
+            if let Some(id) = import_media_item(summary.to_new_media(), &stored, studio) {
+                return Some(id);
+            }
+        }
+        let _ = std::fs::remove_file(&png_path);
+    }
+
     let card_rgba = match image::load_from_memory(&rendered.png) {
         Ok(img) => img.to_rgba8(),
         Err(error) => {
@@ -1311,7 +2102,7 @@ fn decode_avatar_pixels(bytes: &[u8]) -> Option<concat_text::threads_card::Avata
     })
 }
 
-fn place_still_clip(
+pub(crate) fn place_still_clip(
     studio: &mut Studio,
     media_id: String,
     track_id: &str,
@@ -1360,60 +2151,86 @@ fn place_threads_bgm(
     audio_dir: &Path,
     studio: &mut Studio,
 ) {
-    let src_path = match options.bgm_preset {
+    let (src_path, tag) = match options.bgm_preset {
         crate::threads_bgm::BgmPreset::Off => return,
         crate::threads_bgm::BgmPreset::Custom => {
             let Some(custom) = options.bgm_custom_path.clone() else {
                 studio.notify(&t("threads.bgmCustomMissing"), true);
                 return;
             };
-            custom
+            (custom, "custom")
         }
         preset => match crate::threads_bgm::ensure_preset_wav(&studio.host.dirs.data, preset) {
-            Ok(path) => path,
+            Ok(path) => (path, preset.slug().unwrap_or("preset")),
             Err(error) => {
                 studio.notify(&error, true);
                 return;
             }
         },
     };
+    let dest_stem = format!("threads-bgm-{tag}");
+    let _ = place_bgm_audio(
+        &src_path,
+        &dest_stem,
+        options.bgm_volume,
+        total_duration,
+        speech_spans,
+        audio_dir,
+        "T4",
+        studio,
+    );
+}
 
+/// Copies, probes, loops, and auto-ducks `src_path` onto `track_id` across `[0.0 .. total_duration]`.
+/// Shared by Threads project creation (`start.rs`) and live in-editor BGM switching (`frames.rs`).
+pub(crate) fn place_bgm_audio(
+    src_path: &Path,
+    dest_stem: &str,
+    bgm_volume: f32,
+    total_duration: f64,
+    speech_spans: &[(f64, f64)],
+    audio_dir: &Path,
+    track_id: &str,
+    studio: &mut Studio,
+) -> bool {
+    let _ = std::fs::create_dir_all(audio_dir);
     let ext = src_path
         .extension()
         .and_then(|ext| ext.to_str())
         .map(str::to_ascii_lowercase)
         .filter(|ext| !ext.is_empty())
         .unwrap_or_else(|| "wav".to_owned());
-    let dest = audio_dir.join(format!("threads-bgm.{ext}"));
-    if let Err(error) = std::fs::copy(&src_path, &dest) {
+    let dest = audio_dir.join(format!("{dest_stem}.{ext}"));
+    if let Err(error) = std::fs::copy(src_path, &dest) {
         studio.notify(&format!("Could not copy BGM file: {error}"), true);
-        return;
+        return false;
     }
 
     let summary = match concat_host::media::probe(&dest.to_string_lossy()) {
         Ok(summary) if summary.kind == MediaKind::Audio => summary,
         Ok(_) => {
             studio.notify(&t("threads.bgmUnsupported"), true);
-            return;
+            return false;
         }
         Err(error) => {
             studio.notify(&format!("{}: {error}", t("threads.bgmUnsupported")), true);
-            return;
+            return false;
         }
     };
 
     let loop_dur = summary.duration.unwrap_or(0.0).max(0.5);
     let stored = summary.path.clone();
     let Some(media_id) = import_media_item(summary.to_new_media(), &stored, studio) else {
-        return;
+        return false;
     };
 
-    let base_vol = f64::from(options.bgm_volume).clamp(0.02, 0.55);
+    let base_vol = f64::from(bgm_volume).clamp(0.02, 0.55);
     let duck_vol = (base_vol * 0.38).clamp(0.015, 0.16);
     let swell_vol = (base_vol * 1.15).clamp(base_vol, 0.60);
 
     let mut at = 0.0f64;
     let mut is_first = true;
+    let mut placed_any = false;
     for _ in 0..200 {
         let remaining = total_duration - at;
         if remaining <= 0.05 {
@@ -1423,12 +2240,13 @@ fn place_threads_bgm(
         let is_last = (total_duration - (at + clip_dur)) <= 0.05;
         let Some(clip_id) = studio.apply(Command::AddClip {
             media_id: media_id.clone(),
-            track_id: "T4".to_owned(),
+            track_id: track_id.to_owned(),
             start: at,
             ripple: false,
         }) else {
             break;
         };
+        placed_any = true;
         if loop_dur - clip_dur > 0.02 {
             studio.apply(Command::TrimClip {
                 clip_id: clip_id.clone(),
@@ -1466,9 +2284,10 @@ fn place_threads_bgm(
         at += clip_dur;
         is_first = false;
     }
+    placed_any
 }
 
-fn build_ducking_keyframes(
+pub(crate) fn build_ducking_keyframes(
     clip_start: f64,
     clip_dur: f64,
     speech_spans: &[(f64, f64)],

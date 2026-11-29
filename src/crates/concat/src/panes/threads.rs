@@ -11,26 +11,38 @@ use concat_project::model::MediaKind;
 use concat_text::threads_card::ThreadsCardTheme;
 
 use crate::studio::Studio;
-use crate::tgs::{self, CommentSort, Extraction};
+use crate::tgs::{self, CommentSort, Extraction, TtsEngine};
 use crate::threads_bgm::{self, BgmPreset};
+use crate::threads_branding::BrandingConfig;
 use crate::threads_karaoke::KaraokeStyle;
+use crate::threads_sfx::{self, SfxPreset};
 use crate::ui::{ThreadsData, ThreadsFrameData};
 
 #[derive(Clone, Debug)]
 pub struct ThreadsBuildOptions {
     pub extraction: Extraction,
     pub voiceovers: Vec<tgs::VoiceoverAudio>,
+    pub tts_engine: TtsEngine,
+    pub ref_audio_path: Option<PathBuf>,
+    pub voice_id: String,
+    pub voice_rate: String,
     pub card_theme: ThreadsCardTheme,
     pub karaoke_style: KaraokeStyle,
     pub bgm_preset: BgmPreset,
     pub bgm_custom_path: Option<PathBuf>,
     pub bgm_volume: f32,
+    pub bg_video_path: Option<PathBuf>,
+    pub bg_pool_dir: Option<PathBuf>,
+    pub branding: BrandingConfig,
+    pub outro_voice: Option<tgs::VoiceoverAudio>,
+    pub meme_scale: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PreviewKind {
     Voice(usize),
     Bgm,
+    Sfx(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -42,6 +54,8 @@ pub enum ThreadsMsg {
     SelectFrame(i32),
     FrameAuthorEdited(String),
     FrameTextEdited(String),
+    FrameSpokenTextEdited(String),
+    RegenerateSceneVoice(i32),
     MoveFrameUp(i32),
     MoveFrameDown(i32),
     RemoveFrame(i32),
@@ -50,14 +64,25 @@ pub enum ThreadsMsg {
     ResetFrames,
     SortChanged(i32),
     CardThemeChanged(i32),
+    TtsEngineChanged(i32),
+    ChooseRefAudio,
+    RemoveRefAudio,
     VoiceChanged(i32),
     VoiceRateChanged(i32),
     KaraokeStyleChanged(i32),
     GenerateVoiceovers,
     PreviewSceneVoice(i32),
     ChooseSceneMeme(i32),
+    PickVaultMeme(String),
     RemoveSceneMeme(i32),
     ApplyMemeToAll(i32),
+    SceneSfxPresetChanged(i32, i32),
+    ChooseSceneSfx(i32),
+    RemoveSceneSfx(i32),
+    PreviewSceneSfx(i32),
+    ChooseBgVideo,
+    ChooseBgPoolFolder,
+    RemoveBgVideo,
     BgmPresetChanged(i32),
     ChooseBgmFile,
     BgmVolumeChanged(f32),
@@ -77,6 +102,8 @@ pub struct ThreadsPane {
     pub selected: usize,
     pub sort: CommentSort,
     pub card_theme: ThreadsCardTheme,
+    pub tts_engine: TtsEngine,
+    pub ref_audio_path: Option<PathBuf>,
     pub voice: usize,
     pub voice_rate: usize,
     pub karaoke_style: KaraokeStyle,
@@ -85,6 +112,8 @@ pub struct ThreadsPane {
     pub bgm_preset: BgmPreset,
     pub bgm_custom_path: Option<PathBuf>,
     pub bgm_volume: f32,
+    pub bg_video_path: Option<PathBuf>,
+    pub bg_pool_dir: Option<PathBuf>,
     pub scene_revision: i32,
     preview_kind: Option<PreviewKind>,
     preview_duration: f64,
@@ -105,15 +134,20 @@ impl Default for ThreadsPane {
             selected: 0,
             sort: CommentSort::Likes,
             card_theme: ThreadsCardTheme::Dark,
+            tts_engine: TtsEngine::EdgeTts,
+            ref_audio_path: None,
             voice: 0,
             // Default to 1.15× (+15%) so TikTok narration feels brisk out of the box.
             voice_rate: 1,
-            karaoke_style: KaraokeStyle::ClassicGold,
+            // Subtitles are opt-in (hidden by default); voiceover is always generated.
+            karaoke_style: KaraokeStyle::Off,
             voiceovers: Vec::new(),
             generating_voiceovers: false,
             bgm_preset: BgmPreset::LoFiChill,
             bgm_custom_path: None,
             bgm_volume: 0.18,
+            bg_video_path: None,
+            bg_pool_dir: None,
             scene_revision: 0,
             preview_kind: None,
             preview_duration: 0.0,
@@ -135,6 +169,9 @@ fn should_stop_preview(msg: &ThreadsMsg) -> bool {
             | ThreadsMsg::RemoveFrame(_)
             | ThreadsMsg::ResetFrames
             | ThreadsMsg::SortChanged(_)
+            | ThreadsMsg::TtsEngineChanged(_)
+            | ThreadsMsg::ChooseRefAudio
+            | ThreadsMsg::RemoveRefAudio
             | ThreadsMsg::VoiceChanged(_)
             | ThreadsMsg::VoiceRateChanged(_)
             | ThreadsMsg::GenerateVoiceovers
@@ -148,6 +185,7 @@ fn should_stop_preview(msg: &ThreadsMsg) -> bool {
 impl ThreadsPane {
     /// Stops any active voiceover or BGM audition playback and restores project audio if loaded.
     pub fn stop_preview(&mut self, studio: &mut Studio) {
+        crate::panes::branding::stop_outro_voice_preview(studio);
         self.preview_timer.stop();
         let was_playing = self.preview_kind.take().is_some();
         self.preview_duration = 0.0;
@@ -231,9 +269,26 @@ impl ThreadsPane {
                     return Ok(());
                 };
                 if frame.text != text {
-                    let changed_spoken = frame.text.trim() != text.trim();
+                    let changed_spoken =
+                        frame.spoken_text.trim().is_empty() && frame.text.trim() != text.trim();
                     frame.text = text;
                     if changed_spoken && let Some(slot) = self.voiceovers.get_mut(self.selected) {
+                        *slot = None;
+                    }
+                    self.error.clear();
+                }
+            }
+            ThreadsMsg::FrameSpokenTextEdited(spoken) => {
+                let Some(extraction) = &mut self.extraction else {
+                    return Ok(());
+                };
+                let Some(frame) = extraction.frames.get_mut(self.selected) else {
+                    return Ok(());
+                };
+                if frame.spoken_text != spoken {
+                    let changed = frame.spoken_text.trim() != spoken.trim();
+                    frame.spoken_text = spoken;
+                    if changed && let Some(slot) = self.voiceovers.get_mut(self.selected) {
                         *slot = None;
                     }
                     self.error.clear();
@@ -403,6 +458,26 @@ impl ThreadsPane {
                     ThreadsCardTheme::Dark
                 };
             }
+            ThreadsMsg::TtsEngineChanged(index) => {
+                if self.running {
+                    return Ok(());
+                }
+                let next = TtsEngine::from_index(index);
+                if next != self.tts_engine {
+                    self.tts_engine = next;
+                    self.invalidate_voiceovers();
+                    self.error.clear();
+                }
+            }
+            ThreadsMsg::RemoveRefAudio => {
+                if self.running {
+                    return Ok(());
+                }
+                if self.ref_audio_path.take().is_some() {
+                    self.invalidate_voiceovers();
+                    self.error.clear();
+                }
+            }
             ThreadsMsg::VoiceChanged(index) => {
                 if self.running {
                     return Ok(());
@@ -457,6 +532,57 @@ impl ThreadsPane {
                     frame.meme_path.clone_from(&source);
                 }
                 self.error.clear();
+            }
+            ThreadsMsg::SceneSfxPresetChanged(index, preset_idx) => {
+                if self.running {
+                    return Ok(());
+                }
+                let idx = if index < 0 { self.selected } else { index as usize };
+                let Some(extraction) = &mut self.extraction else {
+                    return Ok(());
+                };
+                if let Some(frame) = extraction.frames.get_mut(idx) {
+                    let next = SfxPreset::from_index(preset_idx);
+                    frame.sfx_preset = next;
+                    if next != SfxPreset::Custom {
+                        frame.sfx_path = None;
+                    }
+                    self.error.clear();
+                }
+            }
+            ThreadsMsg::RemoveSceneSfx(index) => {
+                if self.running {
+                    return Ok(());
+                }
+                let idx = if index < 0 { self.selected } else { index as usize };
+                let Some(extraction) = &mut self.extraction else {
+                    return Ok(());
+                };
+                if let Some(frame) = extraction.frames.get_mut(idx) {
+                    frame.sfx_preset = SfxPreset::Off;
+                    frame.sfx_path = None;
+                    self.error.clear();
+                }
+            }
+            ThreadsMsg::RemoveBgVideo => {
+                if self.running {
+                    return Ok(());
+                }
+                self.bg_video_path = None;
+                self.bg_pool_dir = None;
+                self.error.clear();
+            }
+            ThreadsMsg::PickVaultMeme(path_str) => {
+                if self.running {
+                    return Ok(());
+                }
+                let Some(extraction) = &mut self.extraction else {
+                    return Ok(());
+                };
+                if let Some(frame) = extraction.frames.get_mut(self.selected) {
+                    frame.meme_path = Some(PathBuf::from(path_str));
+                    self.error.clear();
+                }
             }
             ThreadsMsg::BgmPresetChanged(index) => {
                 let next = BgmPreset::from_index(index);
@@ -551,7 +677,14 @@ impl ThreadsPane {
                     })
                     .map(|(idx, frame)| (idx, frame.clone()))
                     .collect();
-                if pending.is_empty() {
+                let outro_script = if studio.branding.store.current.outro.wants_thank_you_voice()
+                    && crate::panes::branding::fresh_outro_voice(studio).is_none()
+                {
+                    Some(studio.branding.store.current.outro.resolved_voice_script())
+                } else {
+                    None
+                };
+                if pending.is_empty() && outro_script.is_none() {
                     self.error.clear();
                     return;
                 }
@@ -562,8 +695,19 @@ impl ThreadsPane {
                     return;
                 }
                 let project_id = extraction.project_id.clone();
+                let engine = self.tts_engine;
+                let ref_audio = self.ref_audio_path.clone();
                 let (voice_id, _) = tgs::voice_at(self.voice);
                 let (_, rate) = tgs::voice_rate_at(self.voice_rate);
+                let outro_fp = outro_script.as_deref().map(|s| {
+                    crate::panes::branding::outro_voice_fingerprint_for(
+                        s,
+                        engine,
+                        voice_id,
+                        rate,
+                        ref_audio.as_deref(),
+                    )
+                });
                 self.running = true;
                 self.generating_voiceovers = true;
                 self.preview_loading_scene = None;
@@ -573,14 +717,78 @@ impl ThreadsPane {
 
                 crate::host::spawn_long(
                     move || {
-                        tgs::generate_voiceovers(&project_id, &pending, voice_id, rate, |stage| {
-                            crate::host::on_ui(move |studio, _, _| {
-                                studio.threads.stage = stage;
+                        let scene_audio = if pending.is_empty() {
+                            Vec::new()
+                        } else {
+                            tgs::generate_voiceovers(
+                                &project_id,
+                                &pending,
+                                engine,
+                                voice_id,
+                                rate,
+                                ref_audio.as_deref(),
+                                |stage| {
+                                    crate::host::on_ui(move |studio, _, _| {
+                                        studio.threads.stage = stage;
+                                    });
+                                },
+                            )?
+                        };
+                        let outro_audio = if let Some(script) = outro_script {
+                            crate::host::on_ui(|studio, _, _| {
+                                studio.threads.stage =
+                                    crate::i18n::t("branding.generatingOutroVoice");
                             });
-                        })
+                            let synth = tgs::synthesize_voice(
+                                engine,
+                                &script,
+                                voice_id,
+                                rate,
+                                ref_audio.as_deref(),
+                            )?;
+                            Some(tgs::VoiceoverAudio {
+                                bytes: synth.bytes,
+                                duration_seconds: synth.duration_seconds,
+                                word_timings: synth.word_timings,
+                            })
+                        } else {
+                            None
+                        };
+                        Ok::<_, String>((scene_audio, outro_audio, outro_fp))
                     },
-                    |studio, _, _, result| studio.threads.finish_voiceovers(result),
+                    |studio, _, _, result| match result {
+                        Ok((scenes, outro_audio, outro_fp)) => {
+                            if let (Some(audio), Some(fp)) = (outro_audio, outro_fp) {
+                                studio.branding.outro_voice =
+                                    Some(crate::panes::branding::OutroVoiceCache {
+                                        fingerprint: fp,
+                                        audio,
+                                    });
+                            }
+                            studio.threads.finish_voiceovers(Ok(scenes));
+                        }
+                        Err(err) => studio.threads.finish_voiceovers(Err(err)),
+                    },
                 );
+            }
+            ThreadsMsg::RegenerateSceneVoice(index) => {
+                let Some(count) = self.extraction.as_ref().map(|ext| ext.frames.len()) else {
+                    return;
+                };
+                if count == 0 || self.running {
+                    return;
+                }
+                let idx = if index < 0 {
+                    self.selected.min(count - 1)
+                } else {
+                    (index as usize).min(count - 1)
+                };
+                if self.voiceovers.len() != count {
+                    self.voiceovers.resize_with(count, || None);
+                }
+                self.voiceovers[idx] = None;
+                self.stop_preview(studio);
+                self.update(ThreadsMsg::PreviewSceneVoice(idx as i32), studio);
             }
             ThreadsMsg::PreviewSceneVoice(index) => {
                 let (idx, frame, project_id, cached) = {
@@ -631,6 +839,8 @@ impl ThreadsPane {
                 self.preview_loading_scene = Some(idx);
                 self.preview_req_seq = self.preview_req_seq.wrapping_add(1);
                 let req_seq = self.preview_req_seq;
+                let engine = self.tts_engine;
+                let ref_audio = self.ref_audio_path.clone();
                 let (voice_id, _) = tgs::voice_at(self.voice);
                 let (_, rate) = tgs::voice_rate_at(self.voice_rate);
 
@@ -639,13 +849,15 @@ impl ThreadsPane {
                         let mut out = tgs::generate_voiceovers(
                             &project_id,
                             &[(idx, frame)],
+                            engine,
                             voice_id,
                             rate,
+                            ref_audio.as_deref(),
                             |_| {},
                         )?;
                         out.pop()
                             .map(|(_, audio)| audio)
-                            .ok_or_else(|| "TGS did not return preview audio.".to_owned())
+                            .ok_or_else(|| "TTS did not return preview audio.".to_owned())
                     },
                     move |studio, _, _, result| {
                         let mut pane = std::mem::take(&mut studio.threads);
@@ -672,19 +884,26 @@ impl ThreadsPane {
                 let target_id = extraction.frames[idx].id.clone();
                 crate::host::pick_files_then(
                     crate::i18n::t("threads.chooseMeme"),
-                    Some(("Images".to_owned(), &["png", "jpg", "jpeg", "webp"])),
+                    Some((
+                        "Images & Videos".to_owned(),
+                        &["png", "jpg", "jpeg", "webp", "gif", "mp4", "mov", "webm", "mkv"],
+                    )),
                     move |studio, _, _, paths| {
                         let Some(path) = paths.into_iter().next() else {
                             return;
                         };
-                        let valid_image = match concat_host::media::probe(&path.to_string_lossy()) {
-                            Ok(summary) if summary.kind == MediaKind::Image => true,
+                        let valid_meme = match concat_host::media::probe(&path.to_string_lossy()) {
+                            Ok(summary)
+                                if matches!(summary.kind, MediaKind::Image | MediaKind::Video) =>
+                            {
+                                true
+                            }
                             _ => std::fs::read(&path)
                                 .ok()
                                 .and_then(|bytes| image::load_from_memory(&bytes).ok())
                                 .is_some(),
                         };
-                        if valid_image {
+                        if valid_meme {
                             if let Some(ext) = &mut studio.threads.extraction {
                                 if let Some(frame) =
                                     ext.frames.iter_mut().find(|frame| frame.id == target_id)
@@ -698,6 +917,181 @@ impl ThreadsPane {
                         } else {
                             studio.threads.error = crate::i18n::t("threads.memeUnsupported");
                         }
+                    },
+                );
+            }
+            ThreadsMsg::ChooseSceneSfx(index) => {
+                if self.running {
+                    return;
+                }
+                let Some(extraction) = &self.extraction else {
+                    return;
+                };
+                if extraction.frames.is_empty() {
+                    return;
+                }
+                let idx = if index < 0 {
+                    self.selected.min(extraction.frames.len() - 1)
+                } else {
+                    (index as usize).min(extraction.frames.len() - 1)
+                };
+                let target_id = extraction.frames[idx].id.clone();
+                crate::host::pick_files_then(
+                    crate::i18n::t("threads.chooseSfx"),
+                    Some((
+                        "Audio".to_owned(),
+                        &["mp3", "wav", "m4a", "aac", "ogg", "flac"],
+                    )),
+                    move |studio, _, _, paths| {
+                        let Some(path) = paths.into_iter().next() else {
+                            return;
+                        };
+                        match concat_host::media::probe(&path.to_string_lossy()) {
+                            Ok(summary) if summary.kind == MediaKind::Audio => {
+                                if let Some(ext) = &mut studio.threads.extraction {
+                                    if let Some(frame) =
+                                        ext.frames.iter_mut().find(|frame| frame.id == target_id)
+                                    {
+                                        frame.sfx_preset = SfxPreset::Custom;
+                                        frame.sfx_path = Some(path);
+                                    } else if let Some(frame) = ext.frames.get_mut(idx) {
+                                        frame.sfx_preset = SfxPreset::Custom;
+                                        frame.sfx_path = Some(path);
+                                    }
+                                }
+                                studio.threads.error.clear();
+                            }
+                            _ => {
+                                studio.threads.error = crate::i18n::t("threads.bgmUnsupported");
+                            }
+                        }
+                    },
+                );
+            }
+            ThreadsMsg::PreviewSceneSfx(index) => {
+                let Some(extraction) = &self.extraction else {
+                    return;
+                };
+                if extraction.frames.is_empty() {
+                    return;
+                }
+                let idx = if index < 0 {
+                    self.selected.min(extraction.frames.len() - 1)
+                } else {
+                    (index as usize).min(extraction.frames.len() - 1)
+                };
+                if self.preview_kind == Some(PreviewKind::Sfx(idx)) {
+                    self.stop_preview(studio);
+                    return;
+                }
+                let frame = &extraction.frames[idx];
+                let path = match frame.sfx_preset {
+                    SfxPreset::Off => return,
+                    SfxPreset::Custom => {
+                        let Some(custom) = frame.sfx_path.clone() else {
+                            return;
+                        };
+                        custom
+                    }
+                    preset => match threads_sfx::ensure_preset_wav(&studio.host.dirs.data, preset) {
+                        Ok(path) => path,
+                        Err(error) => {
+                            self.error = error;
+                            return;
+                        }
+                    },
+                };
+                match concat_host::media::probe(&path.to_string_lossy()) {
+                    Ok(summary) if summary.kind == MediaKind::Audio => {
+                        let duration = summary.duration.unwrap_or(1.5).clamp(0.2, 10.0);
+                        self.start_audio_preview(PreviewKind::Sfx(idx), &path, duration, 0.85, studio);
+                    }
+                    _ => self.error = crate::i18n::t("threads.bgmUnsupported"),
+                }
+            }
+            ThreadsMsg::ChooseRefAudio => {
+                if self.running {
+                    return;
+                }
+                crate::host::pick_files_then(
+                    crate::i18n::t("threads.chooseRefAudio"),
+                    Some((
+                        "Audio".to_owned(),
+                        &["wav", "mp3", "m4a", "ogg", "flac"],
+                    )),
+                    |studio, _, _, paths| {
+                        let Some(path) = paths.into_iter().next() else {
+                            return;
+                        };
+                        match concat_host::media::probe(&path.to_string_lossy()) {
+                            Ok(summary) if summary.kind == MediaKind::Audio => {
+                                studio.threads.ref_audio_path = Some(path);
+                                studio.threads.invalidate_voiceovers();
+                                studio.threads.error.clear();
+                            }
+                            _ => {
+                                studio.threads.error = crate::i18n::t("threads.bgmUnsupported");
+                            }
+                        }
+                    },
+                );
+            }
+            ThreadsMsg::ChooseBgVideo => {
+                if self.running {
+                    return;
+                }
+                crate::host::pick_files_then(
+                    crate::i18n::t("threads.chooseBgVideo"),
+                    Some((
+                        "Video & Images".to_owned(),
+                        &["mp4", "mov", "webm", "mkv", "png", "jpg", "jpeg", "webp"],
+                    )),
+                    |studio, _, _, paths| {
+                        let Some(path) = paths.into_iter().next() else {
+                            return;
+                        };
+                        match concat_host::media::probe(&path.to_string_lossy()) {
+                            Ok(summary)
+                                if matches!(summary.kind, MediaKind::Video | MediaKind::Image) =>
+                            {
+                                studio.threads.bg_video_path = Some(path);
+                                studio.threads.bg_pool_dir = None;
+                                studio.threads.error.clear();
+                            }
+                            _ => {
+                                studio.threads.error = crate::i18n::t("threads.bgVideoUnsupported");
+                            }
+                        }
+                    },
+                );
+            }
+            ThreadsMsg::ChooseBgPoolFolder => {
+                if self.running {
+                    return;
+                }
+                let title = crate::i18n::t("branding.chooseBgPool");
+                let current = crate::threads_assets::resolve_bg_pool_dir(
+                    &studio.branding.store.bg_pool_folder,
+                    &studio.host.dirs.data,
+                )
+                .unwrap_or_else(|| {
+                    crate::threads_assets::default_asset_dir(&studio.host.dirs.data, "backgrounds")
+                })
+                .to_string_lossy()
+                .into_owned();
+                crate::host::after_dialog(
+                    move || crate::platform::pick_folder(&title, &current),
+                    |studio, _, _, folder| {
+                        let clips = crate::threads_assets::scan_bg_pool_folder(&folder);
+                        if clips.is_empty() {
+                            studio.threads.error = crate::i18n::t("branding.bgPoolEmpty");
+                            return;
+                        }
+                        studio.threads.bg_pool_dir = Some(folder.clone());
+                        studio.threads.bg_video_path = None;
+                        studio.threads.error.clear();
+                        studio.branding.store.bg_pool_folder = folder.to_string_lossy().into_owned();
+                        let _ = studio.branding.store.save(&studio.host.dirs.config);
                     },
                 );
             }
@@ -797,15 +1191,153 @@ impl ThreadsPane {
                     return;
                 }
                 self.stop_preview(studio);
+                crate::panes::branding::stop_outro_voice_preview(studio);
+                let (voice_id, _) = tgs::voice_at(self.voice);
+                let (_, voice_rate) = tgs::voice_rate_at(self.voice_rate);
+                let branding = studio.branding.store.current.clone();
+                let wants_outro_voice = branding.outro.wants_thank_you_voice();
+                let cached_outro = crate::panes::branding::fresh_outro_voice(studio);
+                let needs_outro_synth = wants_outro_voice && cached_outro.is_none();
+                let needs_video_download = extraction
+                    .frames
+                    .iter()
+                    .any(|frame| frame.video_url.is_some() && frame.video_bytes.is_none());
+
+                if needs_outro_synth || needs_video_download {
+                    // Hydrate any embedded post/comment video not downloaded yet (e.g. a
+                    // comment added later from the pool) and/or synthesize the Subscribe
+                    // Outro voice seamlessly right before opening the project sheet.
+                    let script = branding.outro.resolved_voice_script();
+                    let engine = self.tts_engine;
+                    let ref_audio = self.ref_audio_path.clone();
+                    let voice_id_owned = voice_id.to_owned();
+                    let voice_rate_owned = voice_rate.to_owned();
+                    let outro_fp = crate::panes::branding::outro_voice_fingerprint_for(
+                        &script,
+                        engine,
+                        voice_id,
+                        voice_rate,
+                        ref_audio.as_deref(),
+                    );
+                    let mut options_bg = ThreadsBuildOptions {
+                        extraction,
+                        voiceovers: ready,
+                        tts_engine: self.tts_engine,
+                        ref_audio_path: self.ref_audio_path.clone(),
+                        voice_id: voice_id.to_owned(),
+                        voice_rate: voice_rate.to_owned(),
+                        card_theme: self.card_theme,
+                        karaoke_style: self.karaoke_style,
+                        bgm_preset: self.bgm_preset,
+                        bgm_custom_path: self.bgm_custom_path.clone(),
+                        bgm_volume: self.bgm_volume,
+                        bg_video_path: self.bg_video_path.clone(),
+                        bg_pool_dir: self.bg_pool_dir.clone(),
+                        branding,
+                        outro_voice: if wants_outro_voice {
+                            cached_outro
+                        } else {
+                            None
+                        },
+                        meme_scale: studio.branding.store.normalized_meme_scale(),
+                    };
+                    self.running = true;
+                    self.generating_voiceovers = true;
+                    self.error.clear();
+                    self.stage = if needs_video_download && !needs_outro_synth {
+                        crate::i18n::t("threads.downloadingPostVideo")
+                    } else {
+                        crate::i18n::t("branding.generatingOutroVoice")
+                    };
+                    crate::host::spawn_long(
+                        move || {
+                            if needs_video_download {
+                                crate::threads_scraper::hydrate_frame_videos(
+                                    &mut options_bg.extraction.frames,
+                                );
+                            }
+                            let synth_outro = if needs_outro_synth {
+                                let synth = tgs::synthesize_voice(
+                                    engine,
+                                    &script,
+                                    &voice_id_owned,
+                                    &voice_rate_owned,
+                                    ref_audio.as_deref(),
+                                )?;
+                                Some(tgs::VoiceoverAudio {
+                                    bytes: synth.bytes,
+                                    duration_seconds: synth.duration_seconds,
+                                    word_timings: synth.word_timings,
+                                })
+                            } else {
+                                None
+                            };
+                            Ok::<(ThreadsBuildOptions, Option<tgs::VoiceoverAudio>), String>((
+                                options_bg,
+                                synth_outro,
+                            ))
+                        },
+                        move |studio, _, _, result| {
+                            studio.threads.running = false;
+                            studio.threads.generating_voiceovers = false;
+                            studio.threads.stage.clear();
+                            match result {
+                                Ok((mut opts, outro_audio)) => {
+                                    if let Some(audio) = outro_audio {
+                                        studio.branding.outro_voice =
+                                            Some(crate::panes::branding::OutroVoiceCache {
+                                                fingerprint: outro_fp,
+                                                audio: audio.clone(),
+                                            });
+                                        opts.outro_voice = Some(audio);
+                                    }
+                                    if let Some(current) = studio.threads.extraction.as_mut() {
+                                        for hydrated in &opts.extraction.frames {
+                                            if hydrated.video_bytes.is_some()
+                                                && let Some(existing) = current
+                                                    .frames
+                                                    .iter_mut()
+                                                    .find(|f| f.id == hydrated.id)
+                                            {
+                                                existing.video_bytes =
+                                                    hydrated.video_bytes.clone();
+                                            }
+                                        }
+                                    }
+                                    studio.threads.open = false;
+                                    studio.start.begin_threads_creation(opts);
+                                }
+                                Err(err) => {
+                                    studio.threads.error = err;
+                                }
+                            }
+                        },
+                    );
+                    return;
+                }
+
                 self.open = false;
                 studio.start.begin_threads_creation(ThreadsBuildOptions {
                     extraction,
                     voiceovers: ready,
+                    tts_engine: self.tts_engine,
+                    ref_audio_path: self.ref_audio_path.clone(),
+                    voice_id: voice_id.to_owned(),
+                    voice_rate: voice_rate.to_owned(),
                     card_theme: self.card_theme,
                     karaoke_style: self.karaoke_style,
                     bgm_preset: self.bgm_preset,
                     bgm_custom_path: self.bgm_custom_path.clone(),
                     bgm_volume: self.bgm_volume,
+                    bg_video_path: self.bg_video_path.clone(),
+                    bg_pool_dir: self.bg_pool_dir.clone(),
+                    branding,
+                    outro_voice: if wants_outro_voice {
+                        cached_outro
+                    } else {
+                        None
+                    },
+                    meme_scale: studio.branding.store.normalized_meme_scale(),
                 });
             }
             _ => {}
@@ -824,10 +1356,12 @@ impl ThreadsPane {
             return;
         }
         let mut hasher = DefaultHasher::new();
+        self.tts_engine.index().hash(&mut hasher);
         tgs::voice_at(self.voice).0.hash(&mut hasher);
         tgs::voice_rate_at(self.voice_rate).1.hash(&mut hasher);
         audio.bytes.hash(&mut hasher);
-        let file = preview_dir.join(format!("voice-{:016x}.mp3", hasher.finish()));
+        let ext = crate::vieneu_tts::audio_extension(&audio.bytes);
+        let file = preview_dir.join(format!("voice-{:016x}.{ext}", hasher.finish()));
         if !file.exists() {
             if let Err(error) = std::fs::write(&file, &audio.bytes) {
                 self.error = format!("Could not write preview audio: {error}");
@@ -1025,6 +1559,13 @@ impl ThreadsPane {
                 ThreadsCardTheme::Dark => 0,
                 ThreadsCardTheme::Light => 1,
             },
+            tts_engine: self.tts_engine.index(),
+            ref_audio_file: self
+                .ref_audio_path
+                .as_deref()
+                .map(file_name_string)
+                .unwrap_or_default()
+                .into(),
             voice: self.voice as i32,
             voice_rate: self.voice_rate as i32,
             karaoke_style: self.karaoke_style.index(),
@@ -1032,6 +1573,17 @@ impl ThreadsPane {
             bgm_custom_file: bgm_custom_file.into(),
             bgm_volume: self.bgm_volume,
             bgm_playing: self.preview_kind == Some(PreviewKind::Bgm),
+            bg_video_file: if let Some(pool) = self.bg_pool_dir.as_deref() {
+                let count = crate::threads_assets::scan_bg_pool_folder(pool).len();
+                let name = file_name_string(pool);
+                crate::i18n::tf("branding.bgPoolLabel", &[&name, &count.to_string()]).into()
+            } else {
+                self.bg_video_path
+                    .as_deref()
+                    .map(file_name_string)
+                    .unwrap_or_default()
+                    .into()
+            },
             preview_loading: self.preview_loading_scene.is_some(),
             meme_count,
             selected_index: selected_index as i32,
@@ -1053,6 +1605,9 @@ impl ThreadsPane {
                 .into(),
             selected_verified: selected_frame.is_some_and(|frame| frame.verified),
             selected_has_media: selected_frame.is_some_and(|frame| frame.media_bytes.is_some()),
+            selected_has_video: selected_frame.is_some_and(|frame| {
+                frame.media_is_video && (frame.video_url.is_some() || frame.video_bytes.is_some())
+            }),
             selected_media_image: selected_frame
                 .and_then(|frame| frame.media_bytes.as_deref())
                 .and_then(decode_slint_image)
@@ -1064,6 +1619,10 @@ impl ThreadsPane {
             selected_has_avatar: selected_frame.is_some_and(|frame| frame.avatar_bytes.is_some()),
             selected_text: selected_frame
                 .map(|frame| frame.text.as_str())
+                .unwrap_or_default()
+                .into(),
+            selected_spoken_text: selected_frame
+                .map(|frame| frame.spoken_text.as_str())
                 .unwrap_or_default()
                 .into(),
             selected_likes: selected_frame
@@ -1084,6 +1643,15 @@ impl ThreadsPane {
                 .map(file_name_string)
                 .unwrap_or_default()
                 .into(),
+            selected_sfx_preset: selected_frame
+                .map(|frame| frame.sfx_preset.index())
+                .unwrap_or(0),
+            selected_sfx_file: selected_frame
+                .and_then(|frame| frame.sfx_path.as_deref())
+                .map(file_name_string)
+                .unwrap_or_default()
+                .into(),
+            selected_sfx_playing: self.preview_kind == Some(PreviewKind::Sfx(selected_index)),
             selected_voice_ready: self
                 .voiceovers
                 .get(selected_index)
@@ -1252,6 +1820,14 @@ mod tests {
         assert!(pane.voiceovers[1].is_none());
         assert!(pane.voiceovers[0].is_some());
         assert!(pane.voiceovers[2].is_some());
+
+        // Editing spoken_text overrides TTS wording without changing the displayed card text.
+        pane.finish_voiceovers(Ok(vec![(1, audio(3.5))]));
+        let _ = pane.apply_local(ThreadsMsg::FrameSpokenTextEdited("Không biết nữa mọi người ơi".into()));
+        assert!(pane.voiceovers[1].is_none());
+        let frame1 = &pane.extraction.as_ref().unwrap().frames[1];
+        assert_eq!(frame1.text, "Đã sửa");
+        assert_eq!(tgs::spoken_text_for(frame1), "Không biết nữa mọi người ơi");
 
         // Changing voice speed invalidates all generated voiceovers.
         let _ = pane.apply_local(ThreadsMsg::VoiceRateChanged(2));

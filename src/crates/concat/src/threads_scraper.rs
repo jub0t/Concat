@@ -69,6 +69,18 @@ pub fn extract(source_url: &str, mut progress: impl FnMut(String)) -> Result<Ext
     );
     extraction.frames = default_frames(&extraction.post_frame, &extraction.pool_by_likes);
 
+    let has_video = extraction
+        .frames
+        .iter()
+        .any(|f| f.video_url.is_some() && f.video_bytes.is_none());
+    if has_video {
+        progress("Downloading Threads post video…".to_owned());
+        hydrate_frame_videos(&mut extraction.frames);
+        if let Some(post_vid) = extraction.frames.first().and_then(|f| f.video_bytes.clone()) {
+            extraction.post_frame.video_bytes = Some(post_vid);
+        }
+    }
+
     Ok(extraction)
 }
 
@@ -105,6 +117,9 @@ pub fn parse_threads_html(
     let og_title = extract_meta_content(html, "og:title");
     let og_desc = extract_meta_content(html, "og:description");
     let og_image = extract_meta_content(html, "og:image");
+    let og_video = extract_meta_content(html, "og:video:secure_url")
+        .or_else(|| extract_meta_content(html, "og:video"))
+        .filter(|u| u.starts_with("http://") || u.starts_with("https://"));
 
     let (effective_username, effective_code) = resolve_url_identity(
         normalized_url,
@@ -190,6 +205,8 @@ pub fn parse_threads_html(
             author,
             username,
             media_url: og_media,
+            media_is_video: og_video.is_some(),
+            video_url: og_video,
             text: fallback_text,
             is_post: true,
             ..Frame::default()
@@ -653,8 +670,8 @@ fn build_ranked_comment(item: &Value, pk: &str) -> Option<RankedComment> {
         .and_then(Value::as_str)
         .map(str::trim)
         .unwrap_or_default();
-    let (media_url, _) = extract_primary_media(item);
-    if text.is_empty() && media_url.is_none() {
+    let (media_url, _, video_url) = extract_primary_media(item);
+    if text.is_empty() && media_url.is_none() && video_url.is_none() {
         return None;
     }
     let likes_count = item.get("like_count").and_then(Value::as_i64).unwrap_or(0);
@@ -713,7 +730,7 @@ fn build_frame_from_post(item: &Value, pk: &str, is_post: bool, label: String) -
         .and_then(Value::as_i64)
         .map(format_relative_age)
         .unwrap_or_default();
-    let (media_url, media_is_video) = extract_primary_media(item);
+    let (media_url, media_is_video, video_url) = extract_primary_media(item);
 
     let likes = item
         .get("like_count")
@@ -747,37 +764,53 @@ fn build_frame_from_post(item: &Value, pk: &str, is_post: bool, label: String) -
         media_url,
         media_bytes: None,
         media_is_video,
+        video_url,
+        video_bytes: None,
         text,
+        spoken_text: String::new(),
         likes,
         replies,
         reposts,
         is_post,
         meme_path: None,
+        sfx_preset: crate::threads_sfx::SfxPreset::Off,
+        sfx_path: None,
     }
 }
 
-/// Extracts the primary displayable image/thumbnail URL and video flag from a
-/// Threads Relay post or comment object (`carousel_media`, `image_versions2`,
-/// `video_versions`, or `giphy_media_info`).
-fn extract_primary_media(item: &Value) -> (Option<String>, bool) {
+/// Extracts the primary displayable image/thumbnail URL, video flag, and direct
+/// video URL from a Threads Relay post or comment object (`carousel_media`,
+/// `image_versions2`, `video_versions`, or `giphy_media_info`).
+fn extract_primary_media(item: &Value) -> (Option<String>, bool, Option<String>) {
     if let Some(carousel) = item.get("carousel_media").and_then(Value::as_array) {
+        // Prefer the first video entry in a carousel so video posts play their video.
+        for entry in carousel {
+            if let Some(vurl) = pick_best_video_url(entry) {
+                let thumb = pick_best_image_url(entry)
+                    .or_else(|| carousel.iter().find_map(pick_best_image_url));
+                return (thumb, true, Some(vurl));
+            }
+        }
         for entry in carousel {
             let is_video = entry
                 .get("video_versions")
                 .and_then(Value::as_array)
                 .is_some_and(|v| !v.is_empty());
             if let Some(url) = pick_best_image_url(entry) {
-                return (Some(url), is_video);
+                return (Some(url), is_video, None);
             }
         }
     }
 
-    let is_video = item
-        .get("video_versions")
-        .and_then(Value::as_array)
-        .is_some_and(|v| !v.is_empty());
-    if let Some(url) = pick_best_image_url(item) {
-        return (Some(url), is_video);
+    let video_url = pick_best_video_url(item);
+    let is_video = video_url.is_some()
+        || item
+            .get("video_versions")
+            .and_then(Value::as_array)
+            .is_some_and(|v| !v.is_empty());
+    let img_url = pick_best_image_url(item);
+    if video_url.is_some() || img_url.is_some() {
+        return (img_url, is_video, video_url);
     }
 
     if let Some(gif_images) = item
@@ -792,12 +825,38 @@ fn extract_primary_media(item: &Value) -> (Option<String>, bool) {
                 .map(str::trim)
                 .filter(|u| !u.is_empty())
             {
-                return (Some(url.to_owned()), false);
+                return (Some(url.to_owned()), false, None);
             }
         }
     }
 
-    (None, false)
+    (None, false, None)
+}
+
+fn pick_best_video_url(node: &Value) -> Option<String> {
+    let versions = node.get("video_versions").and_then(Value::as_array)?;
+    let mut best: Option<(u64, String)> = None;
+    for cand in versions {
+        let Some(url) = cand
+            .get("url")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+        else {
+            continue;
+        };
+        let w = cand.get("width").and_then(Value::as_u64).unwrap_or(0);
+        let h = cand.get("height").and_then(Value::as_u64).unwrap_or(0);
+        let area = w.saturating_mul(h);
+        let better = match &best {
+            None => true,
+            Some((best_area, _)) => area > *best_area,
+        };
+        if better {
+            best = Some((area, url.to_owned()));
+        }
+    }
+    best.map(|(_, url)| url)
 }
 
 fn pick_best_image_url(node: &Value) -> Option<String> {
@@ -933,6 +992,48 @@ fn hydrate_assets_direct(
         if let Some(url) = frame.media_url.clone() {
             frame.media_bytes = fetch_cached(&url, 6_000_000);
         }
+    }
+}
+
+/// Downloads raw MP4 bytes for a public Threads video URL (capped at 40 MiB).
+pub fn download_video_bytes(url: &str) -> Option<Vec<u8>> {
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return None;
+    }
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(6))
+        .timeout_read(Duration::from_secs(30))
+        .redirects(6)
+        .build();
+    let resp = agent
+        .get(url)
+        .set("User-Agent", BROWSER_UA)
+        .set("Referer", "https://www.threads.com/")
+        .call()
+        .ok()?;
+    let mut buf = Vec::new();
+    resp.into_reader()
+        .take(40 * 1024 * 1024)
+        .read_to_end(&mut buf)
+        .ok()?;
+    (!buf.is_empty()).then_some(buf)
+}
+
+/// Downloads missing `video_bytes` for every frame in `frames` that has a `video_url`.
+pub fn hydrate_frame_videos(frames: &mut [Frame]) {
+    let mut cache: HashMap<String, Option<Vec<u8>>> = HashMap::new();
+    for frame in frames {
+        if frame.video_bytes.is_some() {
+            continue;
+        }
+        let Some(url) = frame.video_url.clone() else {
+            continue;
+        };
+        let bytes = cache
+            .entry(url.clone())
+            .or_insert_with(|| download_video_bytes(&url))
+            .clone();
+        frame.video_bytes = bytes;
     }
 }
 
@@ -1079,5 +1180,43 @@ mod tests {
             "<html><body>Please verify you are human to continue.</body></html>",
         );
         assert!(captcha.is_err());
+    }
+
+    #[test]
+    fn extracts_best_video_url_from_post_and_carousel() {
+        let html = r#"<!doctype html><html><body><script type="application/json" data-sjs>{
+          "thread_items": [{
+            "post": {
+              "pk": "555",
+              "code": "VID123",
+              "caption": { "text": "Clip hài cuối tuần!" },
+              "image_versions2": {
+                "candidates": [{ "url": "https://cdn.example.com/poster.jpg", "width": 720, "height": 1280 }]
+              },
+              "video_versions": [
+                { "type": 102, "width": 540, "height": 960, "url": "https://cdn.example.com/540p.mp4" },
+                { "type": 101, "width": 1080, "height": 1920, "url": "https://cdn.example.com/1080p.mp4" }
+              ],
+              "user": { "username": "clip.vn", "full_name": "Clip VN" }
+            }
+          }]
+        }</script></body></html>"#;
+
+        let ext = parse_threads_html(
+            "https://www.threads.com/@clip.vn/post/VID123",
+            "https://www.threads.com/@clip.vn/post/VID123",
+            html,
+        )
+        .expect("parses video post");
+
+        assert!(ext.post_frame.media_is_video);
+        assert_eq!(
+            ext.post_frame.media_url.as_deref(),
+            Some("https://cdn.example.com/poster.jpg")
+        );
+        assert_eq!(
+            ext.post_frame.video_url.as_deref(),
+            Some("https://cdn.example.com/1080p.mp4")
+        );
     }
 }

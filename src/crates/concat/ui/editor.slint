@@ -9,7 +9,7 @@ import {
 import {
     CurveData, CurveGroupData, WheelData, WheelGroupData,
 } from "inspector/grading.slint";
-import { MediaFilter, MediaItemData, TextPresetData } from "workspace/media-pane.slint";
+import { FrameCardData, MediaFilter, MediaItemData, TextPresetData } from "workspace/media-pane.slint";
 import { CaptionsSheetData } from "dialogs/captions.slint";
 import { DockDivider, DockSide, SeatBox } from "dock.slint";
 import { PaneKind } from "workspace/pane-switcher.slint";
@@ -77,6 +77,35 @@ export global Editor {
     in-out property <int> media-count-images;
     in-out property <int> media-count-speech;
     in-out property <int> media-count-processed;
+    in-out property <int> media-count-frames;
+    in-out property <[FrameCardData]> frame-cards;
+    in-out property <string> frame-bg-name;
+    in-out property <bool> frame-auto-fit-bg: true;
+    in-out property <int> frame-bgm-preset: 0;
+    in-out property <string> frame-bgm-name;
+    in-out property <float> frame-bgm-volume: 0.18;
+    in-out property <bool> frame-bgm-playing: false;
+    in-out property <bool> frame-has-subtitles;
+    in-out property <bool> frame-subtitles-visible;
+    callback frame-jump(index: int);
+    callback frame-choose-meme(index: int);
+    callback frame-remove-meme(index: int);
+    callback frame-set-sfx-preset(index: int, preset: int);
+    callback frame-choose-sfx(index: int);
+    callback frame-remove-sfx(index: int);
+    callback frame-preview-sfx(index: int);
+    callback frame-set-motion(index: int, motion: int);
+    callback frame-choose-bg-video();
+    callback frame-choose-bg-pool();
+    callback frame-reset-bg-video();
+    callback frame-toggle-auto-fit-bg();
+    callback frame-set-bgm-preset(preset: int);
+    callback frame-choose-bgm();
+    callback frame-set-bgm-volume(volume: float);
+    callback frame-preview-bgm();
+    callback frame-toggle-subtitles();
+    callback frame-edit-spoken-text(index: int, text: string);
+    callback frame-regenerate-voice(index: int);
     in-out property <int> media-selected-count;
     in-out property <bool> importing;
     /// What the bin is narrowed to. Rust's, so the editor can point the

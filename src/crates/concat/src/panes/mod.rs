@@ -14,8 +14,10 @@
 //! The panes move here one at a time from the window's controller; the
 //! export sheet is the first, and the shape the rest follow.
 
+pub mod branding;
 pub mod captions;
 pub mod export;
+pub mod frames;
 pub mod glide;
 pub mod media_bin;
 pub mod monitor;
@@ -60,6 +62,10 @@ pub enum Msg {
     Sounds(sounds::SoundsMsg),
     /// To the Threads quick-video workflow on the launch screen.
     Threads(threads::ThreadsMsg),
+    /// To the in-editor Frames quick-control panel inside the Media sidebar.
+    Frames(frames::FramesMsg),
+    /// To the shared Threads Branding controls (Logo anti-reup + 2-part Outro + Presets).
+    Branding(branding::BrandingMsg),
 }
 
 /// What a message says in the log: the activity trail of what the person
@@ -91,7 +97,9 @@ pub fn activity(msg: &Msg) -> Option<Activity> {
         | Msg::Export(ExportMsg::Progress { .. })
         | Msg::Captions(CaptionsMsg::Progress(_))
         | Msg::Speech(SpeechMsg::Progress(_))
-        | Msg::Settings(SettingsMsg::ModelProgress { .. } | SettingsMsg::InstallProgress { .. }) => {
+        | Msg::Settings(SettingsMsg::ModelProgress { .. } | SettingsMsg::InstallProgress { .. })
+        | Msg::Branding(branding::BrandingMsg::OutroVoicePreviewTick)
+        | Msg::Threads(threads::ThreadsMsg::PreviewTick) => {
             return None;
         }
         // A wheel tick that zooms by nothing - a trackpad's idle events -

@@ -74,9 +74,13 @@ mod start_watch;
 mod studio;
 mod sysinfo;
 mod tgs;
+mod threads_assets;
 mod threads_bgm;
+mod threads_branding;
 mod threads_karaoke;
 mod threads_scraper;
+mod threads_sfx;
+mod vieneu_tts;
 /// Native Wayland file drops, which winit does not report; see the module.
 #[cfg(target_os = "linux")]
 mod wayland_drop;
@@ -621,6 +625,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         editor.set_stage_items(ModelRc::from(models.stage.clone()));
         editor.set_stage_guides(ModelRc::from(models.guides.clone()));
         editor.set_media(ModelRc::from(models.media.clone()));
+        editor.set_frame_cards(ModelRc::from(models.frame_cards.clone()));
         editor.set_video_effects(ModelRc::from(models.video_effects.clone()));
         editor.set_audio_effects(ModelRc::from(models.audio_effects.clone()));
         editor.set_catalogue_effects(ModelRc::from(models.catalogue_effects.clone()));
@@ -971,6 +976,34 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             text.to_string(),
         )));
     }));
+    app.on_threads_frame_spoken_text_edited(move |spoken: SharedString| {
+        Shell::with(|shell, app| {
+            let mut state = shell.studio.borrow_mut();
+            let had_error = !state.threads.error.is_empty();
+            let had_voice = state
+                .threads
+                .voiceovers
+                .get(state.threads.selected)
+                .is_some_and(Option::is_some);
+            state.handle(Msg::Threads(
+                panes::threads::ThreadsMsg::FrameSpokenTextEdited(spoken.to_string()),
+            ));
+            let has_error = !state.threads.error.is_empty();
+            let has_voice = state
+                .threads
+                .voiceovers
+                .get(state.threads.selected)
+                .is_some_and(Option::is_some);
+            if had_error != has_error || had_voice != has_voice {
+                app.set_threads(state.threads.data());
+            }
+        });
+    });
+    app.on_threads_regenerate_scene_voice(on_window!(|state, index: i32| {
+        state.handle(Msg::Threads(
+            panes::threads::ThreadsMsg::RegenerateSceneVoice(index),
+        ));
+    }));
     app.on_threads_move_frame_up(on_window!(|state, index: i32| {
         state.handle(Msg::Threads(panes::threads::ThreadsMsg::MoveFrameUp(index)));
     }));
@@ -998,6 +1031,17 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         state.handle(Msg::Threads(
             panes::threads::ThreadsMsg::CardThemeChanged(index),
         ));
+    }));
+    app.on_threads_tts_engine_changed(on_window!(|state, index: i32| {
+        state.handle(Msg::Threads(
+            panes::threads::ThreadsMsg::TtsEngineChanged(index),
+        ));
+    }));
+    app.on_threads_choose_ref_audio(on_window!(|state| {
+        state.handle(Msg::Threads(panes::threads::ThreadsMsg::ChooseRefAudio));
+    }));
+    app.on_threads_remove_ref_audio(on_window!(|state| {
+        state.handle(Msg::Threads(panes::threads::ThreadsMsg::RemoveRefAudio));
     }));
     app.on_threads_voice_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Threads(panes::threads::ThreadsMsg::VoiceChanged(
@@ -1038,6 +1082,37 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         state.handle(Msg::Threads(
             panes::threads::ThreadsMsg::ApplyMemeToAll(index),
         ));
+    }));
+    app.on_threads_scene_sfx_preset_changed(on_window!(|state, index: i32, preset: i32| {
+        state.handle(Msg::Threads(
+            panes::threads::ThreadsMsg::SceneSfxPresetChanged(index, preset),
+        ));
+    }));
+    app.on_threads_choose_scene_sfx(on_window!(|state, index: i32| {
+        state.handle(Msg::Threads(
+            panes::threads::ThreadsMsg::ChooseSceneSfx(index),
+        ));
+    }));
+    app.on_threads_remove_scene_sfx(on_window!(|state, index: i32| {
+        state.handle(Msg::Threads(
+            panes::threads::ThreadsMsg::RemoveSceneSfx(index),
+        ));
+    }));
+    app.on_threads_preview_scene_sfx(on_window!(|state, index: i32| {
+        state.handle(Msg::Threads(
+            panes::threads::ThreadsMsg::PreviewSceneSfx(index),
+        ));
+    }));
+    app.on_threads_choose_bg_video(on_window!(|state| {
+        state.handle(Msg::Threads(panes::threads::ThreadsMsg::ChooseBgVideo));
+    }));
+    app.on_threads_choose_bg_pool(on_window!(|state| {
+        state.handle(Msg::Threads(
+            panes::threads::ThreadsMsg::ChooseBgPoolFolder,
+        ));
+    }));
+    app.on_threads_remove_bg_video(on_window!(|state| {
+        state.handle(Msg::Threads(panes::threads::ThreadsMsg::RemoveBgVideo));
     }));
     app.on_threads_bgm_preset_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Threads(
@@ -1232,6 +1307,307 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_media_filter_changed(on_window!(|state, filter: MediaFilter| {
         state.handle(Msg::Media(MediaMsg::FilterChanged(filter)));
     }));
+    editor.on_frame_jump(on_window!(|state, index: i32| {
+        state.handle(Msg::Frames(panes::frames::FramesMsg::JumpFrame(index)));
+    }));
+    editor.on_frame_choose_meme(on_window!(|state, index: i32| {
+        state.handle(Msg::Frames(panes::frames::FramesMsg::ChooseMeme(index)));
+    }));
+    editor.on_frame_remove_meme(on_window!(|state, index: i32| {
+        state.handle(Msg::Frames(panes::frames::FramesMsg::RemoveMeme(index)));
+    }));
+    editor.on_frame_set_sfx_preset(on_window!(|state, index: i32, preset: i32| {
+        state.handle(Msg::Frames(panes::frames::FramesMsg::SetSfxPreset(
+            index, preset,
+        )));
+    }));
+    editor.on_frame_choose_sfx(on_window!(|state, index: i32| {
+        state.handle(Msg::Frames(panes::frames::FramesMsg::ChooseSfx(index)));
+    }));
+    editor.on_frame_remove_sfx(on_window!(|state, index: i32| {
+        state.handle(Msg::Frames(panes::frames::FramesMsg::RemoveSfx(index)));
+    }));
+    editor.on_frame_preview_sfx(on_window!(|state, index: i32| {
+        state.handle(Msg::Frames(panes::frames::FramesMsg::PreviewSfx(index)));
+    }));
+    editor.on_frame_set_motion(on_window!(|state, index: i32, motion: i32| {
+        state.handle(Msg::Frames(panes::frames::FramesMsg::SetMotion(
+            index, motion,
+        )));
+    }));
+    editor.on_frame_choose_bg_video(on_window!(|state| {
+        state.handle(Msg::Frames(panes::frames::FramesMsg::ChooseBgVideo));
+    }));
+    editor.on_frame_choose_bg_pool(on_window!(|state| {
+        state.handle(Msg::Frames(panes::frames::FramesMsg::ChooseBgPoolFolder));
+    }));
+    editor.on_frame_reset_bg_video(on_window!(|state| {
+        state.handle(Msg::Frames(panes::frames::FramesMsg::ResetBgVideo));
+    }));
+    editor.on_frame_toggle_auto_fit_bg(on_window!(|state| {
+        state.handle(Msg::Frames(panes::frames::FramesMsg::ToggleAutoFitBg));
+    }));
+    editor.on_frame_set_bgm_preset(on_window!(|state, preset: i32| {
+        state.handle(Msg::Frames(panes::frames::FramesMsg::SetBgmPreset(preset)));
+    }));
+    editor.on_frame_choose_bgm(on_window!(|state| {
+        state.handle(Msg::Frames(panes::frames::FramesMsg::ChooseBgmFile));
+    }));
+    editor.on_frame_set_bgm_volume(on_window!(|state, volume: f32| {
+        state.handle(Msg::Frames(panes::frames::FramesMsg::SetBgmVolume(volume)));
+    }));
+    editor.on_frame_preview_bgm(on_window!(|state| {
+        state.handle(Msg::Frames(panes::frames::FramesMsg::PreviewBgm));
+    }));
+    editor.on_frame_toggle_subtitles(on_window!(|state| {
+        state.handle(Msg::Frames(panes::frames::FramesMsg::ToggleSubtitles));
+    }));
+    editor.on_frame_edit_spoken_text(move |index: i32, text: slint::SharedString| {
+        Shell::with(|shell, _| {
+            shell.studio.borrow_mut().handle(Msg::Frames(
+                panes::frames::FramesMsg::EditSpokenText(index, text.to_string()),
+            ));
+        });
+    });
+    editor.on_frame_regenerate_voice(on_window!(|state, index: i32| {
+        state.handle(Msg::Frames(panes::frames::FramesMsg::RegenerateVoice(
+            index,
+        )));
+    }));
+    {
+        use panes::branding::BrandingMsg;
+        let branding = app.global::<Branding>();
+        branding.on_open_profile(on_window!(|state, tab: i32| {
+            state.handle(Msg::Branding(BrandingMsg::OpenProfile(tab)));
+        }));
+        branding.on_close_profile(on_window!(|state| {
+            state.handle(Msg::Branding(BrandingMsg::CloseProfile));
+        }));
+        branding.on_select_preset(on_window!(|state, index: i32| {
+            state.handle(Msg::Branding(BrandingMsg::SelectPreset(index)));
+        }));
+        branding.on_preset_name_edited(move |name: SharedString| {
+            Shell::with(|shell, _| {
+                shell
+                    .studio
+                    .borrow_mut()
+                    .handle(Msg::Branding(BrandingMsg::PresetNameEdited(
+                        name.to_string(),
+                    )));
+            });
+        });
+        branding.on_save_settings(on_window!(|state| {
+            state.handle(Msg::Branding(BrandingMsg::SaveSettings));
+        }));
+        branding.on_delete_preset(on_window!(|state| {
+            state.handle(Msg::Branding(BrandingMsg::DeletePreset));
+        }));
+        branding.on_set_intro_enabled(on_window!(|state, on: bool| {
+            state.handle(Msg::Branding(BrandingMsg::SetIntroEnabled(on)));
+        }));
+        branding.on_choose_intro_image(on_window!(|state| {
+            state.handle(Msg::Branding(BrandingMsg::ChooseIntroImage));
+        }));
+        branding.on_remove_intro_image(on_window!(|state| {
+            state.handle(Msg::Branding(BrandingMsg::RemoveIntroImage));
+        }));
+        branding.on_intro_icon_changed(on_window!(|state, index: i32| {
+            state.handle(Msg::Branding(BrandingMsg::IntroIconChanged(index)));
+        }));
+        branding.on_intro_title_edited(move |text: SharedString| {
+            Shell::with(|shell, app| {
+                let mut studio = shell.studio.borrow_mut();
+                studio.handle(Msg::Branding(BrandingMsg::IntroTitleEdited(
+                    text.to_string(),
+                )));
+                if studio.branding.profile_open {
+                    studio.publish_branding(&app);
+                }
+            });
+        });
+        branding.on_intro_duration_changed(on_window!(|state, secs: f32| {
+            state.handle(Msg::Branding(BrandingMsg::IntroDurationChanged(secs)));
+        }));
+        branding.on_choose_intro_audio(on_window!(|state| {
+            state.handle(Msg::Branding(BrandingMsg::ChooseIntroAudio));
+        }));
+        branding.on_remove_intro_audio(on_window!(|state| {
+            state.handle(Msg::Branding(BrandingMsg::RemoveIntroAudio));
+        }));
+        branding.on_intro_audio_volume_changed(on_window!(|state, vol: f32| {
+            state.handle(Msg::Branding(BrandingMsg::IntroAudioVolumeChanged(vol)));
+        }));
+        branding.on_preview_intro_audio(on_window!(|state| {
+            state.handle(Msg::Branding(BrandingMsg::PreviewIntroAudio));
+        }));
+        branding.on_set_logo_enabled(on_window!(|state, on: bool| {
+            state.handle(Msg::Branding(BrandingMsg::SetLogoEnabled(on)));
+        }));
+        branding.on_choose_logo_image(on_window!(|state| {
+            state.handle(Msg::Branding(BrandingMsg::ChooseLogoImage));
+        }));
+        branding.on_remove_logo_image(on_window!(|state| {
+            state.handle(Msg::Branding(BrandingMsg::RemoveLogoImage));
+        }));
+        branding.on_logo_tiktok_edited(move |text: SharedString| {
+            Shell::with(|shell, app| {
+                let mut studio = shell.studio.borrow_mut();
+                studio.handle(Msg::Branding(BrandingMsg::LogoTiktokEdited(
+                    text.to_string(),
+                )));
+                if studio.branding.profile_open {
+                    studio.publish_branding(&app);
+                }
+            });
+        });
+        branding.on_logo_fanpage_edited(move |text: SharedString| {
+            Shell::with(|shell, app| {
+                let mut studio = shell.studio.borrow_mut();
+                studio.handle(Msg::Branding(BrandingMsg::LogoFanpageEdited(
+                    text.to_string(),
+                )));
+                if studio.branding.profile_open {
+                    studio.publish_branding(&app);
+                }
+            });
+        });
+        branding.on_logo_youtube_edited(move |text: SharedString| {
+            Shell::with(|shell, app| {
+                let mut studio = shell.studio.borrow_mut();
+                studio.handle(Msg::Branding(BrandingMsg::LogoYoutubeEdited(
+                    text.to_string(),
+                )));
+                if studio.branding.profile_open {
+                    studio.publish_branding(&app);
+                }
+            });
+        });
+        branding.on_logo_position_changed(on_window!(|state, index: i32| {
+            state.handle(Msg::Branding(BrandingMsg::LogoPositionChanged(index)));
+        }));
+        branding.on_logo_opacity_changed(on_window!(|state, value: f32| {
+            state.handle(Msg::Branding(BrandingMsg::LogoOpacityChanged(value)));
+        }));
+        branding.on_logo_scale_changed(on_window!(|state, value: f32| {
+            state.handle(Msg::Branding(BrandingMsg::LogoScaleChanged(value)));
+        }));
+        branding.on_logo_watermark_mode_changed(on_window!(|state, index: i32| {
+            state.handle(Msg::Branding(BrandingMsg::LogoWatermarkModeChanged(index)));
+        }));
+        branding.on_set_affiliate_enabled(on_window!(|state, on: bool| {
+            state.handle(Msg::Branding(BrandingMsg::SetAffiliateEnabled(on)));
+        }));
+        branding.on_choose_affiliate_video(on_window!(|state| {
+            state.handle(Msg::Branding(BrandingMsg::ChooseAffiliateVideo));
+        }));
+        branding.on_remove_affiliate_video(on_window!(|state| {
+            state.handle(Msg::Branding(BrandingMsg::RemoveAffiliateVideo));
+        }));
+        branding.on_set_affiliate_keep_audio(on_window!(|state, on: bool| {
+            state.handle(Msg::Branding(BrandingMsg::SetAffiliateKeepAudio(on)));
+        }));
+        branding.on_affiliate_cta_edited(move |text: SharedString| {
+            Shell::with(|shell, app| {
+                let mut studio = shell.studio.borrow_mut();
+                studio.handle(Msg::Branding(BrandingMsg::AffiliateCtaEdited(
+                    text.to_string(),
+                )));
+                if studio.branding.profile_open {
+                    studio.publish_branding(&app);
+                }
+            });
+        });
+        branding.on_set_thank_you_enabled(on_window!(|state, on: bool| {
+            state.handle(Msg::Branding(BrandingMsg::SetThankYouEnabled(on)));
+        }));
+        branding.on_thank_you_title_edited(move |text: SharedString| {
+            Shell::with(|shell, app| {
+                let mut studio = shell.studio.borrow_mut();
+                studio.handle(Msg::Branding(BrandingMsg::ThankYouTitleEdited(
+                    text.to_string(),
+                )));
+                if studio.branding.profile_open {
+                    studio.publish_branding(&app);
+                }
+            });
+        });
+        branding.on_thank_you_body_edited(move |text: SharedString| {
+            Shell::with(|shell, app| {
+                let mut studio = shell.studio.borrow_mut();
+                studio.handle(Msg::Branding(BrandingMsg::ThankYouBodyEdited(
+                    text.to_string(),
+                )));
+                if studio.branding.profile_open {
+                    studio.publish_branding(&app);
+                }
+            });
+        });
+        branding.on_thank_you_cta_edited(move |text: SharedString| {
+            Shell::with(|shell, app| {
+                let mut studio = shell.studio.borrow_mut();
+                studio.handle(Msg::Branding(BrandingMsg::ThankYouCtaEdited(
+                    text.to_string(),
+                )));
+                if studio.branding.profile_open {
+                    studio.publish_branding(&app);
+                }
+            });
+        });
+        branding.on_thank_you_duration_changed(on_window!(|state, secs: f32| {
+            state.handle(Msg::Branding(BrandingMsg::ThankYouDurationChanged(secs)));
+        }));
+        branding.on_set_thank_you_show_socials(on_window!(|state, on: bool| {
+            state.handle(Msg::Branding(BrandingMsg::SetThankYouShowSocials(on)));
+        }));
+        branding.on_set_thank_you_voice_enabled(on_window!(|state, on: bool| {
+            state.handle(Msg::Branding(BrandingMsg::SetThankYouVoiceEnabled(on)));
+        }));
+        branding.on_thank_you_voice_script_edited(move |text: SharedString| {
+            Shell::with(|shell, _| {
+                shell.studio.borrow_mut().handle(Msg::Branding(
+                    BrandingMsg::ThankYouVoiceScriptEdited(text.to_string()),
+                ));
+            });
+        });
+        branding.on_generate_outro_voice(on_window!(|state| {
+            state.handle(Msg::Branding(BrandingMsg::GenerateOutroVoice));
+        }));
+        branding.on_preview_outro_voice(on_window!(|state| {
+            state.handle(Msg::Branding(BrandingMsg::PreviewOutroVoice));
+        }));
+        branding.on_apply_logo_to_project(on_window!(|state| {
+            state.handle(Msg::Branding(BrandingMsg::ApplyLogoToProject));
+        }));
+        branding.on_apply_outro_to_project(on_window!(|state| {
+            state.handle(Msg::Branding(BrandingMsg::ApplyOutroToProject));
+        }));
+        branding.on_apply_all_to_project(on_window!(|state| {
+            state.handle(Msg::Branding(BrandingMsg::ApplyAllToProject));
+        }));
+        branding.on_choose_meme_folder(on_window!(|state| {
+            state.handle(Msg::Branding(BrandingMsg::ChooseMemeFolder));
+        }));
+        branding.on_refresh_meme_vault(on_window!(|state| {
+            state.handle(Msg::Branding(BrandingMsg::RefreshMemeVault));
+        }));
+        branding.on_pick_vault_meme_for_threads(on_window!(|state, path: SharedString| {
+            state.handle(Msg::Branding(BrandingMsg::PickVaultMemeForThreads(
+                path.to_string(),
+            )));
+        }));
+        branding.on_pick_vault_meme_for_frame(on_window!(|state, idx: i32, path: SharedString| {
+            state.handle(Msg::Branding(BrandingMsg::PickVaultMemeForFrame(
+                idx,
+                path.to_string(),
+            )));
+        }));
+        branding.on_set_meme_scale(on_window!(|state, scale: f32| {
+            state.handle(Msg::Branding(BrandingMsg::SetMemeScale(scale)));
+        }));
+        branding.on_set_frame_meme_scale(on_window!(|state, idx: i32, scale: f32| {
+            state.handle(Msg::Branding(BrandingMsg::SetFrameMemeScale(idx, scale)));
+        }));
+    }
     editor.on_media_sort_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Media(MediaMsg::SortChanged(index)));
     }));

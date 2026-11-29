@@ -1,0 +1,1755 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Concat contributors
+
+//! Shared Branding state global, compact Account Profile quick-toggle bar (Logo + Outro),
+//! and dedicated Account Profile setup modal (`BrandingProfileDialog`).
+//! Keeps `ThreadsDialog` and `FramesPanel` ultra-clean while storing all Logo,
+//! TikTok/Fanpage/YouTube, Affiliate video, and Subscribe CTA voice settings inside saved Profiles.
+
+import { I18n } from "i18n.slint";
+import { Theme, Glyph, Icon, Tip } from "primitives/primitives.slint";
+import { Button, Modal } from "primitives/modal.slint";
+import { SegmentedControl } from "primitives/segmented-control.slint";
+import { Select } from "primitives/select.slint";
+import { Rail } from "inspector/controls.slint";
+
+export struct MemeVaultItem {
+    path: string,
+    name: string,
+    thumb: image,
+    is-video: bool,
+}
+
+export global Branding {
+    // ── Account Profile Modal & Live 9:16 Preview ──
+    in-out property <bool> profile-open: false;
+    in-out property <int> profile-tab: 0;
+    in-out property <bool> has-open-project: false;
+    in-out property <image> preview-image;
+
+    // ── Local Meme Vault (1-Click Picker) ──
+    in-out property <string> meme-folder-name;
+    in-out property <[MemeVaultItem]> meme-items;
+    in-out property <int> meme-revision: 0;
+    in-out property <float> meme-scale: 1.0;
+
+    // ── Saved Account Profiles (Presets) ──
+    in-out property <[string]> preset-names;
+    in-out property <int> preset-index: 0;
+    in-out property <string> preset-name;
+    in-out property <bool> can-delete-preset: false;
+    in-out property <int> revision: 0;
+
+    // ── Compact Summaries for the Quick Bar ──
+    in-out property <string> intro-summary;
+    in-out property <string> logo-summary;
+    in-out property <string> affiliate-summary;
+    in-out property <string> thank-you-summary;
+
+    // ── Opening Intro (Logo/Icon + Audio + Duration + Volume) ──
+    in-out property <bool> intro-enabled: false;
+    in-out property <string> intro-image-file;
+    in-out property <int> intro-icon: 0;
+    in-out property <string> intro-title;
+    in-out property <float> intro-duration: 2.0;
+    in-out property <string> intro-audio-file;
+    in-out property <float> intro-audio-volume: 0.85;
+    in-out property <bool> intro-audio-playing: false;
+
+    // ── Logo & Anti-Reup Watermark ──
+    in-out property <bool> logo-enabled: false;
+    in-out property <string> logo-file;
+    in-out property <string> logo-tiktok;
+    in-out property <string> logo-fanpage;
+    in-out property <string> logo-youtube;
+    in-out property <int> logo-position: 0;
+    in-out property <float> logo-opacity: 0.72;
+    in-out property <float> logo-scale: 1.0;
+    in-out property <int> logo-watermark-mode: 0;
+
+    // ── Outro Part 1: Video Affiliate ──
+    in-out property <bool> affiliate-enabled: false;
+    in-out property <string> affiliate-file;
+    in-out property <bool> affiliate-keep-audio: true;
+    in-out property <string> affiliate-cta;
+
+    // ── Outro Part 2: Thank-You / Follow / Subscribe Card & Voiceover ──
+    in-out property <bool> thank-you-enabled: false;
+    in-out property <string> thank-you-title;
+    in-out property <string> thank-you-body;
+    in-out property <string> thank-you-cta;
+    in-out property <float> thank-you-duration: 3.0;
+    in-out property <bool> thank-you-show-socials: true;
+    in-out property <bool> thank-you-voice-enabled: true;
+    in-out property <string> thank-you-voice-script;
+    in-out property <bool> outro-voice-ready: false;
+    in-out property <string> outro-voice-duration;
+    in-out property <bool> outro-voice-busy: false;
+    in-out property <bool> outro-voice-playing: false;
+
+    // ── Callbacks ──
+    callback open-profile(tab: int);
+    callback close-profile();
+    callback select-preset(index: int);
+    callback preset-name-edited(name: string);
+    callback save-settings();
+    callback delete-preset();
+
+    callback set-intro-enabled(on: bool);
+    callback choose-intro-image();
+    callback remove-intro-image();
+    callback intro-icon-changed(index: int);
+    callback intro-title-edited(text: string);
+    callback intro-duration-changed(seconds: float);
+    callback choose-intro-audio();
+    callback remove-intro-audio();
+    callback intro-audio-volume-changed(volume: float);
+    callback preview-intro-audio();
+
+    callback set-logo-enabled(on: bool);
+    callback choose-logo-image();
+    callback remove-logo-image();
+    callback logo-tiktok-edited(text: string);
+    callback logo-fanpage-edited(text: string);
+    callback logo-youtube-edited(text: string);
+    callback logo-position-changed(index: int);
+    callback logo-opacity-changed(value: float);
+    callback logo-scale-changed(value: float);
+    callback logo-watermark-mode-changed(index: int);
+
+    callback set-affiliate-enabled(on: bool);
+    callback choose-affiliate-video();
+    callback remove-affiliate-video();
+    callback set-affiliate-keep-audio(on: bool);
+    callback affiliate-cta-edited(text: string);
+
+    callback set-thank-you-enabled(on: bool);
+    callback thank-you-title-edited(text: string);
+    callback thank-you-body-edited(text: string);
+    callback thank-you-cta-edited(text: string);
+    callback thank-you-duration-changed(seconds: float);
+    callback set-thank-you-show-socials(on: bool);
+    callback set-thank-you-voice-enabled(on: bool);
+    callback thank-you-voice-script-edited(text: string);
+    callback generate-outro-voice();
+    callback preview-outro-voice();
+
+    callback apply-logo-to-project();
+    callback apply-outro-to-project();
+    callback apply-all-to-project();
+
+    callback choose-meme-folder();
+    callback refresh-meme-vault();
+    callback pick-vault-meme-for-threads(path: string);
+    callback pick-vault-meme-for-frame(frame-index: int, path: string);
+    callback set-meme-scale(scale: float);
+    callback set-frame-meme-scale(frame-index: int, scale: float);
+}
+
+component BrandingButton inherits Rectangle {
+    in property <Glyph> glyph: Glyph.none;
+    in property <string> label;
+    in property <bool> primary: false;
+    in property <bool> danger: false;
+    in property <bool> ghost: false;
+    in property <bool> enabled: true;
+    in property <string> tip;
+
+    callback clicked();
+
+    property <bool> lit: touch.has-hover && root.enabled;
+
+    height: 24px;
+    border-radius: Theme.r-sm;
+    opacity: root.enabled ? 1.0 : 0.4;
+    background: root.primary ? (root.lit ? Theme.accent-hover : Theme.accent)
+        : root.danger && root.lit ? Theme.danger-wash
+        : root.ghost ? (root.lit ? Theme.field-hover : Colors.transparent)
+        : (root.lit ? Theme.field-hover : Theme.field);
+    border-width: root.ghost || root.primary ? 0px : 1px;
+    border-color: root.danger && root.lit ? Theme.danger-edge : Theme.line;
+
+    HorizontalLayout {
+        padding-left: root.label == "" ? 6px : 8px;
+        padding-right: root.label == "" ? 6px : 8px;
+        spacing: 5px;
+        alignment: center;
+
+        if root.glyph != Glyph.none: VerticalLayout {
+            alignment: center;
+            Icon {
+                glyph: root.glyph;
+                size: 12px;
+                tint: root.primary ? Theme.on-accent
+                    : root.danger && root.lit ? Theme.danger
+                    : root.lit ? Theme.fg
+                    : Theme.fg-muted;
+            }
+        }
+        if root.label != "": Text {
+            text: root.label;
+            color: root.primary ? Theme.on-accent
+                : root.danger && root.lit ? Theme.danger
+                : Theme.fg;
+            font-size: Theme.fs-xs;
+            font-weight: root.primary ? Theme.weight-title : 500;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.clicked(); }
+    }
+
+    Tip {
+        text: root.tip;
+        active: root.tip != "" && touch.has-hover && root.enabled;
+    }
+}
+
+component TogglePill inherits Rectangle {
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(next: bool);
+
+    width: 28px;
+    height: 16px;
+    border-radius: 8px;
+    opacity: root.enabled ? 1.0 : 0.45;
+    background: root.checked ? Theme.accent : Theme.well;
+    border-width: 1px;
+    border-color: root.checked ? Theme.accent : Theme.line;
+
+    Rectangle {
+        x: root.checked ? parent.width - self.width - 2px : 2px;
+        y: 2px;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: root.checked ? Theme.on-accent : Theme.fg-muted;
+        animate x { duration: 120ms; easing: ease-out; }
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.toggled(!root.checked); }
+    }
+}
+
+component BrandingSwitch inherits Rectangle {
+    in property <bool> checked;
+    in property <string> label;
+    in property <string> tip;
+    in property <bool> bold: false;
+    in property <bool> enabled: true;
+    callback toggled(next: bool);
+
+    property <bool> lit: touch.has-hover && root.enabled;
+
+    height: 22px;
+    background: Colors.transparent;
+    opacity: root.enabled ? 1.0 : 0.45;
+
+    HorizontalLayout {
+        spacing: 8px;
+
+        Text {
+            text: root.label;
+            color: root.bold ? Theme.fg : (root.lit ? Theme.fg : Theme.fg-muted);
+            font-size: Theme.fs-xs;
+            font-weight: root.bold ? Theme.weight-title : 400;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 28px;
+                height: 16px;
+                border-radius: 8px;
+                background: root.checked ? Theme.accent : Theme.well;
+                border-width: 1px;
+                border-color: root.checked ? Theme.accent : Theme.line;
+
+                Rectangle {
+                    x: root.checked ? parent.width - self.width - 2px : 2px;
+                    y: 2px;
+                    width: 12px;
+                    height: 12px;
+                    border-radius: 6px;
+                    background: root.checked ? Theme.on-accent : Theme.fg-muted;
+                    animate x { duration: 120ms; easing: ease-out; }
+                }
+            }
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.toggled(!root.checked); }
+    }
+
+    Tip {
+        text: root.tip;
+        active: root.tip != "" && touch.has-hover && root.enabled;
+    }
+}
+
+component BrandingInput inherits Rectangle {
+    in property <string> value;
+    in property <string> placeholder;
+    in property <int> revision: 0;
+    in property <bool> multiline: false;
+    in property <bool> enabled: true;
+    callback edited(text: string);
+
+    property <string> draft: root.value;
+    property <bool> typing: false;
+
+    changed value => {
+        if (!root.typing) {
+            root.draft = root.value;
+        }
+    }
+    changed revision => {
+        root.draft = root.value;
+    }
+
+    height: root.multiline ? 46px : 26px;
+    border-radius: Theme.r-sm;
+    background: Theme.field;
+    border-width: 1px;
+    border-color: ti.has-focus ? Theme.accent : Theme.line;
+    clip: true;
+
+    ti := TextInput {
+        x: 7px;
+        y: root.multiline ? 5px : (parent.height - self.height) / 2;
+        width: parent.width - 14px;
+        height: root.multiline ? parent.height - 10px : self.preferred-height;
+        text <=> root.draft;
+        color: Theme.fg;
+        font-size: Theme.fs-xs;
+        single-line: !root.multiline;
+        wrap: root.multiline ? word-wrap : no-wrap;
+        enabled: root.enabled;
+        selection-background-color: Theme.accent;
+        selection-foreground-color: Theme.on-accent;
+        changed has-focus => { root.typing = self.has-focus; }
+        edited => { root.edited(self.text); }
+    }
+
+    if ti.text == "" && root.placeholder != "": Text {
+        x: 7px;
+        y: root.multiline ? 5px : (parent.height - self.height) / 2;
+        width: parent.width - 14px;
+        text: root.placeholder;
+        color: Theme.fg-dim;
+        font-size: Theme.fs-xs;
+        wrap: root.multiline ? word-wrap : no-wrap;
+        overflow: elide;
+    }
+}
+
+/// Ultra-clean Account Profile switcher + 2 compact ON/OFF option rows
+/// (1: Logo & Anti-Reup, 2: Affiliate & Subscribe Outro). All detailed configuration
+/// lives neatly inside `BrandingProfileDialog`.
+export component BrandingQuickBar inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <bool> compact: false;
+    in property <bool> show-apply: false;
+
+    border-radius: Theme.r;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.line;
+
+    VerticalLayout {
+        padding: 10px;
+        spacing: 8px;
+
+        // Top row: Account Profile selector + "Profile setup…" button
+        HorizontalLayout {
+            spacing: 6px;
+            VerticalLayout {
+                alignment: center;
+                Icon { glyph: Glyph.tag; size: 13px; tint: Theme.accent; }
+            }
+            if !root.compact: Text {
+                text: I18n.t("branding.accountProfile");
+                color: Theme.fg;
+                font-size: Theme.fs-sm;
+                font-weight: Theme.weight-title;
+                vertical-alignment: center;
+            }
+            Select {
+                horizontal-stretch: 1;
+                options: Branding.preset-names;
+                current: Branding.preset-index;
+                enabled: root.enabled;
+                changed(idx) => { Branding.select-preset(idx); }
+            }
+            BrandingButton {
+                glyph: Glyph.settings;
+                label: root.compact ? "" : I18n.t("branding.setupProfile");
+                tip: I18n.t("branding.setupProfile");
+                enabled: root.enabled;
+                clicked => { Branding.open-profile(0); }
+            }
+        }
+
+        Rectangle { height: 1px; background: Theme.line; }
+
+        // Option 0: Mở đầu (Intro Logo/Icon + Audio)
+        Rectangle {
+            border-radius: Theme.r-sm;
+            background: Branding.intro-enabled ? Theme.accent-soft : Theme.well;
+            border-width: 1px;
+            border-color: Branding.intro-enabled ? Theme.accent : Theme.line;
+
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                padding-top: 6px;
+                padding-bottom: 6px;
+                spacing: 8px;
+
+                VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        glyph: Glyph.sparkle;
+                        size: 13px;
+                        tint: Branding.intro-enabled ? Theme.accent : Theme.fg-dim;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 1px;
+                    Text {
+                        text: I18n.t("branding.tabIntro");
+                        color: Theme.fg;
+                        font-size: Theme.fs-xs;
+                        font-weight: Theme.weight-title;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: Branding.intro-summary == ""
+                            ? I18n.t("branding.notConfigured")
+                            : Branding.intro-summary;
+                        color: Branding.intro-summary == "" ? Theme.fg-dim : Theme.fg-muted;
+                        font-size: Theme.fs-xs;
+                        overflow: elide;
+                    }
+                }
+                BrandingButton {
+                    horizontal-stretch: 0;
+                    ghost: true;
+                    glyph: Glyph.settings;
+                    tip: I18n.t("branding.setupProfile");
+                    enabled: root.enabled;
+                    clicked => { Branding.open-profile(0); }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    TogglePill {
+                        checked: Branding.intro-enabled;
+                        enabled: root.enabled;
+                        toggled(on) => { Branding.set-intro-enabled(on); }
+                    }
+                }
+            }
+        }
+
+        // Option 1: Logo & Anti-Reup toggle + concise summary
+        Rectangle {
+            border-radius: Theme.r-sm;
+            background: Branding.logo-enabled ? Theme.accent-soft : Theme.well;
+            border-width: 1px;
+            border-color: Branding.logo-enabled ? Theme.accent : Theme.line;
+
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                padding-top: 6px;
+                padding-bottom: 6px;
+                spacing: 8px;
+
+                VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        glyph: Glyph.lock;
+                        size: 13px;
+                        tint: Branding.logo-enabled ? Theme.accent : Theme.fg-dim;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 1px;
+                    Text {
+                        text: I18n.t("branding.tabLogo");
+                        color: Theme.fg;
+                        font-size: Theme.fs-xs;
+                        font-weight: Theme.weight-title;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: Branding.logo-summary == ""
+                            ? I18n.t("branding.notConfigured")
+                            : Branding.logo-summary;
+                        color: Branding.logo-summary == "" ? Theme.fg-dim : Theme.fg-muted;
+                        font-size: Theme.fs-xs;
+                        overflow: elide;
+                    }
+                }
+                BrandingButton {
+                    horizontal-stretch: 0;
+                    ghost: true;
+                    glyph: Glyph.settings;
+                    tip: I18n.t("branding.setupProfile");
+                    enabled: root.enabled;
+                    clicked => { Branding.open-profile(1); }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    TogglePill {
+                        checked: Branding.logo-enabled;
+                        enabled: root.enabled;
+                        toggled(on) => { Branding.set-logo-enabled(on); }
+                    }
+                }
+            }
+        }
+
+        // Option 2: Kết bài (Affiliate Video & Thank-You / Subscribe CTA)
+        Rectangle {
+            border-radius: Theme.r-sm;
+            background: (Branding.affiliate-enabled || Branding.thank-you-enabled)
+                ? Theme.accent-soft : Theme.well;
+            border-width: 1px;
+            border-color: (Branding.affiliate-enabled || Branding.thank-you-enabled)
+                ? Theme.accent : Theme.line;
+
+            VerticalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                padding-top: 6px;
+                padding-bottom: 6px;
+                spacing: 6px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            glyph: Glyph.mask-heart;
+                            size: 13px;
+                            tint: (Branding.affiliate-enabled || Branding.thank-you-enabled)
+                                ? Theme.accent : Theme.fg-dim;
+                        }
+                    }
+                    Text {
+                        text: I18n.t("branding.tabOutro");
+                        color: Theme.fg;
+                        font-size: Theme.fs-xs;
+                        font-weight: Theme.weight-title;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    BrandingButton {
+                        horizontal-stretch: 0;
+                        ghost: true;
+                        glyph: Glyph.settings;
+                        tip: I18n.t("branding.setupProfile");
+                        enabled: root.enabled;
+                        clicked => { Branding.open-profile(2); }
+                    }
+                }
+
+                // Sub-option 2a: Video Affiliate
+                HorizontalLayout {
+                    spacing: 6px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 1px;
+                        Text {
+                            text: I18n.t("branding.outroAffiliateTitle");
+                            color: Branding.affiliate-enabled ? Theme.fg : Theme.fg-muted;
+                            font-size: Theme.fs-xs;
+                            overflow: elide;
+                        }
+                        if Branding.affiliate-summary != "": Text {
+                            text: Branding.affiliate-summary;
+                            color: Theme.fg-dim;
+                            font-size: Theme.fs-xs;
+                            overflow: elide;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        TogglePill {
+                            checked: Branding.affiliate-enabled;
+                            enabled: root.enabled;
+                            toggled(on) => { Branding.set-affiliate-enabled(on); }
+                        }
+                    }
+                }
+
+                // Sub-option 2b: Cảm ơn & Kêu gọi Sub (kèm giọng đọc)
+                HorizontalLayout {
+                    spacing: 6px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 1px;
+                        Text {
+                            text: I18n.t("branding.outroThanksTitle");
+                            color: Branding.thank-you-enabled ? Theme.fg : Theme.fg-muted;
+                            font-size: Theme.fs-xs;
+                            overflow: elide;
+                        }
+                        if Branding.thank-you-summary != "": Text {
+                            text: Branding.thank-you-summary;
+                            color: Theme.fg-dim;
+                            font-size: Theme.fs-xs;
+                            overflow: elide;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        TogglePill {
+                            checked: Branding.thank-you-enabled;
+                            enabled: root.enabled;
+                            toggled(on) => { Branding.set-thank-you-enabled(on); }
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.show-apply: HorizontalLayout {
+            spacing: 6px;
+            alignment: end;
+            BrandingButton {
+                primary: true;
+                glyph: Glyph.sparkle;
+                label: Branding.outro-voice-busy
+                    ? I18n.t("threads.loadingVoice")
+                    : I18n.t("branding.applyAll");
+                enabled: root.enabled && !Branding.outro-voice-busy;
+                clicked => { Branding.apply-all-to-project(); }
+            }
+        }
+    }
+}
+
+/// Saved Account Profile switcher + Save/Delete controls inside the Profile modal.
+component BrandingPresetBar inherits VerticalLayout {
+    in property <bool> enabled: true;
+
+    spacing: 6px;
+
+    HorizontalLayout {
+        spacing: 6px;
+
+        VerticalLayout {
+            alignment: center;
+            Icon { glyph: Glyph.tag; size: 12px; tint: Theme.accent; }
+        }
+        Text {
+            text: I18n.t("branding.presetLabel");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-xs;
+            vertical-alignment: center;
+        }
+        Select {
+            horizontal-stretch: 1;
+            options: Branding.preset-names;
+            current: Branding.preset-index;
+            enabled: root.enabled;
+            changed(idx) => { Branding.select-preset(idx); }
+        }
+        if Branding.can-delete-preset: BrandingButton {
+            ghost: true;
+            danger: true;
+            glyph: Glyph.trash;
+            tip: I18n.t("branding.deletePreset");
+            enabled: root.enabled;
+            clicked => { Branding.delete-preset(); }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 6px;
+        BrandingInput {
+            horizontal-stretch: 1;
+            value: Branding.preset-name;
+            revision: Branding.revision;
+            placeholder: I18n.t("branding.presetNamePlaceholder");
+            enabled: root.enabled;
+            edited(text) => { Branding.preset-name-edited(text); }
+        }
+        BrandingButton {
+            primary: true;
+            glyph: Glyph.check;
+            label: I18n.t("branding.saveSetting");
+            tip: I18n.t("branding.saveSettingTip");
+            enabled: root.enabled;
+            clicked => { Branding.save-settings(); }
+        }
+    }
+}
+
+/// Opening Intro configuration block rendered inside `BrandingProfileDialog` (Tab 0):
+/// Logo or built-in Icon, optional title, display duration, opening audio file & volume.
+component IntroSettingsBlock inherits VerticalLayout {
+    in property <bool> enabled: true;
+
+    spacing: 10px;
+
+    BrandingSwitch {
+        checked: Branding.intro-enabled;
+        label: I18n.t("branding.introEnable");
+        tip: I18n.t("branding.introEnableTip");
+        bold: true;
+        enabled: root.enabled;
+        toggled(on) => { Branding.set-intro-enabled(on); }
+    }
+
+    // ── Logo / Icon section ──
+    Rectangle {
+        border-radius: Theme.r-sm;
+        background: Theme.well;
+        border-width: 1px;
+        border-color: Theme.line;
+
+        VerticalLayout {
+            padding: 10px;
+            spacing: 8px;
+
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: Branding.intro-image-file == ""
+                        ? I18n.t("branding.introImageOptional")
+                        : Branding.intro-image-file;
+                    color: Branding.intro-image-file == "" ? Theme.fg-dim : Theme.fg;
+                    font-size: Theme.fs-xs;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                BrandingButton {
+                    horizontal-stretch: 0;
+                    glyph: Glyph.image;
+                    label: Branding.intro-image-file == ""
+                        ? I18n.t("branding.introChooseImage")
+                        : I18n.t("frames.changeMeme");
+                    enabled: root.enabled;
+                    clicked => { Branding.choose-intro-image(); }
+                }
+                if Branding.intro-image-file != "": BrandingButton {
+                    horizontal-stretch: 0;
+                    ghost: true;
+                    danger: true;
+                    glyph: Glyph.trash;
+                    tip: I18n.t("threads.removeMeme");
+                    enabled: root.enabled;
+                    clicked => { Branding.remove-intro-image(); }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    width: 82px;
+                    text: I18n.t("branding.introIconLabel");
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs-xs;
+                    vertical-alignment: center;
+                }
+                Select {
+                    horizontal-stretch: 1;
+                    options: [
+                        I18n.t("branding.introIconChannelLogo"),
+                        I18n.t("branding.introIconSparkle"),
+                        I18n.t("branding.introIconPlay"),
+                        I18n.t("branding.introIconFlame"),
+                        I18n.t("branding.introIconBolt"),
+                    ];
+                    current: Branding.intro-icon;
+                    enabled: root.enabled;
+                    changed(idx) => { Branding.intro-icon-changed(idx); }
+                }
+            }
+
+            Text {
+                text: I18n.t("branding.introTitleLabel");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-xs;
+            }
+            BrandingInput {
+                value: Branding.intro-title;
+                revision: Branding.revision;
+                placeholder: I18n.t("branding.introTitlePlaceholder");
+                enabled: root.enabled;
+                edited(text) => { Branding.intro-title-edited(text); }
+            }
+
+            // Duration slider (0.5s - 8.0s)
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    width: 82px;
+                    text: I18n.t("branding.introDuration");
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs-xs;
+                    vertical-alignment: center;
+                }
+                Rail {
+                    horizontal-stretch: 1;
+                    value: Branding.intro-duration;
+                    minimum: 0.5;
+                    maximum: 8.0;
+                    step: 0.5;
+                    default-value: 2.0;
+                    enabled: root.enabled;
+                    changed(v) => { Branding.intro-duration-changed(v); }
+                }
+                Text {
+                    width: 38px;
+                    text: "\{Math.round(Branding.intro-duration * 10) / 10}s";
+                    color: Theme.fg;
+                    font-size: Theme.fs-xs;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    // ── Opening Audio section ──
+    Rectangle {
+        border-radius: Theme.r-sm;
+        background: Theme.well;
+        border-width: 1px;
+        border-color: Theme.line;
+
+        VerticalLayout {
+            padding: 10px;
+            spacing: 8px;
+
+            HorizontalLayout {
+                spacing: 6px;
+                VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        glyph: Glyph.music;
+                        size: 12px;
+                        tint: Branding.intro-audio-file != "" ? Theme.accent : Theme.fg-dim;
+                    }
+                }
+                Text {
+                    text: I18n.t("branding.introAudioTitle");
+                    color: Theme.fg;
+                    font-size: Theme.fs-xs;
+                    font-weight: Theme.weight-title;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: Branding.intro-audio-file == ""
+                        ? I18n.t("branding.introAudioEmpty")
+                        : Branding.intro-audio-file;
+                    color: Branding.intro-audio-file == "" ? Theme.fg-dim : Theme.fg;
+                    font-size: Theme.fs-xs;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                BrandingButton {
+                    horizontal-stretch: 0;
+                    primary: Branding.intro-audio-file == "";
+                    glyph: Glyph.music;
+                    label: Branding.intro-audio-file == ""
+                        ? I18n.t("branding.introChooseAudio")
+                        : I18n.t("frames.changeMeme");
+                    enabled: root.enabled;
+                    clicked => { Branding.choose-intro-audio(); }
+                }
+                if Branding.intro-audio-file != "": BrandingButton {
+                    horizontal-stretch: 0;
+                    primary: Branding.intro-audio-playing;
+                    glyph: Branding.intro-audio-playing ? Glyph.stop : Glyph.play;
+                    tip: Branding.intro-audio-playing
+                        ? I18n.t("threads.stopPreview")
+                        : I18n.t("branding.outroVoicePreview");
+                    enabled: root.enabled;
+                    clicked => { Branding.preview-intro-audio(); }
+                }
+                if Branding.intro-audio-file != "": BrandingButton {
+                    horizontal-stretch: 0;
+                    ghost: true;
+                    danger: true;
+                    glyph: Glyph.trash;
+                    tip: I18n.t("threads.removeMeme");
+                    enabled: root.enabled;
+                    clicked => { Branding.remove-intro-audio(); }
+                }
+            }
+
+            // Opening audio volume slider (0% - 100%)
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    width: 82px;
+                    text: I18n.t("branding.introAudioVolume");
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs-xs;
+                    vertical-alignment: center;
+                }
+                Rail {
+                    horizontal-stretch: 1;
+                    value: Branding.intro-audio-volume;
+                    minimum: 0.0;
+                    maximum: 1.0;
+                    step: 0.05;
+                    default-value: 0.85;
+                    enabled: root.enabled;
+                    changed(v) => { Branding.intro-audio-volume-changed(v); }
+                }
+                Text {
+                    width: 38px;
+                    text: "\{Math.round(Branding.intro-audio-volume * 100)}%";
+                    color: Theme.fg;
+                    font-size: Theme.fs-xs;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+/// Full Logo & Anti-Reup configuration block rendered inside `BrandingProfileDialog`.
+component LogoSettingsBlock inherits VerticalLayout {
+    in property <bool> enabled: true;
+
+    spacing: 8px;
+
+    BrandingSwitch {
+        checked: Branding.logo-enabled;
+        label: I18n.t("branding.logoEnable");
+        tip: I18n.t("branding.logoEnableTip");
+        bold: true;
+        enabled: root.enabled;
+        toggled(on) => { Branding.set-logo-enabled(on); }
+    }
+
+    // Optional logo image file
+    HorizontalLayout {
+        spacing: 6px;
+        Text {
+            text: Branding.logo-file == ""
+                ? I18n.t("branding.logoImageOptional")
+                : Branding.logo-file;
+            color: Branding.logo-file == "" ? Theme.fg-dim : Theme.fg;
+            font-size: Theme.fs-xs;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        BrandingButton {
+            glyph: Glyph.image;
+            label: Branding.logo-file == ""
+                ? I18n.t("branding.chooseLogo")
+                : I18n.t("frames.changeMeme");
+            enabled: root.enabled;
+            clicked => { Branding.choose-logo-image(); }
+        }
+        if Branding.logo-file != "": BrandingButton {
+            ghost: true;
+            danger: true;
+            glyph: Glyph.trash;
+            tip: I18n.t("threads.removeMeme");
+            enabled: root.enabled;
+            clicked => { Branding.remove-logo-image(); }
+        }
+    }
+
+    // Social handles: TikTok, Fanpage, YouTube
+    HorizontalLayout {
+        spacing: 8px;
+        Text {
+            width: 68px;
+            text: "TikTok";
+            color: Theme.fg-muted;
+            font-size: Theme.fs-xs;
+            vertical-alignment: center;
+        }
+        BrandingInput {
+            horizontal-stretch: 1;
+            value: Branding.logo-tiktok;
+            revision: Branding.revision;
+            placeholder: "@tenkenh.tiktok";
+            enabled: root.enabled;
+            edited(text) => { Branding.logo-tiktok-edited(text); }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        Text {
+            width: 68px;
+            text: "Fanpage";
+            color: Theme.fg-muted;
+            font-size: Theme.fs-xs;
+            vertical-alignment: center;
+        }
+        BrandingInput {
+            horizontal-stretch: 1;
+            value: Branding.logo-fanpage;
+            revision: Branding.revision;
+            placeholder: "fb.com/tenfanpage";
+            enabled: root.enabled;
+            edited(text) => { Branding.logo-fanpage-edited(text); }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        Text {
+            width: 68px;
+            text: "YouTube";
+            color: Theme.fg-muted;
+            font-size: Theme.fs-xs;
+            vertical-alignment: center;
+        }
+        BrandingInput {
+            horizontal-stretch: 1;
+            value: Branding.logo-youtube;
+            revision: Branding.revision;
+            placeholder: "@TenKenhYouTube";
+            enabled: root.enabled;
+            edited(text) => { Branding.logo-youtube-edited(text); }
+        }
+    }
+
+    // Placement mode
+    HorizontalLayout {
+        spacing: 8px;
+        Text {
+            width: 68px;
+            text: I18n.t("branding.logoPosition");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-xs;
+            vertical-alignment: center;
+        }
+        Select {
+            horizontal-stretch: 1;
+            options: [
+                I18n.t("branding.posTopRight"),
+                I18n.t("branding.posTopLeft"),
+                I18n.t("branding.posBottomRight"),
+                I18n.t("branding.posBottomLeft"),
+                I18n.t("branding.posCenterGhost"),
+                I18n.t("branding.posFloatingAntiReup"),
+            ];
+            current: Branding.logo-position;
+            enabled: root.enabled;
+            changed(idx) => { Branding.logo-position-changed(idx); }
+        }
+    }
+
+    // Opacity slider
+    HorizontalLayout {
+        spacing: 8px;
+        Text {
+            width: 68px;
+            text: I18n.t("branding.logoOpacity");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-xs;
+            vertical-alignment: center;
+        }
+        Rail {
+            horizontal-stretch: 1;
+            value: Branding.logo-opacity;
+            minimum: 0.15;
+            maximum: 1.0;
+            step: 0.05;
+            default-value: 0.72;
+            enabled: root.enabled;
+            changed(v) => { Branding.logo-opacity-changed(v); }
+        }
+        Text {
+            width: 36px;
+            text: "\{Math.round(Branding.logo-opacity * 100)}%";
+            color: Theme.fg;
+            font-size: Theme.fs-xs;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+
+    // Size scale slider
+    HorizontalLayout {
+        spacing: 8px;
+        Text {
+            width: 68px;
+            text: I18n.t("branding.logoScale");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-xs;
+            vertical-alignment: center;
+        }
+        Rail {
+            horizontal-stretch: 1;
+            value: Branding.logo-scale;
+            minimum: 0.60;
+            maximum: 1.60;
+            step: 0.05;
+            default-value: 1.0;
+            enabled: root.enabled;
+            changed(v) => { Branding.logo-scale-changed(v); }
+        }
+        Text {
+            width: 36px;
+            text: "\{Math.round(Branding.logo-scale * 100)}%";
+            color: Theme.fg;
+            font-size: Theme.fs-xs;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+
+    // Optional anti-reup diagonal watermark selector (default Off)
+    HorizontalLayout {
+        spacing: 8px;
+        Text {
+            width: 68px;
+            text: I18n.t("branding.watermarkLabel");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-xs;
+            vertical-alignment: center;
+        }
+        Select {
+            horizontal-stretch: 1;
+            options: [
+                I18n.t("branding.watermarkOff"),
+                I18n.t("branding.watermarkSubtle"),
+                I18n.t("branding.watermarkStrong"),
+            ];
+            current: Branding.logo-watermark-mode;
+            enabled: root.enabled;
+            changed(idx) => { Branding.logo-watermark-mode-changed(idx); }
+        }
+    }
+}
+
+/// Full 2-part Outro configuration block rendered inside `BrandingProfileDialog`.
+component OutroSettingsBlock inherits VerticalLayout {
+    in property <bool> enabled: true;
+
+    spacing: 10px;
+
+    // ── Part 1: Video Affiliate ──
+    Rectangle {
+        border-radius: Theme.r-sm;
+        background: Theme.well;
+        border-width: 1px;
+        border-color: Theme.line;
+
+        VerticalLayout {
+            padding: 10px;
+            spacing: 7px;
+
+            BrandingSwitch {
+                checked: Branding.affiliate-enabled;
+                label: I18n.t("branding.outroAffiliateTitle");
+                tip: I18n.t("branding.outroAffiliateTip");
+                bold: true;
+                enabled: root.enabled;
+                toggled(on) => { Branding.set-affiliate-enabled(on); }
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                Text {
+                    text: Branding.affiliate-file == ""
+                        ? I18n.t("branding.affiliateEmpty")
+                        : Branding.affiliate-file;
+                    color: Branding.affiliate-file == "" ? Theme.fg-dim : Theme.fg;
+                    font-size: Theme.fs-xs;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                BrandingButton {
+                    primary: Branding.affiliate-file == "";
+                    glyph: Glyph.film;
+                    label: Branding.affiliate-file == ""
+                        ? I18n.t("branding.chooseAffiliate")
+                        : I18n.t("frames.changeMeme");
+                    enabled: root.enabled;
+                    clicked => { Branding.choose-affiliate-video(); }
+                }
+                if Branding.affiliate-file != "": BrandingButton {
+                    ghost: true;
+                    danger: true;
+                    glyph: Glyph.trash;
+                    tip: I18n.t("threads.removeMeme");
+                    enabled: root.enabled;
+                    clicked => { Branding.remove-affiliate-video(); }
+                }
+            }
+
+            BrandingSwitch {
+                checked: Branding.affiliate-keep-audio;
+                label: I18n.t("branding.affiliateKeepAudio");
+                tip: I18n.t("branding.affiliateKeepAudioTip");
+                enabled: root.enabled;
+                toggled(on) => { Branding.set-affiliate-keep-audio(on); }
+            }
+
+            BrandingInput {
+                value: Branding.affiliate-cta;
+                revision: Branding.revision;
+                placeholder: I18n.t("branding.affiliateCtaPlaceholder");
+                enabled: root.enabled;
+                edited(text) => { Branding.affiliate-cta-edited(text); }
+            }
+        }
+    }
+
+    // ── Part 2: Customizable Thank-You / Follow / Subscribe Card + Voiceover ──
+    Rectangle {
+        border-radius: Theme.r-sm;
+        background: Theme.well;
+        border-width: 1px;
+        border-color: Theme.line;
+
+        VerticalLayout {
+            padding: 10px;
+            spacing: 7px;
+
+            BrandingSwitch {
+                checked: Branding.thank-you-enabled;
+                label: I18n.t("branding.outroThanksTitle");
+                tip: I18n.t("branding.outroThanksTip");
+                bold: true;
+                enabled: root.enabled;
+                toggled(on) => { Branding.set-thank-you-enabled(on); }
+            }
+
+            Text {
+                text: I18n.t("branding.thankYouTitleLabel");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-xs;
+            }
+            BrandingInput {
+                value: Branding.thank-you-title;
+                revision: Branding.revision;
+                placeholder: I18n.t("branding.thankYouTitlePlaceholder");
+                enabled: root.enabled;
+                edited(text) => { Branding.thank-you-title-edited(text); }
+            }
+
+            Text {
+                text: I18n.t("branding.thankYouBodyLabel");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-xs;
+            }
+            BrandingInput {
+                value: Branding.thank-you-body;
+                revision: Branding.revision;
+                multiline: true;
+                placeholder: I18n.t("branding.thankYouBodyPlaceholder");
+                enabled: root.enabled;
+                edited(text) => { Branding.thank-you-body-edited(text); }
+            }
+
+            Text {
+                text: I18n.t("branding.thankYouCtaLabel");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-xs;
+            }
+            BrandingInput {
+                value: Branding.thank-you-cta;
+                revision: Branding.revision;
+                placeholder: "FOLLOW • THẢ TIM • SUBSCRIBE";
+                enabled: root.enabled;
+                edited(text) => { Branding.thank-you-cta-edited(text); }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    width: 68px;
+                    text: I18n.t("branding.thankYouDuration");
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs-xs;
+                    vertical-alignment: center;
+                }
+                Rail {
+                    horizontal-stretch: 1;
+                    value: Branding.thank-you-duration;
+                    minimum: 1.5;
+                    maximum: 10.0;
+                    step: 0.5;
+                    default-value: 3.0;
+                    enabled: root.enabled;
+                    changed(v) => { Branding.thank-you-duration-changed(v); }
+                }
+                Text {
+                    width: 36px;
+                    text: "\{Math.round(Branding.thank-you-duration * 10) / 10}s";
+                    color: Theme.fg;
+                    font-size: Theme.fs-xs;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+
+            BrandingSwitch {
+                checked: Branding.thank-you-show-socials;
+                label: I18n.t("branding.thankYouShowSocials");
+                enabled: root.enabled;
+                toggled(on) => { Branding.set-thank-you-show-socials(on); }
+            }
+
+            Rectangle { height: 1px; background: Theme.line; }
+
+            BrandingSwitch {
+                checked: Branding.thank-you-voice-enabled;
+                label: I18n.t("branding.outroVoiceEnable");
+                tip: I18n.t("branding.outroVoiceEnableTip");
+                bold: true;
+                enabled: root.enabled;
+                toggled(on) => { Branding.set-thank-you-voice-enabled(on); }
+            }
+
+            if Branding.thank-you-voice-enabled: VerticalLayout {
+                spacing: 6px;
+
+                Text {
+                    text: I18n.t("branding.outroVoiceScriptLabel");
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs-xs;
+                }
+                BrandingInput {
+                    value: Branding.thank-you-voice-script;
+                    revision: Branding.revision;
+                    multiline: true;
+                    placeholder: I18n.t("branding.outroVoiceScriptPlaceholder");
+                    enabled: root.enabled && !Branding.outro-voice-busy;
+                    edited(text) => { Branding.thank-you-voice-script-edited(text); }
+                }
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            glyph: Branding.outro-voice-ready ? Glyph.check : Glyph.mic;
+                            size: 12px;
+                            tint: Branding.outro-voice-ready ? Theme.green : Theme.fg-dim;
+                        }
+                    }
+                    Text {
+                        text: Branding.outro-voice-busy
+                            ? I18n.t("threads.loadingVoice")
+                            : Branding.outro-voice-ready
+                                ? Branding.outro-voice-duration
+                                : I18n.t("branding.outroVoiceMissing");
+                        color: Branding.outro-voice-ready ? Theme.green : Theme.fg-dim;
+                        font-size: Theme.fs-xs;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    BrandingButton {
+                        primary: !Branding.outro-voice-ready;
+                        glyph: Branding.outro-voice-ready ? Glyph.reset : Glyph.mic;
+                        label: Branding.outro-voice-busy
+                            ? I18n.t("threads.loadingVoice")
+                            : Branding.outro-voice-ready
+                                ? I18n.t("branding.outroVoiceRegen")
+                                : I18n.t("branding.outroVoiceGen");
+                        enabled: root.enabled && !Branding.outro-voice-busy;
+                        clicked => { Branding.generate-outro-voice(); }
+                    }
+                    BrandingButton {
+                        glyph: Branding.outro-voice-playing ? Glyph.stop : Glyph.play;
+                        label: Branding.outro-voice-playing
+                            ? I18n.t("threads.stopPreview")
+                            : I18n.t("branding.outroVoicePreview");
+                        enabled: root.enabled && (!Branding.outro-voice-busy || Branding.outro-voice-playing);
+                        clicked => { Branding.preview-outro-voice(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Responsive 1-click Local Meme Vault grid shared by `ThreadsDialog` (`frame-index == -1`)
+/// and `FramesPanel` (`frame-index >= 0`). Wraps automatically into as many rows as needed
+/// so large meme folders expand cleanly instead of clipping in a single row.
+export component MemeVaultGrid inherits Rectangle {
+    in property <int> frame-index: -1;
+    in property <bool> enabled: true;
+    in property <bool> show-scale: true;
+    callback picked();
+
+    border-radius: Theme.r-sm;
+    background: Theme.well;
+    border-width: 1px;
+    border-color: Theme.line;
+    clip: true;
+
+    VerticalLayout {
+        padding: 8px;
+        spacing: 6px;
+
+        HorizontalLayout {
+            spacing: 6px;
+            VerticalLayout {
+                alignment: center;
+                Icon { glyph: Glyph.sticker; size: 12px; tint: Theme.accent; }
+            }
+            Text {
+                text: Branding.meme-folder-name == ""
+                    ? I18n.t1("branding.memeVaultTitle", "\{Branding.meme-items.length}")
+                    : I18n.t1("branding.memeVaultTitle", "\{Branding.meme-items.length}") + " · " + Branding.meme-folder-name;
+                color: Theme.fg-muted;
+                font-size: Theme.fs-xs;
+                font-weight: Theme.weight-title;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            BrandingButton {
+                horizontal-stretch: 0;
+                ghost: true;
+                glyph: Glyph.reset;
+                tip: I18n.t("branding.refreshVault");
+                enabled: root.enabled;
+                clicked => { Branding.refresh-meme-vault(); }
+            }
+            BrandingButton {
+                horizontal-stretch: 0;
+                ghost: true;
+                glyph: Glyph.folder;
+                tip: I18n.t("branding.chooseMemeFolder");
+                enabled: root.enabled;
+                clicked => { Branding.choose-meme-folder(); }
+            }
+        }
+
+        if root.show-scale: HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: I18n.t("branding.memeScale");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-xs;
+                vertical-alignment: center;
+                horizontal-stretch: 0;
+            }
+            Rail {
+                horizontal-stretch: 1;
+                value: Branding.meme-scale;
+                minimum: 0.25;
+                maximum: 1.50;
+                step: 0.05;
+                default-value: 1.0;
+                enabled: root.enabled;
+                changed(v) => {
+                    if (root.frame-index < 0) {
+                        Branding.set-meme-scale(v);
+                    } else {
+                        Branding.set-frame-meme-scale(root.frame-index, v);
+                    }
+                }
+            }
+            Text {
+                width: 36px;
+                text: "\{Math.round(Branding.meme-scale * 100)}%";
+                color: Theme.fg;
+                font-size: Theme.fs-xs;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                horizontal-stretch: 0;
+            }
+        }
+
+        if Branding.meme-items.length == 0: Text {
+            text: I18n.t("branding.memeVaultEmpty");
+            color: Theme.fg-dim;
+            font-size: Theme.fs-xs;
+            wrap: word-wrap;
+        }
+
+        if Branding.meme-items.length > 0: grid := Rectangle {
+            property <length> gap: 6px;
+            property <length> min-tile: 58px;
+            property <length> tile-h: 74px;
+            property <int> cols: Math.max(1,
+                Math.floor((self.width + self.gap) / (self.min-tile + self.gap)));
+            property <length> tile-w: Math.max(0px,
+                (self.width - (self.cols - 1) * self.gap) / self.cols);
+            property <int> rows: Math.ceil(Branding.meme-items.length / self.cols);
+
+            height: self.rows > 0 ? self.rows * (self.tile-h + self.gap) - self.gap : 0px;
+
+            for item[index] in Branding.meme-items: Rectangle {
+                property <bool> lit: m-touch.has-hover && root.enabled;
+                x: Math.mod(index, grid.cols) * (grid.tile-w + grid.gap);
+                y: Math.floor(index / grid.cols) * (grid.tile-h + grid.gap);
+                width: grid.tile-w;
+                height: grid.tile-h;
+                border-radius: Theme.r-sm;
+                background: lit ? Theme.accent-soft : Theme.field;
+                border-width: 1px;
+                border-color: lit ? Theme.accent : Theme.line;
+                clip: true;
+
+                VerticalLayout {
+                    padding: 3px;
+                    spacing: 3px;
+
+                    Rectangle {
+                        height: 50px;
+                        border-radius: 4px;
+                        background: Theme.raised;
+                        clip: true;
+
+                        if !item.is-video: Image {
+                            width: 100%;
+                            height: 100%;
+                            source: item.thumb;
+                            image-fit: cover;
+                        }
+                        if item.is-video: Icon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            glyph: Glyph.film;
+                            size: 20px;
+                            tint: Theme.accent;
+                        }
+                    }
+
+                    Text {
+                        text: item.name;
+                        color: lit ? Theme.fg : Theme.fg-muted;
+                        font-size: 9px;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+                }
+
+                m-touch := TouchArea {
+                    enabled: root.enabled;
+                    mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+                    clicked => {
+                        if (root.frame-index < 0) {
+                            Branding.pick-vault-meme-for-threads(item.path);
+                        } else {
+                            Branding.pick-vault-meme-for-frame(root.frame-index, item.path);
+                        }
+                        root.picked();
+                    }
+                }
+
+                Tip {
+                    text: item.name;
+                    active: m-touch.has-hover && root.enabled;
+                }
+            }
+        }
+    }
+}
+
+/// Dedicated Account Profile setup modal mounted at window root (paints cleanly over both
+/// the Threads Creator modal and the main Editor workspace) with live 9:16 phone preview.
+export component BrandingProfileDialog inherits Modal {
+    open: Branding.profile-open;
+    title: I18n.t("branding.profileTitle");
+    glyph: Glyph.tag;
+    dismissable: !Branding.outro-voice-busy;
+    surface-width: 840px;
+    surface-height: 680px;
+    closed => { Branding.close-profile(); }
+
+    VerticalLayout {
+        min-width: 1px;
+        spacing: 12px;
+        padding-bottom: 4px;
+
+        Text {
+            text: I18n.t("branding.profileHint");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+        }
+
+        // Saved Account Profile switcher & Save bar
+        Rectangle {
+            border-radius: Theme.r;
+            background: Theme.raised;
+            border-width: 1px;
+            border-color: Theme.line;
+
+            VerticalLayout {
+                padding: 10px;
+                BrandingPresetBar {
+                    enabled: !Branding.outro-voice-busy;
+                }
+            }
+        }
+
+        // 2-column body: Settings on the left + Live 9:16 Phone Preview on the right
+        HorizontalLayout {
+            spacing: 12px;
+            horizontal-stretch: 1;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 10px;
+
+                SegmentedControl {
+                    horizontal-stretch: 1;
+                    options: [
+                        I18n.t("branding.tabIntro"),
+                        I18n.t("branding.tabLogo"),
+                        I18n.t("branding.tabOutro"),
+                    ];
+                    current: Branding.profile-tab;
+                    enabled: !Branding.outro-voice-busy;
+                    changed(index) => { Branding.open-profile(index); }
+                }
+
+                Rectangle {
+                    border-radius: Theme.r;
+                    background: Theme.raised;
+                    border-width: 1px;
+                    border-color: Theme.line;
+
+                    VerticalLayout {
+                        padding: 12px;
+                        if Branding.profile-tab == 0: IntroSettingsBlock {
+                            enabled: !Branding.outro-voice-busy;
+                        }
+                        if Branding.profile-tab == 1: LogoSettingsBlock {
+                            enabled: !Branding.outro-voice-busy;
+                        }
+                        if Branding.profile-tab == 2: OutroSettingsBlock {
+                            enabled: !Branding.outro-voice-busy;
+                        }
+                    }
+                }
+            }
+
+            // Live 9:16 Preview Phone Frame
+            Rectangle {
+                width: 244px;
+                border-radius: Theme.r;
+                background: Theme.raised;
+                border-width: 1px;
+                border-color: Theme.line;
+
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 8px;
+                    alignment: start;
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            Icon { glyph: Glyph.eye; size: 12px; tint: Theme.accent; }
+                        }
+                        Text {
+                            text: I18n.t("branding.previewTitle");
+                            color: Theme.fg;
+                            font-size: Theme.fs-xs;
+                            font-weight: Theme.weight-title;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        Text {
+                            text: "9:16";
+                            color: Theme.fg-dim;
+                            font-size: Theme.fs-xs;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 220px;
+                            height: 391px;
+                            border-radius: 14px;
+                            background: #0b0d14;
+                            border-width: 2px;
+                            border-color: Theme.line;
+                            clip: true;
+
+                            Image {
+                                width: 100%;
+                                height: 100%;
+                                source: Branding.preview-image;
+                                image-fit: cover;
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: I18n.t("branding.previewHint");
+                        color: Theme.fg-dim;
+                        font-size: Theme.fs-xs;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+
+        // Footer actions
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            alignment: end;
+            spacing: 8px;
+
+            if Branding.has-open-project: Button {
+                glyph: Glyph.sparkle;
+                label: Branding.outro-voice-busy
+                    ? I18n.t("threads.loadingVoice")
+                    : I18n.t("branding.applyAll");
+                enabled: !Branding.outro-voice-busy;
+                clicked => { Branding.apply-all-to-project(); }
+            }
+            Button {
+                primary: true;
+                glyph: Glyph.check;
+                label: I18n.t("branding.saveSetting");
+                enabled: !Branding.outro-voice-busy;
+                clicked => { Branding.save-settings(); }
+            }
+            Button {
+                label: I18n.t("threads.close");
+                enabled: !Branding.outro-voice-busy;
+                clicked => { Branding.close-profile(); }
+            }
+        }
+    }
+}

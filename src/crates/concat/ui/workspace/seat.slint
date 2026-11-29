@@ -115,6 +115,35 @@ export component Seat inherits Rectangle {
             count-images: Editor.media-count-images;
             count-speech: Editor.media-count-speech;
             count-processed: Editor.media-count-processed;
+            count-frames: Editor.media-count-frames;
+            frame-cards: Editor.frame-cards;
+            frame-bg-name: Editor.frame-bg-name;
+            frame-auto-fit-bg: Editor.frame-auto-fit-bg;
+            frame-bgm-preset: Editor.frame-bgm-preset;
+            frame-bgm-name: Editor.frame-bgm-name;
+            frame-bgm-volume: Editor.frame-bgm-volume;
+            frame-bgm-playing: Editor.frame-bgm-playing;
+            frame-has-subtitles: Editor.frame-has-subtitles;
+            frame-subtitles-visible: Editor.frame-subtitles-visible;
+            frame-jump(index) => { Editor.frame-jump(index); }
+            frame-choose-meme(index) => { Editor.frame-choose-meme(index); }
+            frame-remove-meme(index) => { Editor.frame-remove-meme(index); }
+            frame-set-sfx-preset(index, preset) => { Editor.frame-set-sfx-preset(index, preset); }
+            frame-choose-sfx(index) => { Editor.frame-choose-sfx(index); }
+            frame-remove-sfx(index) => { Editor.frame-remove-sfx(index); }
+            frame-preview-sfx(index) => { Editor.frame-preview-sfx(index); }
+            frame-set-motion(index, motion) => { Editor.frame-set-motion(index, motion); }
+            frame-choose-bg-video => { Editor.frame-choose-bg-video(); }
+            frame-choose-bg-pool => { Editor.frame-choose-bg-pool(); }
+            frame-reset-bg-video => { Editor.frame-reset-bg-video(); }
+            frame-toggle-auto-fit-bg => { Editor.frame-toggle-auto-fit-bg(); }
+            frame-set-bgm-preset(preset) => { Editor.frame-set-bgm-preset(preset); }
+            frame-choose-bgm => { Editor.frame-choose-bgm(); }
+            frame-set-bgm-volume(volume) => { Editor.frame-set-bgm-volume(volume); }
+            frame-preview-bgm => { Editor.frame-preview-bgm(); }
+            frame-toggle-subtitles => { Editor.frame-toggle-subtitles(); }
+            frame-edit-spoken-text(index, text) => { Editor.frame-edit-spoken-text(index, text); }
+            frame-regenerate-voice(index) => { Editor.frame-regenerate-voice(index); }
             selected-count: Editor.media-selected-count;
             importing: Editor.importing;
             filter: Editor.media-filter;

@@ -57,6 +57,7 @@ import { NewVoiceData, NewVoiceDialog } from "dialogs/new-voice.slint";
 import { AvatarData } from "primitives/avatar.slint";
 import { VoiceoverData, VoiceoverPanel } from "dialogs/voiceover.slint";
 import { DockDivider, DockSide, SeatBox } from "dock.slint";
+import { Branding, BrandingProfileDialog, MemeVaultItem } from "branding.slint";
 import { Editor } from "editor.slint";
 import { PaneKind, Panes } from "workspace/pane-switcher.slint";
 import {
@@ -121,6 +122,8 @@ export {
     Payload,
     Theme,
     Bezier,
+    Branding,
+    MemeVaultItem,
     Editor,
     I18n,
     AppliedEntryData,
@@ -276,6 +279,8 @@ export component App inherits Window {
     callback threads-select-frame(index: int);
     callback threads-frame-author-edited(author: string);
     callback threads-frame-text-edited(text: string);
+    callback threads-frame-spoken-text-edited(spoken: string);
+    callback threads-regenerate-scene-voice(index: int);
     callback threads-move-frame-up(index: int);
     callback threads-move-frame-down(index: int);
     callback threads-remove-frame(index: int);
@@ -284,6 +289,9 @@ export component App inherits Window {
     callback threads-reset-frames();
     callback threads-sort-changed(index: int);
     callback threads-card-theme-changed(index: int);
+    callback threads-tts-engine-changed(index: int);
+    callback threads-choose-ref-audio();
+    callback threads-remove-ref-audio();
     callback threads-voice-changed(index: int);
     callback threads-voice-rate-changed(index: int);
     callback threads-karaoke-style-changed(index: int);
@@ -292,6 +300,13 @@ export component App inherits Window {
     callback threads-choose-scene-meme(index: int);
     callback threads-remove-scene-meme(index: int);
     callback threads-apply-meme-to-all(index: int);
+    callback threads-scene-sfx-preset-changed(index: int, preset: int);
+    callback threads-choose-scene-sfx(index: int);
+    callback threads-remove-scene-sfx(index: int);
+    callback threads-preview-scene-sfx(index: int);
+    callback threads-choose-bg-video();
+    callback threads-choose-bg-pool();
+    callback threads-remove-bg-video();
     callback threads-bgm-preset-changed(index: int);
     callback threads-choose-bgm-file();
     callback threads-bgm-volume-changed(volume: float);
@@ -357,7 +372,7 @@ export component App inherits Window {
     /// then, and nothing that acts on what the sheet covers.
     property <bool> sheet-up: root.start.composing || root.export.open || root.settings.open
         || root.project-sheet.open || root.new-voice.open || root.relink.open
-        || root.confirm.open;
+        || root.confirm.open || Branding.profile-open;
     /// Which floating tool card is in front: "captions" or "speech". The
     /// one opened or grabbed last; Escape closes it first.
     property <string> front-tool: "captions";
@@ -986,6 +1001,8 @@ export component App inherits Window {
         select-frame(index) => { root.threads-select-frame(index); }
         frame-author-edited(author) => { root.threads-frame-author-edited(author); }
         frame-text-edited(text) => { root.threads-frame-text-edited(text); }
+        frame-spoken-text-edited(spoken) => { root.threads-frame-spoken-text-edited(spoken); }
+        regenerate-scene-voice(index) => { root.threads-regenerate-scene-voice(index); }
         move-frame-up(index) => { root.threads-move-frame-up(index); }
         move-frame-down(index) => { root.threads-move-frame-down(index); }
         remove-frame(index) => { root.threads-remove-frame(index); }
@@ -994,6 +1011,9 @@ export component App inherits Window {
         reset-frames => { root.threads-reset-frames(); }
         sort-changed(index) => { root.threads-sort-changed(index); }
         card-theme-changed(index) => { root.threads-card-theme-changed(index); }
+        tts-engine-changed(index) => { root.threads-tts-engine-changed(index); }
+        choose-ref-audio => { root.threads-choose-ref-audio(); }
+        remove-ref-audio => { root.threads-remove-ref-audio(); }
         voice-changed(index) => { root.threads-voice-changed(index); }
         voice-rate-changed(index) => { root.threads-voice-rate-changed(index); }
         karaoke-style-changed(index) => { root.threads-karaoke-style-changed(index); }
@@ -1002,11 +1022,30 @@ export component App inherits Window {
         choose-scene-meme(index) => { root.threads-choose-scene-meme(index); }
         remove-scene-meme(index) => { root.threads-remove-scene-meme(index); }
         apply-meme-to-all(index) => { root.threads-apply-meme-to-all(index); }
+        scene-sfx-preset-changed(index, preset) => { root.threads-scene-sfx-preset-changed(index, preset); }
+        choose-scene-sfx(index) => { root.threads-choose-scene-sfx(index); }
+        remove-scene-sfx(index) => { root.threads-remove-scene-sfx(index); }
+        preview-scene-sfx(index) => { root.threads-preview-scene-sfx(index); }
+        choose-bg-video => { root.threads-choose-bg-video(); }
+        choose-bg-pool => { root.threads-choose-bg-pool(); }
+        remove-bg-video => { root.threads-remove-bg-video(); }
         bgm-preset-changed(index) => { root.threads-bgm-preset-changed(index); }
         choose-bgm-file => { root.threads-choose-bgm-file(); }
         bgm-volume-changed(volume) => { root.threads-bgm-volume-changed(volume); }
         preview-bgm => { root.threads-preview-bgm(); }
         create-project => { root.threads-create-project(); }
+    }
+
+    BrandingProfileDialog {
+        fill: root.sheets-fill;
+        inset-top: root.safe-area-insets.top;
+        inset-bottom: root.safe-area-insets.bottom;
+        inset-left: root.safe-area-insets.left;
+        inset-right: root.safe-area-insets.right;
+        x: 0;
+        y: root.sheets-top;
+        width: root.width;
+        height: root.height - root.sheets-top;
     }
 
     ExportDialog {

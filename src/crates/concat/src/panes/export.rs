@@ -144,6 +144,32 @@ impl ExportPane {
                 self.resolution = Self::own_rung(studio);
                 self.rate = 0;
                 self.follow_canvas(studio);
+                // For beginner Threads projects, automatically pick the smoothest
+                // TikTok-ready export settings matching the background video's native
+                // FPS (1:1 cadence, zero 30->59.94 judder) and capped cleanly at 1080p.
+                if let Some(bg_rate) = threads_bg_native_rate(studio) {
+                    let ladder = Self::ladder(studio);
+                    let target_short = Self::own_short(studio).min(1080);
+                    if let Some(rung) = ladder.iter().position(|&r| r == target_short) {
+                        self.resolution = rung;
+                    }
+                    let rates = Self::rates(studio);
+                    if let Some(idx) = rates
+                        .iter()
+                        .position(|&(n, d)| n * bg_rate.1 == bg_rate.0 * d)
+                    {
+                        self.rate = idx;
+                    }
+                    self.codec = concat_media::VideoCodec::ALL
+                        .iter()
+                        .position(|c| *c == concat_media::VideoCodec::H264)
+                        .unwrap_or(0);
+                    self.ten_bit = false;
+                    self.sdr = true;
+                    let fps = crate::studio::fps_of(bg_rate.0, bg_rate.1.max(1));
+                    self.bitrate = if fps > 35.0 { 14_000 } else { 10_000 };
+                    self.custom = true;
+                }
             }
             ExportMsg::Close => self.open = false,
             ExportMsg::NameEdited(name) => self.name = name,
@@ -456,10 +482,22 @@ impl ExportPane {
         self.hdr(studio) || (self.ten_bit && self.codec(studio).ten_bit_available())
     }
 
-    /// Configures the sheet for TikTok uploads: MP4 (H.264), 8-bit SDR,
-    /// 30 fps when offered, and 10 Mbps to keep text cards crisp.
+    /// Configures the sheet for smooth TikTok uploads: MP4 (H.264), 8-bit SDR,
+    /// 1080p max (crisp & butter-smooth on every device without 2K/4K stutter),
+    /// exact 1:1 timeline native FPS when within 23.9–60 fps (preventing 30→59.94
+    /// frame-duplication judder), and 10–14 Mbps bitrate.
     pub fn apply_tiktok_preset(&mut self, studio: &Studio) {
         let video = studio.project().active().video;
+        // Cap export resolution at 1080p (or keep the project's own size if <= 1080p)
+        // so beginners never accidentally export heavy 1440p/4K files that stutter on playback.
+        let ladder = Self::ladder(studio);
+        let own = Self::own_short(studio);
+        let target_short = own.min(1080);
+        if let Some(rung) = ladder.iter().position(|&r| r == target_short) {
+            self.resolution = rung;
+        } else {
+            self.resolution = Self::own_rung(studio);
+        }
         self.apply_tiktok_preset_for_rate((video.rate_num, video.rate_den.max(1)));
     }
 
@@ -470,12 +508,21 @@ impl ExportPane {
             .unwrap_or(0);
         self.ten_bit = false;
         self.sdr = true;
+        let fps = crate::studio::fps_of(own_rate.0, own_rate.1.max(1));
         let rates = Self::rates_around(own_rate);
-        self.rate = rates
-            .iter()
-            .position(|&(num, den)| num == 30 && den == 1)
-            .unwrap_or(0);
-        self.bitrate = 10_000;
+        // Preserve the timeline's exact 1:1 native FPS whenever it's already a standard
+        // smooth TikTok rate (23.9..=60.0 fps); only snap to 30 fps for unusual rates.
+        self.rate = if (23.9..=60.1).contains(&fps) {
+            0
+        } else {
+            rates
+                .iter()
+                .position(|&(num, den)| num == 30 && den == 1)
+                .unwrap_or(0)
+        };
+        let export_rate = rates[self.rate.min(rates.len() - 1)];
+        let export_fps = crate::studio::fps_of(export_rate.0, export_rate.1.max(1));
+        self.bitrate = if export_fps > 35.0 { 14_000 } else { 10_000 };
         self.custom = true;
     }
 
@@ -833,6 +880,31 @@ fn file_name(typed: &str) -> Option<String> {
     (!name.chars().any(refused)).then(|| name.to_owned())
 }
 
+/// For a Threads project with a background video on its bottom track, returns the background
+/// video's snapped native frame rate so Export defaults to exact 1:1 smooth cadence.
+fn threads_bg_native_rate(studio: &Studio) -> Option<(i64, i64)> {
+    let project = studio.project();
+    let is_threads = project
+        .media
+        .iter()
+        .any(|m| m.name.to_ascii_lowercase().starts_with("threads-card-"));
+    if !is_threads {
+        return None;
+    }
+    let bg_tid = crate::panes::start::background_track_id(project)?;
+    let bg_clip = project
+        .active()
+        .clips
+        .iter()
+        .find(|c| c.track_id == bg_tid && c.kind == concat_project::model::ClipKind::Video)?;
+    let media = project.media.iter().find(|m| m.id == bg_clip.media_id)?;
+    let fraction = media.frame_rate_fraction.as_deref().and_then(|s| {
+        let (n, d) = s.split_once('/')?;
+        Some((n.parse::<i64>().ok()?, d.parse::<i64>().ok()?))
+    });
+    crate::panes::start::snap_standard_rate(fraction, media.frame_rate)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -874,7 +946,8 @@ mod tests {
         let mut pane = ExportPane::default();
         pane.ten_bit = true;
         pane.codec = 2;
-        pane.apply_tiktok_preset_for_rate((24, 1));
+        // Standard smooth rates (24/30/60 fps) are kept 1:1 to avoid frame-duplication judder.
+        pane.apply_tiktok_preset_for_rate((30, 1));
         assert_eq!(
             concat_media::VideoCodec::ALL[pane.codec],
             concat_media::VideoCodec::H264
@@ -883,7 +956,18 @@ mod tests {
         assert!(pane.sdr);
         assert!(pane.custom);
         assert_eq!(pane.bitrate, 10_000);
-        let rates = ExportPane::rates_around((24, 1));
-        assert_eq!(rates[pane.rate], (30, 1));
+        let rates30 = ExportPane::rates_around((30, 1));
+        assert_eq!(rates30[pane.rate], (30, 1));
+
+        // 60 fps footage stays 60 fps with higher 14 Mbps bitrate.
+        pane.apply_tiktok_preset_for_rate((60, 1));
+        let rates60 = ExportPane::rates_around((60, 1));
+        assert_eq!(rates60[pane.rate], (60, 1));
+        assert_eq!(pane.bitrate, 14_000);
+
+        // Unusual low rates (e.g. 10 fps) snap up to 30 fps.
+        pane.apply_tiktok_preset_for_rate((10, 1));
+        let rates10 = ExportPane::rates_around((10, 1));
+        assert_eq!(rates10[pane.rate], (30, 1));
     }
 }

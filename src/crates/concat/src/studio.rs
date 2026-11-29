@@ -746,6 +746,7 @@ pub struct Models {
     pub stage: Rc<VecModel<StageItemData>>,
     pub guides: Rc<VecModel<StageGuideData>>,
     pub media: Rc<VecModel<MediaItemData>>,
+    pub frame_cards: Rc<VecModel<FrameCardData>>,
     pub video_effects: Rc<VecModel<EffectData>>,
     pub audio_effects: Rc<VecModel<EffectData>>,
     /// The catalogue's shelves, one list per kind, and the shelf labels.
@@ -926,6 +927,7 @@ impl Models {
             font_families: Rc::new(VecModel::default()),
             font_matches: Rc::new(VecModel::default()),
             caption_styles: Rc::new(VecModel::default()),
+            frame_cards: Rc::new(VecModel::default()),
         }
     }
 }
@@ -1131,6 +1133,10 @@ pub struct Studio {
     pub start: crate::panes::start::StartPane,
     /// The optional Threads quick-video workflow, separate from normal project creation.
     pub threads: crate::panes::threads::ThreadsPane,
+    /// In-editor Frames panel state (spoken-text drafts & voiceover regeneration).
+    pub frames_state: crate::panes::frames::FramesState,
+    /// Persistent Logo (anti-reup) & 2-part Outro branding settings and saved presets.
+    pub branding: crate::panes::branding::BrandingState,
     pub recents: Vec<projects::Recent>,
     pub posters: HashMap<String, slint::Image>,
     posters_pending: HashSet<String>,
@@ -3114,6 +3120,8 @@ impl Studio {
         let languages = i18n::languages(&host.dirs);
         let recents = projects::recents(&host.dirs.config);
         let text_presets = presets::all(&host.dirs);
+        let branding =
+            crate::panes::branding::BrandingState::load(&host.dirs.config, &host.dirs.data);
         let mut studio = Self {
             prefs,
             library: Default::default(),
@@ -3164,6 +3172,8 @@ impl Studio {
             on_start: true,
             start,
             threads: crate::panes::threads::ThreadsPane::default(),
+            frames_state: crate::panes::frames::FramesState::default(),
+            branding,
             recents,
             posters: HashMap::new(),
             posters_pending: HashSet::new(),

@@ -21,8 +21,8 @@ const MAX_CHARS_PER_CHUNK: usize = 26;
 /// Visual highlight style for dynamic karaoke captions.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum KaraokeStyle {
-    Off,
     #[default]
+    Off,
     ClassicGold,
     NeonCyan,
     TikTokPink,
@@ -38,9 +38,9 @@ impl KaraokeStyle {
 
     pub fn from_index(index: i32) -> Self {
         Self::ALL
-            .get(usize::try_from(index).unwrap_or(1))
+            .get(usize::try_from(index).unwrap_or(0))
             .copied()
-            .unwrap_or(Self::ClassicGold)
+            .unwrap_or(Self::Off)
     }
 
     pub fn index(self) -> i32 {

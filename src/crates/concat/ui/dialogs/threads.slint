@@ -10,6 +10,7 @@ import { SegmentedControl } from "../primitives/segmented-control.slint";
 import { Select } from "../primitives/select.slint";
 import { Rail } from "../inspector/controls.slint";
 import { Tip } from "../primitives/tooltip.slint";
+import { BrandingQuickBar, MemeVaultGrid } from "../branding.slint";
 
 export struct ThreadsFrameData {
     label: string,
@@ -40,6 +41,8 @@ export struct ThreadsData {
     source-url: string,
     sort: int,
     card-theme: int,
+    tts-engine: int,
+    ref-audio-file: string,
     voice: int,
     voice-rate: int,
     karaoke-style: int,
@@ -47,6 +50,7 @@ export struct ThreadsData {
     bgm-custom-file: string,
     bgm-volume: float,
     bgm-playing: bool,
+    bg-video-file: string,
     preview-loading: bool,
     meme-count: int,
     selected-index: int,
@@ -56,15 +60,20 @@ export struct ThreadsData {
     selected-timestamp: string,
     selected-verified: bool,
     selected-has-media: bool,
+    selected-has-video: bool,
     selected-media-image: image,
     selected-avatar-image: image,
     selected-has-avatar: bool,
     selected-text: string,
+    selected-spoken-text: string,
     selected-likes: string,
     selected-replies: string,
     selected-reposts: string,
     selected-is-post: bool,
     selected-meme-file: string,
+    selected-sfx-preset: int,
+    selected-sfx-file: string,
+    selected-sfx-playing: bool,
     selected-voice-ready: bool,
     selected-voice-playing: bool,
     selected-voice-loading: bool,
@@ -124,6 +133,8 @@ export component ThreadsDialog inherits Modal {
     callback select-frame(index: int);
     callback frame-author-edited(author: string);
     callback frame-text-edited(text: string);
+    callback frame-spoken-text-edited(spoken: string);
+    callback regenerate-scene-voice(index: int);
     callback move-frame-up(index: int);
     callback move-frame-down(index: int);
     callback remove-frame(index: int);
@@ -132,6 +143,9 @@ export component ThreadsDialog inherits Modal {
     callback reset-frames();
     callback sort-changed(index: int);
     callback card-theme-changed(index: int);
+    callback tts-engine-changed(index: int);
+    callback choose-ref-audio();
+    callback remove-ref-audio();
     callback voice-changed(index: int);
     callback voice-rate-changed(index: int);
     callback karaoke-style-changed(index: int);
@@ -140,6 +154,13 @@ export component ThreadsDialog inherits Modal {
     callback choose-scene-meme(index: int);
     callback remove-scene-meme(index: int);
     callback apply-meme-to-all(index: int);
+    callback scene-sfx-preset-changed(index: int, preset: int);
+    callback choose-scene-sfx(index: int);
+    callback remove-scene-sfx(index: int);
+    callback preview-scene-sfx(index: int);
+    callback choose-bg-video();
+    callback choose-bg-pool();
+    callback remove-bg-video();
     callback bgm-preset-changed(index: int);
     callback choose-bgm-file();
     callback bgm-volume-changed(volume: float);
@@ -156,8 +177,10 @@ export component ThreadsDialog inherits Modal {
     property <int> draft-revision: -1;
     property <string> draft-author;
     property <string> draft-text;
+    property <string> draft-spoken-text;
     property <bool> typing-author;
     property <bool> typing-text;
+    property <bool> typing-spoken;
     property <bool> card-light: root.data.card-theme == 1;
 
     function sync-draft() {
@@ -166,6 +189,9 @@ export component ThreadsDialog inherits Modal {
         }
         if (root.data.scene-revision != root.draft-revision || !root.typing-text) {
             root.draft-text = root.data.selected-text;
+        }
+        if (root.data.scene-revision != root.draft-revision || !root.typing-spoken) {
+            root.draft-spoken-text = root.data.selected-spoken-text;
         }
         root.draft-revision = root.data.scene-revision;
     }
@@ -568,6 +594,54 @@ export component ThreadsDialog inherits Modal {
                                                 source: root.data.selected-media-image;
                                                 image-fit: cover;
                                             }
+                                            if root.data.selected-has-video: Rectangle {
+                                                x: 8px;
+                                                y: parent.height - self.height - 8px;
+                                                height: 24px;
+                                                border-radius: 12px;
+                                                background: #0b0d14cc;
+                                                border-width: 1px;
+                                                border-color: #ffffff38;
+                                                HorizontalLayout {
+                                                    padding-left: 8px;
+                                                    padding-right: 10px;
+                                                    spacing: 5px;
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        Icon { glyph: Glyph.play; size: 10px; tint: Theme.accent; }
+                                                    }
+                                                    Text {
+                                                        text: I18n.t("threads.postVideoBadge");
+                                                        color: #f8fafc;
+                                                        font-size: Theme.fs-xs;
+                                                        font-weight: 600;
+                                                        vertical-alignment: center;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if !root.data.selected-has-media && root.data.selected-has-video: Rectangle {
+                                            height: 28px;
+                                            border-radius: 8px;
+                                            background: Theme.accent-soft;
+                                            border-width: 1px;
+                                            border-color: Theme.accent;
+                                            HorizontalLayout {
+                                                padding-left: 10px;
+                                                padding-right: 10px;
+                                                spacing: 6px;
+                                                VerticalLayout {
+                                                    alignment: center;
+                                                    Icon { glyph: Glyph.play; size: 11px; tint: Theme.accent; }
+                                                }
+                                                Text {
+                                                    text: I18n.t("threads.postVideoBadge");
+                                                    color: Theme.fg;
+                                                    font-size: Theme.fs-xs;
+                                                    font-weight: 600;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
                                         }
 
                                         HorizontalLayout {
@@ -681,6 +755,71 @@ export component ThreadsDialog inherits Modal {
                             }
                         }
 
+                        // Optional spoken-only script override (fix teencode/abbreviations without changing the card visual)
+                        VerticalLayout {
+                            spacing: 4px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Icon { glyph: Glyph.mic; size: 12px; tint: Theme.accent; }
+                                }
+                                Text {
+                                    text: I18n.t("threads.spokenScriptLabel");
+                                    color: Theme.fg-muted;
+                                    font-size: Theme.fs-xs;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                                Button {
+                                    glyph: Glyph.reset;
+                                    label: root.data.selected-voice-loading
+                                        ? I18n.t("threads.loadingVoice")
+                                        : I18n.t("threads.regenSceneVoice");
+                                    enabled: !root.data.running && !root.data.preview-loading;
+                                    clicked => { root.regenerate-scene-voice(-1); }
+                                }
+                            }
+                            spoken-box := ResizeBox {
+                                box-height: 52px;
+                                min-box: 44px;
+                                max-box: 120px;
+                                ground: Theme.field;
+                                pad-x: 10px;
+                                pad-y: 6px;
+                                content-height: spoken-input.preferred-height;
+                                focused: spoken-input.has-focus;
+
+                                spoken-input := TextInput {
+                                    x: 0;
+                                    y: spoken-box.pad-y;
+                                    width: parent.width;
+                                    height: Math.max(self.preferred-height, spoken-box.view-height);
+                                    cursor-position-changed(at) => { spoken-box.reveal(at.y, self.font-size * 1.4); }
+                                    text <=> root.draft-spoken-text;
+                                    color: Theme.fg;
+                                    font-size: Theme.fs-sm;
+                                    single-line: false;
+                                    wrap: word-wrap;
+                                    enabled: !root.data.running;
+                                    selection-background-color: Theme.accent;
+                                    selection-foreground-color: Theme.on-accent;
+                                    changed has-focus => { root.typing-spoken = self.has-focus; }
+                                    edited => { root.frame-spoken-text-edited(self.text); }
+                                }
+
+                                if spoken-input.text == "": Text {
+                                    x: 0;
+                                    y: spoken-box.pad-y;
+                                    width: parent.width;
+                                    text: I18n.t("threads.spokenScriptPlaceholder");
+                                    color: Theme.fg-dim;
+                                    font-size: Theme.fs-sm;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+
                         // 4.3 Per-scene meme picker + Apply to all helper
                         DialogRow {
                             label: I18n.t("threads.sceneMeme");
@@ -725,6 +864,60 @@ export component ThreadsDialog inherits Modal {
                                 }
                             }
                         }
+
+                        // 1-click Local Meme Vault strip for the selected scene
+                        MemeVaultGrid {
+                            frame-index: -1;
+                            enabled: !root.data.running;
+                        }
+
+                        // Per-scene sound effect (SFX) played after this post/comment
+                        DialogRow {
+                            label: I18n.t("threads.sceneSfx");
+                            HorizontalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 8px;
+                                Select {
+                                    horizontal-stretch: 1;
+                                    options: [
+                                        I18n.t("threads.sfxOff"),
+                                        I18n.t("threads.sfxPop"),
+                                        I18n.t("threads.sfxWhoosh"),
+                                        I18n.t("threads.sfxBoom"),
+                                        I18n.t("threads.sfxDing"),
+                                        I18n.t("threads.sfxRimshot"),
+                                        I18n.t("threads.sfxCustom"),
+                                    ];
+                                    current: root.data.selected-sfx-preset;
+                                    enabled: !root.data.running;
+                                    changed(preset) => { root.scene-sfx-preset-changed(-1, preset); }
+                                }
+                                if root.data.selected-sfx-preset == 6: Button {
+                                    glyph: Glyph.music;
+                                    label: root.data.selected-sfx-file == ""
+                                        ? I18n.t("threads.chooseSfx")
+                                        : root.data.selected-sfx-file;
+                                    enabled: !root.data.running;
+                                    clicked => { root.choose-scene-sfx(-1); }
+                                }
+                                if root.data.selected-sfx-preset != 0: Button {
+                                    glyph: root.data.selected-sfx-playing ? Glyph.stop : Glyph.play;
+                                    label: root.data.selected-sfx-playing
+                                        ? I18n.t("threads.stopPreview")
+                                        : I18n.t("threads.previewSfx");
+                                    enabled: !root.data.running
+                                        && (root.data.selected-sfx-preset != 6 || root.data.selected-sfx-file != "");
+                                    clicked => { root.preview-scene-sfx(-1); }
+                                }
+                                if root.data.selected-sfx-preset != 0: Button {
+                                    glyph: Glyph.trash;
+                                    ghost: true;
+                                    label: I18n.t("threads.removeMeme");
+                                    enabled: !root.data.running;
+                                    clicked => { root.remove-scene-sfx(-1); }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -746,6 +939,68 @@ export component ThreadsDialog inherits Modal {
             }
 
             DialogRow {
+                label: I18n.t("threads.ttsEngine");
+                SegmentedControl {
+                    horizontal-stretch: 1;
+                    options: [
+                        I18n.t("threads.engineEdge"),
+                        I18n.t("threads.engineVieNeu"),
+                    ];
+                    current: root.data.tts-engine;
+                    enabled: !root.data.running;
+                    changed(index) => { root.tts-engine-changed(index); }
+                }
+            }
+
+            if root.data.tts-engine == 1: DialogRow {
+                label: I18n.t("threads.refAudio");
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon { glyph: Glyph.mic; size: 15px; tint: Theme.accent; }
+                    }
+                    Text {
+                        text: root.data.ref-audio-file == ""
+                            ? I18n.t("threads.refAudioDefault")
+                            : root.data.ref-audio-file;
+                        color: root.data.ref-audio-file == "" ? Theme.fg-dim : Theme.fg;
+                        font-size: Theme.fs-sm;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    Button {
+                        glyph: Glyph.mic;
+                        label: root.data.ref-audio-file == ""
+                            ? I18n.t("threads.chooseRefAudio")
+                            : I18n.t("threads.changeBgVideo");
+                        enabled: !root.data.running;
+                        clicked => { root.choose-ref-audio(); }
+                    }
+                    if root.data.ref-audio-file != "": Button {
+                        glyph: Glyph.trash;
+                        ghost: true;
+                        label: I18n.t("threads.removeMeme");
+                        enabled: !root.data.running;
+                        clicked => { root.remove-ref-audio(); }
+                    }
+                    Button {
+                        glyph: root.data.selected-voice-playing ? Glyph.stop : Glyph.play;
+                        label: root.data.selected-voice-loading
+                            ? I18n.t("threads.loadingVoice")
+                            : root.data.selected-voice-playing
+                                ? I18n.t("threads.stopPreview")
+                                : I18n.t("threads.previewVoice");
+                        enabled: !root.data.running
+                            && (!root.data.preview-loading || root.data.selected-voice-playing);
+                        clicked => { root.preview-scene-voice(-1); }
+                    }
+                }
+            }
+
+            if root.data.tts-engine == 0: DialogRow {
                 label: I18n.t("threads.voice");
                 HorizontalLayout {
                     horizontal-stretch: 1;
@@ -776,7 +1031,7 @@ export component ThreadsDialog inherits Modal {
                 }
             }
 
-            DialogRow {
+            if root.data.tts-engine == 0: DialogRow {
                 label: I18n.t("threads.voiceSpeed");
                 SegmentedControl {
                     horizontal-stretch: 1;
@@ -789,17 +1044,89 @@ export component ThreadsDialog inherits Modal {
 
             DialogRow {
                 label: I18n.t("threads.karaoke");
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 8px;
+                    SegmentedControl {
+                        horizontal-stretch: 1;
+                        options: [
+                            I18n.t("threads.subtitlesHide"),
+                            I18n.t("threads.subtitlesShow"),
+                        ];
+                        current: root.data.karaoke-style == 0 ? 0 : 1;
+                        enabled: !root.data.running;
+                        changed(index) => {
+                            if (index == 0) {
+                                root.karaoke-style-changed(0);
+                            } else if (root.data.karaoke-style == 0) {
+                                root.karaoke-style-changed(1);
+                            }
+                        }
+                    }
+                    Text {
+                        text: I18n.t("threads.subtitlesVoiceNote");
+                        color: Theme.fg-dim;
+                        font-size: Theme.fs-xs;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            if root.data.karaoke-style != 0: DialogRow {
+                label: I18n.t("threads.karaokeStyle");
                 Select {
                     horizontal-stretch: 1;
                     options: [
-                        I18n.t("threads.karaokeOff"),
                         I18n.t("threads.karaokeGold"),
                         I18n.t("threads.karaokeCyan"),
                         I18n.t("threads.karaokePink"),
                     ];
-                    current: root.data.karaoke-style;
+                    current: Math.max(0, root.data.karaoke-style - 1);
                     enabled: !root.data.running;
-                    changed(index) => { root.karaoke-style-changed(index); }
+                    changed(index) => { root.karaoke-style-changed(index + 1); }
+                }
+            }
+
+            DialogRow {
+                label: I18n.t("threads.bgVideo");
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon { glyph: Glyph.film; size: 15px; tint: Theme.fg-dim; }
+                    }
+                    Text {
+                        text: root.data.bg-video-file == ""
+                            ? I18n.t("threads.bgVideoDefault")
+                            : root.data.bg-video-file;
+                        color: root.data.bg-video-file == "" ? Theme.fg-dim : Theme.fg;
+                        font-size: Theme.fs-sm;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    Button {
+                        glyph: Glyph.film;
+                        label: root.data.bg-video-file == ""
+                            ? I18n.t("threads.chooseBgVideo")
+                            : I18n.t("threads.changeBgVideo");
+                        enabled: !root.data.running;
+                        clicked => { root.choose-bg-video(); }
+                    }
+                    Button {
+                        glyph: Glyph.folder;
+                        label: I18n.t("branding.chooseBgPoolShort");
+                        enabled: !root.data.running;
+                        clicked => { root.choose-bg-pool(); }
+                    }
+                    if root.data.bg-video-file != "": Button {
+                        glyph: Glyph.reset;
+                        ghost: true;
+                        label: I18n.t("threads.resetBgVideo");
+                        enabled: !root.data.running;
+                        clicked => { root.remove-bg-video(); }
+                    }
                 }
             }
 
@@ -872,6 +1199,19 @@ export component ThreadsDialog inherits Modal {
                         vertical-alignment: center;
                     }
                 }
+            }
+        }
+
+        // Clean Account Profile selector + 2 quick toggles (Logo anti-reup & Affiliate/Sub Outro);
+        // full configuration opens cleanly inside the Account Profile modal.
+        DialogSection {
+            horizontal-stretch: 1;
+            title: I18n.t("branding.sectionTitle");
+
+            BrandingQuickBar {
+                enabled: !root.data.running;
+                compact: false;
+                show-apply: false;
             }
         }
 

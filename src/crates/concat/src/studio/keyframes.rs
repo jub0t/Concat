@@ -1909,6 +1909,7 @@ impl Studio {
             same_threads,
             |data| app.set_threads(data),
         );
+        self.publish_branding(app);
         app.set_recents_total(self.recents.len() as i32);
         sync(
             &models.recents,
@@ -1983,6 +1984,17 @@ impl Studio {
                 .filter(|item| item.origin == Some(model::MediaOrigin::Processed))
                 .count() as i32,
         );
+        let frames_snap = crate::panes::frames::snapshot(self);
+        editor.set_media_count_frames(frames_snap.frames.len() as i32);
+        editor.set_frame_bg_name(frames_snap.bg_name.as_str().into());
+        editor.set_frame_auto_fit_bg(frames_snap.auto_fit_bg);
+        editor.set_frame_bgm_preset(frames_snap.bgm_preset);
+        editor.set_frame_bgm_name(frames_snap.bgm_name.as_str().into());
+        editor.set_frame_bgm_volume(frames_snap.bgm_volume);
+        editor.set_frame_bgm_playing(frames_snap.bgm_playing);
+        editor.set_frame_has_subtitles(frames_snap.has_subtitles);
+        editor.set_frame_subtitles_visible(frames_snap.subtitles_visible);
+        sync(&models.frame_cards, crate::panes::frames::slint_rows(&frames_snap));
         editor.set_media_selected_count(self.media.selected.len() as i32);
         editor.set_media_filter(self.media.filter);
         editor.set_media_jump_token(self.media_jump);

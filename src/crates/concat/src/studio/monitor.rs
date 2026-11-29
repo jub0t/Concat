@@ -226,6 +226,7 @@ impl Studio {
             std::time::Duration::from_millis(8),
             move || {
                 crate::host::Shell::with(|shell, app| {
+                    let mut full_lanes = false;
                     {
                         let mut studio = shell.studio.borrow_mut();
                         let end = studio.duration();
@@ -237,6 +238,7 @@ impl Studio {
                         }
                         shown = Some(frame);
                         studio.playhead = position.min(end);
+                        let scroll_before = studio.lanes.scroll_left;
                         // The view follows: a playhead that runs off the
                         // right edge, or sits off the left, pages the lanes
                         // to it, the way every editor keeps the cut in view.
@@ -256,13 +258,21 @@ impl Studio {
                                     (studio.playhead - screen * 0.05).max(0.0);
                             }
                         }
+                        if (studio.lanes.scroll_left - scroll_before).abs() > 1e-4 {
+                            full_lanes = true;
+                        }
                         if position >= end {
                             studio.pause();
+                            full_lanes = true;
                         } else {
                             studio.request_preview();
                         }
                     }
-                    shell.studio.borrow().publish_lanes(&app, &shell.models);
+                    if full_lanes {
+                        shell.studio.borrow().publish_lanes(&app, &shell.models);
+                    } else {
+                        shell.studio.borrow().publish_playhead(&app);
+                    }
                 });
             },
         );
