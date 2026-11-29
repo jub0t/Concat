@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Jareer Abdullah
+
+format = 2
+
+[effect]
+id = "concat.displace"
+name = "Displace"
+kind = "effect"
+category = "Distort"
+shelves = ["Retro"]
+order = 30
+intensity = "amount"
+description = "The picture pushed about by a moving ripple: shimmering heat rising off a road, water rolling under glass, rough turbulence, or a clean wave."
+
+[[param]]
+key = "amount"
+label = "Amount"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "size"
+label = "Size"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "speed"
+label = "Speed"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 40
+
+[[param]]
+key = "style"
+label = "Style"
+type = "enum"
+values = [0, 1, 2, 3]
+labels = ["Heat Haze", "Water", "Turbulence", "Wave"]
+default = 1
+min = 0
+max = 3
+
+[wgsl]
+entry = "effect.wgsl"
+
+# Broad water at its default push barely bends a card this small.
+[card]
+params = { amount = 90 }
