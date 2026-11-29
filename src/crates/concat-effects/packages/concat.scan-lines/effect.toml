@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Jareer Abdullah
+
+format = 2
+
+[effect]
+id = "concat.scan-lines"
+name = "Scan Lines"
+kind = "effect"
+category = "Retro"
+shelves = ["Glitch"]
+order = 4
+intensity = "strength"
+description = "Dark lines across the picture, as on an old screen: as many, as thick and as dark as you like, still or drifting, every other line dimming in turn."
+
+[[param]]
+key = "count"
+label = "Count"
+min = 60
+max = 720
+step = 1
+default = 180
+
+[[param]]
+key = "thickness"
+label = "Thickness"
+unit = "%"
+min = 10
+max = 90
+step = 1
+default = 45
+
+[[param]]
+key = "strength"
+label = "Strength"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 50
+
+[[param]]
+key = "roll"
+label = "Roll"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 0
+
+[[param]]
+key = "interlace"
+label = "Interlace"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 0
+
+[wgsl]
+entry = "effect.wgsl"
+
+# The card is too small for the default count to draw (see effect.wgsl):
+# fewer, wider lines show what the effect does.
+[card]
+params = { count = 110 }
