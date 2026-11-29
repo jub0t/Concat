@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Jareer Abdullah
+
+format = 2
+
+[effect]
+id = "concat.crt"
+name = "CRT"
+kind = "effect"
+category = "Retro"
+order = 3
+intensity = "lines"
+description = "The picture on an old tube television: a curved glass screen, glowing lines of light over a fine pattern of red, green and blue, darker corners and a faint flicker."
+
+[[param]]
+key = "curve"
+label = "Curve"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 40
+
+[[param]]
+key = "lines"
+label = "Lines"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 70
+
+[[param]]
+key = "mask"
+label = "Mask"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 45
+
+[[param]]
+key = "glow"
+label = "Glow"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 40
+
+[[param]]
+key = "flicker"
+label = "Flicker"
+unit = "%"
+min = 0
+max = 100
+step = 1
+default = 25
+
+[wgsl]
+entry = "effect.wgsl"
+
+# The glow is the bright light boxed down to an eighth of the layer's
+# pixels, then spread a few lines wide at that size: a handful of fetches a
+# pixel however large the frame (see effect.wgsl).
+[[wgsl.pass]]
+target = "light"
+shrink = ["8", "8"]
+
+[[wgsl.pass]]
+target = "haze"
+shrink = ["8", "8"]
+
+# The card is small enough that the lines and the mask are too fine for
+# it to draw (see effect.wgsl): the glass shows the tube instead.
+[card]
+params = { curve = 65 }
