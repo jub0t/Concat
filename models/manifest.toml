@@ -299,7 +299,7 @@ upstream = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b
 
 # ── Many voices ──────────────────────────────────────────────────────────
 # src/crates/concat-speech/src/kokoro/mod.rs. hexgrad's Kokoro-82M v1.0
-# (Apache-2.0) as the half-precision ONNX export onnx-community publishes,
+# (Apache-2.0) as the full-precision ONNX export onnx-community publishes,
 # its 54 voices, and the US and British pronouncing dictionaries from hexgrad's
 # misaki (Apache-2.0): files that make one model, each a row since the
 # mirror is flat.
@@ -827,10 +827,10 @@ licence = "Apache-2.0"
 upstream = "https://raw.githubusercontent.com/hexgrad/misaki/fba1236595f2d2bf21d414ba6e57d25256afada3/misaki/data/gb_silver.json"
 
 [[model]]
-id = "kokoro-82m-v1.0-model_fp16.onnx"
+id = "kokoro-82m-v1.0-model.onnx"
 family = "kokoro"
-file = "kokoro-82m-v1.0-model_fp16.onnx"
-bytes = 163234740
-sha256 = "ba4527a874b42b21e35f468c10d326fdff3c7fc8cac1f85e9eb6c0dfc35c334a"
+file = "kokoro-82m-v1.0-model.onnx"
+bytes = 325532232
+sha256 = "8fbea51ea711f2af382e88c833d9e288c6dc82ce5e98421ea61c058ce21a34cb"
 licence = "Apache-2.0"
-upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/onnx/model_fp16.onnx"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/onnx/model.onnx"

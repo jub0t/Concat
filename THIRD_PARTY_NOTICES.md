@@ -216,7 +216,7 @@ build contains sherpa-onnx, espeak-ng or Pocket TTS.
 
 The many-voices model on the desktop is Kokoro-82M v1.0 by hexgrad
 (https://huggingface.co/hexgrad/Kokoro-82M, Apache-2.0), downloaded on
-demand as the half-precision ONNX export onnx-community publishes
+demand as the full-precision ONNX export onnx-community publishes
 (https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX, Apache-2.0,
 pinned to commit 1939ad2a8e416c0acfeecc08a694d14ef25f2231): the network and
 its 54 voice files, unmodified. The model card names CC BY audio among its

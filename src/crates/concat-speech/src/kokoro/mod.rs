@@ -4,11 +4,10 @@
 //! Many voices in eight languages: Kokoro-82M v1.0 on ONNX Runtime.
 //!
 //! hexgrad's 82-million-parameter model (Apache-2.0; credited in
-//! THIRD_PARTY_NOTICES.md), as the half-precision export onnx-community
-//! publishes,
-//! with its 54 voices: each a table of 510 style vectors, one per length
-//! of input. The network reads phonemes, not letters, and everything that
-//! turns text into them is ours:
+//! THIRD_PARTY_NOTICES.md), as the full-precision export onnx-community
+//! publishes, with its 54 voices: each a table of 510 style vectors, one
+//! per length of input. The network reads phonemes, not letters, and
+//! everything that turns text into them is ours:
 //!
 //! 1. **Phonemes** ([`phonemize`]): per language, text normalised (numbers,
 //!    dates, money said in words) and written in the symbols the model was
@@ -25,14 +24,19 @@
 //!    pad id at either end, the voice's style vector for that length, and
 //!    the rate; 24 kHz samples out, the pieces joined.
 //!
-//! The model runs on the CPU. CoreML will not compile its graph (its
-//! dimensions are unbounded), and on the CPU the half-precision export
-//! reads as fast as the full-precision one at half the download - on an
-//! M5, 17 s of speech in 2.2 s; under x86 emulation on four threads, 2.9
-//! times real time - where the 8-bit export, at 92 MB, is three times
-//! slower on both and further from the full model's sound.
+//! The model runs on the CPU, at full precision. CoreML will not compile
+//! its graph (its dimensions are unbounded). The smaller exports were
+//! tried and lost: the half-precision one is as fast but turns some
+//! sentences into silence (its sums overflow), and the 8-bit one, at 92
+//! MB, is three times slower on an ARM CPU and under x86 emulation alike,
+//! and further from the full model's sound.
 
 pub mod en;
+pub mod es;
+pub mod hi;
+pub mod it;
+pub mod pt;
+pub mod text;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -115,7 +119,7 @@ impl Language {
     /// Whether this build can read it: the languages whose spelling rules
     /// are written.
     pub fn readable(self) -> bool {
-        matches!(self, Language::EnglishUs | Language::EnglishGb)
+        !matches!(self, Language::French | Language::Japanese | Language::Chinese)
     }
 
     /// The language a locale's people would most likely want read: the
@@ -660,16 +664,16 @@ const FILES: &[KnownModel] = &[
         sha256: "48131e2d92ccc41655f4543e87e0f938e71463eb5a54be7f0693bb712ebb6bce",
     },
     KnownModel {
-        id: "kokoro-82m-v1.0-model_fp16.onnx",
-        local: "model_fp16.onnx",
-        upstream: "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/onnx/model_fp16.onnx",
-        bytes: 163_234_740,
-        sha256: "ba4527a874b42b21e35f468c10d326fdff3c7fc8cac1f85e9eb6c0dfc35c334a",
+        id: "kokoro-82m-v1.0-model.onnx",
+        local: "model.onnx",
+        upstream: "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/onnx/model.onnx",
+        bytes: 325_532_232,
+        sha256: "8fbea51ea711f2af382e88c833d9e288c6dc82ce5e98421ea61c058ce21a34cb",
     },
 ];
 
 /// The whole model's size, for the settings row.
-pub const BYTES: u64 = 204_038_136;
+pub const BYTES: u64 = 366_335_628;
 
 /// Where it lives: beside the other voice models, in a folder of its own.
 pub fn folder(data: &Path) -> PathBuf {
@@ -739,7 +743,7 @@ pub fn download(
 }
 
 /// The model's network.
-const NETWORK: &str = "model_fp16.onnx";
+const NETWORK: &str = "model.onnx";
 
 /// On the CPU, every thread the machine allows: see the module's note.
 const OPTIONS: Options = Options {
@@ -825,6 +829,10 @@ pub fn phonemize(language: Language, text: &str, lexicons: &Lexicons) -> Result<
     match language {
         Language::EnglishUs => Ok(lexicons.english(false)?.phonemize(text)),
         Language::EnglishGb => Ok(lexicons.english(true)?.phonemize(text)),
+        Language::Spanish => Ok(es::phonemize(text)),
+        Language::Italian => Ok(it::phonemize(text)),
+        Language::Portuguese => Ok(pt::phonemize(text)),
+        Language::Hindi => Ok(hi::phonemize(text)),
         other => Err(format!(
             "reading {} is not part of this build",
             other.code()
@@ -1069,6 +1077,12 @@ impl Kokoro {
                         .to_vec())
                 })
                 .map_err(ReadError::Runtime)?;
+            // A network that overflowed answers in NaNs: silence, said.
+            if spoken.iter().any(|sample| !sample.is_finite()) {
+                return Err(ReadError::Runtime(
+                    "the model produced no sound for part of this text".into(),
+                ));
+            }
             samples.extend(spoken);
             done += weight;
             progress(done as f32 / total);
@@ -1114,6 +1128,15 @@ pub(crate) mod tests {
                 let voice = default_voice(Language::EnglishUs);
                 // Once to warm up, then timed.
                 let _ = kokoro.speak("Hello there.", voice, 1.0, &go, &mut |_| {});
+                for text in [
+                    "The quick brown fox jumps over the lazy dog, and it costs $3.50 on March 3rd.",
+                    "Hello there.",
+                    "I'd rather have a cup of tea in the garden at half past four.",
+                ] {
+                    let samples = kokoro.speak(text, voice, 1.0, &go, &mut |_| {}).expect("read");
+                    let nan = samples.iter().filter(|s| !s.is_finite()).count();
+                    println!("  {} samples, {nan} not finite: {text}", samples.len());
+                }
                 let started = std::time::Instant::now();
                 let samples = kokoro.speak(paragraph, voice, 1.0, &go, &mut |_| {}).expect("read");
                 let took = started.elapsed().as_secs_f32();
@@ -1130,6 +1153,37 @@ pub(crate) mod tests {
                 )
                 .expect("written");
             }
+        }
+    }
+
+    /// What the fast captions model hears in a read, where this build has
+    /// it and it hears the language: the read checked by ear, by another
+    /// model.
+    #[allow(unused_variables)]
+    fn heard(wav: &Path, language: Language, seconds: f32) {
+        #[cfg(feature = "parakeet")]
+        {
+            let code = language.code().split('-').next().unwrap_or_default().to_owned();
+            if !crate::parakeet::covers(&code) {
+                return;
+            }
+            let dirs = concat_host::AppDirs::locate().expect("the app's folders");
+            if !crate::parakeet::installed(&dirs) {
+                return;
+            }
+            let request = crate::transcribe::TranscribeRequest {
+                path: wav.to_string_lossy().into_owned(),
+                audio_stream: None,
+                source_start: 0.0,
+                window: f64::from(seconds),
+                model_id: crate::parakeet::ID.to_owned(),
+                language: Some(code),
+            };
+            let segments = crate::Transcriber::new()
+                .transcribe(&dirs, &request, |_| {})
+                .expect("heard");
+            let text: Vec<String> = segments.into_iter().map(|segment| segment.text).collect();
+            println!("  heard: {}", text.join(" ").replace('\n', " "));
         }
     }
 
@@ -1172,12 +1226,11 @@ pub(crate) mod tests {
                 .expect("read");
             let seconds = samples.len() as f32 / SAMPLE_RATE as f32;
             assert!(seconds > 1.0, "{}: {seconds}", language.code());
-            assert!(samples.iter().any(|s| s.abs() > 0.05), "{} is heard", language.code());
-            std::fs::write(
-                dir.join(format!("check-{}.wav", language.code())),
-                crate::tts::wav_bytes(&samples, SAMPLE_RATE),
-            )
-            .expect("written");
+            let peak = samples.iter().fold(0.0f32, |peak, s| peak.max(s.abs()));
+            assert!(peak > 0.05, "{} is heard: {seconds} s, peak {peak}", language.code());
+            let wav = dir.join(format!("check-{}.wav", language.code()));
+            std::fs::write(&wav, crate::tts::wav_bytes(&samples, SAMPLE_RATE)).expect("written");
+            heard(&wav, language, seconds);
         }
         let paragraph = PARAGRAPH;
         let started = std::time::Instant::now();
