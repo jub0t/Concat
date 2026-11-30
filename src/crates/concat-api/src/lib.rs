@@ -1540,8 +1540,9 @@ impl Api {
                         ApiError::invalid(format!("clip {clip_id} has no file to hold"))
                     })?;
                     let seconds = clip.source_start + (time - clip.start) * clip.speed;
+                    let range = media.range.as_ref().and_then(concat_export::engine_range);
                     Some(
-                        media::freeze_still(session.path(), &media.path, clip_id, seconds)
+                        media::freeze_still(session.path(), &media.path, clip_id, seconds, range)
                             .map_err(ApiError::failed)?,
                     )
                 }
