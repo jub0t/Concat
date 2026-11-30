@@ -24,26 +24,25 @@ invisible from outside.
 
 ## What we merge
 
-The bar is high, and a polite or persistent PR does not lower it. A pull
-request is merged only when all of these hold:
+Every PR needs **the basics**: the contributing terms confirmed, every
+commit signed off, and CI green on its own branch, rebased on `main`.
+After that, its size decides how it is handled:
 
-1. **The basics.** The contributing terms are confirmed, every commit is
-   signed off, and CI is green on the PR's own branch, rebased on `main`.
-2. **It is one of three things:**
-   - a fix for a real, reproducible bug, at its cause rather than around
-     it, with a test that fails before the fix and passes after;
-   - a feature an issue on our roadmap asks for, built the way the issue
-     says, after we have agreed it there;
-   - a speed-up, with the numbers before and after on named hardware.
-3. **It is small and on topic.** No new dependency we did not ask for, no
-   unrelated refactors, renames or formatting, nothing that lowers quality
-   or speed anywhere else.
-4. **It is not in an area being rebuilt.** Ask first: the render engine,
-   on-device AI, captions, templates and the editor core are being
-   redesigned, and a change there is likely to be closed.
+- **Small PRs are welcome and land quickly.** A bug fix, a missing
+  option, a rough edge smoothed: a few files and a couple of hundred lines
+  at most (translations aside). Fix the cause rather than working around
+  it, add a test where one fits, and keep it on topic.
+- **Large PRs nobody asked for go to the backlog.** We look at them when
+  their area comes up, which can take a while. To skip the wait, open an
+  issue first and agree the approach there; a large PR that follows such
+  an issue is reviewed like a small one.
+- **PRs that take Concat the wrong way are closed**, whatever their size:
+  lower quality or speed anywhere, a worse design than what is there, a
+  feature that does not fit the product, or a new dependency we did not
+  ask for. The reason is given in one line.
 
-Anything else is closed with a one-line reason. A closed PR is not a
-judgement of you; it is usually a sign the change needed an issue first.
+A closed or backlogged PR is not a judgement of you; it is usually a sign
+the change needed an issue first.
 
 ## Setting up
 
