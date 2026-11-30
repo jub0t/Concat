@@ -515,6 +515,8 @@
   "settings.downloadingVersion": "Concat {0} をダウンロード中…",
   "settings.downloads": "ダウンロード",
   "settings.exposedAddressWarning": "このアドレスにはネットワークから到達できます。トークンを持ってここに届くものは、あなたと同じようにファイルを読み書きでき、接続は暗号化されません。",
+  "settings.fastCaptionsModel": "Fast, 25 languages",
+  "settings.fastCaptionsModelNote": "Quick captions with punctuation and every word timed, in English and 24 European languages. Other languages use one of the models above.",
   "settings.forMainlandChina": "中国本土向け",
   "settings.fromFlatpak": "Flatpak としてインストールされています。アップデートは Flatpak から行われます。",
   "settings.fromStore": "アップデートはストアから行われます。",

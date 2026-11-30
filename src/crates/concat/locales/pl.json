@@ -515,6 +515,8 @@
   "settings.downloadingVersion": "Pobieranie Concat {0}…",
   "settings.downloads": "Pobrane",
   "settings.exposedAddressWarning": "Ten adres jest osiągalny z sieci. Wszystko, co dotrze do niego z tokenem, może czytać i zapisywać pliki tak jak Ty, a połączenie nie jest szyfrowane.",
+  "settings.fastCaptionsModel": "Fast, 25 languages",
+  "settings.fastCaptionsModelNote": "Quick captions with punctuation and every word timed, in English and 24 European languages. Other languages use one of the models above.",
   "settings.forMainlandChina": "Dla Chin kontynentalnych",
   "settings.fromFlatpak": "Zainstalowano jako Flatpak: aktualizacje przychodzą przez Flatpak.",
   "settings.fromStore": "Aktualizacje przychodzą przez sklep.",

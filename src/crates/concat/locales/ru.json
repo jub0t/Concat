@@ -515,6 +515,8 @@
   "settings.downloadingVersion": "Загрузка Concat {0}…",
   "settings.downloads": "Загрузки",
   "settings.exposedAddressWarning": "Этот адрес доступен из сети. Всё, что доберётся до него с токеном, может читать и записывать файлы так же, как вы, а соединение не шифруется.",
+  "settings.fastCaptionsModel": "Fast, 25 languages",
+  "settings.fastCaptionsModelNote": "Quick captions with punctuation and every word timed, in English and 24 European languages. Other languages use one of the models above.",
   "settings.forMainlandChina": "Для материкового Китая",
   "settings.fromFlatpak": "Установлено как Flatpak: обновления приходят через Flatpak.",
   "settings.fromStore": "Обновления приходят через магазин.",

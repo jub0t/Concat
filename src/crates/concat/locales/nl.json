@@ -515,6 +515,8 @@
   "settings.downloadingVersion": "Concat {0} downloaden…",
   "settings.downloads": "Downloads",
   "settings.exposedAddressWarning": "Dit adres is bereikbaar vanaf het netwerk. Alles wat het met het token bereikt, kan bestanden lezen en schrijven zoals jij, en de verbinding is niet versleuteld.",
+  "settings.fastCaptionsModel": "Fast, 25 languages",
+  "settings.fastCaptionsModelNote": "Quick captions with punctuation and every word timed, in English and 24 European languages. Other languages use one of the models above.",
   "settings.forMainlandChina": "Voor het Chinese vasteland",
   "settings.fromFlatpak": "Geïnstalleerd als Flatpak: updates komen via Flatpak.",
   "settings.fromStore": "Updates komen via de store.",

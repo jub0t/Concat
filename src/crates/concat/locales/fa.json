@@ -515,6 +515,8 @@
   "settings.downloadingVersion": "در حال بارگیری Concat {0}…",
   "settings.downloads": "دانلودها",
   "settings.exposedAddressWarning": "این آدرس از طریق شبکه قابل دسترسی است. هر چیزی که با Token به آن برسد می‌تواند مثل شما فایل‌ها را بخواند و بنویسد، و اتصال رمزگذاری‌شده نیست.",
+  "settings.fastCaptionsModel": "Fast, 25 languages",
+  "settings.fastCaptionsModelNote": "Quick captions with punctuation and every word timed, in English and 24 European languages. Other languages use one of the models above.",
   "settings.forMainlandChina": "برای چینِ سرزمین اصلی",
   "settings.fromFlatpak": "به‌صورت Flatpak نصب شده است: به‌روزرسانی‌ها از طریق Flatpak می‌آیند.",
   "settings.fromStore": "به‌روزرسانی‌ها از طریق فروشگاه می‌آیند.",

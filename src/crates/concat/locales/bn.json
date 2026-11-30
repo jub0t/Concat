@@ -515,6 +515,8 @@
   "settings.downloadingVersion": "Concat {0} ডাউনলোড হচ্ছে…",
   "settings.downloads": "ডাউনলোড",
   "settings.exposedAddressWarning": "এই ঠিকানা নেটওয়ার্ক থেকে পৌঁছানো যায়। টোকেনসহ যা কিছু এখানে পৌঁছায় তা আপনার মতোই ফাইল পড়তে ও লিখতে পারে, এবং সংযোগটি এনক্রিপ্ট করা নয়।",
+  "settings.fastCaptionsModel": "Fast, 25 languages",
+  "settings.fastCaptionsModelNote": "Quick captions with punctuation and every word timed, in English and 24 European languages. Other languages use one of the models above.",
   "settings.forMainlandChina": "মূল ভূখণ্ড চীনের জন্য",
   "settings.fromFlatpak": "Flatpak হিসেবে ইনস্টল করা: আপডেট Flatpak-এর মাধ্যমে আসে।",
   "settings.fromStore": "আপডেট স্টোরের মাধ্যমে আসে।",

@@ -515,6 +515,8 @@
   "settings.downloadingVersion": "Đang tải Concat {0}…",
   "settings.downloads": "Tải xuống",
   "settings.exposedAddressWarning": "Địa chỉ này có thể truy cập qua mạng. Bất cứ thứ gì tới được nó cùng mã thông báo đều có thể đọc và ghi tệp như bạn, và kết nối không được mã hóa.",
+  "settings.fastCaptionsModel": "Fast, 25 languages",
+  "settings.fastCaptionsModelNote": "Quick captions with punctuation and every word timed, in English and 24 European languages. Other languages use one of the models above.",
   "settings.forMainlandChina": "Dành cho Trung Quốc đại lục",
   "settings.fromFlatpak": "Cài dưới dạng Flatpak: cập nhật đến qua Flatpak.",
   "settings.fromStore": "Cập nhật đến qua cửa hàng.",

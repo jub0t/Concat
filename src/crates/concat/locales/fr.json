@@ -515,6 +515,8 @@
   "settings.downloadingVersion": "Téléchargement de Concat {0}…",
   "settings.downloads": "Téléchargements",
   "settings.exposedAddressWarning": "Cette adresse est joignable depuis le réseau. Tout ce qui l'atteint avec le jeton peut lire et écrire des fichiers comme vous, et la connexion n'est pas chiffrée.",
+  "settings.fastCaptionsModel": "Fast, 25 languages",
+  "settings.fastCaptionsModelNote": "Quick captions with punctuation and every word timed, in English and 24 European languages. Other languages use one of the models above.",
   "settings.forMainlandChina": "Pour la Chine continentale",
   "settings.fromFlatpak": "Installé en Flatpak : les mises à jour passent par Flatpak.",
   "settings.fromStore": "Les mises à jour passent par la boutique.",

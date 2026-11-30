@@ -515,6 +515,8 @@
   "settings.downloadingVersion": "Mengunduh Concat {0}…",
   "settings.downloads": "Unduhan",
   "settings.exposedAddressWarning": "Alamat ini dapat dijangkau dari jaringan. Apa pun yang menjangkaunya dengan token dapat membaca dan menulis file seperti Anda, dan koneksinya tidak terenkripsi.",
+  "settings.fastCaptionsModel": "Fast, 25 languages",
+  "settings.fastCaptionsModelNote": "Quick captions with punctuation and every word timed, in English and 24 European languages. Other languages use one of the models above.",
   "settings.forMainlandChina": "Untuk Tiongkok daratan",
   "settings.fromFlatpak": "Diinstal sebagai Flatpak: pembaruan datang melalui Flatpak.",
   "settings.fromStore": "Pembaruan datang melalui toko aplikasi.",

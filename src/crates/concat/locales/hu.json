@@ -515,6 +515,8 @@
   "settings.downloadingVersion": "A Concat {0} letöltése…",
   "settings.downloads": "Letöltések",
   "settings.exposedAddressWarning": "Ez a cím a hálózatról is elérhető. Bármi, ami a tokennel eléri, ugyanúgy olvashat és írhat fájlokat, mint te, és a kapcsolat nincs titkosítva.",
+  "settings.fastCaptionsModel": "Fast, 25 languages",
+  "settings.fastCaptionsModelNote": "Quick captions with punctuation and every word timed, in English and 24 European languages. Other languages use one of the models above.",
   "settings.forMainlandChina": "Kínai szárazföldre",
   "settings.fromFlatpak": "Flatpakként telepítve: a frissítések a Flatpakon keresztül érkeznek.",
   "settings.fromStore": "A frissítések az áruházon keresztül érkeznek.",

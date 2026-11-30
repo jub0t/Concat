@@ -515,6 +515,8 @@
   "settings.downloadingVersion": "מוריד את Concat {0}…",
   "settings.downloads": "הורדות",
   "settings.exposedAddressWarning": "הכתובת הזו נגישה מהרשת. כל מה שמגיע אליה עם האסימון יכול לקרוא ולכתוב קבצים כמוך, והחיבור אינו מוצפן.",
+  "settings.fastCaptionsModel": "Fast, 25 languages",
+  "settings.fastCaptionsModelNote": "Quick captions with punctuation and every word timed, in English and 24 European languages. Other languages use one of the models above.",
   "settings.forMainlandChina": "לסין היבשתית",
   "settings.fromFlatpak": "מותקן כ-Flatpak: העדכונים מגיעים דרך Flatpak.",
   "settings.fromStore": "העדכונים מגיעים דרך החנות.",

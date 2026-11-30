@@ -515,6 +515,8 @@
   "settings.downloadingVersion": "Concat {0} 다운로드 중…",
   "settings.downloads": "다운로드",
   "settings.exposedAddressWarning": "이 주소는 네트워크에서 접근할 수 있습니다. 토큰을 가지고 접근하는 것은 무엇이든 사용자처럼 파일을 읽고 쓸 수 있으며, 연결은 암호화되지 않습니다.",
+  "settings.fastCaptionsModel": "Fast, 25 languages",
+  "settings.fastCaptionsModelNote": "Quick captions with punctuation and every word timed, in English and 24 European languages. Other languages use one of the models above.",
   "settings.forMainlandChina": "중국 본토용",
   "settings.fromFlatpak": "Flatpak으로 설치되었습니다. 업데이트는 Flatpak을 통해 이루어집니다.",
   "settings.fromStore": "업데이트는 스토어를 통해 이루어집니다.",

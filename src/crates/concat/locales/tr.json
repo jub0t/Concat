@@ -515,6 +515,8 @@
   "settings.downloadingVersion": "Concat {0} indiriliyor…",
   "settings.downloads": "İndirmeler",
   "settings.exposedAddressWarning": "Bu adrese ağdan erişilebilir. Belirteçle ona ulaşan her şey dosyaları sizin gibi okuyup yazabilir ve bağlantı şifrelenmez.",
+  "settings.fastCaptionsModel": "Fast, 25 languages",
+  "settings.fastCaptionsModelNote": "Quick captions with punctuation and every word timed, in English and 24 European languages. Other languages use one of the models above.",
   "settings.forMainlandChina": "Çin anakarası için",
   "settings.fromFlatpak": "Flatpak olarak yüklü: güncellemeler Flatpak üzerinden gelir.",
   "settings.fromStore": "Güncellemeler mağaza üzerinden gelir.",

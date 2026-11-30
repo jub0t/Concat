@@ -515,6 +515,8 @@
   "settings.downloadingVersion": "جارٍ تنزيل Concat {0}…",
   "settings.downloads": "التنزيلات",
   "settings.exposedAddressWarning": "يمكن الوصول إلى هذا العنوان من الشبكة. أي شيء يصل إليه ومعه الرمز المميّز يمكنه قراءة الملفات وكتابتها كما تفعل أنت، والاتصال غير مشفّر.",
+  "settings.fastCaptionsModel": "Fast, 25 languages",
+  "settings.fastCaptionsModelNote": "Quick captions with punctuation and every word timed, in English and 24 European languages. Other languages use one of the models above.",
   "settings.forMainlandChina": "للبر الرئيسي الصيني",
   "settings.fromFlatpak": "مثبّت كحزمة Flatpak: تصل التحديثات عبر Flatpak.",
   "settings.fromStore": "تصل التحديثات عبر المتجر.",
