@@ -162,6 +162,18 @@ incremental = false
 [profile.test]
 incremental = false
 
+# Build scripts and proc macros optimised in every profile. The window's
+# build script runs the Slint compiler over the whole .slint tree on every
+# UI edit, and Cargo builds build-time code unoptimised by default, in
+# release too: the compiler then took most of a .slint rebuild's first
+# minute doing what it does in seconds at level 3. Paid once, when the
+# build tools are first compiled. `quick` and `app` inherit release's.
+[profile.dev.build-override]
+opt-level = 3
+
+[profile.release.build-override]
+opt-level = 3
+
 # Slint's Skia renderer, as published, with one change: text is pixel-snapped
 # on a low-density screen (see patches/README.md). The copy is 1.18.1 exactly;
 # bump it with Slint, re-applying the change.
