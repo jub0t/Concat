@@ -255,3 +255,44 @@ bytes = 487601967
 sha256 = "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b"
 licence = "MIT"
 upstream = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small.bin"
+
+# ── Fast captions ────────────────────────────────────────────────────────
+# src/crates/concat-speech/src/parakeet.rs. NVIDIA's Parakeet TDT 0.6B v3
+# (CC-BY-4.0), the int8 ONNX export k2-fsa publishes: four files that make
+# one model, each a row since the mirror is flat.
+
+[[model]]
+id = "parakeet-tdt-0.6b-v3-int8-tokens.txt"
+family = "parakeet"
+file = "parakeet-tdt-0.6b-v3-int8-tokens.txt"
+bytes = 93939
+sha256 = "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/ed5d745623472f97cfc2e6c2916ee248798fc5a8/tokens.txt"
+
+[[model]]
+id = "parakeet-tdt-0.6b-v3-int8-joiner.int8.onnx"
+family = "parakeet"
+file = "parakeet-tdt-0.6b-v3-int8-joiner.int8.onnx"
+bytes = 6355277
+sha256 = "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/ed5d745623472f97cfc2e6c2916ee248798fc5a8/joiner.int8.onnx"
+
+[[model]]
+id = "parakeet-tdt-0.6b-v3-int8-decoder.int8.onnx"
+family = "parakeet"
+file = "parakeet-tdt-0.6b-v3-int8-decoder.int8.onnx"
+bytes = 11845274
+sha256 = "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/ed5d745623472f97cfc2e6c2916ee248798fc5a8/decoder.int8.onnx"
+
+[[model]]
+id = "parakeet-tdt-0.6b-v3-int8-encoder.int8.onnx"
+family = "parakeet"
+file = "parakeet-tdt-0.6b-v3-int8-encoder.int8.onnx"
+bytes = 652282294
+sha256 = "1afbe69c1ffdabee94755f42e4daf1d93549131a3da11356bda84fcef0f2c479"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/ed5d745623472f97cfc2e6c2916ee248798fc5a8/encoder.int8.onnx"

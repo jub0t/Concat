@@ -62,6 +62,20 @@ Concat bundles two models:
   song's beats and downbeats. The licence text is in
   `src/crates/concat-speech/assets/beat-this/`.
 
+## Parakeet TDT 0.6B v3
+
+The fast captions model, for English and 24 other European languages, is
+NVIDIA's Parakeet TDT 0.6B v3 (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3,
+Copyright (c) NVIDIA Corporation), licensed under the Creative Commons
+Attribution 4.0 International licence (CC-BY-4.0,
+https://creativecommons.org/licenses/by/4.0/legalcode). Concat downloads the
+int8 ONNX export of it that the k2-fsa project publishes
+(https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8,
+CC-BY-4.0): the encoder, decoder and joiner networks and their token list,
+unmodified. The model is downloaded on demand and never bundled. Concat's
+own code computes its input features and decodes its output; no sherpa-onnx
+code is part of the app.
+
 ## Slint (GPL-3.0-only, or Royalty-free for commercial builds)
 
 The `concat` crate (`src/crates/concat`) builds against
@@ -279,8 +293,8 @@ mirror.
 
 Mirroring is redistribution, and each model keeps the licence it arrived
 under - Apache-2.0 for SlimSAM and IS-Net, BSD-3-Clause for Real-ESRGAN,
-MIT for Chatterbox Turbo and the whisper conversions, GPL-3.0 for Robust
-Video Matting. The Kokoro (Apache-2.0) and Pocket TTS (CC-BY-4.0) bundles
+MIT for Chatterbox Turbo and the whisper conversions, CC-BY-4.0 for
+Parakeet TDT 0.6B v3, GPL-3.0 for Robust Video Matting. The Kokoro (Apache-2.0) and Pocket TTS (CC-BY-4.0) bundles
 stay on the mirror for releases up to 0.2.8, which download them. Those terms are met
 by the attributions above and by the licence files each mirrored archive
 carries; a mirrored file is a verbatim copy, never a modification. Nothing

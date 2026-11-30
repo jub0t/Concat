@@ -1440,6 +1440,7 @@ version = "0.2.13"
 dependencies = [
  "concat-core",
  "concat-host",
+ "concat-infer",
  "concat-log",
  "concat-media",
  "concat-vision",
