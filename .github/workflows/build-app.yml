@@ -212,6 +212,13 @@ jobs:
       # answer - built for Haswell outright - is kept for a target that
       # only runs on AVX2 machines.
       GGML_BACKEND_DL: ${{ matrix.ggml == 'variants' && 'ON' || 'OFF' }}
+      # whisper on the GPU on Windows: ggml's Vulkan backend, one more
+      # module beside the CPU ones (ggml-vulkan.dll). ggml loads it with
+      # the rest and registers a GPU only where the driver's Vulkan
+      # loader is there and a device answers; anywhere else the module
+      # does not load, or finds nothing, and whisper runs on the CPU
+      # modules as before (concat-speech's `whisper_gpu` logs which).
+      GGML_VULKAN: ${{ matrix.platform == 'windows' && matrix.ggml == 'variants' && 'ON' || 'OFF' }}
       GGML_CPU_ALL_VARIANTS: ${{ matrix.ggml == 'variants' && 'ON' || 'OFF' }}
       GGML_AVX2: ${{ matrix.ggml == 'haswell' && 'ON' || 'OFF' }}
       GGML_FMA: ${{ matrix.ggml == 'haswell' && 'ON' || 'OFF' }}
@@ -463,6 +470,24 @@ jobs:
       #
       # The DLL's folder goes on the path too, so anything the build runs
       # that links it (a build script's helper, say) finds it.
+      # The Vulkan SDK for whisper's Vulkan backend: headers, vulkan-1.lib
+      # and glslc, which compiles its shaders. LunarG's installer, pinned
+      # in deps.lock, installed silently; build time only.
+      - name: Vulkan SDK (Windows)
+        if: matrix.platform == 'windows' && matrix.ggml == 'variants'
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          & "$env:ProgramFiles\Git\bin\bash.exe" scripts/ci/fetch.sh vulkan-sdk-win64 vulkan-sdk.exe
+          if ($LASTEXITCODE -ne 0) { throw "the Vulkan SDK download failed" }
+          Start-Process -Wait -FilePath .\vulkan-sdk.exe -ArgumentList "--root", "C:\VulkanSDK", "--accept-licenses", "--default-answer", "--confirm-command", "install"
+          if (-not (Test-Path C:\VulkanSDK\Bin\glslc.exe)) { throw "the Vulkan SDK did not install to C:\VulkanSDK" }
+          if (-not (Test-Path C:\VulkanSDK\Lib\vulkan-1.lib)) { throw "the Vulkan SDK has no vulkan-1.lib" }
+          Remove-Item vulkan-sdk.exe -ErrorAction SilentlyContinue
+          "VULKAN_SDK=C:\VulkanSDK" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "C:\VulkanSDK\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+
       - name: ONNX Runtime (Windows)
         if: matrix.platform == 'windows'
         shell: pwsh
@@ -993,6 +1018,7 @@ jobs:
             foreach ($module in "x64", "sandybridge", "haswell") {
               if (-not (Test-Path "$dir\ggml-cpu-$module.dll")) { throw "ggml-cpu-$module.dll is missing from the build" }
             }
+            if (-not (Test-Path "$dir\ggml-vulkan.dll")) { throw "ggml-vulkan.dll is missing from the build" }
           }
           Copy-Item LICENSE, THIRD_PARTY_NOTICES.md $dir
           # The Visual C++ runtime DLLs anything in the folder imports, from

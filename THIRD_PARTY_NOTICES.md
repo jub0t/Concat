@@ -39,7 +39,11 @@ FFmpeg source code: https://ffmpeg.org/download.html
 ## whisper.cpp
 
 Transcription compiles whisper.cpp (https://github.com/ggml-org/whisper.cpp,
-MIT) and ggml into the app through the `whisper-rs` crate. Whisper models
+MIT) and ggml into the app through the `whisper-rs` crate. On Windows its
+GPU module (`ggml-vulkan.dll`) is compiled against the Khronos Group's
+Vulkan headers (https://github.com/KhronosGroup/Vulkan-Headers, Apache-2.0
+or MIT) and uses the Vulkan loader the graphics driver installs; neither is
+bundled as a file. Whisper models
 originate at https://huggingface.co/ggerganov/whisper.cpp (MIT); Concat
 mirrors them and downloads them on demand from that mirror, and never
 bundles them. See "The model mirror" below.
