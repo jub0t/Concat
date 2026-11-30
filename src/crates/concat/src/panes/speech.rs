@@ -48,6 +48,9 @@ use crate::ui::{NewVoiceData, PaneKind, SpeechSheetData};
 const DEFAULT_CHATTERBOX_VOICE: i32 = 2000;
 /// The phone's voice: whichever its engine is set to.
 const DEFAULT_SYSTEM_VOICE: i32 = 3000;
+/// The many-voices model's: Heart, American, the voice its card grades
+/// best.
+const DEFAULT_KOKORO_VOICE: i32 = 3;
 /// The speeds a voice can be asked for, as the rate multiplier the sheet's
 /// slider runs over; 1 is the voice's own.
 const SPEEDS: (f32, f32) = (0.5, 2.0);
@@ -112,6 +115,7 @@ fn length_of(media: &Media) -> f64 {
 fn reading_pace(family: Family) -> f32 {
     match family {
         Family::System => 0.1,
+        Family::Kokoro => 0.3,
         Family::Chatterbox => 1.6,
     }
 }
@@ -507,6 +511,7 @@ impl SpeechPane {
             SpeechMsg::Begin => self.run(studio),
             SpeechMsg::Cancel => {
                 studio.host.speech.cancel();
+                concat_speech::apart::cancel_speech();
                 self.running = false;
                 self.open = false;
             }
@@ -683,13 +688,32 @@ impl SpeechPane {
         self.running = true;
         self.message.clear();
         let epoch = crate::host::project_epoch();
+        let apart = self.family == Family::Kokoro;
         spawn_long_in_project(
             move || {
-                let spoken = speech.speak(&dirs, &request, move |stage| {
+                let report = move |stage: JobStage| {
                     on_ui_in_project(epoch, move |studio, _, _| {
                         studio.handle(Msg::Speech(SpeechMsg::Progress(stage)));
                     });
-                })?;
+                };
+                // The many-voices model in a process of its own where the
+                // machine can start one, as captions are: its runtime
+                // failing there costs the read and never the editor.
+                // CONCAT_SPEAK_IN_PROCESS keeps it here.
+                let spoken = match apart
+                    .then(|| {
+                        std::env::var_os("CONCAT_SPEAK_IN_PROCESS")
+                            .is_none()
+                            .then(std::env::current_exe)
+                            .and_then(Result::ok)
+                    })
+                    .flatten()
+                    .and_then(|program| {
+                        concat_speech::apart::speak(&program, &dirs, &request, report.clone())
+                    }) {
+                    Some(spoken) => spoken?,
+                    None => speech.speak(&dirs, &request, report)?,
+                };
                 let summary = media::probe(&spoken.path)?;
                 Ok::<_, Halt>(summary)
             },
@@ -747,7 +771,7 @@ impl SpeechPane {
     /// speakers.
     fn sample_voice(&self) -> Option<i32> {
         match self.family {
-            Family::System => None,
+            Family::System | Family::Kokoro => None,
             Family::Chatterbox => Some(CHATTERBOX_CLONE),
         }
     }
@@ -802,6 +826,7 @@ impl SpeechPane {
         let offered = self.offered();
         let default = match self.family {
             Family::System => DEFAULT_SYSTEM_VOICE,
+            Family::Kokoro => DEFAULT_KOKORO_VOICE,
             Family::Chatterbox => DEFAULT_CHATTERBOX_VOICE,
         };
         wanted
@@ -904,6 +929,7 @@ impl SpeechPane {
             .iter()
             .map(|model| match family_of(&model.id) {
                 Family::System => t("speech.builtInSpeakersFast"),
+                Family::Kokoro => t("speech.manyVoicesFast"),
                 Family::Chatterbox => t("speech.studioVoiceSlow"),
             })
             .map(SharedString::from)
@@ -977,6 +1003,7 @@ impl SpeechPane {
             model: self.model as i32,
             family: match self.family {
                 Family::System => 0,
+                Family::Kokoro => 1,
                 Family::Chatterbox => 2,
             },
             speed: self.speed,

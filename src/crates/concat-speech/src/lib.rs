@@ -26,6 +26,8 @@ pub mod beats;
 pub mod chatterbox;
 #[cfg(feature = "isolate")]
 pub mod isolate;
+#[cfg(feature = "kokoro")]
+pub mod kokoro;
 #[cfg(feature = "parakeet")]
 pub mod parakeet;
 pub mod transcribe;

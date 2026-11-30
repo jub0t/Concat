@@ -67,6 +67,9 @@ ort = { workspace = true, optional = true, features = ["coreml"] }
 ort = { workspace = true, optional = true, features = ["directml"] }
 
 [features]
+# Many voices in eight languages: Kokoro on ONNX Runtime, with spelling
+# rules of our own for each language; see kokoro/mod.rs.
+kokoro = ["dep:concat-infer", "dep:concat-vision"]
 # Fast captions in English and 24 European languages; see parakeet.rs.
 parakeet = ["dep:concat-infer", "dep:concat-vision", "dep:realfft"]
 chatterbox = ["dep:ort", "dep:tokenizers", "dep:concat-vision"]
