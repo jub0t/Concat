@@ -579,6 +579,7 @@
   "settings.originalSource": "Nguồn gốc",
   "settings.packageOpened": "Concat {0} đã được tải và đang mở trong trình cài đặt gói. Hãy cài ở đó, rồi khởi động lại Concat.",
   "settings.playhead": "Đầu phát",
+  "settings.playheadStaysOnContent": "Giữ đầu phát trong nội dung",
   "settings.playheadStepFiveFrames": "Mỗi 5 khung hình",
   "settings.playheadStepFrame": "Mỗi khung hình",
   "settings.playheadStepHalfSecond": "Mỗi nửa giây",

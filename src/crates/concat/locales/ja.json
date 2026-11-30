@@ -579,6 +579,7 @@
   "settings.originalSource": "元の配布元",
   "settings.packageOpened": "Concat {0} をダウンロードし、パッケージインストーラーで開きました。そこでインストールしてから Concat を起動し直してください。",
   "settings.playhead": "再生ヘッド",
+  "settings.playheadStaysOnContent": "再生ヘッドをコンテンツ内に保つ",
   "settings.playheadStepFiveFrames": "5フレームごと",
   "settings.playheadStepFrame": "1フレームごと",
   "settings.playheadStepHalfSecond": "0.5秒ごと",

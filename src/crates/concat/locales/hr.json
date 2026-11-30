@@ -579,6 +579,7 @@
   "settings.originalSource": "Izvorni izvor",
   "settings.packageOpened": "Concat {0} je preuzet i otvoren u instalacijskom programu za pakete. Instalirajte ga ondje, a zatim ponovno pokrenite Concat.",
   "settings.playhead": "Playhead",
+  "settings.playheadStaysOnContent": "Zadrži glavu reprodukcije na sadržaju",
   "settings.playheadStepFiveFrames": "Svakih 5 kadrova",
   "settings.playheadStepFrame": "Svaki kadar",
   "settings.playheadStepHalfSecond": "Svakih pola sekunde",

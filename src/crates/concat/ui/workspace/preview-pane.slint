@@ -1242,9 +1242,12 @@ export component PreviewPane inherits Rectangle {
 
             // A narrow pane sheds the row's least-used parts first, so the
             // right end - the full-screen button with it - is never cut
-            // off: the total under 640 px (the timeline's end says it), the
-            // preview quality under 520, the ratio under 430. The transport,
-            // the way back to fit and full screen always stay.
+            // off. In order, from widths measured off the row (buttons 26,
+            // the timecode 116, the ratio 46, the quality about 70, the
+            // total about 105): the quality under 612 px, the ratio under
+            // 536, the total under 484, and the four frame and skip
+            // buttons under 370. What always stays fits a 250 px pane:
+            // the timecode, play, the way back to fit and full screen.
             HorizontalLayout {
                 padding-left: 10px;
                 padding-right: 10px;
@@ -1278,7 +1281,7 @@ export component PreviewPane inherits Rectangle {
                         }
                     }
 
-                    if root.width >= 640px: Text {
+                    if root.width >= 484px: Text {
                         text: "/ " + Fmt.frames-timecode(root.duration, root.frame-rate);
                         color: Theme.fg-dim;
                         font-family: Theme.font-technical;
@@ -1293,13 +1296,13 @@ export component PreviewPane inherits Rectangle {
                     spacing: 2px;
                     alignment: center;
 
-                    IconButton {
+                    if root.width >= 370px: IconButton {
                         glyph: Glyph.skip-back;
                         label: I18n.t("common.goToStart");
                         enabled: !root.at-start;
                         clicked => { root.seek(0); }
                     }
-                    IconButton {
+                    if root.width >= 370px: IconButton {
                         glyph: Glyph.step-back;
                         label: I18n.t("previewPane.previousFrame");
                         enabled: !root.at-start;
@@ -1316,13 +1319,13 @@ export component PreviewPane inherits Rectangle {
                         clicked => { root.play-toggled(); }
                     }
 
-                    IconButton {
+                    if root.width >= 370px: IconButton {
                         glyph: Glyph.step-forward;
                         label: I18n.t("previewPane.nextFrame");
                         enabled: !root.at-end;
                         clicked => { root.step(1); }
                     }
-                    IconButton {
+                    if root.width >= 370px: IconButton {
                         glyph: Glyph.skip-forward;
                         label: I18n.t("common.goToEnd");
                         enabled: !root.at-end;
@@ -1336,7 +1339,7 @@ export component PreviewPane inherits Rectangle {
                     spacing: 6px;
                     alignment: end;
 
-                    if root.width >= 430px: VerticalLayout {
+                    if root.width >= 536px: VerticalLayout {
                         alignment: center;
                         RatioPicker {
                             widths: root.ratios-w;
@@ -1350,7 +1353,7 @@ export component PreviewPane inherits Rectangle {
                     // What fraction of the frame the engine composites for the
                     // monitor, and the reason a 4K timeline stays scrubbable
                     // on a laptop.
-                    if root.width >= 520px: VerticalLayout {
+                    if root.width >= 612px: VerticalLayout {
                         alignment: center;
                         Select {
                             snug: true;

@@ -579,6 +579,7 @@
   "settings.originalSource": "منبع اصلی",
   "settings.packageOpened": "Concat {0} بارگیری شده و در نصب‌کنندهٔ بسته باز است. آن را همان‌جا نصب کنید و سپس Concat را دوباره اجرا کنید.",
   "settings.playhead": "نشانگر پخش",
+  "settings.playheadStaysOnContent": "نگه داشتن نشانگر پخش روی محتوا",
   "settings.playheadStepFiveFrames": "هر ۵ فریم",
   "settings.playheadStepFrame": "هر فریم",
   "settings.playheadStepHalfSecond": "هر نیم ثانیه",

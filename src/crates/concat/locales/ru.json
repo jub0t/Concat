@@ -579,6 +579,7 @@
   "settings.originalSource": "Исходный источник",
   "settings.packageOpened": "Concat {0} загружен и открыт в установщике пакетов. Установите его там, а затем снова запустите Concat.",
   "settings.playhead": "Курсор",
+  "settings.playheadStaysOnContent": "Не выводить указатель за пределы содержимого",
   "settings.playheadStepFiveFrames": "Каждые 5 кадров",
   "settings.playheadStepFrame": "Каждый кадр",
   "settings.playheadStepHalfSecond": "Каждые полсекунды",

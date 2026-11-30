@@ -579,6 +579,7 @@
   "settings.originalSource": "Oryginalne źródło",
   "settings.packageOpened": "Concat {0} został pobrany i otwarty w instalatorze pakietów. Zainstaluj go tam, a potem uruchom Concat ponownie.",
   "settings.playhead": "Głowica odtwarzania",
+  "settings.playheadStaysOnContent": "Utrzymuj głowicę na treści",
   "settings.playheadStepFiveFrames": "Co 5 klatek",
   "settings.playheadStepFrame": "Co klatkę",
   "settings.playheadStepHalfSecond": "Co pół sekundy",

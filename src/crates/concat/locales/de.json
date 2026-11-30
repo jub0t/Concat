@@ -579,6 +579,7 @@
   "settings.originalSource": "Ursprüngliche Quelle",
   "settings.packageOpened": "Concat {0} ist heruntergeladen und im Paketinstaller geöffnet. Installiere es dort und starte Concat dann neu.",
   "settings.playhead": "Playhead",
+  "settings.playheadStaysOnContent": "Abspielkopf im Inhalt halten",
   "settings.playheadStepFiveFrames": "Alle 5 Bilder",
   "settings.playheadStepFrame": "Jedes Bild",
   "settings.playheadStepHalfSecond": "Jede halbe Sekunde",

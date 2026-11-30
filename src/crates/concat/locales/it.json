@@ -579,6 +579,7 @@
   "settings.originalSource": "Fonte originale",
   "settings.packageOpened": "Concat {0} è stato scaricato ed è aperto nel programma di installazione dei pacchetti. Installalo lì, poi riavvia Concat.",
   "settings.playhead": "Playhead",
+  "settings.playheadStaysOnContent": "Tieni la testina sul contenuto",
   "settings.playheadStepFiveFrames": "Ogni 5 fotogrammi",
   "settings.playheadStepFrame": "Ogni fotogramma",
   "settings.playheadStepHalfSecond": "Ogni mezzo secondo",

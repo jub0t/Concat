@@ -579,6 +579,7 @@
   "settings.originalSource": "原始來源",
   "settings.packageOpened": "Concat {0} 已下載並在套件安裝程式中開啟。請在那裡安裝，然後重新啟動 Concat。",
   "settings.playhead": "播放磁頭",
+  "settings.playheadStaysOnContent": "播放頭不離開內容",
   "settings.playheadStepFiveFrames": "每 5 格",
   "settings.playheadStepFrame": "每一格",
   "settings.playheadStepHalfSecond": "每半秒",

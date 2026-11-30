@@ -579,6 +579,7 @@
   "settings.originalSource": "মূল সোর্স",
   "settings.packageOpened": "Concat {0} ডাউনলোড হয়ে প্যাকেজ ইনস্টলারে খোলা আছে। সেখানে ইনস্টল করুন, তারপর Concat আবার চালু করুন।",
   "settings.playhead": "প্লেহেড",
+  "settings.playheadStaysOnContent": "প্লেহেড কনটেন্টের মধ্যে রাখুন",
   "settings.playheadStepFiveFrames": "প্রতি ৫ ফ্রেমে",
   "settings.playheadStepFrame": "প্রতি ফ্রেমে",
   "settings.playheadStepHalfSecond": "প্রতি আধা সেকেন্ডে",

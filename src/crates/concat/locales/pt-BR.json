@@ -579,6 +579,7 @@
   "settings.originalSource": "Fonte original",
   "settings.packageOpened": "O Concat {0} foi baixado e está aberto no instalador de pacotes. Instale-o lá e abra o Concat de novo.",
   "settings.playhead": "Cabeçote",
+  "settings.playheadStaysOnContent": "Manter o cursor de reprodução no conteúdo",
   "settings.playheadStepFiveFrames": "A cada 5 quadros",
   "settings.playheadStepFrame": "A cada quadro",
   "settings.playheadStepHalfSecond": "A cada meio segundo",

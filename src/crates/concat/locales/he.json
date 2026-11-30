@@ -579,6 +579,7 @@
   "settings.originalSource": "המקור המקורי",
   "settings.packageOpened": "Concat {0} הורד ופתוח במתקין החבילות. יש להתקין אותו שם, ואז להפעיל שוב את Concat.",
   "settings.playhead": "סמן הפעלה",
+  "settings.playheadStaysOnContent": "השארת סמן הניגון על התוכן",
   "settings.playheadStepFiveFrames": "כל 5 פריימים",
   "settings.playheadStepFrame": "כל פריים",
   "settings.playheadStepHalfSecond": "כל חצי שנייה",

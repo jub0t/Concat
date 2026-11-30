@@ -579,6 +579,7 @@
   "settings.originalSource": "Original source",
   "settings.packageOpened": "Concat {0} is downloaded and open in the package installer. Install it there, then start Concat again.",
   "settings.playhead": "Playhead",
+  "settings.playheadStaysOnContent": "Keep the playhead on the content",
   "settings.playheadStepFiveFrames": "Every 5 frames",
   "settings.playheadStepFrame": "Every frame",
   "settings.playheadStepHalfSecond": "Every half second",
