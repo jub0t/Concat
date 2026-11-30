@@ -2465,6 +2465,7 @@ impl Studio {
             MenuRow::Action => 26.0,
             MenuRow::Label => 24.0,
             MenuRow::Separator => 9.0,
+            MenuRow::Hidden => 0.0,
         };
         rows.iter().map(|row| metrics(row.kind)).sum::<f32>() + 12.0
     }

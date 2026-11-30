@@ -26,6 +26,10 @@ export enum MenuRow {
     /// a group heading, e.g. SPEED
     label,
     separator,
+    /// a row that is not there: no height, nothing drawn. Lets a fixed
+    /// list stand for a changing one - the timeline tray's More menu
+    /// lists every button and hides the ones still on the bar.
+    hidden,
 }
 
 export struct MenuItemData {
@@ -164,7 +168,8 @@ export component ContextMenu inherits Rectangle {
                 spacing: 8px;
                 Rectangle { width: 14px; }
                 Text {
-                    text: item.kind == MenuRow.separator ? "" : item.label;
+                    text: item.kind == MenuRow.separator || item.kind == MenuRow.hidden
+                        ? "" : item.label;
                     font-size: item.kind == MenuRow.label ? Theme.fs-sm : Theme.fs;
                     letter-spacing: item.kind == MenuRow.label ? 0.72px : 0;
                 }
@@ -259,6 +264,7 @@ export component ContextMenu inherits Rectangle {
                 for item[index] in root.items: Rectangle {
                     height: item.kind == MenuRow.separator ? MenuMetrics.separator
                         : item.kind == MenuRow.label ? MenuMetrics.label
+                        : item.kind == MenuRow.hidden ? 0px
                         : MenuMetrics.action;
 
                     if item.kind == MenuRow.separator: Rectangle {

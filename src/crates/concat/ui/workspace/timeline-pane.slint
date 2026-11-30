@@ -6,6 +6,7 @@ import { Pane } from "pane.slint";
 import { PaneKind, PaneSwitcher } from "pane-switcher.slint";
 import { I18n } from "../i18n.slint";
 import { Glyph } from "../icons.slint";
+import { Editor } from "../editor.slint";
 import { ContextMenu, MenuItemData, MenuMetrics, MenuRow } from "../primitives/context-menu.slint";
 import { HairlineSplitter } from "splitter.slint";
 import { ThinHScrollbar, ThinScrollbar } from "../primitives/scrollbar.slint";
@@ -79,6 +80,46 @@ export component TimelinePane inherits Rectangle {
     property <int> axis-token;
     /// Bumped to open the freeze, mirror and rotate menu.
     property <int> transform-token;
+    /// Bumped to open the tray's More menu.
+    property <int> more-token;
+    /// Merge's row: its label, or why it is blocked. Bound here once, not
+    /// spelt twice in the row's arguments: two reads of one string in one
+    /// call compile to a moved value.
+    property <string> merge-row-label: root.merge-blocked-because == ""
+        ? root.merge-label : root.merge-blocked-because;
+    property <bool> merge-row-enabled: root.merge-blocked-because == "";
+
+    /// A row of the More menu: tray button `k`, there while the button is
+    /// not on the bar.
+    pure function more-row(k: int, id: string, label: string, glyph: Glyph,
+        shortcut: string, enabled: bool, checkable: bool, checked: bool) -> MenuItemData {
+        {
+            id: id,
+            label: label,
+            kind: tray.shows(k) ? MenuRow.hidden : MenuRow.action,
+            glyph: glyph,
+            shortcut: shortcut,
+            enabled: enabled,
+            danger: false,
+            checkable: checkable,
+            checked: checked,
+        }
+    }
+    /// The rule before tray button `k`'s group, there while the group
+    /// before it is in the menu too.
+    pure function more-rule(k: int) -> MenuItemData {
+        {
+            id: "",
+            label: "",
+            kind: tray.shows(k - 1) ? MenuRow.hidden : MenuRow.separator,
+            glyph: Glyph.none,
+            shortcut: "",
+            enabled: false,
+            danger: false,
+            checkable: false,
+            checked: false,
+        }
+    }
     /// One of that menu's verbs, by name: freeze, mirror, rotate.
     callback clip-verb(action: string);
     callback undo();
@@ -294,6 +335,77 @@ export component TimelinePane inherits Rectangle {
         selected(id) => { root.clip-verb(id); }
     }
 
+    // The tray's buttons that a narrow pane has no room for, in the bar's
+    // order, each doing what its button does. Hosted here for the room.
+    more-menu := ContextMenu {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        items: [
+            more-row(1, "undo", I18n.t("studio.undo"), Glyph.undo, Editor.keys-undo,
+                root.can-undo, false, false),
+            more-row(2, "redo", I18n.t("studio.redo"), Glyph.redo, Editor.keys-redo,
+                root.can-redo, false, false),
+            more-rule(3),
+            more-row(3, "split", I18n.t("studio.splitAtPlayhead"), Glyph.split,
+                Editor.keys-split, true, false, false),
+            more-row(4, "razor", I18n.t("shortcuts.splitTool"), Glyph.razor,
+                Editor.keys-split-tool, true, true, root.tool == TimelineTool.split),
+            more-row(5, "merge", root.merge-row-label, Glyph.merge, "",
+                root.merge-row-enabled, false, false),
+            more-rule(6),
+            more-row(6, "delete-left", I18n.t("shortcuts.deleteLeft"), Glyph.delete-left,
+                Editor.keys-delete-left, true, false, false),
+            more-row(7, "delete-right", I18n.t("shortcuts.deleteRight"), Glyph.delete-right,
+                Editor.keys-delete-right, true, false, false),
+            more-row(8, "delete", I18n.t("tray.deleteSelected"), Glyph.trash, "",
+                root.selected-count > 0 || root.transition-selected, false, false),
+            more-rule(9),
+            more-row(9, "verbs", I18n.t("tray.freezeMirrorRotateSelected"),
+                Glyph.mirror-rotate, "", root.selected-count > 0, false, false),
+            more-rule(10),
+            more-row(10, "pan", I18n.t("shortcuts.pan"), Glyph.hand, Editor.keys-pan,
+                true, true, root.pan-mode),
+            more-row(11, "trim-follow", I18n.t("tray.playerFollowsResizePlayhead"),
+                Glyph.trim-follow, "", true, true, root.trim-follow),
+            more-rule(12),
+            more-row(12, "snap", I18n.t("common.snapToEdges"), Glyph.magnet, "",
+                true, true, root.snap),
+            more-row(13, "playhead-snap", I18n.t("tray.snapPlayhead"), Glyph.snap-playhead,
+                "", true, true, root.playhead-snap),
+            more-row(14, "magnetic", I18n.t("tray.magneticTimelineDeletingTrimming"),
+                Glyph.fold, "", true, true, root.magnetic),
+            more-row(15, "linkage", I18n.t("tray.linkage"), Glyph.link, "",
+                true, true, root.linkage),
+            more-rule(16),
+            more-row(16, "captions", I18n.t("tray.generateCaptions"), Glyph.text-mark, "",
+                true, true, Editor.captions-open),
+            more-row(17, "speak", I18n.t("tray.textToSpeech"), Glyph.volume, "",
+                true, true, Editor.speech-open),
+            more-row(18, "voiceover", root.recording ? I18n.t("tray.stopRecording")
+                : I18n.t("tray.recordVoiceover"), root.recording ? Glyph.stop : Glyph.mic,
+                "", true, !root.recording, Editor.voiceover-open && !root.recording),
+            more-rule(19),
+            more-row(19, "axis", I18n.t("shortcuts.previewAxis"), Glyph.axis,
+                Editor.keys-preview-axis, true, true, root.preview-axis),
+            more-row(19, "axis-options", I18n.t("tray.previewAxisOptions"), Glyph.none,
+                "", true, false, false),
+            more-rule(20),
+            more-row(20, "fit", I18n.t("tray.zoomToFit"), Glyph.fit, "", true, false, false),
+            more-row(21, "zoom-out", I18n.t("common.zoomOut"), Glyph.minus, "",
+                true, false, false),
+            more-row(22, "zoom-in", I18n.t("common.zoomIn"), Glyph.plus, "",
+                true, false, false),
+            more-rule(23),
+            more-row(23, "meters", I18n.t("tray.showMeters"), Glyph.meter, "",
+                true, true, root.meters-shown),
+        ];
+        menu-height: tray.more-height;
+        token: root.more-token;
+        selected(id) => { tray.press(id); }
+    }
+
     Pane {
         // The one edge kept when the outlines came off. The timeline sits
         // under the three panes above it rather than beside anything, so its
@@ -367,6 +479,12 @@ export component TimelinePane inherits Rectangle {
                 axis-menu.request-y = tray.absolute-position.y - root.absolute-position.y
                     + tray.height;
                 root.axis-token += 1;
+            }
+            more-menu-requested(x) => {
+                more-menu.request-x = tray.absolute-position.x - root.absolute-position.x + x;
+                more-menu.request-y = tray.absolute-position.y - root.absolute-position.y
+                    + tray.height;
+                root.more-token += 1;
             }
             transform-menu-requested(x) => {
                 transform-menu.request-x = tray.absolute-position.x - root.absolute-position.x + x;
