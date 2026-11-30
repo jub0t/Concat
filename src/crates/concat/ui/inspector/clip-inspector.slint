@@ -1471,16 +1471,10 @@ export component VideoPanel inherits VerticalLayout {
     in property <[ColourKnobData]> colours;
     /// The chain's choices: the key's view among them.
     in property <[ChainChoiceData]> choices;
-    /// Fit and Fill under Transform, and the clip's Background section:
-    /// the desk's. A phone has them on a Canvas sheet of their own.
-    in property <bool> canvas: true;
     /// The custom cutout's brush; see Editor.
     in property <int> brush-tool;
     in property <float> brush-size;
     in property <bool> painting;
-    /// Whether the Mask section is here: the phone gives the mask a tool
-    /// and a sheet of its own instead.
-    in property <bool> mask-section: true;
     /// Speed at the foot of Transform, a section with it rather than one
     /// at the bottom of the tab: where a clip sits, how big and how fast
     /// are what a cut is set up with first. A still has no rate.
@@ -1741,7 +1735,7 @@ export component VideoPanel inherits VerticalLayout {
             // The picture sized to the frame in one press: the whole of it
             // inside, or the frame covered - what a landscape shot in a
             // vertical cut needs one way or the other.
-            if root.canvas && Backdrop.can-frame: Row {
+            if Backdrop.can-frame: Row {
                 label: I18n.t("common.size");
                 Button {
                     label: I18n.t("clipInspector.fit");
@@ -1769,7 +1763,7 @@ export component VideoPanel inherits VerticalLayout {
     // What fills the frame where this picture does not reach: the
     // timeline's background, or one of the clip's own. Only on the lowest
     // picture lane, which is where a background is drawn.
-    if root.canvas && Backdrop.clip-has: Section {
+    if Backdrop.clip-has: Section {
         canvas := SectionHeader {
             title: I18n.t("phone.canvas");
             collapsible: true;
@@ -2149,8 +2143,7 @@ export component VideoPanel inherits VerticalLayout {
     // mode - add, subtract, intersect, or cut nothing and wait for a layer
     // or an effect. Each number keys on the mask itself. Drawn on the
     // picture as it is seen, so they move with the clip.
-    if root.mask-section
-        && (root.selected.kind == ClipKind.video || root.selected.kind == ClipKind.image): Section {
+    if root.selected.kind == ClipKind.video || root.selected.kind == ClipKind.image: Section {
         mask-header := SectionHeader {
             title: I18n.t("mask.title");
             collapsible: true;

@@ -444,11 +444,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     fonts::register();
     let app = App::new()?;
     app.set_macos(platform::MACOS);
-    // The phone shell - see ui/phone/ and `platform::phone` - keeps the
-    // playhead at the middle of its lanes; the strip and the dock are the
-    // desk's.
-    let phone = platform::phone();
-    app.set_phone(phone);
     // The launch screen's version line.
     app.set_app_version(env!("CARGO_PKG_VERSION").into());
     app.set_capcut(concat_host::capcut::drafts_folder().is_some());
@@ -458,7 +453,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // frame. One that will not load is skipped, and its reason is the
     // first thing the window says.
     let mut studio = Studio::new(host);
-    studio.set_phone(phone);
     if safe {
         studio.notify(&i18n::t("start.safeMode"), false);
     } else if platform::no_graphics_driver() {
@@ -532,8 +526,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // The window at the size the last session left it, maximised if it
     // was, while Settings > General remembers the layout. A size too big
     // for this screen is maximised by `platform::fit_to_screen`.
-    if !phone
-        && let Some(layout) = studio
+    if let Some(layout) = studio
             .prefs
             .layout
             .as_ref()
@@ -679,7 +672,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         editor.set_seats(ModelRc::from(models.seats.clone()));
         editor.set_dividers(ModelRc::from(models.dividers.clone()));
         app.set_recents(ModelRc::from(models.recents.clone()));
-        editor.set_text_presets(ModelRc::from(models.text_presets.clone()));
         editor.set_style_presets(ModelRc::from(models.style_presets.clone()));
         editor.set_language_presets(ModelRc::from(models.language_presets.clone()));
         editor.set_font_families(ModelRc::from(models.font_families.clone()));
@@ -998,8 +990,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // ── the workspace's arrangement ──
     editor.on_workspace_resized(on_dock!(|state, width: f32, height: f32| {
         state.workspace = (width, height);
-        // A narrow window - a phone, a tablet held upright, a desktop
-        // window squeezed - gets the compact dock: two seats, the monitor
+        // A narrow window - a tablet held upright, a desktop window
+        // squeezed - gets the compact dock: two seats, the monitor
         // over the timeline, with the switcher on each to bring the
         // library or the inspector into it. The wide dock waits, whole,
         // for the window to widen again; every dock operation works on
@@ -1052,10 +1044,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         state.speech_from_dock();
         state.remember_layout_soon();
     }));
-    // Not on a phone or in the compact dock: there the two seats are the
-    // monitor and the timeline, and a third would squeeze both.
+    // Not in the compact dock: there the two seats are the monitor and
+    // the timeline, and a third would squeeze both.
     editor.on_key_mark_opened(on_dock!(|state| {
-        if !state.compact && !state.meters.phone && !state.dock.contains(PaneKind::Keyframes) {
+        if !state.compact && !state.dock.contains(PaneKind::Keyframes) {
             add_pane(&mut state, PaneKind::Keyframes);
         }
     }));
@@ -1168,12 +1160,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     });
     editor.on_media_activate(on_window!(|state, id: i32| {
         state.place_at_playhead(&format!("media:{id}"));
-    }));
-    editor.on_media_add_picked(on_window!(|state, at_end: bool| {
-        state.handle(Msg::Media(MediaMsg::AddPicked { at_end }));
-    }));
-    editor.on_media_clear_picks(on_window!(|state| {
-        state.handle(Msg::Media(MediaMsg::ClearPicks));
     }));
     editor.on_library_add_text(on_window!(|state, preset: SharedString| {
         state.place_at_playhead(&format!("text:{preset}:Title"));
@@ -1336,12 +1322,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     editor.on_scrubbed(on_lanes!(|state, seconds: f32| {
         state.scrub(seconds);
-    }));
-    editor.on_finger_held(on_lanes!(|state| {
-        state.finger_held();
-    }));
-    editor.on_finger_lifted(on_lanes!(|state| {
-        state.finger_lifted();
     }));
     editor.on_scrolled(on_lanes!(|state, seconds: f32| {
         state.handle(Msg::Timeline(TimelineMsg::Scrolled(seconds)));
@@ -1701,12 +1681,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
 
     // ── the monitor ──
     editor.on_seek(on_lanes!(|state, seconds: f32| {
-        state.stop_glide();
         state.pause();
         state.seek(seconds);
     }));
     editor.on_step_frames(on_lanes!(|state, frames: f32| {
-        state.stop_glide();
         state.pause();
         let fps = state.frame_rate().round().max(1.0);
         let at = (state.playhead * fps).round() + frames;

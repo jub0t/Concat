@@ -322,11 +322,9 @@ impl Studio {
     /// rather than a smooth one; with the steps set to Smooth, only the
     /// targets pull. At `time` when the toolbar's snap is off. Not the
     /// playhead itself, which [`Self::snapped`] also pulls towards: a
-    /// playhead that snapped to where it is would never leave. Nor on a
-    /// phone's lanes, which slide under a playhead held at their middle -
-    /// a pull there would jerk the whole cut.
+    /// playhead that snapped to where it is would never leave.
     pub fn playhead_snapped(&self, time: f32) -> f32 {
-        if !self.prefs.playhead_snaps() || self.lanes.centred {
+        if !self.prefs.playhead_snaps() {
             return time;
         }
         let edges = doc_view::items(self.doc())

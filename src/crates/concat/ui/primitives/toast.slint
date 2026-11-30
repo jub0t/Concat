@@ -77,9 +77,6 @@ component NoticeAction inherits Rectangle {
 
 export component ToastLayer inherits Rectangle {
     in property <ToastData> data;
-    /// A phone's card is as wide as the screen allows, and pauses while a
-    /// finger is on it rather than under a pointer it does not have.
-    in property <bool> phone;
     /// The screen's own edges, on a phone: the card sits 16px inside them.
     in property <length> inset-bottom;
     in property <length> inset-left;
@@ -100,8 +97,8 @@ export component ToastLayer inherits Rectangle {
     property <bool> problem: root.data.kind != ToastKind.done;
     /// Held while the pointer rests on the card, or a finger presses it: a
     /// notice being read, or being reached for, does not leave under the
-    /// reader. A phone's hover is not trusted, since a tap can leave it set.
-    property <bool> held: hover.pressed || (!root.phone && hover.has-hover);
+    /// reader.
+    property <bool> held: hover.pressed || hover.has-hover;
 
     /// Watched instead of `data`, so the trigger is one integer changing and
     /// not a struct comparison.
@@ -178,11 +175,9 @@ export component ToastLayer inherits Rectangle {
     /// one and stops at 480px, past which a line is too long to read in a
     /// glance, and wraps the rest. Never narrower than 280px, so a two-word
     /// confirmation is a card and not a chip, and never wider than the
-    /// window keeps clear of its edges. A phone has no width to spare and
-    /// spends all of it.
+    /// window keeps clear of its edges.
     property <length> room: root.width - root.inset-left - root.inset-right - 2 * root.edge;
-    property <length> card-width: root.phone ? root.room
-        : Math.min(root.room,
+    property <length> card-width: Math.min(root.room,
             Math.max(280px, Math.min(480px, root.text-x + measure.preferred-width + root.text-right)));
 
     one-line := Text {

@@ -433,10 +433,10 @@ impl CaptionsPane {
     /// sound falls to the first clip that has some.
     /// On a desk the panel is the library's Captions page, not a sheet:
     /// the library is put in the dock if it was taken out, and turned to
-    /// that page. A phone, or a window too narrow for the library beside
-    /// the work, keeps the sheet.
+    /// that page. A window too narrow for the library beside the work
+    /// keeps the sheet.
     fn show_in_library(&mut self, studio: &mut Studio) {
-        if studio.meters.phone || studio.compact {
+        if studio.compact {
             return;
         }
         self.open = false;

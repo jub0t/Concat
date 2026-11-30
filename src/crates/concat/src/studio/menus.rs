@@ -444,7 +444,7 @@ impl Studio {
             .cloned()
             .collect();
         let typed: Vec<ItemId> = ids.iter().filter_map(|id| doc_view::parse(id)).collect();
-        let Some(command) = delete_to_playhead(self.doc(), &typed, at, side, self.closes_gap(&ids))
+        let Some(command) = delete_to_playhead(self.doc(), &typed, at, side, self.prefs.magnetic())
         else {
             self.notify(&t("studio.parkPlayheadInsideClip"), true);
             return;
@@ -677,28 +677,8 @@ impl Studio {
             self.remove_transition();
             return;
         }
-        let magnetic = self.closes_gap(&self.selection);
+        let magnetic = self.prefs.magnetic();
         self.remove_selected(magnetic);
-    }
-
-    /// Whether removing these clips closes the gap they leave: always with
-    /// the magnetic timeline on, and on a phone, until the person sets it,
-    /// when every one of them is on the main picture's lane - the main
-    /// track, where a Split and Delete is done (#497). Titles, captions and
-    /// overlays keep their time there: a caption deleted must not pull the
-    /// ones after it off the words they were timed to.
-    pub(super) fn closes_gap(&self, ids: &[String]) -> bool {
-        if self.prefs.magnetic {
-            return true;
-        }
-        if !self.prefs.magnetic() {
-            return false;
-        }
-        let main = doc_view::picture_lane(self.doc());
-        !ids.is_empty()
-            && ids
-                .iter()
-                .all(|id| self.clip(id).is_some_and(|clip| main == Some(clip.lane)))
     }
 
     /// Ripple delete (⇧⌫): the selection goes and each lane closes behind

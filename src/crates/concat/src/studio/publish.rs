@@ -103,7 +103,7 @@ impl Studio {
     /// Saves the layout a moment after the last change: a gutter drag or a
     /// window resize arrives as a stream, and the file is written once.
     pub fn remember_layout_soon(&self) {
-        if !self.prefs.remembers_layout() || self.meters.phone {
+        if !self.prefs.remembers_layout() {
             return;
         }
         self.layout_timer.start(
@@ -118,11 +118,10 @@ impl Studio {
     }
 
     /// Writes the docks and the window's size into the settings, when they
-    /// changed and Settings > General says to remember them. A phone's
-    /// shell has no dock to keep.
+    /// changed and Settings > General says to remember them.
     pub fn save_layout(&mut self, window: &slint::Window) {
         self.layout_timer.stop();
-        if !self.prefs.remembers_layout() || self.meters.phone {
+        if !self.prefs.remembers_layout() {
             return;
         }
         let (wide, compact) = if self.compact {
@@ -146,21 +145,6 @@ impl Studio {
             self.prefs.layout = Some(layout);
             self.prefs.save(&self.host.dirs);
         }
-    }
-
-    /// The window is a phone's: the lanes keep the playhead at their middle
-    /// and glide under it. See `platform::phone` and `TimelinePane::centred`.
-    pub fn set_phone(&mut self, phone: bool) {
-        // A phone's Filters and Transitions sheets open on every shelf at
-        // once, under their All pill; a desk's strip starts on the first.
-        if phone {
-            self.library[0].group = -1;
-            self.library[3].group = -1;
-        }
-        self.lanes.centred = phone;
-        self.meters.phone = phone;
-        let playhead = self.playhead;
-        self.lanes.recentre(playhead);
     }
 
     /// Shows the compact dock, or the wide one, keeping whichever is put

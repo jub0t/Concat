@@ -128,9 +128,6 @@ component RowButton inherits Rectangle {
 // has a cross, under the pointer, that takes it out of the library.
 export component SoundRow inherits Rectangle {
     in property <SoundCardData> item;
-    /// A phone's row: taller, for a finger, and not a drag source - a
-    /// finger on a row is a scroll, and the sheet lies over the lanes.
-    in property <bool> touch-sized;
 
     callback preview();
     callback add();
@@ -138,10 +135,9 @@ export component SoundRow inherits Rectangle {
 
     property <bool> playing-row: SourcePreview.card == root.item.id && root.item.id != "";
     property <bool> playing: root.playing-row && SourcePreview.playing;
-    property <string> payload: root.touch-sized ? ""
-        : "sound:\{root.item.id}:\{root.item.name}";
+    property <string> payload: "sound:\{root.item.id}:\{root.item.name}";
 
-    height: root.touch-sized ? 56px : 44px;
+    height: 44px;
     border-radius: Theme.r;
     background: root.playing-row ? Theme.field-active
         : card.has-hover ? Theme.field : Colors.transparent;
@@ -169,7 +165,7 @@ export component SoundRow inherits Rectangle {
                 VerticalLayout {
                     alignment: center;
                     Rectangle {
-                        width: root.touch-sized ? 40px : 32px;
+                        width: 32px;
                         height: self.width;
                         border-radius: Theme.r-sm;
                         background: Theme.kind-audio-well;
@@ -179,7 +175,7 @@ export component SoundRow inherits Rectangle {
                             y: (parent.height - self.height) / 2;
                             glyph: root.playing ? Glyph.pause
                                 : !root.item.ready && root.item.progress < 0 && !card.has-hover ? Glyph.import
-                                : (card.has-hover || root.touch-sized) ? Glyph.play
+                                : card.has-hover ? Glyph.play
                                 : Glyph.music;
                             size: parent.width * 0.42;
                             tint: Theme.kind-audio;
@@ -195,7 +191,7 @@ export component SoundRow inherits Rectangle {
                     Text {
                         text: root.item.name;
                         color: Theme.fg;
-                        font-size: root.touch-sized ? Theme.fs : Theme.fs-sm;
+                        font-size: Theme.fs-sm;
                         overflow: elide;
                     }
                     Text {
@@ -211,7 +207,7 @@ export component SoundRow inherits Rectangle {
                 if root.item.wave != "": VerticalLayout {
                     alignment: center;
                     Wave {
-                        width: root.touch-sized ? 56px : 64px;
+                        width: 64px;
                         height: 22px;
                         commands: root.item.wave;
                         tint: root.playing-row ? Theme.kind-audio : Theme.kind-audio.with-alpha(0.6);
@@ -223,7 +219,7 @@ export component SoundRow inherits Rectangle {
                     RowButton {
                         glyph: Glyph.trash;
                         danger: true;
-                        size: root.touch-sized ? 32px : 22px;
+                        size: 22px;
                         clicked => { root.remove(); }
                     }
                 }
@@ -232,7 +228,7 @@ export component SoundRow inherits Rectangle {
                     alignment: center;
                     RowButton {
                         glyph: Glyph.plus;
-                        size: root.touch-sized ? 32px : 22px;
+                        size: 22px;
                         clicked => { root.add(); }
                     }
                 }
@@ -259,15 +255,13 @@ export component SoundRow inherits Rectangle {
     }
 
     /// The cross is shown under the pointer on a desk, where a permanent
-    /// one on every row is a list's worth of invitations to lose a sound,
-    /// and always on a phone, which has no pointer to be under.
-    property <bool> removable-shown: root.item.removable && (card.has-hover || root.touch-sized);
+    /// one on every row is a list's worth of invitations to lose a sound.
+    property <bool> removable-shown: root.item.removable && card.has-hover;
 }
 
 // The rows of a shelf, one under another.
 export component SoundList inherits VerticalLayout {
     in property <[SoundCardData]> items;
-    in property <bool> touch-sized;
     /// A row's sound went onto the timeline: a phone's sheet goes down.
     callback added(id: string);
 
@@ -275,7 +269,6 @@ export component SoundList inherits VerticalLayout {
 
     for entry in root.items: SoundRow {
         item: entry;
-        touch-sized: root.touch-sized;
         preview => { Sounds.preview(entry.id); }
         add => {
             Sounds.add(entry.id);
@@ -290,12 +283,11 @@ export component SoundList inherits VerticalLayout {
 // saved voice of the user's own has a bin, under the pointer.
 export component VoiceRow inherits Rectangle {
     in property <VoiceCardData> item;
-    in property <bool> touch-sized;
 
     callback open();
     callback remove();
 
-    height: root.touch-sized ? 56px : 44px;
+    height: 44px;
     border-radius: Theme.r;
     background: card.has-hover ? Theme.field : Colors.transparent;
 
@@ -314,7 +306,7 @@ export component VoiceRow inherits Rectangle {
                 alignment: center;
                 Avatar {
                     data: root.item.avatar;
-                    size: root.touch-sized ? 40px : 32px;
+                    size: 32px;
                 }
             }
 
@@ -326,7 +318,7 @@ export component VoiceRow inherits Rectangle {
                 Text {
                     text: root.item.name;
                     color: Theme.fg;
-                    font-size: root.touch-sized ? Theme.fs : Theme.fs-sm;
+                    font-size: Theme.fs-sm;
                     overflow: elide;
                 }
                 if root.item.detail != "": Text {
@@ -337,12 +329,12 @@ export component VoiceRow inherits Rectangle {
                 }
             }
 
-            if root.item.removable && (card.has-hover || root.touch-sized): VerticalLayout {
+            if root.item.removable && card.has-hover: VerticalLayout {
                 alignment: center;
                 RowButton {
                     glyph: Glyph.trash;
                     danger: true;
-                    size: root.touch-sized ? 32px : 22px;
+                    size: 22px;
                     clicked => { root.remove(); }
                 }
             }
@@ -368,7 +360,6 @@ component ShelfHeading inherits Text {
 export component VoiceList inherits VerticalLayout {
     /// The Styles shelf rather than the voices.
     in property <bool> styles;
-    in property <bool> touch-sized;
     callback opened(id: string);
 
     spacing: 2px;
@@ -385,7 +376,6 @@ export component VoiceList inherits VerticalLayout {
         spacing: 2px;
         for entry in Sounds.voices-saved: VoiceRow {
             item: entry;
-            touch-sized: root.touch-sized;
             open => {
                 Sounds.voice-open(entry.id);
                 root.opened(entry.id);
@@ -405,7 +395,6 @@ export component VoiceList inherits VerticalLayout {
         spacing: 2px;
         for entry in Sounds.voices-builtin: VoiceRow {
             item: entry;
-            touch-sized: root.touch-sized;
             open => {
                 Sounds.voice-open(entry.id);
                 root.opened(entry.id);
@@ -423,7 +412,6 @@ export component VoiceList inherits VerticalLayout {
         spacing: 2px;
         for entry in Sounds.styles: VoiceRow {
             item: entry;
-            touch-sized: root.touch-sized;
             open => {
                 Sounds.voice-open(entry.id);
                 root.opened(entry.id);

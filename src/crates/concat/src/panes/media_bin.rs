@@ -18,7 +18,7 @@ use concat_doc::commands::Command;
 use concat_doc::model::{self, Media, MediaId, MediaOrigin, Model};
 use concat_host::media::{self, MediaSummary};
 
-use crate::doc_view::{self, Kind};
+use crate::doc_view;
 
 use crate::format::{WAVE_FLOOR, wave_path};
 use crate::host::{probe_error, spawn_in_project};
@@ -62,14 +62,6 @@ pub enum MediaMsg {
     Imported(Vec<Result<MediaSummary, String>>),
     /// Everything selected goes on the timeline at the playhead.
     AddSelectedAtPlayhead,
-    /// The phone's Add: what was picked, in the order it was picked, onto
-    /// the main lane - at the playhead, or after the last picture on it
-    /// when `at_end` (the lanes' plus).
-    AddPicked {
-        at_end: bool,
-    },
-    /// The phone's Media sheet opened: a pick starts from nothing.
-    ClearPicks,
 }
 
 /// One card of the bin: a file of the document, and its id as the panels
@@ -96,11 +88,6 @@ pub struct MediaBin {
     rows: HashMap<String, i32>,
     next_row: i32,
     pub selected: HashSet<String>,
-    /// The selection in the order it was made, oldest first: the order a
-    /// phone's picks are numbered and laid down in, as every phone
-    /// editor's picker numbers them. May name what has since been let go
-    /// of; [`MediaBin::picked_in_order`] reads it against `selected`.
-    picked: Vec<String>,
     /// The last plain or toggled click: Shift+click selects from here
     /// through the card in the visible order (#696).
     anchor: Option<String>,
@@ -122,7 +109,6 @@ impl Default for MediaBin {
             rows: HashMap::new(),
             next_row: 1,
             selected: HashSet::new(),
-            picked: Vec::new(),
             anchor: None,
             filter: MediaFilter::All,
             sort: 0,
@@ -170,24 +156,15 @@ impl MediaBin {
                     (from_row, to_row),
                     additive,
                 );
-                let selected = &self.selected;
-                self.picked.retain(|id| selected.contains(id));
-                for id in selected {
-                    if !self.picked.iter().any(|held| held == id) {
-                        self.picked.push(id.clone());
-                    }
-                }
             }
             MediaMsg::Focused => studio.media_focused = true,
             MediaMsg::SelectAll => {
                 studio.media_focused = true;
-                let ids: Vec<String> = self
+                self.selected = self
                     .visible(studio.committed())
                     .into_iter()
                     .map(|item| item.id.clone())
                     .collect();
-                self.selected = ids.iter().cloned().collect();
-                self.picked = ids;
             }
             MediaMsg::Remove(row) => {
                 if let Some((id, media)) = self
@@ -238,24 +215,7 @@ impl MediaBin {
                 }
                 let added = commands.len();
                 if !commands.is_empty() {
-                    let before: HashSet<MediaId> = studio.committed().media.ids().collect();
                     studio.apply(Command::Batch { commands });
-                    // On a phone the files just brought in come back picked,
-                    // in the order the system's picker gave them, so Add is
-                    // the one tap left between the picker and the timeline.
-                    if crate::platform::phone() {
-                        let fresh: Vec<String> = studio
-                            .committed()
-                            .media
-                            .ids()
-                            .filter(|id| !before.contains(id))
-                            .map(|id| id.to_string())
-                            .collect();
-                        if !fresh.is_empty() {
-                            self.selected = fresh.iter().cloned().collect();
-                            self.picked = fresh;
-                        }
-                    }
                 }
                 if let Some(error) = failures.first() {
                     studio.notify(&probe_error(error), true);
@@ -287,103 +247,6 @@ impl MediaBin {
                     ripple: false,
                 });
             }
-            MediaMsg::AddPicked { at_end } => self.add_picked(studio, at_end),
-            MediaMsg::ClearPicks => {
-                self.selected.clear();
-                self.picked.clear();
-            }
-        }
-    }
-
-    /// The selection in the order it was picked: what was picked one by
-    /// one first, then anything selected another way, in the bin's order.
-    pub fn picked_in_order(&self, doc: &Model) -> Vec<String> {
-        let mut ids: Vec<String> = Vec::new();
-        for id in &self.picked {
-            if self.selected.contains(id) && !ids.contains(id) && card(doc, id).is_some() {
-                ids.push(id.clone());
-            }
-        }
-        for item in cards(doc) {
-            if self.selected.contains(&item.id) && !ids.contains(&item.id) {
-                ids.push(item.id);
-            }
-        }
-        ids
-    }
-
-    /// The phone's Add. Pictures go onto the main lane - the lowest one
-    /// holding a picture, the main track - inserted where the playhead
-    /// is (at the nearer edge of the clip under it, the rest of the lane
-    /// moved along to make room) or after the lane's last clip, never past
-    /// it into a gap; a timeline with no picture yet starts one. Anything
-    /// with a sound file in it keeps the desk's rule, on the lowest lane
-    /// free at the playhead for the whole run, since a song inserted into
-    /// the picture would push the cut apart. The playhead goes to the last
-    /// frame of what landed, so the next Add follows on, and the picks are
-    /// let go of.
-    fn add_picked(&mut self, studio: &mut Studio, at_end: bool) {
-        let doc = studio.committed();
-        let ids = self.picked_in_order(doc);
-        if ids.is_empty() {
-            return;
-        }
-        let media: Vec<MediaId> = ids.iter().filter_map(|id| doc_view::parse(id)).collect();
-        let sound = media.iter().any(|id| {
-            doc_view::media(doc, *id).is_some_and(|item| item.kind == model::MediaKind::Audio)
-        });
-        let playhead = doc_view::tick(f64::from(studio.playhead.max(0.0)));
-        let lane = if sound { None } else { picture_lane(doc) };
-        let (lane, start, ripple) = match lane {
-            Some(lane) => {
-                let end = doc_view::on_lane(doc, lane)
-                    .map(|(_, clip)| doc_view::end(clip))
-                    .max()
-                    .unwrap_or(concat_doc::Tick::ZERO);
-                // Under a clip, the nearer of its two edges: a playhead a
-                // second into a long take means before it, not after it.
-                let start = if at_end {
-                    end
-                } else {
-                    doc_view::on_lane(doc, lane)
-                        .find(|(_, clip)| clip.start < playhead && playhead < doc_view::end(clip))
-                        .map_or(playhead.min(end), |(_, clip)| {
-                            if (playhead - clip.start).get() < clip.len.get() / 2 {
-                                clip.start
-                            } else {
-                                doc_view::end(clip)
-                            }
-                        })
-                };
-                (Some(lane), start, true)
-            }
-            None if at_end && !sound => (None, doc_view::duration(doc), false),
-            None => (None, playhead, false),
-        };
-        let before: HashSet<model::ItemId> = doc.items.ids().collect();
-        // Onto the timeline: the monitor goes back to it.
-        studio.close_source();
-        studio.apply(Command::AddClipsInSequence {
-            media,
-            lane,
-            start,
-            ripple,
-        });
-        let landed = doc_view::items(studio.committed())
-            .into_iter()
-            .filter(|(id, _)| !before.contains(id))
-            .map(|(_, clip)| doc_view::end_s(clip))
-            .fold(None, |end: Option<f64>, at| {
-                Some(end.map_or(at, |end| end.max(at)))
-            });
-        self.selected.clear();
-        self.picked.clear();
-        // A frame short of the end, so the monitor shows the last of what
-        // landed rather than the black past it, and the next Add - nearer
-        // that clip's end than its start - follows on after it.
-        if let Some(end) = landed {
-            let frame = 1.0 / f64::from(studio.frame_rate().max(1.0));
-            studio.seek((end - frame).max(0.0) as f32);
         }
     }
 
@@ -440,24 +303,18 @@ impl MediaBin {
                 let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
                 let slice = &visible[lo..=hi];
                 self.selected = slice.iter().map(|item| item.id.clone()).collect();
-                self.picked = slice.iter().map(|item| item.id.clone()).collect();
                 return;
             }
             // No usable anchor: fall through as a plain click.
         }
         if toggle {
-            if self.selected.remove(&id) {
-                self.picked.retain(|held| *held != id);
-            } else {
+            if !self.selected.remove(&id) {
                 self.selected.insert(id.clone());
-                self.picked.retain(|held| *held != id);
-                self.picked.push(id.clone());
             }
             self.anchor = Some(id);
         } else {
             self.selected.clear();
             self.selected.insert(id.clone());
-            self.picked = vec![id.clone()];
             self.anchor = Some(id);
         }
     }
@@ -516,7 +373,6 @@ impl MediaBin {
 
     /// The cards, as Slint shows them.
     pub fn rows(&self, studio: &Studio) -> Vec<MediaItemData> {
-        let order = self.picked_in_order(studio.committed());
         self.visible(studio.committed())
             .into_iter()
             .map(|item| {
@@ -560,10 +416,6 @@ impl MediaBin {
                     thumbnail: self.thumbs.get(&item.id).cloned().unwrap_or_default(),
                     wave,
                     selected: self.selected.contains(&item.id),
-                    pick: order
-                        .iter()
-                        .position(|id| *id == item.id)
-                        .map_or(0, |at| at as i32 + 1),
                     preparing: concat_host::proxy::progress(&item.path).unwrap_or(-1.0),
                 }
             })
@@ -598,15 +450,6 @@ fn card<'a>(doc: &'a Model, id: &str) -> Option<Card<'a>> {
         id: media.to_string(),
         media,
         item,
-    })
-}
-
-/// The lowest lane of the sequence showing that holds a picture: the main
-/// track Add lays pictures onto. None while the timeline has no picture.
-fn picture_lane(doc: &Model) -> Option<model::LaneId> {
-    doc_view::lanes(doc).into_iter().find(|lane| {
-        doc_view::on_lane(doc, *lane)
-            .any(|(_, item)| matches!(doc_view::kind(doc, item), Kind::Video | Kind::Image))
     })
 }
 
@@ -807,32 +650,6 @@ mod tests {
     }
 
     #[test]
-    fn picks_are_numbered_in_the_order_they_were_made() {
-        let mut bin = MediaBin::default();
-        let project = project();
-        let id = |short: &str| project.id(short);
-        let ids = |shorts: &[&str]| -> Vec<String> { shorts.iter().map(|s| id(s)).collect() };
-        bin.select(project.doc(), id("i1"), true, false);
-        bin.select(project.doc(), id("v1"), true, false);
-        bin.select(project.doc(), id("a1"), true, false);
-        assert_eq!(bin.picked_in_order(project.doc()), ids(&["i1", "v1", "a1"]));
-        // Let go of and picked again, it goes to the back of the line.
-        bin.select(project.doc(), id("i1"), true, false);
-        assert_eq!(bin.picked_in_order(project.doc()), ids(&["v1", "a1"]));
-        bin.select(project.doc(), id("i1"), true, false);
-        assert_eq!(bin.picked_in_order(project.doc()), ids(&["v1", "a1", "i1"]));
-        // Selected some other way, it follows in the bin's order.
-        bin.selected.insert(id("v2"));
-        assert_eq!(
-            bin.picked_in_order(project.doc()),
-            ids(&["v1", "a1", "i1", "v2"])
-        );
-        // A plain click starts over.
-        bin.select(project.doc(), id("v2"), false, false);
-        assert_eq!(bin.picked_in_order(project.doc()), ids(&["v2"]));
-    }
-
-    #[test]
     fn a_band_walks_the_visible_grid_and_survives_zero_columns() {
         let mut bin = MediaBin::default();
         let project = project();
@@ -858,21 +675,5 @@ mod tests {
         let caught = bin.band(project.doc(), 1, (0, 0), (1, 1), false);
         assert_eq!(caught.len(), 1);
         assert!(caught.contains(&id("v2")), "{caught:?}");
-    }
-
-    /// The phone's Add lays pictures on the lowest lane that holds one,
-    /// and a timeline with none yet has no such lane.
-    #[test]
-    fn the_picture_lane_is_the_lowest_with_a_picture() {
-        let mut project = project();
-        assert_eq!(picture_lane(project.doc()), None);
-        let still: MediaId = doc_view::parse(&project.id("i1")).unwrap();
-        let sound: MediaId = doc_view::parse(&project.id("a1")).unwrap();
-        let main = project.bench.main_lane();
-        let above = project.bench.lane(0);
-        project.bench.add_clip(sound, main, 0.0);
-        assert_eq!(picture_lane(project.doc()), None, "a sound is no picture");
-        project.bench.add_clip(still, above, 0.0);
-        assert_eq!(picture_lane(project.doc()), Some(above));
     }
 }

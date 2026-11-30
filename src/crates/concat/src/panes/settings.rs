@@ -1230,7 +1230,6 @@ impl SettingsPane {
             playhead_step: studio.prefs.playhead_step().index() as i32,
             proxies: studio.prefs.scrub_copies(),
             remember_layout: studio.prefs.remembers_layout(),
-            layout_switchable: !crate::platform::phone(),
             gpu: !studio.prefs.draws_in_software(),
             gpu_switchable: cfg!(any(windows, target_os = "linux", target_os = "macos")),
             magnetic: studio.prefs.magnetic(),

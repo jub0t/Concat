@@ -87,8 +87,6 @@ export struct SettingsData {
     /// a launch opens with the panels and the window where the last
     /// session left them
     remember-layout: bool,
-    /// there is a dock to remember: a desk, not a phone
-    layout-switchable: bool,
     /// the window and the compositor draw on the GPU, not in software
     gpu: bool,
     /// there is a software rasteriser to draw on instead: Windows, Linux
@@ -746,12 +744,6 @@ export component SettingsDialog inherits Sheet {
         I18n.t("settings.mint"),
     ];
 
-    /// The window is a phone's. No Automation page then - the API on a socket
-    /// is a desk's affair, driven from a terminal the phone has not got -
-    /// and the column of pages starts narrower and drags by a wider
-    /// hairline, since the sheet is the screen's width and a finger is
-    /// what drags it.
-    in property <bool> phone;
 
     /// Too narrow for a column of pages beside the page: a phone, a tablet
     /// held upright in a small window, a narrow desk window. The pages are
@@ -760,19 +752,10 @@ export component SettingsDialog inherits Sheet {
     property <bool> compact: root.width < 600px;
 
     /// Every page, in order; the column and the row of tabs are drawn from
-    /// the same list. A phone's list leaves out the pages a phone does not
-    /// show, rather than hiding their tabs: a tab that is not `visible`
-    /// still has its place in the row, and the row showed three gaps (#718).
-    property <[{label: string, glyph: Glyph, page: int}]> page-list: root.phone ? [
+    /// the same list.
+    property <[{label: string, glyph: Glyph, page: int}]> page-list: [
         {label: I18n.t("settings.general"), glyph: Glyph.settings, page: 0},
         {label: I18n.t("settings.appearance"), glyph: Glyph.sun, page: 1},
-        {label: I18n.t("common.transcriber"), glyph: Glyph.waveform, page: 2},
-        {label: I18n.t("common.speech"), glyph: Glyph.music, page: 3},
-        {label: I18n.t("settings.about"), glyph: Glyph.sparkle, page: 5},
-    ] : [
-        {label: I18n.t("settings.general"), glyph: Glyph.settings, page: 0},
-        {label: I18n.t("settings.appearance"), glyph: Glyph.sun, page: 1},
-        // The keys: a desk's, since a phone has no keyboard to bind.
         {label: I18n.t("settings.shortcuts"), glyph: Glyph.keyboard, page: 7},
         {label: I18n.t("common.transcriber"), glyph: Glyph.waveform, page: 2},
         {label: I18n.t("common.speech"), glyph: Glyph.music, page: 3},
@@ -790,7 +773,7 @@ export component SettingsDialog inherits Sheet {
     /// The column of pages' width, as the hairline beside it was last left.
     /// In-out because it is dragged; what is drawn is `pages` below, which
     /// keeps it inside the room the sheet has.
-    in-out property <length> pages-w: root.phone ? 112px : 200px;
+    in-out property <length> pages-w: 200px;
     /// Narrow enough to be a real squeeze, wide enough for a mark and the
     /// start of a word.
     property <length> min-pages: 64px;
@@ -922,13 +905,12 @@ export component SettingsDialog inherits Sheet {
             }
 
             // The hairline between the two, and the handle that moves it:
-            // the one the panes size their columns by. Wider to take hold
-            // of on a phone.
+            // the one the panes size their columns by.
             if !root.compact: HairlineSplitter {
                 x: body.pages;
                 y: 0;
                 height: parent.height;
-                grab: root.phone ? 12px : 3px;
+                grab: 3px;
 
                 pressed => { root.press-pages = body.pages; }
                 moved(delta) => {
@@ -943,7 +925,6 @@ export component SettingsDialog inherits Sheet {
             y: body.strip;
             width: root.compact ? body.width : Math.max(0px, body.width - body.pages - 1px);
             height: parent.height - body.strip;
-            finger: root.phone;
 
             if root.data.tab == 0: VerticalLayout {
                 padding-top: 10px;
@@ -1032,10 +1013,8 @@ export component SettingsDialog inherits Sheet {
 
                 // On, a click anywhere in the timeline sends the playhead
                 // there: on a clip, on an empty lane. Off, the ruler alone
-                // moves it and a click in the lanes only selects. Not on a
-                // phone, where the lanes slide under the playhead and a tap
-                // never moved it.
-                if !root.phone: DialogSection {
+                // moves it and a click in the lanes only selects.
+                DialogSection {
                     ruled: false;
                     title: I18n.t("settings.clickMovesPlayhead");
                     hint: I18n.t("settings.clickMovesPlayheadHint");
@@ -1048,9 +1027,8 @@ export component SettingsDialog inherits Sheet {
                 // How far apart the steps of a scrub are while the
                 // toolbar's Snap playhead is on; it is that button that
                 // turns stepping on and off, so with it off the choice is
-                // greyed and a line says why. Not on a phone, whose lanes
-                // slide under the playhead and never snap it.
-                if !root.phone: DialogSection {
+                // greyed and a line says why.
+                DialogSection {
                     ruled: false;
                     title: I18n.t("settings.playheadSteps");
                     hint: I18n.t("settings.playheadStepsHint");
@@ -1104,7 +1082,7 @@ export component SettingsDialog inherits Sheet {
                 // On, the next launch opens with the panels where this one
                 // left them, and the window at its size. Off, every launch
                 // starts on the default arrangement.
-                if root.data.layout-switchable: DialogSection {
+                DialogSection {
                     ruled: false;
                     title: I18n.t("settings.rememberLayout");
                     hint: I18n.t("settings.rememberLayoutHint");
@@ -1156,7 +1134,7 @@ export component SettingsDialog inherits Sheet {
                 // a property, so Rust hands the window a scale-factor event
                 // to apply it (lib.rs, `on_settings_scale_changed`).
                 // https://github.com/jub0t/Concat/issues/320
-                if !root.phone: DialogSection {
+                DialogSection {
                     ruled: false;
                     first: true;
                     title: I18n.t("settings.scale");
@@ -1172,7 +1150,6 @@ export component SettingsDialog inherits Sheet {
 
                 DialogSection {
                     ruled: false;
-                    first: root.phone;
                     title: I18n.t("settings.theme");
 
                     SegmentedControl {
@@ -1412,7 +1389,7 @@ export component SettingsDialog inherits Sheet {
             // the address and the token are there for the one who is
             // putting a script on another machine, and the page says
             // plainly when the address it is given reaches past this one.
-            if root.data.tab == 4 && !root.phone: VerticalLayout {
+            if root.data.tab == 4: VerticalLayout {
                 DialogSection {
                     ruled: false;
                     first: true;
@@ -1680,9 +1657,7 @@ export component SettingsDialog inherits Sheet {
 
             // The Version page: which release this is, whether a newer one
             // is out, and any release from 0.2.5 on put in this one's place.
-            // A desk's affair, like the Automation page: a phone's store does
-            // its updating.
-            if root.data.tab == 6 && !root.phone: VerticalLayout {
+            if root.data.tab == 6: VerticalLayout {
                 DialogSection {
                     ruled: false;
                     first: true;
@@ -1878,7 +1853,7 @@ export component SettingsDialog inherits Sheet {
                 }
             }
 
-            if root.data.tab == 7 && !root.phone: VerticalLayout {
+            if root.data.tab == 7: VerticalLayout {
                 DialogSection {
                     first: true;
                     title: I18n.t("settings.shortcuts");

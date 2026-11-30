@@ -9,8 +9,7 @@
 //! The timer runs only while something plays and the meters are on
 //! screen, and for the moment after it takes the bars to fall; it stops
 //! itself once they are down. Put away - the tray's meter button, a dock
-//! with no timeline in it, the phone shell, which has none - they cost
-//! nothing: no timer, and no property changing thirty times a second.
+//! with no timeline in it - they cost nothing: no timer, and no property changing thirty times a second.
 
 use slint::ComponentHandle;
 
@@ -70,8 +69,6 @@ pub struct MeterFeed {
     left: Side,
     right: Side,
     pub clipped: bool,
-    /// The window is a phone's, whose shell has no meters to feed.
-    pub phone: bool,
     timer: slint::Timer,
 }
 
@@ -79,7 +76,7 @@ impl Studio {
     /// Whether anything can see the meters: the tray's switch is on, and
     /// a timeline - whose right edge they sit on - is in the dock.
     pub fn meters_shown(&self) -> bool {
-        !self.meters.phone && self.prefs.meters_shown() && self.dock.contains(PaneKind::Timeline)
+        self.prefs.meters_shown() && self.dock.contains(PaneKind::Timeline)
     }
 
     fn rolling(&self) -> bool {

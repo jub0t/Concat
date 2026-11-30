@@ -419,14 +419,9 @@ pub struct Preferences {
     pub software_after_crash: Option<String>,
     /// The magnetic timeline: a delete and a trim close the gap they would
     /// leave, on the lane they happen on. Off by default on a desk, because
-    /// a gap is sometimes the point; ⇧⌫ ripples either way. Read it through
-    /// [`Preferences::magnetic`], which knows the phone's default.
+    /// a gap is sometimes the point; ⇧⌫ ripples either way.
     /// https://github.com/jub0t/Concat/issues/106
     pub magnetic: bool,
-    /// Whether the person has set the magnetic timeline, either way. Every
-    /// phone has saved `magnetic: false` without anyone choosing it, so
-    /// this is what tells a phone's chosen Off from the default it got.
-    pub magnetic_chosen: bool,
     /// Trim follow: while a clip's edge is dragged, the playhead rides the
     /// edge, so the monitor shows the exact frame the cut lands on. Off by
     /// default; the tray's button beside the hand turns it on.
@@ -637,7 +632,6 @@ impl Preferences {
 
     /// The multiplier the window backend takes for a percent: the percent
     /// over a hundred, which is what `SLINT_SCALE_FACTOR` parses.
-    // A phone sets its size the system's way and never scales by this.
     pub fn scale_factor(percent: u32) -> f64 {
         f64::from(percent) / 100.0
     }
@@ -680,15 +674,9 @@ impl Preferences {
             .filter(|location| std::path::Path::new(location).is_dir())
     }
 
-    /// Whether the magnet shows as on. On a phone, until the person says
-    /// otherwise: the phone editors close the gap a delete leaves on the
-    /// main picture's lane, a Split and Delete there left a black hole in
-    /// the picture and the export (#497), and the phone shell has no magnet
-    /// in sight to turn on. What that default closes is
-    /// `Studio::closes_gap`'s to say; the field alone is the desk's magnet,
-    /// which closes every lane.
+    /// Whether the magnet is on.
     pub fn magnetic(&self) -> bool {
-        self.magnetic || (crate::platform::phone() && !self.magnetic_chosen)
+        self.magnetic
     }
 
     /// Whether a launch opens on the last session's layout.
@@ -699,7 +687,6 @@ impl Preferences {
     /// Sets the magnetic timeline by the person's choice.
     pub fn set_magnetic(&mut self, on: bool) {
         self.magnetic = on;
-        self.magnetic_chosen = true;
     }
 
     /// Whether this launch draws in software, by choice or after a crash.
@@ -1090,23 +1077,6 @@ mod tests {
         );
         let none: Preferences = serde_json::from_str(r#"{"titleStyle": {"fontSize": 3}}"#).unwrap();
         assert!(none.title_look.is_none());
-    }
-
-    /// A choice made is kept, whatever the platform's default: a phone
-    /// that turned the magnet off stays off, and a desk that turned it on
-    /// stays on.
-    #[test]
-    fn a_chosen_magnetic_timeline_outranks_the_default() {
-        let mut prefs = Preferences::default();
-        assert!(!prefs.magnetic_chosen);
-        prefs.set_magnetic(false);
-        assert!(!prefs.magnetic());
-        prefs.set_magnetic(true);
-        assert!(prefs.magnetic());
-        // A file saved before the choice was recorded reads as unchosen.
-        let old: Preferences = serde_json::from_str(r#"{"magnetic":false}"#).expect("old prefs");
-        assert!(!old.magnetic_chosen);
-        assert_eq!(old.magnetic(), crate::platform::phone());
     }
 
     /// One value of the wrong shape costs that value, not every setting,

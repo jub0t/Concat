@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah and Concat contributors
-//! The monitor, playback, the phone's throw and the preview axis.
+//! The monitor, playback and the preview axis.
 
 use super::*;
 
@@ -176,7 +176,6 @@ impl Studio {
     // ── playback ──
 
     pub fn play_toggle(&mut self) {
-        self.stop_glide();
         // A voiceover take owns the transport while it runs: Space, the
         // monitor's button and the keymap's play pause or resume the take
         // and the picture together, never the picture alone.
@@ -233,12 +232,7 @@ impl Studio {
                         // The view follows: a playhead that runs off the
                         // right edge, or sits off the left, pages the lanes
                         // to it, the way every editor keeps the cut in view.
-                        // A phone's lanes glide instead, the playhead held
-                        // at their middle.
-                        if studio.lanes.centred {
-                            let playhead = studio.playhead;
-                            studio.lanes.recentre(playhead);
-                        } else if let Some((low, high)) = studio.lanes.published_span() {
+                        if let Some((low, high)) = studio.lanes.published_span() {
                             let screen = (high - low) / 3.0;
                             let left = studio.lanes.scroll_left;
                             if screen > 0.0
@@ -303,93 +297,14 @@ impl Studio {
         if self.prefs.playhead_stops_at_end {
             self.playhead = self.playhead.min(self.duration().max(0.0));
         }
-        // A phone's lanes move under a playhead held at their middle.
-        self.lanes.recentre(self.playhead);
         self.host.playback.seek(f64::from(self.playhead));
         self.request_preview();
     }
 
-    // ── the phone's throw ──
-
-    /// A finger landed on the phone's lanes, or two began a pinch: a glide
-    /// still running stops where it is, the way a list does under a
-    /// thumb, and the scrubs from here are the new gesture's samples.
-    pub fn finger_held(&mut self) {
-        self.stop_glide();
-        self.coast.tracker.clear();
-        self.coast.tracking = true;
-    }
-
-    /// A scrub: the playhead goes to `seconds`, and while a finger is on
-    /// the phone's lanes, where it went is a sample of how fast they move.
+    /// A scrub: the playhead goes to `seconds`, snapped as Settings says.
     pub fn scrub(&mut self, seconds: f32) {
         let seconds = self.playhead_snapped(seconds.max(0.0));
         self.seek(seconds);
-        if self.coast.tracking {
-            let at = self.coast.clock();
-            self.coast.tracker.push(at, f64::from(self.playhead));
-        }
-    }
-
-    /// The finger that dragged the phone's lanes along the cut has let go:
-    /// they carry on at its speed and run down, scrubbing as they go.
-    /// Nothing while playing - the transport owns the playhead then - and
-    /// nothing for a finger that stopped before it lifted.
-    pub fn finger_lifted(&mut self) {
-        let tracking = std::mem::replace(&mut self.coast.tracking, false);
-        if !tracking || self.playing || !self.lanes.centred {
-            return;
-        }
-        // Thrown in pixels, so the friction and the thresholds mean the
-        // same at every zoom; each step goes back to seconds at the zoom
-        // of the moment.
-        let per_pixel = f64::from(self.lanes.seconds_per_pixel.max(1e-6));
-        let speed = self.coast.tracker.velocity(self.coast.clock()) / per_pixel;
-        let Some(glide) = crate::panes::glide::Glide::thrown(speed) else {
-            return;
-        };
-        let limit = self.duration().max(self.playhead);
-        self.coast.glide = Some((glide, std::time::Instant::now(), limit));
-        // A beat a frame, only while it moves: nothing is drawn for a glide
-        // that is not running.
-        self.glide_beat.start(
-            slint::TimerMode::Repeated,
-            std::time::Duration::from_millis(16),
-            || {
-                crate::host::Shell::with(|shell, app| {
-                    shell.studio.borrow_mut().glide_step();
-                    shell.studio.borrow_mut().refresh_art();
-                    shell.studio.borrow().publish_lanes(&app, &shell.models);
-                });
-            },
-        );
-    }
-
-    /// One beat of a glide: as far as it has run since the last, never
-    /// before the start of the cut or past `limit`, and the end of it
-    /// when it has slowed to nothing or reached either.
-    fn glide_step(&mut self) {
-        let Some((mut glide, since, limit)) = self.coast.glide else {
-            self.glide_beat.stop();
-            return;
-        };
-        let (moved, going) = glide.step(since.elapsed().as_secs_f64());
-        let per_pixel = f64::from(self.lanes.seconds_per_pixel);
-        let wanted = f64::from(self.playhead) + moved * per_pixel;
-        let limit = f64::from(limit);
-        let reached = wanted <= 0.0 || wanted >= limit;
-        self.seek(wanted.clamp(0.0, limit) as f32);
-        if going && !reached {
-            self.coast.glide = Some((glide, since, limit as f32));
-        } else {
-            self.stop_glide();
-        }
-    }
-
-    /// Ends a glide, if one is running.
-    pub fn stop_glide(&mut self) {
-        self.coast.glide = None;
-        self.glide_beat.stop();
     }
 
     // ── the preview axis ──

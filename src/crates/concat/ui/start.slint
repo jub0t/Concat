@@ -1643,8 +1643,7 @@ component EmptyProjects inherits Rectangle {
 }
 
 // The links, and the words on them, in one place: the wide page has them
-// at the foot of its sidebar, the narrow one as a list at its own foot. The
-// phone has no Shortcuts page in its Settings, so it has no line for one.
+// at the foot of its sidebar, the narrow one as a list at its own foot.
 global Links {
     out property <HomeLink> docs: {
         name: "guides", glyph: Glyph.book, external: true,
@@ -1667,7 +1666,6 @@ global Links {
         title: I18n.t("start.reportProblem"),
     };
     out property <[HomeLink]> desk: [docs, keys, code, chat, report];
-    out property <[HomeLink]> phone: [docs, code, chat, report];
 }
 
 // A soft light of colour behind the news card: a radial fade from `tint`
@@ -2013,10 +2011,6 @@ component NarrowHome inherits Rectangle {
     in property <string> query;
     in property <bool> busy;
     in property <string> version;
-    /// A phone: no folder picker, so no Open; projects live in the app's
-    /// own folder, which the page already lists. See platform::pick_folder.
-    /// https://github.com/jub0t/Concat/issues/222
-    in property <bool> phone;
     in property <bool> capcut;
 
     callback compose();
@@ -2063,7 +2057,7 @@ component NarrowHome inherits Rectangle {
                     wrap: word-wrap;
                 }
 
-                if !root.phone: VerticalLayout {
+                VerticalLayout {
                     alignment: center;
                     BarAction {
                         glyph: Glyph.folder;
@@ -2073,7 +2067,7 @@ component NarrowHome inherits Rectangle {
                     }
                 }
 
-                if root.capcut && !root.phone: VerticalLayout {
+                if root.capcut: VerticalLayout {
                     alignment: center;
                     BarAction {
                         glyph: Glyph.import;
@@ -2176,7 +2170,7 @@ component NarrowHome inherits Rectangle {
                 list := VerticalLayout {
                     padding: 6px;
 
-                    for item in (root.phone ? Links.phone : Links.desk): SideLink {
+                    for item in Links.desk: SideLink {
                         height: 44px;
                         item: item;
                         clicked => { root.link(item.name); }
@@ -2202,7 +2196,6 @@ export component StartScreen inherits Rectangle {
     in property <bool> busy;
     /// "0.2.7"
     in property <string> version;
-    in property <bool> phone;
     /// CapCut has drafts on this machine.
     in property <bool> capcut;
 
@@ -2221,7 +2214,7 @@ export component StartScreen inherits Rectangle {
     /// One of the page's links, by name; see `start::link` in Rust.
     callback link(name: string);
 
-    property <bool> narrow: root.phone || root.width < 680px;
+    property <bool> narrow: root.width < 680px;
 
     background: Theme.launch-page;
     clip: true;
@@ -2255,7 +2248,6 @@ export component StartScreen inherits Rectangle {
         query: root.query;
         busy: root.busy;
         version: root.version;
-        phone: root.phone;
         capcut: root.capcut;
         compose => { root.compose(); }
         open => { root.open(); }
@@ -2302,14 +2294,8 @@ export component NewProjectDialog inherits Modal {
     callback create();
     callback dismiss-error();
 
-    /// A phone held upright: every label over its value, every chip row
-    /// across the width, the button across the width with its line under
-    /// it.
-    /// A phone: no folder picker, so no Open and no Choose - projects live
-    /// in the app's own folder, which the page already lists, and the
-    /// location is shown rather than typed. See platform::pick_folder.
-    /// https://github.com/jub0t/Concat/issues/222
-    in property <bool> phone;
+    /// A narrow window: every label over its value, every chip row across
+    /// the width, the button across the width with its line under it.
     property <bool> narrow: root.width < 680px;
     /// A project needs somewhere to go. Everything else has a default.
     property <bool> can-create: !root.data.busy && root.data.location != "";
@@ -2390,10 +2376,7 @@ export component NewProjectDialog inherits Modal {
             }
         }
 
-        // A desk's question. A phone keeps its projects in the app's own
-        // folder, as every phone editor does, and a path there is nothing
-        // anybody can browse to, so the row is not shown.
-        if !root.phone: FormRow {
+        FormRow {
             label: I18n.upper("start.location");
             stacked: root.narrow;
 

@@ -259,12 +259,7 @@ impl Studio {
             "delete" | "ripple-delete" => {
                 let whole =
                     self.selection.len() > 1 && self.selection.iter().any(|held| held == id);
-                let ripple = action == "ripple-delete"
-                    || if whole {
-                        self.closes_gap(&self.selection)
-                    } else {
-                        self.closes_gap(&[id.to_owned()])
-                    };
+                let ripple = action == "ripple-delete" || self.prefs.magnetic();
                 if whole {
                     self.remove_selected(ripple);
                 } else {

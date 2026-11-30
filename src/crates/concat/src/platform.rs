@@ -208,7 +208,7 @@ impl DropHandler {
             on_pressed_away: Box::new(on_pressed_away),
             on_focused: Box::new(on_focused),
             on_exiting: Box::new(on_exiting),
-            edges: cfg!(not(target_os = "macos")) && !phone(),
+            edges: cfg!(not(target_os = "macos")),
             edge: None,
         }
     }
@@ -409,17 +409,6 @@ pub fn no_graphics_driver() -> bool {
     NO_DRIVER.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Whether the window wears the phone shell (ui/phone/) rather than the
-/// strip and the dock: one screen, held upright, driven by a finger.
-/// `CONCAT_PHONE=1` in the environment asks for it, which is how the phone
-/// layout is worked on without a phone. That window keeps the platform's
-/// own title bar - the phone shell has no strip to drag by and no window
-/// buttons - so the desk's chrome sits above the phone's screen, the way a
-/// simulator's does, and never on it.
-pub fn phone() -> bool {
-    std::env::var_os("CONCAT_PHONE").is_some_and(|value| !value.is_empty() && value != "0")
-}
-
 /// Chooses and installs the backend, and hands back the device the
 /// renderer and the engine's compositor share, when there is one.
 ///
@@ -535,13 +524,8 @@ pub fn select_backend(
     // without it GNOME's bar came back above the strip:
     // https://github.com/jub0t/Concat/issues/97
     // https://github.com/jub0t/Concat/issues/145
-    //
-    // None of it for the phone shell shown on a desk: that has no strip of
-    // its own, so the platform's title bar stays, buttons and all, above
-    // the phone's screen rather than over it. See `phone`.
-    let desk = !phone();
     #[cfg(target_os = "macos")]
-    if desk {
+    {
         use slint::winit_030::winit::platform::macos::WindowAttributesExtMacOS;
         selector = selector.with_winit_window_attributes_hook(|attributes| {
             attributes
@@ -551,7 +535,7 @@ pub fn select_backend(
         });
     }
     #[cfg(target_os = "windows")]
-    if desk {
+    {
         use slint::winit_030::winit::platform::windows::WindowAttributesExtWindows;
         selector = selector.with_winit_window_attributes_hook(|attributes| {
             attributes
@@ -560,7 +544,7 @@ pub fn select_backend(
         });
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    if desk {
+    {
         selector = selector
             .with_winit_window_attributes_hook(|attributes| attributes.with_decorations(false));
     }

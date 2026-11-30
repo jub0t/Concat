@@ -18,10 +18,8 @@ import { Fmt } from "../util.slint";
 // Not a sheet. A sheet puts a scrim over the editor, and a voiceover is
 // recorded over the editor - the picture rolling in the monitor, the
 // playhead crossing the lanes, a clip trimmed between takes - so the panel
-// floats beside the work instead, with nothing behind it held back. On a
-// desk it is a card that goes where its header is dragged and stays inside
-// the window; on a phone it is a sheet at the foot of the screen, over the
-// bar and the lanes, with the monitor left in view above it.
+// floats beside the work instead, with nothing behind it held back: a card
+// that goes where its header is dragged and stays inside the window.
 //
 // Everything it shows is Rust's: the take's state, the microphones, the
 // choices, remembered between runs. The meter and the clock arrive on the
@@ -139,7 +137,6 @@ component ChoiceRow inherits HorizontalLayout {
 export component VoiceoverPanel inherits Rectangle {
     in property <VoiceoverData> data;
     in property <[string]> devices;
-    in property <bool> phone;
     in property <length> inset-top;
     in property <length> inset-bottom;
     in property <length> inset-left;
@@ -191,7 +188,7 @@ export component VoiceoverPanel inherits Rectangle {
     // right, over the inspector, moved by however far its header has been
     // dragged - and kept wholly inside the window, the drag included, so
     // pulling it back from an edge moves it at once.
-    property <length> card-w: root.phone ? root.width - root.inset-left - root.inset-right : 340px;
+    property <length> card-w: 340px;
     property <length> home-x: root.width - root.card-w - 16px - root.inset-right;
     property <length> home-y: 48px + root.inset-top;
     property <length> dx;
@@ -206,21 +203,14 @@ export component VoiceoverPanel inherits Rectangle {
         : root.data.prompt-speed == 2 ? 22 : 14;
 
     card := Rectangle {
-        x: root.phone ? root.inset-left
-            : root.home-x + Math.max(root.min-dx, Math.min(root.max-dx, root.dx));
-        y: root.phone ? root.height - self.height - root.inset-bottom
-            : root.home-y + Math.max(root.min-dy, Math.min(root.max-dy, root.dy));
+        x: root.home-x + Math.max(root.min-dx, Math.min(root.max-dx, root.dx));
+        y: root.home-y + Math.max(root.min-dy, Math.min(root.max-dy, root.dy));
         width: root.card-w;
         height: body.preferred-height;
         background: Theme.panel;
         border-width: 1px;
         border-color: Theme.line-strong;
-        // A phone's sheet stands on the foot of the screen: round at the
-        // top only.
-        border-top-left-radius: Theme.r-lg;
-        border-top-right-radius: Theme.r-lg;
-        border-bottom-left-radius: root.phone ? 0 : Theme.r-lg;
-        border-bottom-right-radius: root.phone ? 0 : Theme.r-lg;
+        border-radius: Theme.r-lg;
         drop-shadow-blur: 24px;
         drop-shadow-offset-y: 6px;
         drop-shadow-color: #00000059;
@@ -238,7 +228,7 @@ export component VoiceoverPanel inherits Rectangle {
             Rectangle {
                 height: 42px;
 
-                if !root.phone: TouchArea {
+                TouchArea {
                     mouse-cursor: move;
                     moved => {
                         if (self.pressed) {
@@ -540,7 +530,7 @@ export component VoiceoverPanel inherits Rectangle {
 
                 // Scrolls past its bottom and is drawn taller by its corner.
                 if root.show-prompt || root.data.prompt != "": script-box := ResizeBox {
-                    box-height: root.phone ? 96px : 120px;
+                    box-height: 120px;
                     content-height: root.taking ? 0px : script.preferred-height;
                     focused: script.has-focus;
 

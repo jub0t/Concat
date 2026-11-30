@@ -273,7 +273,7 @@ impl Studio {
     /// it, as a window with no seats has nowhere to put anything back.
     pub(crate) fn speech_to_dock(&mut self) {
         let docked = self.dock.contains(PaneKind::Speech);
-        if self.speech.open && !docked && !self.compact && !self.meters.phone {
+        if self.speech.open && !docked && !self.compact {
             crate::add_pane(self, PaneKind::Speech);
         } else if !self.speech.open
             && docked
