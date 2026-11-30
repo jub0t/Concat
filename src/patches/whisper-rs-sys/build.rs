@@ -356,7 +356,10 @@ fn main() {
     add_link_search_path(&out.join("build")).unwrap();
 
     println!("cargo:rustc-link-search=native={}", destination.display());
+    // Concat: lib.rs defines ggml_cpu_has_* for the shared build; see there.
+    println!("cargo::rustc-check-cfg=cfg(ggml_backend_dl)");
     if backend_dl {
+        println!("cargo:rustc-cfg=ggml_backend_dl");
         link_shared(&destination, &out);
     } else {
         link_static();
@@ -494,11 +497,33 @@ fn get_cpp_link_stdlib(target: &str) -> Option<&'static str> {
     }
 }
 
+// Concat: a folder of the build tree is a search path only when a library
+// is in it. Every folder was named before, and Visual Studio's generator
+// makes hundreds - CMakeFiles, a .tlog per target, the Vulkan backend's
+// shader tool as a build of its own - which put 335 paths and 42,740
+// characters on every dependent crate's rustc command line, past Windows'
+// 32,767, and concat-speech failed to find its own dependencies (E0463).
 fn add_link_search_path(dir: &std::path::Path) -> std::io::Result<()> {
     if dir.is_dir() {
-        println!("cargo:rustc-link-search={}", dir.display());
+        let mut libraries = false;
+        let mut folders = Vec::new();
         for entry in std::fs::read_dir(dir)? {
-            add_link_search_path(&entry?.path())?;
+            let path = entry?.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|extension| {
+                ["lib", "a", "so", "dylib", "dll"]
+                    .iter()
+                    .any(|kind| extension.eq_ignore_ascii_case(kind))
+            }) {
+                libraries = true;
+            }
+        }
+        if libraries {
+            println!("cargo:rustc-link-search={}", dir.display());
+        }
+        for folder in folders {
+            add_link_search_path(&folder)?;
         }
     }
     Ok(())
