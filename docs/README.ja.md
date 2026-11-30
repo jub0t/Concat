@@ -19,7 +19,7 @@
 
 <p align="center">
   <a href="https://www.star-history.com/jub0t/concat"><img src="https://api.star-history.com/badge?repo=jub0t/concat&type=rank" alt="Star History Rank" height="62" /></a>
-  <a href="https://concat.standalones.org/#download"><img src="../assets/download_button.svg" alt="Download Concat" width="251" /></a>
+  <a href="https://concatapp.com/"><img src="../assets/download_button.svg" alt="Download Concat" width="251" /></a>
   <a href="https://trendshift.io/repositories/191379?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-191379" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/191379" alt="jub0t%2FConcat | Trendshift" width="250" height="55"/></a>
 </p>
 
@@ -79,7 +79,7 @@ Concat は macOS・Windows・Linux・Android 向けの、無料でオープン�
 
 入口は 2 つ:
 
-1. **[ウェブサイト](https://concat.standalones.org/#download)** があなたのマシンに合ったビルドを渡します。まずはここから。
+1. **[ウェブサイト](https://concatapp.com/)** があなたのマシンに合ったビルドを渡します。まずはここから。
 2. **[GitHub Releases](https://github.com/jub0t/Concat/releases)** にはすべてのプラットフォーム向けのすべてのビルドが、インストーラー、パッケージ、チェックサムとともにあります。自分で選びたいときに。
 
 Concat は **ベータ版** です。動きますが、まだ粗い部分があります。見つけたら [教えてください](https://github.com/jub0t/Concat/issues)。
@@ -93,7 +93,7 @@ Concat は **ベータ版** です。動きますが、まだ粗い部分があ�
 
 ✅ 対応 · 🚧 作業中 · 🧪 検証待ち
 
-**システム要件** と任意モデルのサイズは [ウェブサイト](https://concat.standalones.org/guides/system-requirements) にあります。
+**システム要件** と任意モデルのサイズは [ウェブサイト](https://concatapp.com/guides/system-requirements) にあります。
 
 **[Code signing policy](../CODE_SIGNING.md)**
 
@@ -102,7 +102,7 @@ Concat は **ベータ版** です。動きますが、まだ粗い部分があ�
 > [!IMPORTANT]
 > いちばんの貢献は、[Releases](https://github.com/jub0t/Concat/releases) ページからビルドを取って使うことです。どこで壊れるかを見つけ、どこがもっと良くなるかを伝えてください。
 >
-> コードを書く準備ができたら、[CONTRIBUTING.md](../CONTRIBUTING.md) にセットアップ、ツリーの構成、実行すべきチェック、貢献のライセンスがまとまっています。スクリプトやサービス、エージェントから Concat を動かすなら、[開発者向けドキュメント](https://concat.standalones.org/docs) に Concat API とそのトランスポート (JSON-RPC) があります。プロジェクトは [この Discussion](https://github.com/jub0t/Concat/discussions/3) で発表されました。
+> コードを書く準備ができたら、[CONTRIBUTING.md](../CONTRIBUTING.md) にセットアップ、ツリーの構成、実行すべきチェック、貢献のライセンスがまとまっています。スクリプトやサービス、エージェントから Concat を動かすなら、[開発者向けドキュメント](https://concatapp.com/docs) に Concat API とそのトランスポート (JSON-RPC) があります。プロジェクトは [この Discussion](https://github.com/jub0t/Concat/discussions/3) で発表されました。
 > 
 > 貢献者は Discord サーバーで `@Contributor` ロールを受け取れます。声をかけてください。
 

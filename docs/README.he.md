@@ -19,7 +19,7 @@
 
 <p align="center">
   <a href="https://www.star-history.com/jub0t/concat"><img src="https://api.star-history.com/badge?repo=jub0t/concat&type=rank" alt="Star History Rank" height="62" /></a>
-  <a href="https://concat.standalones.org/#download"><img src="../assets/download_button.svg" alt="Download Concat" width="251" /></a>
+  <a href="https://concatapp.com/"><img src="../assets/download_button.svg" alt="Download Concat" width="251" /></a>
   <a href="https://trendshift.io/repositories/191379?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-191379" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/191379" alt="jub0t%2FConcat | Trendshift" width="250" height="55"/></a>
 </p>
 
@@ -79,7 +79,7 @@ Concat הוא עורך וידאו חינמי בקוד פתוח עבור macOS, W
 
 שתי דרכים פנימה:
 
-1. **[האתר](https://concat.standalones.org/#download)** נותן לכם את הגרסה הנכונה למחשב שלכם. התחילו כאן.
+1. **[האתר](https://concatapp.com/)** נותן לכם את הגרסה הנכונה למחשב שלכם. התחילו כאן.
 2. **[GitHub Releases](https://github.com/jub0t/Concat/releases)** מכיל כל גרסה לכל פלטפורמה, עם מתקינים, חבילות וסכומי ביקורת. למקרה שתרצו לבחור בעצמכם.
 
 Concat נמצא ב**בטא**: הוא עובד, ועדיין יש לו קצוות. [ספרו](https://github.com/jub0t/Concat/issues) כשתמצאו אחד.
@@ -93,7 +93,7 @@ Concat נמצא ב**בטא**: הוא עובד, ועדיין יש לו קצוות
 
 ✅ נתמך · 🚧 בעבודה · 🧪 טרם נבדק
 
-**דרישות המערכת** וגודלי המודלים האופציונליים נמצאים [באתר](https://concat.standalones.org/guides/system-requirements).
+**דרישות המערכת** וגודלי המודלים האופציונליים נמצאים [באתר](https://concatapp.com/guides/system-requirements).
 
 **[Code signing policy](../CODE_SIGNING.md)**
 
@@ -102,7 +102,7 @@ Concat נמצא ב**בטא**: הוא עובד, ועדיין יש לו קצוות
 > [!IMPORTANT]
 > הדרך הטובה ביותר לתרום היא לקחת גרסה מעמוד ה-[Releases](https://github.com/jub0t/Concat/releases) ולהשתמש בה: למצוא איפה היא נשברת, ולומר איפה היא יכולה להיות טובה יותר.
 >
-> מוכנים לכתוב קוד? [CONTRIBUTING.md](../CONTRIBUTING.md) מכסה את ההתקנה, מבנה העץ, הבדיקות שצריך להריץ ואת רישוי התרומות. מפעילים את Concat מסקריפט, משירות או מסוכן? [תיעוד המפתחים](https://concat.standalones.org/docs) מכסה את ה-API של Concat ואת ערוץ התעבורה שלו: JSON-RPC. [בדיון הזה](https://github.com/jub0t/Concat/discussions/3) הוכרז הפרויקט.
+> מוכנים לכתוב קוד? [CONTRIBUTING.md](../CONTRIBUTING.md) מכסה את ההתקנה, מבנה העץ, הבדיקות שצריך להריץ ואת רישוי התרומות. מפעילים את Concat מסקריפט, משירות או מסוכן? [תיעוד המפתחים](https://concatapp.com/docs) מכסה את ה-API של Concat ואת ערוץ התעבורה שלו: JSON-RPC. [בדיון הזה](https://github.com/jub0t/Concat/discussions/3) הוכרז הפרויקט.
 > 
 > תורמים יכולים לקבל תפקיד `@Contributor` בשרת ה-Discord: רק צריך לבקש.
 

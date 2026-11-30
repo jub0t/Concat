@@ -20,7 +20,7 @@
 <p align="center">
   <a href="https://www.star-history.com/jub0t/concat"><img src="https://api.star-history.com/badge?repo=jub0t/concat&type=rank" alt="Star History Rank" height="62" /></a>
   <a href="https://trendshift.io/repositories/191379?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-191379" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/191379/daily?language=Rust" alt="jub0t%2FConcat | Trendshift" width="250" height="55"/></a>
-  <a href="https://concat.standalones.org/#download"><img src="../assets/download_button.svg" alt="Download Concat" width="251" /></a>
+  <a href="https://concatapp.com/"><img src="../assets/download_button.svg" alt="Download Concat" width="251" /></a>
 </p>
 
 [🇬🇧 English](../README.md) · [🇩🇪 Deutsch](README.de.md) · [🇪🇸 Español](README.es.md) · [🇫🇷 Français](README.fr.md) · [🇮🇹 Italiano](README.it.md) · [🇳🇱 Nederlands](README.nl.md) · [🇵🇱 Polski](README.pl.md) · [🇧🇷 Português (Brasil)](README.pt-BR.md) · [🇷🇺 Русский](README.ru.md) · [🇺🇦 Українська](README.uk.md) · [🇹🇷 Türkçe](README.tr.md) · [🇦🇿 Azərbaycanca](README.az.md) · [🇭🇷 Hrvatski](README.hr.md) · **🇭🇺 Magyar** · [🇮🇩 Bahasa Indonesia](README.id.md) · [🇻🇳 Tiếng Việt](README.vi.md) · [🇹🇭 ไทย](README.th.md) · [🇯🇵 日本語](README.ja.md) · [🇰🇷 한국어](README.ko.md) · [🇨🇳 简体中文](README.zh-Hans.md) · [🇹🇼 繁體中文](README.zh-TW.md) · [🇸🇦 العربية](README.ar.md) · [🇮🇱 עברית](README.he.md) · [🇮🇷 فارسی](README.fa.md) · [🇮🇳 हिन्दी](README.hi.md) · [🇵🇰 اردو](README.ur.md) · [🇧🇩 বাংলা](README.bn.md)
@@ -79,7 +79,7 @@ Minden helyben fut, egy natív Rust motoron, GPU-s kompozitorral. Telepítsd, h�
 
 Két út:
 
-1. **[A weboldal](https://concat.standalones.org/#download)** a számítógépednek megfelelő változatot adja. Itt kezdj.
+1. **[A weboldal](https://concatapp.com/)** a számítógépednek megfelelő változatot adja. Itt kezdj.
 2. **[GitHub Releases](https://github.com/jub0t/Concat/releases)** minden platformra minden változatot tartalmaz, telepítőkkel, csomagokkal és ellenőrzőösszegekkel. Ha magad szeretnél választani.
 
 A Concat **béta**: működik, de még vannak durva szélei. [Szólj](https://github.com/jub0t/Concat/issues), ha belefutsz egybe.
@@ -93,7 +93,7 @@ A Concat **béta**: működik, de még vannak durva szélei. [Szólj](https://gi
 
 ✅ Támogatott · 🚧 Fejlesztés alatt · 🧪 Tesztelésre
 
-A **rendszerkövetelmények** és az opcionális modellek mérete a [weboldalon](https://concat.standalones.org/guides/system-requirements) található.
+A **rendszerkövetelmények** és az opcionális modellek mérete a [weboldalon](https://concatapp.com/guides/system-requirements) található.
 
 **[Code signing policy](../CODE_SIGNING.md)**
 
@@ -102,7 +102,7 @@ A **rendszerkövetelmények** és az opcionális modellek mérete a [weboldalon]
 > [!IMPORTANT]
 > A legjobb módja a közreműködésnek, ha letöltesz egy változatot a [Releases](https://github.com/jub0t/Concat/releases) oldalról, és használod: megtalálod, hol törik el, és elmondod, hol lehetne jobb.
 >
-> Készen állsz kódot írni? A [CONTRIBUTING.md](../CONTRIBUTING.md) leírja a beállítást, a forrásfa felépítését, a futtatandó ellenőrzéseket és a hozzájárulások licencelését. Szkriptből, szolgáltatásból vagy ügynökből vezérled a Concatot? A [fejlesztői dokumentáció](https://concat.standalones.org/docs) bemutatja a Concat API-t és átvitelét: JSON-RPC. [Ebben a beszélgetésben](https://github.com/jub0t/Concat/discussions/3) jelentették be a projektet.
+> Készen állsz kódot írni? A [CONTRIBUTING.md](../CONTRIBUTING.md) leírja a beállítást, a forrásfa felépítését, a futtatandó ellenőrzéseket és a hozzájárulások licencelését. Szkriptből, szolgáltatásból vagy ügynökből vezérled a Concatot? A [fejlesztői dokumentáció](https://concatapp.com/docs) bemutatja a Concat API-t és átvitelét: JSON-RPC. [Ebben a beszélgetésben](https://github.com/jub0t/Concat/discussions/3) jelentették be a projektet.
 > 
 > A közreműködők kérhetik a `@Contributor` szerepet a Discord-szerveren: csak szólj.
 

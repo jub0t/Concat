@@ -19,7 +19,7 @@
 
 <p align="center">
   <a href="https://www.star-history.com/jub0t/concat"><img src="https://api.star-history.com/badge?repo=jub0t/concat&type=rank" alt="Star History Rank" height="62" /></a>
-  <a href="https://concat.standalones.org/#download"><img src="../assets/download_button.svg" alt="Download Concat" width="251" /></a>
+  <a href="https://concatapp.com/"><img src="../assets/download_button.svg" alt="Download Concat" width="251" /></a>
   <a href="https://trendshift.io/repositories/191379?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-191379" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/191379" alt="jub0t%2FConcat | Trendshift" width="250" height="55"/></a>
 </p>
 
@@ -79,7 +79,7 @@ Mọi thứ chạy cục bộ trên engine Rust gốc với trình tổng hợp 
 
 Hai cách:
 
-1. **[Trang web](https://concat.standalones.org/#download)** đưa bạn đúng bản dựng cho máy của bạn. Bắt đầu từ đây.
+1. **[Trang web](https://concatapp.com/)** đưa bạn đúng bản dựng cho máy của bạn. Bắt đầu từ đây.
 2. **[GitHub Releases](https://github.com/jub0t/Concat/releases)** có mọi bản dựng cho mọi nền tảng, kèm trình cài đặt, gói và checksum. Khi bạn muốn tự chọn.
 
 Concat đang ở giai đoạn **beta**: nó hoạt động, và vẫn còn vài góc cạnh. [Hãy cho biết](https://github.com/jub0t/Concat/issues) khi bạn gặp một lỗi.
@@ -93,7 +93,7 @@ Concat đang ở giai đoạn **beta**: nó hoạt động, và vẫn còn vài 
 
 ✅ Được hỗ trợ · 🚧 Đang thực hiện · 🧪 Cần kiểm thử
 
-**Yêu cầu hệ thống** và kích thước các mô hình tùy chọn có trên [trang web](https://concat.standalones.org/guides/system-requirements).
+**Yêu cầu hệ thống** và kích thước các mô hình tùy chọn có trên [trang web](https://concatapp.com/guides/system-requirements).
 
 **[Code signing policy](../CODE_SIGNING.md)**
 
@@ -102,7 +102,7 @@ Concat đang ở giai đoạn **beta**: nó hoạt động, và vẫn còn vài 
 > [!IMPORTANT]
 > Cách đóng góp tốt nhất là lấy một bản dựng từ trang [Releases](https://github.com/jub0t/Concat/releases) và dùng nó: tìm chỗ nó hỏng, và nói chỗ nó có thể tốt hơn.
 >
-> Sẵn sàng viết mã? [CONTRIBUTING.md](../CONTRIBUTING.md) mô tả cách thiết lập, bố cục cây mã nguồn, các kiểm tra cần chạy và cách cấp phép cho đóng góp. Điều khiển Concat từ script, dịch vụ hay tác nhân? [Tài liệu dành cho nhà phát triển](https://concat.standalones.org/docs) mô tả API của Concat và phương thức truyền tải: JSON-RPC. [Thảo luận này](https://github.com/jub0t/Concat/discussions/3) là nơi dự án được công bố.
+> Sẵn sàng viết mã? [CONTRIBUTING.md](../CONTRIBUTING.md) mô tả cách thiết lập, bố cục cây mã nguồn, các kiểm tra cần chạy và cách cấp phép cho đóng góp. Điều khiển Concat từ script, dịch vụ hay tác nhân? [Tài liệu dành cho nhà phát triển](https://concatapp.com/docs) mô tả API của Concat và phương thức truyền tải: JSON-RPC. [Thảo luận này](https://github.com/jub0t/Concat/discussions/3) là nơi dự án được công bố.
 > 
 > Người đóng góp có thể nhận vai trò `@Contributor` trên máy chủ Discord: chỉ cần hỏi.
 

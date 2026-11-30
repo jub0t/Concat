@@ -19,7 +19,7 @@
 
 <p align="center">
   <a href="https://www.star-history.com/jub0t/concat"><img src="https://api.star-history.com/badge?repo=jub0t/concat&type=rank" alt="Star History Rank" height="62" /></a>
-  <a href="https://concat.standalones.org/#download"><img src="../assets/download_button.svg" alt="Download Concat" width="251" /></a>
+  <a href="https://concatapp.com/"><img src="../assets/download_button.svg" alt="Download Concat" width="251" /></a>
   <a href="https://trendshift.io/repositories/191379?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-191379" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/191379" alt="jub0t%2FConcat | Trendshift" width="250" height="55"/></a>
 </p>
 
@@ -79,7 +79,7 @@ Concat является бесплатным видеоредактором с �
 
 Два пути:
 
-1. **[Сайт](https://concat.standalones.org/#download)** подберёт сборку под вашу машину. Начните отсюда.
+1. **[Сайт](https://concatapp.com/)** подберёт сборку под вашу машину. Начните отсюда.
 2. **[GitHub Releases](https://github.com/jub0t/Concat/releases)** содержит каждую сборку для каждой платформы, с установщиками, пакетами и контрольными суммами. Когда хочется выбрать самому.
 
 Concat в **бете**: он работает, но шероховатости ещё есть. [Сообщите](https://github.com/jub0t/Concat/issues), если найдёте.
@@ -93,7 +93,7 @@ Concat в **бете**: он работает, но шероховатости �
 
 ✅ Поддерживается · 🚧 В работе · 🧪 Предстоит проверить
 
-**Системные требования** и размеры необязательных моделей указаны на [сайте](https://concat.standalones.org/guides/system-requirements).
+**Системные требования** и размеры необязательных моделей указаны на [сайте](https://concatapp.com/guides/system-requirements).
 
 **[Code signing policy](../CODE_SIGNING.md)**
 
@@ -102,7 +102,7 @@ Concat в **бете**: он работает, но шероховатости �
 > [!IMPORTANT]
 > Лучше всего вы поможете, если возьмёте сборку со страницы [Releases](https://github.com/jub0t/Concat/releases) и будете ею пользоваться: найдёте, где она ломается, и скажете, где она могла бы быть лучше.
 >
-> Готовы писать код? В [CONTRIBUTING.md](../CONTRIBUTING.md) описаны настройка, устройство дерева, какие проверки запускать и как лицензируются вклады. Управляете Concat из скрипта, сервиса или агента? [Документация для разработчиков](https://concat.standalones.org/docs) описывает API Concat и его транспорт: JSON-RPC. [В этом обсуждении](https://github.com/jub0t/Concat/discussions/3) проект был анонсирован.
+> Готовы писать код? В [CONTRIBUTING.md](../CONTRIBUTING.md) описаны настройка, устройство дерева, какие проверки запускать и как лицензируются вклады. Управляете Concat из скрипта, сервиса или агента? [Документация для разработчиков](https://concatapp.com/docs) описывает API Concat и его транспорт: JSON-RPC. [В этом обсуждении](https://github.com/jub0t/Concat/discussions/3) проект был анонсирован.
 > 
 > Участники могут получить роль `@Contributor` на сервере Discord: достаточно попросить.
 

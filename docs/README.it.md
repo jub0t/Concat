@@ -19,7 +19,7 @@
 
 <p align="center">
   <a href="https://www.star-history.com/jub0t/concat"><img src="https://api.star-history.com/badge?repo=jub0t/concat&type=rank" alt="Star History Rank" height="62" /></a>
-  <a href="https://concat.standalones.org/#download"><img src="../assets/download_button.svg" alt="Download Concat" width="251" /></a>
+  <a href="https://concatapp.com/"><img src="../assets/download_button.svg" alt="Download Concat" width="251" /></a>
   <a href="https://trendshift.io/repositories/191379?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-191379" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/191379" alt="jub0t%2FConcat | Trendshift" width="250" height="55"/></a>
 </p>
 
@@ -79,7 +79,7 @@ Tutto gira in locale su un motore nativo in Rust con un compositore su GPU. Inst
 
 Due strade:
 
-1. **[Il sito web](https://concat.standalones.org/#download)** ti dà la build giusta per la tua macchina. Parti da qui.
+1. **[Il sito web](https://concatapp.com/)** ti dà la build giusta per la tua macchina. Parti da qui.
 2. **[GitHub Releases](https://github.com/jub0t/Concat/releases)** ha ogni build per ogni piattaforma, con installer, pacchetti e checksum. Per quando vuoi scegliere.
 
 Concat è in **beta**: funziona, e ha ancora qualche spigolo. [Segnalalo](https://github.com/jub0t/Concat/issues) quando ne trovi uno.
@@ -93,7 +93,7 @@ Concat è in **beta**: funziona, e ha ancora qualche spigolo. [Segnalalo](https:
 
 ✅ Supportato · 🚧 In lavorazione · 🧪 Da testare
 
-I **requisiti di sistema** e le dimensioni dei modelli opzionali sono sul [sito web](https://concat.standalones.org/guides/system-requirements).
+I **requisiti di sistema** e le dimensioni dei modelli opzionali sono sul [sito web](https://concatapp.com/guides/system-requirements).
 
 **[Code signing policy](../CODE_SIGNING.md)**
 
@@ -102,7 +102,7 @@ I **requisiti di sistema** e le dimensioni dei modelli opzionali sono sul [sito 
 > [!IMPORTANT]
 > Il modo migliore per contribuire è prendere una build dalla pagina [Releases](https://github.com/jub0t/Concat/releases) e usarla: trova dove si rompe, e di’ dove potrebbe essere migliore.
 >
-> Pronto a scrivere codice? [CONTRIBUTING.md](../CONTRIBUTING.md) copre la configurazione, la struttura dell’albero, i controlli da eseguire e come vengono licenziati i contributi. Guidi Concat da uno script, un servizio o un agente? [La documentazione per sviluppatori](https://concat.standalones.org/docs) copre l’API di Concat e il suo trasporto: JSON-RPC. [Questa Discussion](https://github.com/jub0t/Concat/discussions/3) è dove il progetto è stato annunciato.
+> Pronto a scrivere codice? [CONTRIBUTING.md](../CONTRIBUTING.md) copre la configurazione, la struttura dell’albero, i controlli da eseguire e come vengono licenziati i contributi. Guidi Concat da uno script, un servizio o un agente? [La documentazione per sviluppatori](https://concatapp.com/docs) copre l’API di Concat e il suo trasporto: JSON-RPC. [Questa Discussion](https://github.com/jub0t/Concat/discussions/3) è dove il progetto è stato annunciato.
 > 
 > I contributori possono ottenere un ruolo `@Contributor` sul server Discord: basta chiederlo.
 
