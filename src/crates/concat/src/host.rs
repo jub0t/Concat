@@ -1063,7 +1063,15 @@ pub fn media_poster(
 /// is there.
 pub fn media_peaks(id: String, path: String, project: String, stream: Option<u32>) -> MediaArt {
     MediaArt {
+        // A clip whose waveform cannot be read shows none, which is all a
+        // user sees, so the reason goes to the log (#905).
         peaks: media::peaks(&path, stream, Some(&project))
+            .inspect_err(|error| {
+                log::warn!(
+                    "no waveform for {path} (audio stream {}): {error}",
+                    stream.map_or_else(|| "first".to_owned(), |index| index.to_string())
+                );
+            })
             .ok()
             .map(|peaks| Arc::new(concat_media::Pyramid::of(peaks))),
         id,
