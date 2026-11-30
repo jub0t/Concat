@@ -247,6 +247,14 @@ export component App inherits Window {
             keys.focus();
         }
     }
+    // Full screen lays the preview out alone and the panels come back
+    // after it, so whatever held the focus - the transport's own
+    // full-screen button, most of all - is torn down both ways. Without
+    // this, Escape and the chord that would leave are dead until a click.
+    changed preview-full-shown => {
+        keys.focus();
+    }
+    property <bool> preview-full-shown: Editor.preview-full && !root.on-start;
 
     // The editor's own state and actions live on the Editor global rather
     // than here — see editor.slint. What is left on the window is the window:

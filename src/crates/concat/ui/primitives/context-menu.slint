@@ -123,8 +123,8 @@ export component ContextMenu inherits Rectangle {
         if (root.token > 0 && root.items.length > 0) {
             // Flipped back over the pointer near an edge, so the menu is
             // always fully on screen and always touching the click.
-            root.at-x = root.request-x + MenuMetrics.width > root.width
-                ? Math.max(0px, root.request-x - MenuMetrics.width)
+            root.at-x = root.request-x + root.menu-width > root.width
+                ? Math.max(0px, root.request-x - root.menu-width)
                 : root.request-x;
             root.at-y = root.request-y + root.menu-height > root.height
                 ? Math.max(0px, root.request-y - root.menu-height)
@@ -137,6 +137,46 @@ export component ContextMenu inherits Rectangle {
     }
 
     background: transparent;
+
+    /// As wide as the widest row asks, never under MenuMetrics.width and
+    /// never past twice it: a fixed width cut a row's label short
+    /// as soon as a shortcut sat beside it ("Full-screen previ..." beside
+    /// Ctrl+Shift+F), and a translation is often longer still.
+    property <length> menu-width: Math.min(MenuMetrics.width * 2,
+        Math.max(MenuMetrics.width, measure.preferred-width));
+
+    // The rows laid out once more, unseen, for their widths alone: the
+    // same font, padding, slot and spacing as an action row below, plus
+    // a gap so a label never runs into its shortcut. A layout's preferred
+    // width is its widest child's, which is the one fold the expression
+    // language has. Held in a zero-sized box so its widths never become
+    // constraints on this element.
+    Rectangle {
+        width: 0;
+        height: 0;
+        visible: false;
+        measure := VerticalLayout {
+            padding-left: 6px;
+            padding-right: 6px;
+            for item in root.items: HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 8px;
+                Rectangle { width: 14px; }
+                Text {
+                    text: item.kind == MenuRow.separator ? "" : item.label;
+                    font-size: item.kind == MenuRow.label ? Theme.fs-sm : Theme.fs;
+                    letter-spacing: item.kind == MenuRow.label ? 0.72px : 0;
+                }
+                Rectangle { width: item.shortcut != "" ? 12px : 0; }
+                Text {
+                    text: item.kind == MenuRow.action ? item.shortcut : "";
+                    font-family: Theme.font-technical;
+                    font-size: Theme.fs-sm;
+                }
+            }
+        }
+    }
 
     /// What the row that was pressed asked for, held for the beat between
     /// the surface closing and the report going out.
@@ -174,7 +214,7 @@ export component ContextMenu inherits Rectangle {
     surface := PopupWindow {
         x: root.at-x;
         y: root.at-y;
-        width: MenuMetrics.width;
+        width: root.menu-width;
         height: root.menu-height;
         close-policy: close-on-click-outside;
 
