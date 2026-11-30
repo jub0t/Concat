@@ -22,6 +22,29 @@ areas are already in progress or intentionally deferred, and it is
 no fun to review a big PR that has to be turned down for reasons that were
 invisible from outside.
 
+## What we merge
+
+The bar is high, and a polite or persistent PR does not lower it. A pull
+request is merged only when all of these hold:
+
+1. **The basics.** The contributing terms are confirmed, every commit is
+   signed off, and CI is green on the PR's own branch, rebased on `main`.
+2. **It is one of three things:**
+   - a fix for a real, reproducible bug, at its cause rather than around
+     it, with a test that fails before the fix and passes after;
+   - a feature an issue on our roadmap asks for, built the way the issue
+     says, after we have agreed it there;
+   - a speed-up, with the numbers before and after on named hardware.
+3. **It is small and on topic.** No new dependency we did not ask for, no
+   unrelated refactors, renames or formatting, nothing that lowers quality
+   or speed anywhere else.
+4. **It is not in an area being rebuilt.** Ask first: the render engine,
+   on-device AI, captions, templates and the editor core are being
+   redesigned, and a change there is likely to be closed.
+
+Anything else is closed with a one-line reason. A closed PR is not a
+judgement of you; it is usually a sign the change needed an issue first.
+
 ## Setting up
 
 You will need Rust (see `rust-version` in `src/Cargo.toml`), the FFmpeg
