@@ -227,6 +227,10 @@ pub fn bytes(count: u64) -> String {
 /// How often the counts of lines that have stopped repeating are looked for.
 const SETTLE_EVERY: Duration = Duration::from_secs(1);
 
+/// How long a flush waits for standard error's reader to take the
+/// console's last lines.
+const CONSOLE_PATIENCE: Duration = Duration::from_secs(2);
+
 /// The process's logger: a file, a console, and on a phone the system's own.
 struct Logger {
     filter: Filter,
@@ -478,8 +482,14 @@ impl log::Log for Logger {
     }
 
     fn flush(&self) {
-        // Nothing of ours is waiting: each line was handed to the system as
-        // it was logged. This asks the system to put it on the disk, which
+        // The console's queue, out to standard error while somebody reads
+        // it: a run about to end would take its last lines with it. Not
+        // for ever - nobody reading is what the queue is there for.
+        if let Some(console) = &self.console {
+            console.drain(CONSOLE_PATIENCE);
+        }
+        // The file's lines were each handed to the system as they were
+        // logged. This asks the system to put them on the disk, which
         // only a machine losing power needs.
         if let Ok(state) = self.state.lock()
             && let Some(file) = state.file.as_ref().and_then(RunFile::duplicate)

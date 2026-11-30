@@ -49,7 +49,11 @@ fn main() -> Result<(), slint::PlatformError> {
             concat_worker::entry::<concat_host::export_apart::Export>(),
             concat_worker::entry::<concat_speech::apart::Transcribe>(),
         ];
-        std::process::exit(concat_worker::serve(&table, job));
+        let status = concat_worker::serve(&table, job);
+        // Its last lines, out to the window before the process goes:
+        // the console writes them from a thread of its own.
+        log::logger().flush();
+        std::process::exit(status);
     }
     // This program serves export workers (the table above), so the
     // exports its API starts - an agent's, a script's - run in one too, as
@@ -91,10 +95,12 @@ fn main() -> Result<(), slint::PlatformError> {
                 log::warn!("effects: an imported package was not loaded: {error}");
             }
         }
-        return concat_mcp::run(mode).map_err(|error| {
+        let served = concat_mcp::run(mode).map_err(|error| {
             log::error!("api: the MCP server for an agent stopped: {error}; Concat exits");
             slint::PlatformError::Other(error)
         });
+        log::logger().flush();
+        return served;
     }
     // A desktop's console is its standard error, which a packaged build
     // has wired to nowhere; hence the file underneath it.

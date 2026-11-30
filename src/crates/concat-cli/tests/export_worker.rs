@@ -9,7 +9,7 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStderr, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
@@ -21,26 +21,50 @@ struct Cli {
     stdin: ChildStdin,
     lines: Receiver<Value>,
     next: u64,
+    /// Its standard error, held open and never read, when started so.
+    _unread: Option<ChildStderr>,
+}
+
+/// What becomes of the binary's standard error.
+#[derive(Clone, Copy, PartialEq)]
+enum Errors {
+    /// The test's own, so a failure shows the log.
+    Shown,
+    /// A pipe that is held open and never read, as an agent's client may
+    /// leave it, with a worker that says more than any pipe holds.
+    Unread,
 }
 
 impl Cli {
     /// The binary in `api` mode, with `abort` as the export worker's test
     /// hook when given.
     fn start(abort: Option<&str>) -> Cli {
+        Cli::start_with(abort, Errors::Shown)
+    }
+
+    fn start_with(abort: Option<&str>, errors: Errors) -> Cli {
         let mut command = Command::new(env!("CARGO_BIN_EXE_concat-cli"));
         command
             .arg("api")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
+            .stderr(match errors {
+                Errors::Shown => Stdio::inherit(),
+                Errors::Unread => Stdio::piped(),
+            })
             .env_remove("CONCAT_EXPORT_IN_PROCESS");
         match abort {
             Some(abort) => command.env("CONCAT_TEST_EXPORT_WORKER_ABORT", abort),
             None => command.env_remove("CONCAT_TEST_EXPORT_WORKER_ABORT"),
         };
+        match errors {
+            Errors::Unread => command.env("CONCAT_TEST_EXPORT_WORKER_CHATTER", "5000"),
+            Errors::Shown => command.env_remove("CONCAT_TEST_EXPORT_WORKER_CHATTER"),
+        };
         let mut child = command.spawn().expect("concat-cli starts");
         let stdin = child.stdin.take().expect("its input");
         let stdout = child.stdout.take().expect("its output");
+        let unread = child.stderr.take();
         let (sender, lines) = channel();
         std::thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
@@ -56,6 +80,7 @@ impl Cli {
             stdin,
             lines,
             next: 0,
+            _unread: unread,
         }
     }
 
@@ -165,6 +190,28 @@ fn an_api_export_runs_in_a_worker_to_its_end() {
     let end = export(&mut cli, &folder);
     assert_eq!(end["method"], "export.done", "{end}");
     assert!(folder.join("out.mp4").is_file(), "no file written: {end}");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// #917: an agent's MCP client took the server's standard error and never
+/// read it. Once the pipe was full every thread that logged waited on it -
+/// the one copying the worker's log among them, and so the worker, which
+/// had written its file and could not say so. The export ends, and the
+/// process answers, with nobody reading its log.
+#[test]
+fn an_export_ends_with_nobody_reading_the_log() {
+    let folder = folder("unread");
+    let mut cli = Cli::start_with(None, Errors::Unread);
+    let begun = std::time::Instant::now();
+    let end = export(&mut cli, &folder);
+    assert_eq!(end["method"], "export.done", "{end}");
+    assert!(
+        begun.elapsed() < Duration::from_secs(300),
+        "the export took {:?}",
+        begun.elapsed()
+    );
+    let version = cli.call("version", json!({}));
+    assert!(!version.is_null(), "the process answers after the export");
     let _ = std::fs::remove_dir_all(&folder);
 }
 

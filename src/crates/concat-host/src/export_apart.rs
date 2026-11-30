@@ -204,6 +204,19 @@ impl concat_worker::Job for Export {
             );
             std::process::abort();
         }
+        // For #917's test: a worker with this many lines to say before it
+        // draws - more than any pipe holds - relayed into the log of a
+        // process whose standard error nobody reads.
+        if let Some(lines) = std::env::var("CONCAT_TEST_EXPORT_WORKER_CHATTER")
+            .ok()
+            .and_then(|count| count.parse::<u32>().ok())
+        {
+            for line in 1..=lines {
+                log::info!(
+                    "export: CONCAT_TEST_EXPORT_WORKER_CHATTER line {line} of {lines},                      a line long enough that a few hundred of them fill a pipe"
+                );
+            }
+        }
         for (encoder, opened) in &order.encoders {
             concat_media::encode::assume_encoder(encoder, *opened);
         }
