@@ -1333,6 +1333,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "concat-infer"
+version = "0.2.13"
+dependencies = [
+ "concat-vision",
+ "log",
+ "ort",
+]
+
+[[package]]
 name = "concat-log"
 version = "0.2.13"
 dependencies = [
