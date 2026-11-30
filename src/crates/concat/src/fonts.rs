@@ -27,7 +27,7 @@
 
 use std::sync::Arc;
 
-use slint::fontique_011::fontique::{self, FallbackKey, FamilyId, Language, Script};
+use slint::fontique_012::fontique::{self, FallbackKey, FamilyId, Language, Script};
 
 const CJK_FALLBACK: &[u8] = concat_text::NOTO_SANS_CJK_SC;
 const ARABIC_FALLBACK: &[u8] = concat_text::NOTO_SANS_ARABIC_UI;
@@ -98,7 +98,7 @@ const INTER_SCRIPTS: [&str; 2] = ["Cyrl", "Grek"];
 /// Registers every base font with the window's text renderer, and each
 /// bundled face as the fallback for its scripts.
 pub fn register() {
-    let mut collection = slint::fontique_011::shared_collection();
+    let mut collection = slint::fontique_012::shared_collection();
     register_base(&mut collection);
     let registered = register_fallbacks(&mut collection);
     log::debug!("fonts: {} fallback families registered", registered.len());

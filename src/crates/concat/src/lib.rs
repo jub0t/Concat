@@ -3138,7 +3138,7 @@ fn text_edit_shortcut(app: &App, action: &str) -> bool {
     let adapter = inner.window_adapter();
     match action {
         "copy" => {
-            input.as_pin_ref().copy(&adapter, &item);
+            input.as_pin_ref().copy(&adapter);
             true
         }
         "paste" => {

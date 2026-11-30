@@ -5,7 +5,7 @@ workspace's `[patch.crates-io]`. Each is the published version the
 `Cargo.lock` names, so an upgrade is: copy the new version in, re-apply
 the change, and read it again.
 
-## i-slint-renderer-skia 1.18.1
+## i-slint-renderer-skia 1.19.1
 
 Text on a 1x Windows screen read soft and grey (jub0t/concat#278). Three
 changes, all marked `Concat:` in the source:

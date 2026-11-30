@@ -54,7 +54,7 @@ libc = "0.2"
 # have moved, and the XDG user dirs, which name it in the desktop's own
 # language. New projects default to a folder on it.
 dirs = "6"
-slint = { version = "1.18", default-features = false, features = [
+slint = { version = "1.19", default-features = false, features = [
     "std",
     "backend-default",
     "renderer-software",
@@ -72,7 +72,7 @@ slint = { version = "1.18", default-features = false, features = [
     "unstable-wgpu-30",
     # The base fonts registered for the window from the bytes concat-text
     # embeds, so a preset card is drawn in its own face; see fonts.rs.
-    "unstable-fontique-011",
+    "unstable-fontique-012",
 ] }
 # Native file and folder dialogs, which Slint deliberately does not have.
 rfd = "0.17"
@@ -127,7 +127,7 @@ toml = "1.1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 [build-dependencies]
-slint-build = "1.18"
+slint-build = "1.19"
 # The .exe's icon, for Explorer and the Start menu, as a Windows resource.
 # Used only when the target is Windows; see build.rs.
 winresource = "0.1"

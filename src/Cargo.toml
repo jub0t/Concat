@@ -5,7 +5,7 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.2.13"
 edition = "2024"
-rust-version = "1.93"
+rust-version = "1.95"
 license = "AGPL-3.0-or-later"
 
 [workspace.dependencies]
@@ -44,7 +44,7 @@ schemars = "1"
 
 # The GPU compositor, behind concat-render's `gpu` feature. A heavy tree, which
 # is exactly why it is optional: engine-only work never pays for it. Pinned to
-# the major Slint 1.17 can share a device with, so the window's renderer and
+# the major Slint 1.19 can share a device with, so the window's renderer and
 # the engine's compositor draw on one device and a preview frame never leaves
 # the GPU.
 wgpu = "30"
@@ -175,7 +175,7 @@ opt-level = 3
 opt-level = 3
 
 # Slint's Skia renderer, as published, with one change: text is pixel-snapped
-# on a low-density screen (see patches/README.md). The copy is 1.18.1 exactly;
+# on a low-density screen (see patches/README.md). The copy is 1.19.1 exactly;
 # bump it with Slint, re-applying the change.
 [patch.crates-io]
 i-slint-renderer-skia = { path = "patches/i-slint-renderer-skia" }

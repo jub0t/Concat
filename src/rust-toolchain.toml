@@ -3,5 +3,5 @@
 # so two runs a week apart could build with different compilers. CI reads
 # the channel from here (the workflows' "The pinned toolchain" steps).
 [toolchain]
-channel = "1.93.1"
+channel = "1.95.0"
 components = ["rustfmt", "clippy"]
