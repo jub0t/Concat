@@ -1074,10 +1074,22 @@ impl SettingsPane {
                 .map(|model| {
                     let (fetched, unpacking) =
                         downloading.get(&model.id).copied().unwrap_or((None, false));
+                    // The fast model is named for what it does, in the
+                    // reader's language; whisper's sizes by the engine's
+                    // table.
+                    let fast = model.id == concat_speech::parakeet::ID;
                     ModelState {
                         id: model.id.clone(),
-                        name: model.label.clone(),
-                        note: model.blurb.clone(),
+                        name: if fast {
+                            t("settings.fastCaptionsModel")
+                        } else {
+                            model.label.clone()
+                        },
+                        note: if fast {
+                            t("settings.fastCaptionsModelNote")
+                        } else {
+                            model.blurb.clone()
+                        },
                         megabytes: model.size_bytes as f32 / 1_000_000.0,
                         accuracy: if model.id.starts_with("tiny") {
                             2

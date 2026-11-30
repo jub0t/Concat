@@ -515,6 +515,8 @@
   "settings.downloadingVersion": "Downloading Concat {0}…",
   "settings.downloads": "Downloads",
   "settings.exposedAddressWarning": "This address can be reached from the network. Anything that reaches it with the token can read and write files as you can, and the connection is not encrypted.",
+  "settings.fastCaptionsModel": "Fast, 25 languages",
+  "settings.fastCaptionsModelNote": "Quick captions with punctuation and every word timed, in English and 24 European languages. Other languages use one of the models above.",
   "settings.forMainlandChina": "For mainland China",
   "settings.fromFlatpak": "Installed as a Flatpak: updates come through Flatpak.",
   "settings.fromStore": "Updates come through the store.",
