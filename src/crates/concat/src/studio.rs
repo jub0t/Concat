@@ -3447,13 +3447,83 @@ mod tests {
     #[test]
     fn a_scrub_is_pulled_to_the_nearest_edge_in_reach() {
         // Every number here is exact in binary, the edge of the pull too.
+        // No steps here: the targets alone.
+        let pulled = |time, targets: &[f32]| {
+            super::edit::scrub_lands(time, 0.25, targets.iter().copied(), None)
+        };
         let edges = [0.0, 2.0, 2.5, 5.0];
-        assert_eq!(super::edit::pulled(2.125, 0.25, edges), 2.0);
-        assert_eq!(super::edit::pulled(2.375, 0.25, edges), 2.5);
-        assert_eq!(super::edit::pulled(3.5, 0.25, edges), 3.5);
+        assert_eq!(pulled(2.125, &edges), 2.0);
+        assert_eq!(pulled(2.375, &edges), 2.5);
+        assert_eq!(pulled(3.5, &edges), 3.5);
         // On the edge of the pull is outside it.
-        assert_eq!(super::edit::pulled(4.75, 0.25, edges), 4.75);
-        assert_eq!(super::edit::pulled(1.0, 0.25, []), 1.0);
+        assert_eq!(pulled(4.75, &edges), 4.75);
+        assert_eq!(pulled(1.0, &[]), 1.0);
+    }
+
+    /// A stepped scrub lands on the nearest frame of the timeline's rate,
+    /// a whole rate or a slowed one, on the nearest of every five frames,
+    /// or on the nearest half second; a snap target inside the pull wins
+    /// over the steps, and Smooth leaves the scrub where it was asked.
+    #[test]
+    fn a_stepped_scrub_lands_on_the_grid_unless_a_target_is_in_reach() {
+        use super::edit::scrub_lands;
+        use crate::prefs::PlayheadStep;
+        use concat_doc::Rate;
+
+        let none: [f32; 0] = [];
+        // Where a landing puts the playhead, as the document reads it back:
+        // the frame showing there, which must be the frame stepped to and
+        // not the one before it, and how far that is from the frame's
+        // first tick.
+        let lands_on = |rate: Rate, landed: f32, k: i64| {
+            let at = doc_view::tick(f64::from(landed));
+            assert_eq!(rate.frame_at(at), Some(k), "{landed} s at {rate}");
+            let start = doc_view::secs(rate.frame_start(k).unwrap());
+            // As near as the playhead's own seconds can say it.
+            let grain = 2.0 * f64::from(f32::EPSILON) * start.max(1.0);
+            assert!(
+                (doc_view::secs(at) - start).abs() <= grain,
+                "{landed} s is not the start of frame {k} at {rate}"
+            );
+        };
+
+        // Thirty a second: 1.01 s is frame 30, 1.02 s nearer frame 31.
+        let thirty = PlayheadStep::Frame.grid(Rate::FPS_30);
+        lands_on(Rate::FPS_30, scrub_lands(1.01, 0.0, none, thirty), 30);
+        lands_on(Rate::FPS_30, scrub_lands(1.02, 0.0, none, thirty), 31);
+        // 29.97: frame 300 starts at 10.01 s, and 10.02 s is still on it;
+        // an hour in, frame 107,892 is still that frame and no other.
+        let slowed = PlayheadStep::Frame.grid(Rate::FPS_29_97);
+        lands_on(Rate::FPS_29_97, scrub_lands(10.02, 0.0, none, slowed), 300);
+        let hour = doc_view::secs(Rate::FPS_29_97.frame_start(107_892).unwrap()) as f32 + 0.004;
+        lands_on(
+            Rate::FPS_29_97,
+            scrub_lands(hour, 0.0, none, slowed),
+            107_892,
+        );
+        // Every five frames at thirty: 0.2 s is frame 6, nearest to 5.
+        let fives = PlayheadStep::Frames5.grid(Rate::FPS_30);
+        lands_on(Rate::FPS_30, scrub_lands(0.2, 0.0, none, fives), 5);
+
+        // The half-second grid, whatever the timeline's rate; halfway
+        // goes to the later step.
+        let halves = PlayheadStep::HalfSecond.grid(Rate::FPS_29_97);
+        assert_eq!(scrub_lands(1.2, 0.0, none, halves), 1.0);
+        assert_eq!(scrub_lands(1.3, 0.0, none, halves), 1.5);
+        assert_eq!(scrub_lands(1.25, 0.0, none, halves), 1.5);
+        let seconds = PlayheadStep::Second.grid(Rate::FPS_30);
+        assert_eq!(scrub_lands(2.6, 0.0, none, seconds), 3.0);
+
+        // A target inside the pull wins over the step; one outside it
+        // leaves the step to decide.
+        assert_eq!(scrub_lands(1.2, 0.0625, [1.25], halves), 1.25);
+        assert_eq!(scrub_lands(1.2, 0.0625, [1.375], halves), 1.0);
+
+        // Smooth: only the targets pull.
+        let smooth = PlayheadStep::Smooth.grid(Rate::FPS_30);
+        assert_eq!(smooth, None);
+        assert_eq!(scrub_lands(1.01, 0.0, none, smooth), 1.01);
+        assert_eq!(scrub_lands(1.01, 0.0625, [1.0], smooth), 1.0);
     }
 
     /// A click on a clip is a move to where it already is, and is no edit:

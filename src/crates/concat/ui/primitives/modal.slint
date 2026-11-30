@@ -683,6 +683,9 @@ export component DialogSection inherits VerticalLayout {
     in property <[string]> choices;
     in property <[string]> choice-details;
     in property <int> choice;
+    /// Off, the dropdown is greyed and takes no pick: for a choice that
+    /// means nothing while another switch is off.
+    in property <bool> choice-enabled: true;
     callback chose(index: int);
 
     if !root.first && root.ruled: Rectangle {
@@ -774,6 +777,7 @@ export component DialogSection inherits VerticalLayout {
                     options: root.choices;
                     details: root.choice-details;
                     current: root.choice;
+                    enabled: root.choice-enabled;
                     changed(index) => { root.chose(index); }
                 }
             }

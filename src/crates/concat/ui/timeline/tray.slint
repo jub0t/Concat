@@ -155,7 +155,7 @@ component AddMenu inherits Rectangle {
 export component TimelineTray inherits Rectangle {
     in property <TimelineTool> tool: TimelineTool.select;
     in property <bool> snap: true;
-    /// The playhead snaps as it is scrubbed; see `Editor.playhead-snap`.
+    /// The playhead scrubs in steps; see `Editor.playhead-snap`.
     in property <bool> playhead-snap: true;
     in property <bool> magnetic: false;
     in property <bool> linkage: true;
@@ -392,10 +392,12 @@ export component TimelineTray inherits Rectangle {
             checked: root.snap;
             clicked => { root.snap-changed(!root.snap); }
         }
-        // The playhead's own snap, beside the clips': on, a scrub lands on
-        // a cut, a beat or a key when it comes within a few pixels of one;
-        // off, the playhead goes exactly where the hand puts it while the
-        // clips still snap. Two switches because the two are wanted apart.
+        // The playhead's own snap, beside the clips': on, a scrub moves in
+        // steps, landing on a cut, a beat or a key when it comes within a
+        // few pixels of one and on the nearest step Settings chose (a
+        // frame by default) anywhere else; off, the playhead moves
+        // smoothly, exactly where the hand puts it, while the clips still
+        // snap. Two switches because the two are wanted apart.
         TrayButton {
             glyph: Glyph.snap-playhead;
             label: I18n.t("tray.snapPlayhead");

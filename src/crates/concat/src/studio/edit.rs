@@ -314,13 +314,17 @@ impl Studio {
         best
     }
 
-    /// Where a scrub asked for `time` lands: on the timeline's start, a
-    /// clip's edge, a shown beat or a key of the selected clip when one is
-    /// within eight pixels, and at `time` when none is or the toolbar's
-    /// playhead snap is off. Not the playhead itself, which [`Self::snapped`]
-    /// also pulls towards: a playhead that snapped to where it is would
-    /// never leave. Nor on a phone's lanes, which slide under a playhead
-    /// held at their middle - a pull there would jerk the whole cut.
+    /// Where a scrub asked for `time` lands while the toolbar's playhead
+    /// snap is on: on the timeline's start, a clip's edge, a shown beat or
+    /// a key of the selected clip when one is within eight pixels, and
+    /// otherwise on the nearest step of Settings' playhead steps, a frame
+    /// of the timeline's rate until it is changed. A stepped scrub, then,
+    /// rather than a smooth one; with the steps set to Smooth, only the
+    /// targets pull. At `time` when the toolbar's snap is off. Not the
+    /// playhead itself, which [`Self::snapped`] also pulls towards: a
+    /// playhead that snapped to where it is would never leave. Nor on a
+    /// phone's lanes, which slide under a playhead held at their middle -
+    /// a pull there would jerk the whole cut.
     pub fn playhead_snapped(&self, time: f32) -> f32 {
         if !self.prefs.playhead_snaps() || self.lanes.centred {
             return time;
@@ -329,13 +333,16 @@ impl Studio {
             .into_iter()
             .flat_map(|(_, item)| [doc_view::start_s(item) as f32, doc_view::end_s(item) as f32]);
         let beats = self.timeline_beats().into_iter().map(|beat| beat as f32);
-        pulled(
+        scrub_lands(
             time,
-            8.0 * self.lanes.seconds_per_pixel,
+            PLAYHEAD_PULL_PIXELS * self.lanes.seconds_per_pixel,
             std::iter::once(0.0)
                 .chain(edges)
                 .chain(beats)
                 .chain(self.key_marks()),
+            self.prefs
+                .playhead_step()
+                .grid(doc_view::frame_rate(self.doc())),
         )
     }
 
@@ -665,17 +672,70 @@ impl Studio {
     }
 }
 
-/// The nearest of `targets` to `time` that is closer than `threshold`, or
-/// `time` itself when none is.
-pub(crate) fn pulled(time: f32, threshold: f32, targets: impl IntoIterator<Item = f32>) -> f32 {
-    let mut best = time;
+/// How near, in pixels of the lanes, a scrubbed playhead comes to a snap
+/// target before it lands on it.
+const PLAYHEAD_PULL_PIXELS: f32 = 8.0;
+
+/// The nearest of `targets` to `time` that is closer than `threshold`, if
+/// one is.
+fn nearest_within(
+    time: f32,
+    threshold: f32,
+    targets: impl IntoIterator<Item = f32>,
+) -> Option<f32> {
+    let mut best = None;
     let mut best_distance = threshold;
     for target in targets {
         let distance = (target - time).abs();
         if distance < best_distance {
-            best = target;
+            best = Some(target);
             best_distance = distance;
         }
     }
     best
+}
+
+/// Where a stepped scrub asked for `time` lands: on the nearest of
+/// `targets` closer than `reach`, and when none is, on the nearest step of
+/// `grid` - `every` frames of a rate, counted from the timeline's start -
+/// or at `time` itself for no grid. The step is found in ticks, the
+/// document's own frame maths, so frame N of a rate the tick does not
+/// divide is frame N exactly and not a sum of rounded frame lengths; a
+/// place halfway between two steps goes to the later.
+pub(crate) fn scrub_lands(
+    time: f32,
+    reach: f32,
+    targets: impl IntoIterator<Item = f32>,
+    grid: Option<(concat_doc::Rate, i64)>,
+) -> f32 {
+    if let Some(target) = nearest_within(time, reach, targets) {
+        return target;
+    }
+    let Some((rate, every)) = grid else {
+        return time;
+    };
+    on_step(time, rate, every.max(1)).unwrap_or(time)
+}
+
+/// The nearest step of `every` frames of `rate` to `time`; `None` where
+/// the answer does not fit. In seconds, rounded up to the nearest `f32` at
+/// or after the step's first tick: rounded down, the playhead would sit a
+/// hair before the frame it stepped to, and show the one before it.
+fn on_step(time: f32, rate: concat_doc::Rate, every: i64) -> Option<f32> {
+    let at = doc_view::tick(f64::from(time.max(0.0)));
+    let step = rate.frame_at(at)?.div_euclid(every);
+    let before = rate.frame_start(step.checked_mul(every)?)?;
+    let after = rate.frame_start(step.checked_add(1)?.checked_mul(every)?)?;
+    let nearer = if at.checked_since(before)? < after.checked_since(at)? {
+        before
+    } else {
+        after
+    };
+    let seconds = doc_view::secs(nearer);
+    let shown = seconds as f32;
+    Some(if f64::from(shown) < seconds {
+        shown.next_up()
+    } else {
+        shown
+    })
 }

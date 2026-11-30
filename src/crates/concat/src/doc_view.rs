@@ -300,6 +300,12 @@ pub fn rate(doc: &Model) -> f64 {
     sequence(doc).map_or(30.0, |sequence| sequence.frame.rate.display_per_second())
 }
 
+/// The sequence showing's frame rate as the fraction it is, for frame
+/// maths; 30 with none.
+pub fn frame_rate(doc: &Model) -> concat_doc::Rate {
+    sequence(doc).map_or(concat_doc::Rate::FPS_30, |sequence| sequence.frame.rate)
+}
+
 /// The sequence showing's frame size; 1920 x 1080 with none.
 pub fn frame_size(doc: &Model) -> (u32, u32) {
     sequence(doc).map_or((1920, 1080), |sequence| {

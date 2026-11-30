@@ -77,6 +77,11 @@ export struct SettingsData {
     playhead-stops: bool,
     /// a click on a clip or an empty lane moves the playhead there
     click-moves-playhead: bool,
+    /// the toolbar's Snap playhead is on: a scrub moves in steps
+    playhead-snap: bool,
+    /// the steps it moves in: 0 smooth, 1 a frame, 2 five frames, 3 ten
+    /// frames, 4 half a second, 5 a second
+    playhead-step: int,
     /// large files get a smaller copy for playback
     proxies: bool,
     /// a launch opens with the panels and the window where the last
@@ -690,6 +695,9 @@ export component SettingsDialog inherits Sheet {
     callback scale-changed(index: int);
     callback playhead-stops-changed(on: bool);
     callback click-moves-playhead-changed(on: bool);
+    /// The steps a scrub moves in, as a row of the dropdown; see
+    /// `playhead-step`.
+    callback playhead-step-changed(index: int);
     callback proxies-changed(on: bool);
     callback remember-layout-changed(on: bool);
     callback gpu-changed(on: bool);
@@ -1035,6 +1043,36 @@ export component SettingsDialog inherits Sheet {
                     on: root.data.click-moves-playhead;
                     open: false;
                     switched(on) => { root.click-moves-playhead-changed(on); }
+                }
+
+                // How far apart the steps of a scrub are while the
+                // toolbar's Snap playhead is on; it is that button that
+                // turns stepping on and off, so with it off the choice is
+                // greyed and a line says why. Not on a phone, whose lanes
+                // slide under the playhead and never snap it.
+                if !root.phone: DialogSection {
+                    ruled: false;
+                    title: I18n.t("settings.playheadSteps");
+                    hint: I18n.t("settings.playheadStepsHint");
+                    choices: [
+                        I18n.t("settings.playheadStepSmooth"),
+                        I18n.t("settings.playheadStepFrame"),
+                        I18n.t("settings.playheadStepFiveFrames"),
+                        I18n.t("settings.playheadStepTenFrames"),
+                        I18n.t("settings.playheadStepHalfSecond"),
+                        I18n.t("settings.playheadStepSecond"),
+                    ];
+                    choice: root.data.playhead-step;
+                    choice-enabled: root.data.playhead-snap;
+                    chose(index) => { root.playhead-step-changed(index); }
+                    open: !root.data.playhead-snap;
+
+                    Text {
+                        text: I18n.t("settings.playheadStepsSnapOff");
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-prose;
+                        wrap: word-wrap;
+                    }
                 }
 
                 // Off, the playhead goes wherever the ruler is clicked, past

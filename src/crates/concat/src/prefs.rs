@@ -261,6 +261,61 @@ pub struct SavedLayout {
     pub maximized: bool,
 }
 
+/// The steps a scrubbed playhead moves in while the toolbar's playhead
+/// snap is on: where it lands when no snap target is in reach. Counted
+/// from the timeline's start, in timeline time, so frame 300 of a step of
+/// one frame is frame 300 exactly, whatever the rate.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PlayheadStep {
+    /// No steps: the playhead goes where the hand puts it, unless a snap
+    /// target is in reach.
+    Smooth,
+    /// One frame of the timeline's own rate.
+    #[default]
+    Frame,
+    Frames5,
+    Frames10,
+    HalfSecond,
+    Second,
+}
+
+impl PlayheadStep {
+    /// Every step, in the order Settings lists them.
+    pub const ALL: [PlayheadStep; 6] = [
+        PlayheadStep::Smooth,
+        PlayheadStep::Frame,
+        PlayheadStep::Frames5,
+        PlayheadStep::Frames10,
+        PlayheadStep::HalfSecond,
+        PlayheadStep::Second,
+    ];
+
+    /// Where this step sits in [`PlayheadStep::ALL`]: the row Settings
+    /// shows it on.
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|step| *step == self).unwrap_or(0)
+    }
+
+    /// The step on Settings' row `index`; `None` for a row there is not.
+    pub fn at(index: usize) -> Option<PlayheadStep> {
+        Self::ALL.get(index).copied()
+    }
+
+    /// The grid this step lands on at a timeline of `rate`: a rate, and
+    /// how many of its frames one step is. `None` for no steps.
+    pub fn grid(self, rate: concat_doc::Rate) -> Option<(concat_doc::Rate, i64)> {
+        match self {
+            PlayheadStep::Smooth => None,
+            PlayheadStep::Frame => Some((rate, 1)),
+            PlayheadStep::Frames5 => Some((rate, 5)),
+            PlayheadStep::Frames10 => Some((rate, 10)),
+            PlayheadStep::HalfSecond => concat_doc::Rate::new(2, 1).ok().map(|half| (half, 1)),
+            PlayheadStep::Second => concat_doc::Rate::new(1, 1).ok().map(|whole| (whole, 1)),
+        }
+    }
+}
+
 /// Remembered preferences.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -319,13 +374,20 @@ pub struct Preferences {
     /// the cut and wants the monitor left where it was. Read it through
     /// [`Preferences::click_moves_playhead`].
     pub click_moves_playhead: Option<bool>,
-    /// The playhead snaps as it is scrubbed: within a few pixels of the
-    /// timeline's start, a clip's edge, a beat or a key of the selected
-    /// clip, it lands on it. `None` is on. Its own switch on the timeline's
-    /// toolbar, apart from the one for clips: a hand placing the playhead
-    /// frame by frame beside a cut wants it off while clips still snap.
-    /// Read it through [`Preferences::playhead_snaps`].
+    /// The playhead scrubs in steps rather than smoothly: within a few
+    /// pixels of the timeline's start, a clip's edge, a beat or a key of
+    /// the selected clip, it lands on it, and anywhere else it lands on the
+    /// nearest step of [`Preferences::playhead_step`], a frame until
+    /// Settings says otherwise. `None` is on. Off, it goes exactly where
+    /// the hand puts it. Its own switch on the timeline's toolbar, apart
+    /// from the one for clips: clips can snap while the playhead moves
+    /// freely, or the other way round. Read it through
+    /// [`Preferences::playhead_snaps`].
     pub playhead_snap: Option<bool>,
+    /// How far apart the steps of a stepped scrub are; see `playhead_snap`.
+    /// `None` is a frame of the timeline's rate. Read it through
+    /// [`Preferences::playhead_step`].
+    pub playhead_step: Option<PlayheadStep>,
     /// Scrub copies: every video gets a small copy written in the
     /// background, every frame of it a keyframe, which a scrub reads so the
     /// picture keeps up with the hand, and playback at Half and Quarter
@@ -508,9 +570,15 @@ impl Preferences {
         self.click_moves_playhead.unwrap_or(true)
     }
 
-    /// Whether a scrubbed playhead snaps; see `playhead_snap`.
+    /// Whether a scrubbed playhead snaps and steps; see `playhead_snap`.
     pub fn playhead_snaps(&self) -> bool {
         self.playhead_snap.unwrap_or(true)
+    }
+
+    /// The steps a scrubbed playhead moves in while it snaps; see
+    /// `playhead_step`.
+    pub fn playhead_step(&self) -> PlayheadStep {
+        self.playhead_step.unwrap_or_default()
     }
 
     /// Whether videos get scrub copies; see `scrub_copies`.
@@ -953,6 +1021,34 @@ mod tests {
         assert!(untouched.playhead_snaps());
         let back: Preferences = serde_json::from_str(r#"{"playheadSnap":false}"#).unwrap();
         assert!(!back.playhead_snaps());
+    }
+
+    /// A settings file that says nothing about the playhead's steps scrubs
+    /// it a frame at a time; a step chosen in Settings is written as
+    /// `playheadStep` and read back, every one of them.
+    #[test]
+    fn the_playhead_steps_a_frame_until_settings_says_otherwise() {
+        let untouched: Preferences = serde_json::from_str("{}").unwrap();
+        assert_eq!(untouched.playhead_step(), PlayheadStep::Frame);
+
+        let half = Preferences {
+            playhead_step: Some(PlayheadStep::HalfSecond),
+            ..Preferences::default()
+        };
+        let text = serde_json::to_string(&half).unwrap();
+        assert!(text.contains(r#""playheadStep":"halfSecond""#), "{text}");
+
+        for step in PlayheadStep::ALL {
+            let chosen = Preferences {
+                playhead_step: Some(step),
+                ..Preferences::default()
+            };
+            let text = serde_json::to_string(&chosen).unwrap();
+            let back: Preferences = serde_json::from_str(&text).unwrap();
+            assert_eq!(back.playhead_step(), step, "{text}");
+            assert_eq!(PlayheadStep::at(step.index()), Some(step));
+        }
+        assert_eq!(PlayheadStep::at(PlayheadStep::ALL.len()), None);
     }
 
     /// A kept look comes back as the title it was kept from, through the
