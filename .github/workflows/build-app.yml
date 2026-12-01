@@ -503,6 +503,23 @@ jobs:
           "ORT_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append
           "$dir\lib" | Out-File -FilePath $env:GITHUB_PATH -Append
 
+      # ggml's Vulkan shader generator is a CMake project built inside
+      # whisper-rs-sys's build, and MSBuild's paths for it run 274
+      # characters deep under D:\a\Concat\Concat\src\target - past the
+      # 260 cl and its file tracker take ("Cannot open compiler generated
+      # file", FTK1011). T:\ names the same folder, so cargo builds there
+      # in 27 fewer characters while the cache and the stage steps go on
+      # reading src\target.
+      - name: A short path to target (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force src\target | Out-Null
+          subst T: "$PWD\src\target"
+          if (-not (Test-Path T:\)) { throw "subst did not map T: to src\target" }
+          "CARGO_TARGET_DIR=T:\" | Out-File -FilePath $env:GITHUB_ENV -Append
+
       # ── Build ──────────────────────────────────────────────────────────
       # The cache comes after the environment is set, not before: its key
       # is made from the compiler and linker variables in force (RUSTFLAGS,
