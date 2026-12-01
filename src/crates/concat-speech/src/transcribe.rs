@@ -1119,8 +1119,9 @@ impl Transcriber {
         let fast_chosen = is_fast(&request.model_id);
         if fast_chosen {
             if !fast_installed(dirs) {
-                return Err("the fast captions model is not downloaded - see Settings > Transcriber"
-                    .into());
+                return Err(
+                    "the fast captions model is not downloaded - see Settings > Transcriber".into(),
+                );
             }
         } else if !model_file(dirs, &request.model_id)?.is_file() {
             return Err(format!(
@@ -1191,7 +1192,8 @@ impl Transcriber {
         // video is as often the intro music as anyone talking. With the
         // fast model chosen, the smallest multilingual whisper model on
         // disk listens for it; with none, the fast model hears it itself.
-        let mut language: Option<&'static str> = if !fast_chosen && english_only(&request.model_id) {
+        let mut language: Option<&'static str> = if !fast_chosen && english_only(&request.model_id)
+        {
             Some("en")
         } else {
             asked

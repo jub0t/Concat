@@ -20,12 +20,37 @@
 use super::text;
 
 const ONES: [&str; 20] = [
-    "zero", "uno", "due", "tre", "quattro", "cinque", "sei", "sette", "otto", "nove", "dieci",
-    "undici", "dodici", "tredici", "quattordici", "quindici", "sedici", "diciassette", "diciotto",
+    "zero",
+    "uno",
+    "due",
+    "tre",
+    "quattro",
+    "cinque",
+    "sei",
+    "sette",
+    "otto",
+    "nove",
+    "dieci",
+    "undici",
+    "dodici",
+    "tredici",
+    "quattordici",
+    "quindici",
+    "sedici",
+    "diciassette",
+    "diciotto",
     "diciannove",
 ];
 const TENS: [&str; 10] = [
-    "", "", "venti", "trenta", "quaranta", "cinquanta", "sessanta", "settanta", "ottanta",
+    "",
+    "",
+    "venti",
+    "trenta",
+    "quaranta",
+    "cinquanta",
+    "sessanta",
+    "settanta",
+    "ottanta",
     "novanta",
 ];
 
@@ -106,11 +131,19 @@ pub fn normalize(text: &str) -> String {
         let mut said = if whole.len() > 1 && whole.starts_with('0') {
             digits(whole)
         } else {
-            whole.parse().map(cardinal).unwrap_or_else(|_| digits(whole))
+            whole
+                .parse()
+                .map(cardinal)
+                .unwrap_or_else(|_| digits(whole))
         };
         if let Some(fraction) = fraction {
             said.push_str(" virgola ");
-            said.push_str(&fraction.parse().map(cardinal).unwrap_or_else(|_| digits(fraction)));
+            said.push_str(
+                &fraction
+                    .parse()
+                    .map(cardinal)
+                    .unwrap_or_else(|_| digits(fraction)),
+            );
         }
         if percent {
             said.push_str(" per cento");
@@ -127,7 +160,9 @@ const CLITICS: &[&str] = &[
 ];
 
 /// Endings that put the stress two syllables from the end.
-const BACK: &[&str] = &["abile", "ibile", "abili", "ibili", "evole", "issimo", "issima", "ono"];
+const BACK: &[&str] = &[
+    "abile", "ibile", "abili", "ibili", "evole", "issimo", "issima", "ono",
+];
 
 /// Endings that put it there in a word of four syllables or more:
 /// `politico`, `magnifica`.
@@ -291,7 +326,11 @@ pub fn word(word: &str) -> String {
     // `guerra`.
     for k in 0..segs.len() {
         let next_vowel = segs.get(k + 1).is_some_and(|seg| seg.kind == Kind::Vowel);
-        if segs[k].kind == Kind::Vowel && !segs[k].accent && next_vowel && matches!(segs[k].ps, "i" | "u") {
+        if segs[k].kind == Kind::Vowel
+            && !segs[k].accent
+            && next_vowel
+            && matches!(segs[k].ps, "i" | "u")
+        {
             segs[k].kind = Kind::Glide;
             segs[k].ps = if segs[k].ps == "i" { "j" } else { "w" };
         }

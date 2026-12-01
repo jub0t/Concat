@@ -1060,7 +1060,7 @@ fn every_shader_package_draws_a_4k_frame_within_its_budget() {
             }
         }
     }
-    timings.sort_by(|a, b| b.0.cmp(&a.0));
+    timings.sort_by_key(|t| std::cmp::Reverse(t.0));
     for (took, what) in timings.iter().take(15) {
         eprintln!("{took:>12.1?}  {what}");
     }

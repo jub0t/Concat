@@ -601,11 +601,13 @@ impl CaptionsPane {
         };
         // The fast model hears thirty seconds in under a second on a
         // laptop's CPU, whatever its size on disk.
-        let per_window = learned.per_unit.unwrap_or(if model == concat_speech::parakeet::ID {
-            FAST_WINDOW_SECONDS
-        } else {
-            0.3 + megabytes * WINDOW_SECONDS_PER_MB
-        });
+        let per_window = learned
+            .per_unit
+            .unwrap_or(if model == concat_speech::parakeet::ID {
+                FAST_WINDOW_SECONDS
+            } else {
+                0.3 + megabytes * WINDOW_SECONDS_PER_MB
+            });
         self.pace = Pace::new(vec![
             (Stage::Reading, 0.2 + request.window as f32 / 400.0),
             (Stage::Loading, load),

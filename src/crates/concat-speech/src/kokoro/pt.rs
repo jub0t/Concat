@@ -22,17 +22,50 @@
 use super::text;
 
 const ONES: [&str; 20] = [
-    "zero", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez",
-    "onze", "doze", "treze", "catorze", "quinze", "dezesseis", "dezessete", "dezoito",
+    "zero",
+    "um",
+    "dois",
+    "três",
+    "quatro",
+    "cinco",
+    "seis",
+    "sete",
+    "oito",
+    "nove",
+    "dez",
+    "onze",
+    "doze",
+    "treze",
+    "catorze",
+    "quinze",
+    "dezesseis",
+    "dezessete",
+    "dezoito",
     "dezenove",
 ];
 const TENS: [&str; 10] = [
-    "", "", "vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta",
+    "",
+    "",
+    "vinte",
+    "trinta",
+    "quarenta",
+    "cinquenta",
+    "sessenta",
+    "setenta",
+    "oitenta",
     "noventa",
 ];
 const HUNDREDS: [&str; 10] = [
-    "", "cento", "duzentos", "trezentos", "quatrocentos", "quinhentos", "seiscentos",
-    "setecentos", "oitocentos", "novecentos",
+    "",
+    "cento",
+    "duzentos",
+    "trezentos",
+    "quatrocentos",
+    "quinhentos",
+    "seiscentos",
+    "setecentos",
+    "oitocentos",
+    "novecentos",
 ];
 
 /// A whole number in words, the parts joined with `e` as Portuguese joins
@@ -107,11 +140,19 @@ pub fn normalize(text: &str) -> String {
         let mut said = if whole.len() > 1 && whole.starts_with('0') {
             digits(whole)
         } else {
-            whole.parse().map(cardinal).unwrap_or_else(|_| digits(whole))
+            whole
+                .parse()
+                .map(cardinal)
+                .unwrap_or_else(|_| digits(whole))
         };
         if let Some(fraction) = fraction {
             said.push_str(" vírgula ");
-            said.push_str(&fraction.parse().map(cardinal).unwrap_or_else(|_| digits(fraction)));
+            said.push_str(
+                &fraction
+                    .parse()
+                    .map(cardinal)
+                    .unwrap_or_else(|_| digits(fraction)),
+            );
         }
         if percent {
             said.push_str(" por cento");
@@ -122,9 +163,9 @@ pub fn normalize(text: &str) -> String {
 
 /// The short words read without a stress of their own.
 const CLITICS: &[&str] = &[
-    "o", "a", "os", "as", "um", "uma", "uns", "umas", "de", "do", "da", "dos", "das", "em",
-    "no", "na", "nos", "nas", "por", "pelo", "pela", "com", "e", "ou", "que", "se", "me",
-    "te", "lhe", "nem", "mas", "ao", "aos", "à", "às", "para", "pra",
+    "o", "a", "os", "as", "um", "uma", "uns", "umas", "de", "do", "da", "dos", "das", "em", "no",
+    "na", "nos", "nas", "por", "pelo", "pela", "com", "e", "ou", "que", "se", "me", "te", "lhe",
+    "nem", "mas", "ao", "aos", "à", "às", "para", "pra",
 ];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -186,7 +227,11 @@ pub fn word(word: &str) -> String {
     let at = |i: usize| -> char { lower.get(i).copied().unwrap_or(' ') };
     let text: String = lower.iter().collect();
     // Where the word ends, a plural s aside.
-    let end = if n > 1 && lower[n - 1] == 's' { n - 1 } else { n };
+    let end = if n > 1 && lower[n - 1] == 's' {
+        n - 1
+    } else {
+        n
+    };
     let mut segs: Vec<Seg> = Vec::new();
     let consonant = |segs: &mut Vec<Seg>, ps: &'static str, kind: Kind| {
         segs.push(Seg {
@@ -211,7 +256,11 @@ pub fn word(word: &str) -> String {
                     accent,
                     tilde,
                     nasal: true,
-                    tail: if next == 'o' { "ʊ\u{0303}" } else { "ɪ\u{0303}" },
+                    tail: if next == 'o' {
+                        "ʊ\u{0303}"
+                    } else {
+                        "ɪ\u{0303}"
+                    },
                 });
                 i += 2;
                 continue;

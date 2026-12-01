@@ -119,7 +119,10 @@ impl Language {
     /// Whether this build can read it: the languages whose spelling rules
     /// are written.
     pub fn readable(self) -> bool {
-        !matches!(self, Language::French | Language::Japanese | Language::Chinese)
+        !matches!(
+            self,
+            Language::French | Language::Japanese | Language::Chinese
+        )
     }
 
     /// The language a locale's people would most likely want read: the
@@ -158,60 +161,330 @@ pub struct Voice {
 
 /// The 54 voices of the model card, in its order.
 pub const VOICES: &[Voice] = &[
-    Voice { id: 0, name: "af_alloy", language: Language::EnglishUs, female: true },
-    Voice { id: 1, name: "af_aoede", language: Language::EnglishUs, female: true },
-    Voice { id: 2, name: "af_bella", language: Language::EnglishUs, female: true },
-    Voice { id: 3, name: "af_heart", language: Language::EnglishUs, female: true },
-    Voice { id: 4, name: "af_jessica", language: Language::EnglishUs, female: true },
-    Voice { id: 5, name: "af_kore", language: Language::EnglishUs, female: true },
-    Voice { id: 6, name: "af_nicole", language: Language::EnglishUs, female: true },
-    Voice { id: 7, name: "af_nova", language: Language::EnglishUs, female: true },
-    Voice { id: 8, name: "af_river", language: Language::EnglishUs, female: true },
-    Voice { id: 9, name: "af_sarah", language: Language::EnglishUs, female: true },
-    Voice { id: 10, name: "af_sky", language: Language::EnglishUs, female: true },
-    Voice { id: 11, name: "am_adam", language: Language::EnglishUs, female: false },
-    Voice { id: 12, name: "am_echo", language: Language::EnglishUs, female: false },
-    Voice { id: 13, name: "am_eric", language: Language::EnglishUs, female: false },
-    Voice { id: 14, name: "am_fenrir", language: Language::EnglishUs, female: false },
-    Voice { id: 15, name: "am_liam", language: Language::EnglishUs, female: false },
-    Voice { id: 16, name: "am_michael", language: Language::EnglishUs, female: false },
-    Voice { id: 17, name: "am_onyx", language: Language::EnglishUs, female: false },
-    Voice { id: 18, name: "am_puck", language: Language::EnglishUs, female: false },
-    Voice { id: 19, name: "am_santa", language: Language::EnglishUs, female: false },
-    Voice { id: 20, name: "bf_alice", language: Language::EnglishGb, female: true },
-    Voice { id: 21, name: "bf_emma", language: Language::EnglishGb, female: true },
-    Voice { id: 22, name: "bf_isabella", language: Language::EnglishGb, female: true },
-    Voice { id: 23, name: "bf_lily", language: Language::EnglishGb, female: true },
-    Voice { id: 24, name: "bm_daniel", language: Language::EnglishGb, female: false },
-    Voice { id: 25, name: "bm_fable", language: Language::EnglishGb, female: false },
-    Voice { id: 26, name: "bm_george", language: Language::EnglishGb, female: false },
-    Voice { id: 27, name: "bm_lewis", language: Language::EnglishGb, female: false },
-    Voice { id: 28, name: "ef_dora", language: Language::Spanish, female: true },
-    Voice { id: 29, name: "em_alex", language: Language::Spanish, female: false },
-    Voice { id: 30, name: "em_santa", language: Language::Spanish, female: false },
-    Voice { id: 31, name: "ff_siwis", language: Language::French, female: true },
-    Voice { id: 32, name: "hf_alpha", language: Language::Hindi, female: true },
-    Voice { id: 33, name: "hf_beta", language: Language::Hindi, female: true },
-    Voice { id: 34, name: "hm_omega", language: Language::Hindi, female: false },
-    Voice { id: 35, name: "hm_psi", language: Language::Hindi, female: false },
-    Voice { id: 36, name: "if_sara", language: Language::Italian, female: true },
-    Voice { id: 37, name: "im_nicola", language: Language::Italian, female: false },
-    Voice { id: 38, name: "jf_alpha", language: Language::Japanese, female: true },
-    Voice { id: 39, name: "jf_gongitsune", language: Language::Japanese, female: true },
-    Voice { id: 40, name: "jf_nezumi", language: Language::Japanese, female: true },
-    Voice { id: 41, name: "jf_tebukuro", language: Language::Japanese, female: true },
-    Voice { id: 42, name: "jm_kumo", language: Language::Japanese, female: false },
-    Voice { id: 43, name: "pf_dora", language: Language::Portuguese, female: true },
-    Voice { id: 44, name: "pm_alex", language: Language::Portuguese, female: false },
-    Voice { id: 45, name: "pm_santa", language: Language::Portuguese, female: false },
-    Voice { id: 46, name: "zf_xiaobei", language: Language::Chinese, female: true },
-    Voice { id: 47, name: "zf_xiaoni", language: Language::Chinese, female: true },
-    Voice { id: 48, name: "zf_xiaoxiao", language: Language::Chinese, female: true },
-    Voice { id: 49, name: "zf_xiaoyi", language: Language::Chinese, female: true },
-    Voice { id: 50, name: "zm_yunjian", language: Language::Chinese, female: false },
-    Voice { id: 51, name: "zm_yunxi", language: Language::Chinese, female: false },
-    Voice { id: 52, name: "zm_yunxia", language: Language::Chinese, female: false },
-    Voice { id: 53, name: "zm_yunyang", language: Language::Chinese, female: false },
+    Voice {
+        id: 0,
+        name: "af_alloy",
+        language: Language::EnglishUs,
+        female: true,
+    },
+    Voice {
+        id: 1,
+        name: "af_aoede",
+        language: Language::EnglishUs,
+        female: true,
+    },
+    Voice {
+        id: 2,
+        name: "af_bella",
+        language: Language::EnglishUs,
+        female: true,
+    },
+    Voice {
+        id: 3,
+        name: "af_heart",
+        language: Language::EnglishUs,
+        female: true,
+    },
+    Voice {
+        id: 4,
+        name: "af_jessica",
+        language: Language::EnglishUs,
+        female: true,
+    },
+    Voice {
+        id: 5,
+        name: "af_kore",
+        language: Language::EnglishUs,
+        female: true,
+    },
+    Voice {
+        id: 6,
+        name: "af_nicole",
+        language: Language::EnglishUs,
+        female: true,
+    },
+    Voice {
+        id: 7,
+        name: "af_nova",
+        language: Language::EnglishUs,
+        female: true,
+    },
+    Voice {
+        id: 8,
+        name: "af_river",
+        language: Language::EnglishUs,
+        female: true,
+    },
+    Voice {
+        id: 9,
+        name: "af_sarah",
+        language: Language::EnglishUs,
+        female: true,
+    },
+    Voice {
+        id: 10,
+        name: "af_sky",
+        language: Language::EnglishUs,
+        female: true,
+    },
+    Voice {
+        id: 11,
+        name: "am_adam",
+        language: Language::EnglishUs,
+        female: false,
+    },
+    Voice {
+        id: 12,
+        name: "am_echo",
+        language: Language::EnglishUs,
+        female: false,
+    },
+    Voice {
+        id: 13,
+        name: "am_eric",
+        language: Language::EnglishUs,
+        female: false,
+    },
+    Voice {
+        id: 14,
+        name: "am_fenrir",
+        language: Language::EnglishUs,
+        female: false,
+    },
+    Voice {
+        id: 15,
+        name: "am_liam",
+        language: Language::EnglishUs,
+        female: false,
+    },
+    Voice {
+        id: 16,
+        name: "am_michael",
+        language: Language::EnglishUs,
+        female: false,
+    },
+    Voice {
+        id: 17,
+        name: "am_onyx",
+        language: Language::EnglishUs,
+        female: false,
+    },
+    Voice {
+        id: 18,
+        name: "am_puck",
+        language: Language::EnglishUs,
+        female: false,
+    },
+    Voice {
+        id: 19,
+        name: "am_santa",
+        language: Language::EnglishUs,
+        female: false,
+    },
+    Voice {
+        id: 20,
+        name: "bf_alice",
+        language: Language::EnglishGb,
+        female: true,
+    },
+    Voice {
+        id: 21,
+        name: "bf_emma",
+        language: Language::EnglishGb,
+        female: true,
+    },
+    Voice {
+        id: 22,
+        name: "bf_isabella",
+        language: Language::EnglishGb,
+        female: true,
+    },
+    Voice {
+        id: 23,
+        name: "bf_lily",
+        language: Language::EnglishGb,
+        female: true,
+    },
+    Voice {
+        id: 24,
+        name: "bm_daniel",
+        language: Language::EnglishGb,
+        female: false,
+    },
+    Voice {
+        id: 25,
+        name: "bm_fable",
+        language: Language::EnglishGb,
+        female: false,
+    },
+    Voice {
+        id: 26,
+        name: "bm_george",
+        language: Language::EnglishGb,
+        female: false,
+    },
+    Voice {
+        id: 27,
+        name: "bm_lewis",
+        language: Language::EnglishGb,
+        female: false,
+    },
+    Voice {
+        id: 28,
+        name: "ef_dora",
+        language: Language::Spanish,
+        female: true,
+    },
+    Voice {
+        id: 29,
+        name: "em_alex",
+        language: Language::Spanish,
+        female: false,
+    },
+    Voice {
+        id: 30,
+        name: "em_santa",
+        language: Language::Spanish,
+        female: false,
+    },
+    Voice {
+        id: 31,
+        name: "ff_siwis",
+        language: Language::French,
+        female: true,
+    },
+    Voice {
+        id: 32,
+        name: "hf_alpha",
+        language: Language::Hindi,
+        female: true,
+    },
+    Voice {
+        id: 33,
+        name: "hf_beta",
+        language: Language::Hindi,
+        female: true,
+    },
+    Voice {
+        id: 34,
+        name: "hm_omega",
+        language: Language::Hindi,
+        female: false,
+    },
+    Voice {
+        id: 35,
+        name: "hm_psi",
+        language: Language::Hindi,
+        female: false,
+    },
+    Voice {
+        id: 36,
+        name: "if_sara",
+        language: Language::Italian,
+        female: true,
+    },
+    Voice {
+        id: 37,
+        name: "im_nicola",
+        language: Language::Italian,
+        female: false,
+    },
+    Voice {
+        id: 38,
+        name: "jf_alpha",
+        language: Language::Japanese,
+        female: true,
+    },
+    Voice {
+        id: 39,
+        name: "jf_gongitsune",
+        language: Language::Japanese,
+        female: true,
+    },
+    Voice {
+        id: 40,
+        name: "jf_nezumi",
+        language: Language::Japanese,
+        female: true,
+    },
+    Voice {
+        id: 41,
+        name: "jf_tebukuro",
+        language: Language::Japanese,
+        female: true,
+    },
+    Voice {
+        id: 42,
+        name: "jm_kumo",
+        language: Language::Japanese,
+        female: false,
+    },
+    Voice {
+        id: 43,
+        name: "pf_dora",
+        language: Language::Portuguese,
+        female: true,
+    },
+    Voice {
+        id: 44,
+        name: "pm_alex",
+        language: Language::Portuguese,
+        female: false,
+    },
+    Voice {
+        id: 45,
+        name: "pm_santa",
+        language: Language::Portuguese,
+        female: false,
+    },
+    Voice {
+        id: 46,
+        name: "zf_xiaobei",
+        language: Language::Chinese,
+        female: true,
+    },
+    Voice {
+        id: 47,
+        name: "zf_xiaoni",
+        language: Language::Chinese,
+        female: true,
+    },
+    Voice {
+        id: 48,
+        name: "zf_xiaoxiao",
+        language: Language::Chinese,
+        female: true,
+    },
+    Voice {
+        id: 49,
+        name: "zf_xiaoyi",
+        language: Language::Chinese,
+        female: true,
+    },
+    Voice {
+        id: 50,
+        name: "zm_yunjian",
+        language: Language::Chinese,
+        female: false,
+    },
+    Voice {
+        id: 51,
+        name: "zm_yunxi",
+        language: Language::Chinese,
+        female: false,
+    },
+    Voice {
+        id: 52,
+        name: "zm_yunxia",
+        language: Language::Chinese,
+        female: false,
+    },
+    Voice {
+        id: 53,
+        name: "zm_yunyang",
+        language: Language::Chinese,
+        female: false,
+    },
 ];
 
 /// The voice a request names.
@@ -756,22 +1029,119 @@ const OPTIONS: Options = Options {
 /// The model's vocabulary: each phoneme symbol and its id, as its
 /// tokenizer lists them. Id 0 is the pad that opens and closes a run.
 const VOCAB: &[(char, i64)] = &[
-    (';', 1), (':', 2), (',', 3), ('.', 4), ('!', 5), ('?', 6), ('—', 9), ('…', 10),
-    ('"', 11), ('(', 12), (')', 13), ('“', 14), ('”', 15), (' ', 16), ('\u{0303}', 17),
-    ('ʣ', 18), ('ʥ', 19), ('ʦ', 20), ('ʨ', 21), ('ᵝ', 22), ('ꭧ', 23), ('A', 24),
-    ('I', 25), ('O', 31), ('Q', 33), ('S', 35), ('T', 36), ('W', 39), ('Y', 41),
-    ('ᵊ', 42), ('a', 43), ('b', 44), ('c', 45), ('d', 46), ('e', 47), ('f', 48),
-    ('h', 50), ('i', 51), ('j', 52), ('k', 53), ('l', 54), ('m', 55), ('n', 56),
-    ('o', 57), ('p', 58), ('q', 59), ('r', 60), ('s', 61), ('t', 62), ('u', 63),
-    ('v', 64), ('w', 65), ('x', 66), ('y', 67), ('z', 68), ('ɑ', 69), ('ɐ', 70),
-    ('ɒ', 71), ('æ', 72), ('β', 75), ('ɔ', 76), ('ɕ', 77), ('ç', 78), ('ɖ', 80),
-    ('ð', 81), ('ʤ', 82), ('ə', 83), ('ɚ', 85), ('ɛ', 86), ('ɜ', 87), ('ɟ', 90),
-    ('ɡ', 92), ('ɥ', 99), ('ɨ', 101), ('ɪ', 102), ('ʝ', 103), ('ɯ', 110), ('ɰ', 111),
-    ('ŋ', 112), ('ɳ', 113), ('ɲ', 114), ('ɴ', 115), ('ø', 116), ('ɸ', 118), ('θ', 119),
-    ('œ', 120), ('ɹ', 123), ('ɾ', 125), ('ɻ', 126), ('ʁ', 128), ('ɽ', 129), ('ʂ', 130),
-    ('ʃ', 131), ('ʈ', 132), ('ʧ', 133), ('ʊ', 135), ('ʋ', 136), ('ʌ', 138), ('ɣ', 139),
-    ('ɤ', 140), ('χ', 142), ('ʎ', 143), ('ʒ', 147), ('ʔ', 148), ('ˈ', 156), ('ˌ', 157),
-    ('ː', 158), ('ʰ', 162), ('ʲ', 164), ('↓', 169), ('→', 171), ('↗', 172), ('↘', 173),
+    (';', 1),
+    (':', 2),
+    (',', 3),
+    ('.', 4),
+    ('!', 5),
+    ('?', 6),
+    ('—', 9),
+    ('…', 10),
+    ('"', 11),
+    ('(', 12),
+    (')', 13),
+    ('“', 14),
+    ('”', 15),
+    (' ', 16),
+    ('\u{0303}', 17),
+    ('ʣ', 18),
+    ('ʥ', 19),
+    ('ʦ', 20),
+    ('ʨ', 21),
+    ('ᵝ', 22),
+    ('ꭧ', 23),
+    ('A', 24),
+    ('I', 25),
+    ('O', 31),
+    ('Q', 33),
+    ('S', 35),
+    ('T', 36),
+    ('W', 39),
+    ('Y', 41),
+    ('ᵊ', 42),
+    ('a', 43),
+    ('b', 44),
+    ('c', 45),
+    ('d', 46),
+    ('e', 47),
+    ('f', 48),
+    ('h', 50),
+    ('i', 51),
+    ('j', 52),
+    ('k', 53),
+    ('l', 54),
+    ('m', 55),
+    ('n', 56),
+    ('o', 57),
+    ('p', 58),
+    ('q', 59),
+    ('r', 60),
+    ('s', 61),
+    ('t', 62),
+    ('u', 63),
+    ('v', 64),
+    ('w', 65),
+    ('x', 66),
+    ('y', 67),
+    ('z', 68),
+    ('ɑ', 69),
+    ('ɐ', 70),
+    ('ɒ', 71),
+    ('æ', 72),
+    ('β', 75),
+    ('ɔ', 76),
+    ('ɕ', 77),
+    ('ç', 78),
+    ('ɖ', 80),
+    ('ð', 81),
+    ('ʤ', 82),
+    ('ə', 83),
+    ('ɚ', 85),
+    ('ɛ', 86),
+    ('ɜ', 87),
+    ('ɟ', 90),
+    ('ɡ', 92),
+    ('ɥ', 99),
+    ('ɨ', 101),
+    ('ɪ', 102),
+    ('ʝ', 103),
+    ('ɯ', 110),
+    ('ɰ', 111),
+    ('ŋ', 112),
+    ('ɳ', 113),
+    ('ɲ', 114),
+    ('ɴ', 115),
+    ('ø', 116),
+    ('ɸ', 118),
+    ('θ', 119),
+    ('œ', 120),
+    ('ɹ', 123),
+    ('ɾ', 125),
+    ('ɻ', 126),
+    ('ʁ', 128),
+    ('ɽ', 129),
+    ('ʂ', 130),
+    ('ʃ', 131),
+    ('ʈ', 132),
+    ('ʧ', 133),
+    ('ʊ', 135),
+    ('ʋ', 136),
+    ('ʌ', 138),
+    ('ɣ', 139),
+    ('ɤ', 140),
+    ('χ', 142),
+    ('ʎ', 143),
+    ('ʒ', 147),
+    ('ʔ', 148),
+    ('ˈ', 156),
+    ('ˌ', 157),
+    ('ː', 158),
+    ('ʰ', 162),
+    ('ʲ', 164),
+    ('↓', 169),
+    ('→', 171),
+    ('↗', 172),
+    ('↘', 173),
     ('ᵻ', 177),
 ];
 
@@ -849,9 +1219,9 @@ pub fn pieces(phonemes: &str, target: usize) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for sentence in split_after(phonemes, &['.', '!', '?', ';', '…', ':']) {
         for part in fit(&sentence) {
-            let joined = out.last().map_or(usize::MAX, |last| {
-                count(last) + 1 + count(&part)
-            });
+            let joined = out
+                .last()
+                .map_or(usize::MAX, |last| count(last) + 1 + count(&part));
             match out.last_mut() {
                 Some(last) if joined <= target => {
                     last.push(' ');
@@ -1117,7 +1487,10 @@ pub(crate) mod tests {
         let networks = std::env::var("CONCAT_KOKORO_NETWORKS").unwrap_or_default();
         for network in networks.split(',').filter(|n| !n.is_empty()) {
             for accelerate in [false, true] {
-                let options = Options { accelerate, threads: None };
+                let options = Options {
+                    accelerate,
+                    threads: None,
+                };
                 let kokoro = match Kokoro::with_network(&dir, Path::new(network), options) {
                     Ok(kokoro) => kokoro,
                     Err(error) => {
@@ -1133,12 +1506,16 @@ pub(crate) mod tests {
                     "Hello there.",
                     "I'd rather have a cup of tea in the garden at half past four.",
                 ] {
-                    let samples = kokoro.speak(text, voice, 1.0, &go, &mut |_| {}).expect("read");
+                    let samples = kokoro
+                        .speak(text, voice, 1.0, &go, &mut |_| {})
+                        .expect("read");
                     let nan = samples.iter().filter(|s| !s.is_finite()).count();
                     println!("  {} samples, {nan} not finite: {text}", samples.len());
                 }
                 let started = std::time::Instant::now();
-                let samples = kokoro.speak(paragraph, voice, 1.0, &go, &mut |_| {}).expect("read");
+                let samples = kokoro
+                    .speak(paragraph, voice, 1.0, &go, &mut |_| {})
+                    .expect("read");
                 let took = started.elapsed().as_secs_f32();
                 let seconds = samples.len() as f32 / SAMPLE_RATE as f32;
                 println!(
@@ -1146,7 +1523,11 @@ pub(crate) mod tests {
                     lock(&kokoro.model).expect("model").provider(),
                     seconds / took
                 );
-                let name = Path::new(network).file_stem().unwrap_or_default().to_string_lossy().into_owned();
+                let name = Path::new(network)
+                    .file_stem()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
                 std::fs::write(
                     dir.join(format!("timed-{name}-{accelerate}.wav")),
                     crate::tts::wav_bytes(&samples, SAMPLE_RATE),
@@ -1163,7 +1544,12 @@ pub(crate) mod tests {
     fn heard(wav: &Path, language: Language, seconds: f32) {
         #[cfg(feature = "parakeet")]
         {
-            let code = language.code().split('-').next().unwrap_or_default().to_owned();
+            let code = language
+                .code()
+                .split('-')
+                .next()
+                .unwrap_or_default()
+                .to_owned();
             if !crate::parakeet::covers(&code) {
                 return;
             }
@@ -1203,15 +1589,39 @@ pub(crate) mod tests {
         let kokoro = Kokoro::open(&dir, &mut || {}).expect("installed");
         let go = AtomicBool::new(false);
         let sentences = [
-            (Language::EnglishUs, "The quick brown fox jumps over the lazy dog, and it costs $3.50 on March 3rd."),
-            (Language::EnglishGb, "I'd rather have a cup of tea in the garden at half past four."),
-            (Language::Spanish, "Hola, ¿cómo estás? Hoy es un día muy bonito para pasear por la ciudad."),
-            (Language::Italian, "Buongiorno, oggi andiamo al mercato a comprare la frutta e il pane."),
-            (Language::Portuguese, "Bom dia! Hoje vamos ao parque com os nossos amigos às três horas."),
-            (Language::Hindi, "नमस्ते, आज मौसम बहुत अच्छा है और हम बाज़ार जा रहे हैं।"),
-            (Language::French, "Bonjour, je voudrais un café et deux croissants, s'il vous plaît."),
+            (
+                Language::EnglishUs,
+                "The quick brown fox jumps over the lazy dog, and it costs $3.50 on March 3rd.",
+            ),
+            (
+                Language::EnglishGb,
+                "I'd rather have a cup of tea in the garden at half past four.",
+            ),
+            (
+                Language::Spanish,
+                "Hola, ¿cómo estás? Hoy es un día muy bonito para pasear por la ciudad.",
+            ),
+            (
+                Language::Italian,
+                "Buongiorno, oggi andiamo al mercato a comprare la frutta e il pane.",
+            ),
+            (
+                Language::Portuguese,
+                "Bom dia! Hoje vamos ao parque com os nossos amigos às três horas.",
+            ),
+            (
+                Language::Hindi,
+                "नमस्ते, आज मौसम बहुत अच्छा है और हम बाज़ार जा रहे हैं।",
+            ),
+            (
+                Language::French,
+                "Bonjour, je voudrais un café et deux croissants, s'il vous plaît.",
+            ),
             (Language::Chinese, "今天天气很好，我们一起去公园散步吧。"),
-            (Language::Japanese, "今日はとても良い天気ですね。一緒に散歩しましょう。"),
+            (
+                Language::Japanese,
+                "今日はとても良い天気ですね。一緒に散歩しましょう。",
+            ),
         ];
         for (language, text) in sentences {
             if !language.readable() {
@@ -1227,7 +1637,11 @@ pub(crate) mod tests {
             let seconds = samples.len() as f32 / SAMPLE_RATE as f32;
             assert!(seconds > 1.0, "{}: {seconds}", language.code());
             let peak = samples.iter().fold(0.0f32, |peak, s| peak.max(s.abs()));
-            assert!(peak > 0.05, "{} is heard: {seconds} s, peak {peak}", language.code());
+            assert!(
+                peak > 0.05,
+                "{} is heard: {seconds} s, peak {peak}",
+                language.code()
+            );
             let wav = dir.join(format!("check-{}.wav", language.code()));
             std::fs::write(&wav, crate::tts::wav_bytes(&samples, SAMPLE_RATE)).expect("written");
             heard(&wav, language, seconds);
@@ -1235,13 +1649,25 @@ pub(crate) mod tests {
         let paragraph = PARAGRAPH;
         let started = std::time::Instant::now();
         let samples = kokoro
-            .speak(paragraph, default_voice(Language::EnglishUs), 1.0, &go, &mut |_| {})
+            .speak(
+                paragraph,
+                default_voice(Language::EnglishUs),
+                1.0,
+                &go,
+                &mut |_| {},
+            )
             .expect("read");
         let took = started.elapsed().as_secs_f32();
         let seconds = samples.len() as f32 / SAMPLE_RATE as f32;
-        println!("paragraph: {seconds:.1} s of speech in {took:.2} s ({:.1}x real time)", seconds / took);
-        std::fs::write(dir.join("check-paragraph.wav"), crate::tts::wav_bytes(&samples, SAMPLE_RATE))
-            .expect("written");
+        println!(
+            "paragraph: {seconds:.1} s of speech in {took:.2} s ({:.1}x real time)",
+            seconds / took
+        );
+        std::fs::write(
+            dir.join("check-paragraph.wav"),
+            crate::tts::wav_bytes(&samples, SAMPLE_RATE),
+        )
+        .expect("written");
     }
 
     #[test]

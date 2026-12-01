@@ -104,7 +104,8 @@ fn apply_stress(ps: &str, stress: Option<f32>) -> String {
     if stress < -1.0 {
         ps.replace([PRIMARY, SECONDARY], "")
     } else if stress == -1.0 || ((stress == 0.0 || stress == -0.5) && has(PRIMARY)) {
-        ps.replace(SECONDARY, "").replace(PRIMARY, &SECONDARY.to_string())
+        ps.replace(SECONDARY, "")
+            .replace(PRIMARY, &SECONDARY.to_string())
     } else if (stress == 0.0 || stress == 0.5 || stress == 1.0) && no_marks {
         if no_vowels {
             ps.to_owned()
@@ -305,7 +306,8 @@ impl Lexicon {
         }
         let stem = if !word.ends_with("ss") && self.is_known(&word[..n - 1]) {
             word[..n - 1].to_owned()
-        } else if (word.ends_with("'s") || (n > 4 && word.ends_with("es") && !word.ends_with("ies")))
+        } else if (word.ends_with("'s")
+            || (n > 4 && word.ends_with("es") && !word.ends_with("ies")))
             && self.is_known(&word[..n - 2])
         {
             word[..n - 2].to_owned()
@@ -374,9 +376,8 @@ impl Lexicon {
             return None;
         }
         let bytes = word.as_bytes();
-        let doubled = n > 5
-            && bytes[n - 4] == bytes[n - 5]
-            && b"bcdgklmnprstvxz".contains(&bytes[n - 4]);
+        let doubled =
+            n > 5 && bytes[n - 4] == bytes[n - 5] && b"bcdgklmnprstvxz".contains(&bytes[n - 4]);
         let stem = if n > 5 && self.is_known(&word[..n - 3]) {
             word[..n - 3].to_owned()
         } else if self.is_known(&format!("{}e", &word[..n - 3])) {
@@ -583,7 +584,9 @@ impl Lexicon {
             })
             .collect();
         let stressed = said.iter().filter(|ps| ps.contains(PRIMARY)).count();
-        if said.len() >= 2 && stressed > said.len().div_ceil(2).max(1) - usize::from(said.len() % 2 == 0) {
+        if said.len() >= 2
+            && stressed > said.len().div_ceil(2).max(1) - usize::from(said.len() % 2 == 0)
+        {
             let mut order: Vec<usize> = (0..said.len()).collect();
             order.sort_by_key(|&index| {
                 (
@@ -680,8 +683,25 @@ fn tokenize(text: &str) -> Vec<Token> {
 // ── Numbers ──────────────────────────────────────────────────────────────
 
 const ONES: [&str; 20] = [
-    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
-    "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
     "nineteen",
 ];
 const TENS: [&str; 10] = [
@@ -778,8 +798,18 @@ pub fn year(n: u64) -> String {
 }
 
 const MONTHS: [&str; 12] = [
-    "January", "February", "March", "April", "May", "June", "July", "August", "September",
-    "October", "November", "December",
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
 ];
 
 fn month(word: &str) -> Option<usize> {
@@ -787,9 +817,10 @@ fn month(word: &str) -> Option<usize> {
     if lower.len() < 3 {
         return None;
     }
-    MONTHS
-        .iter()
-        .position(|name| name.to_lowercase().starts_with(&lower) && (lower.len() == 3 || name.to_lowercase() == lower))
+    MONTHS.iter().position(|name| {
+        name.to_lowercase().starts_with(&lower)
+            && (lower.len() == 3 || name.to_lowercase() == lower)
+    })
 }
 
 /// Digits in words, one at a time: after a decimal point.
@@ -877,9 +908,7 @@ fn money(amount: &str, unit: (&str, &str, &str)) -> Option<String> {
 /// Numbers, money, times and dates written out as words, so the rest of
 /// the reading sees only words and marks.
 pub fn normalize(text: &str) -> String {
-    let text = text
-        .replace(['’', '‘', 'ʼ'], "'")
-        .replace('\u{00a0}', " ");
+    let text = text.replace(['’', '‘', 'ʼ'], "'").replace('\u{00a0}', " ");
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len() + 16);
     let mut index = 0;
@@ -892,7 +921,9 @@ pub fn normalize(text: &str) -> String {
             let (amount, end) = take_number(&chars, index + 1);
             let scale = scale_after(&chars, end);
             let said = match &scale {
-                Some((word, _)) => format!("{} {word} {}s", number(&amount).unwrap_or_default(), unit.0),
+                Some((word, _)) => {
+                    format!("{} {word} {}s", number(&amount).unwrap_or_default(), unit.0)
+                }
                 None => money(&amount, unit).unwrap_or_default(),
             };
             space_before(&mut out);
@@ -927,7 +958,11 @@ pub fn normalize(text: &str) -> String {
             continue;
         }
         let (written, end) = take_number(&chars, index);
-        let rest: String = chars[end..].iter().take(2).collect::<String>().to_lowercase();
+        let rest: String = chars[end..]
+            .iter()
+            .take(2)
+            .collect::<String>()
+            .to_lowercase();
         let integer = !written.contains('.') && !written.starts_with('-');
         let value: Option<u64> = written.replace(',', "").parse().ok();
         // An ordinal: 1st, 22nd, 3rd, 4th.
@@ -956,7 +991,9 @@ pub fn normalize(text: &str) -> String {
         if integer
             && let Some(n) = value
             && (1..=31).contains(&n)
-            && next_word(&chars, end).and_then(|word| month(&word)).is_some()
+            && next_word(&chars, end)
+                .and_then(|word| month(&word))
+                .is_some()
         {
             space_before(&mut out);
             out.push_str(&format!("the {} of", ordinal(n)));
@@ -1016,7 +1053,12 @@ fn take_number(chars: &[char], start: usize) -> (String, usize) {
         let digit_after = chars.get(end + 1).is_some_and(char::is_ascii_digit);
         if c.is_ascii_digit() {
             written.push(c);
-        } else if c == ',' && !point && digit_after && chars.get(end + 3).is_some_and(char::is_ascii_digit) && !chars.get(end + 4).is_some_and(char::is_ascii_digit) {
+        } else if c == ','
+            && !point
+            && digit_after
+            && chars.get(end + 3).is_some_and(char::is_ascii_digit)
+            && !chars.get(end + 4).is_some_and(char::is_ascii_digit)
+        {
             written.push(c);
         } else if c == '.' && !point && digit_after {
             point = true;
@@ -1067,7 +1109,10 @@ fn previous_word(out: &str) -> Option<String> {
 
 /// `H:MM` from `start`: ten thirty, nine oh five, twelve o'clock.
 fn clock(chars: &[char], start: usize) -> Option<(String, usize)> {
-    let hours: String = chars[start..].iter().take_while(|c| c.is_ascii_digit()).collect();
+    let hours: String = chars[start..]
+        .iter()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
     let colon = start + hours.len();
     if hours.is_empty() || hours.len() > 2 || chars.get(colon) != Some(&':') {
         return None;
@@ -1175,7 +1220,14 @@ pub fn spell(word: &str, british_side: bool) -> String {
         // Endings first.
         let ending = [
             ("tion", "ʃən"),
-            ("sion", if i > 0 && letter_vowel(at(i.wrapping_sub(1))) { "ʒən" } else { "ʃən" }),
+            (
+                "sion",
+                if i > 0 && letter_vowel(at(i.wrapping_sub(1))) {
+                    "ʒən"
+                } else {
+                    "ʃən"
+                },
+            ),
             ("cious", "ʃəs"),
             ("tious", "ʃəs"),
             ("cial", "ʃəl"),
@@ -1186,11 +1238,18 @@ pub fn spell(word: &str, british_side: bool) -> String {
             ("ous", "əs"),
         ]
         .into_iter()
-        .find(|(suffix, _)| r.starts_with(suffix) && (r.len() == suffix.len() || r[suffix.len()..] == *"s" || r[suffix.len()..] == *"ly"));
+        .find(|(suffix, _)| {
+            r.starts_with(suffix)
+                && (r.len() == suffix.len()
+                    || r[suffix.len()..] == *"s"
+                    || r[suffix.len()..] == *"ly")
+        });
         if let Some((suffix, ps)) = ending {
             let mut split = ps.char_indices();
             // The consonant part, then the vowel and what closes it.
-            let first_vowel = split.find(|(_, ch)| is_vowel(*ch)).map_or(ps.len(), |(at, _)| at);
+            let first_vowel = split
+                .find(|(_, ch)| is_vowel(*ch))
+                .map_or(ps.len(), |(at, _)| at);
             if first_vowel > 0 {
                 consonant(&mut sounds, &ps[..first_vowel]);
             }
@@ -1203,7 +1262,10 @@ pub fn spell(word: &str, british_side: bool) -> String {
             i += suffix.len();
             continue;
         }
-        if letter_vowel(c) && !(c == b'y' && (i == 0 || (i + 1 < n && letter_vowel(at(i + 1)) && at(i + 1) != b'y'))) {
+        if letter_vowel(c)
+            && !(c == b'y'
+                && (i == 0 || (i + 1 < n && letter_vowel(at(i + 1)) && at(i + 1) != b'y')))
+        {
             // Vowel groups.
             let groups: &[(&str, &str, bool)] = &[
                 ("eigh", "A", false),
@@ -1217,7 +1279,11 @@ pub fn spell(word: &str, british_side: bool) -> String {
                 ("our", "ɔɹ", false),
                 ("ee", "i", false),
                 ("ea", "i", false),
-                ("ei", if i > 0 && at(i - 1) == b'c' { "i" } else { "A" }, false),
+                (
+                    "ei",
+                    if i > 0 && at(i - 1) == b'c' { "i" } else { "A" },
+                    false,
+                ),
                 ("ey", if i + 2 == n { "i" } else { "A" }, false),
                 ("ay", "A", false),
                 ("ai", "A", false),
@@ -1233,9 +1299,19 @@ pub fn spell(word: &str, british_side: bool) -> String {
                 ("eu", "ju", false),
                 ("ue", "u", false),
                 ("ui", "u", false),
-                ("ie", if i + 2 == n && !vowels_before(i) { "I" } else { "i" }, false),
+                (
+                    "ie",
+                    if i + 2 == n && !vowels_before(i) {
+                        "I"
+                    } else {
+                        "i"
+                    },
+                    false,
+                ),
             ];
-            if let Some((group, ps, reducible)) = groups.iter().find(|(group, _, _)| r.starts_with(group)) {
+            if let Some((group, ps, reducible)) =
+                groups.iter().find(|(group, _, _)| r.starts_with(group))
+            {
                 vowel(&mut sounds, ps, *reducible);
                 i += group.len();
                 continue;
@@ -1261,7 +1337,11 @@ pub fn spell(word: &str, british_side: bool) -> String {
             if c == b'e' && i + 2 == n && vowels_before(i) {
                 let prev = at(i - 1);
                 if w[i + 1] == b's' {
-                    if matches!(prev, b's' | b'z' | b'x') || (i >= 2 && matches!(&lower[i - 2..i], "ch" | "sh")) || prev == b'g' || prev == b'c' {
+                    if matches!(prev, b's' | b'z' | b'x')
+                        || (i >= 2 && matches!(&lower[i - 2..i], "ch" | "sh"))
+                        || prev == b'g'
+                        || prev == b'c'
+                    {
                         vowel(&mut sounds, "ᵻ", false);
                         consonant(&mut sounds, "z");
                     } else {
@@ -1274,7 +1354,9 @@ pub fn spell(word: &str, british_side: bool) -> String {
                     if matches!(prev, b't' | b'd') {
                         vowel(&mut sounds, "ᵻ", false);
                         consonant(&mut sounds, "d");
-                    } else if matches!(prev, b'p' | b'k' | b's' | b'f' | b'x' | b'h') || prev == b'c' {
+                    } else if matches!(prev, b'p' | b'k' | b's' | b'f' | b'x' | b'h')
+                        || prev == b'c'
+                    {
                         consonant(&mut sounds, "t");
                     } else {
                         consonant(&mut sounds, "d");
@@ -1341,7 +1423,10 @@ pub fn spell(word: &str, british_side: bool) -> String {
             ("mb", "m", i + 2 == n),
             ("gh", if i == 0 { "ɡ" } else { "" }, true),
         ];
-        if let Some((group, ps, _)) = groups.iter().find(|(group, _, when)| *when && r.starts_with(group)) {
+        if let Some((group, ps, _)) = groups
+            .iter()
+            .find(|(group, _, when)| *when && r.starts_with(group))
+        {
             if !ps.is_empty() {
                 consonant(&mut sounds, ps);
             }
@@ -1357,15 +1442,32 @@ pub fn spell(word: &str, british_side: bool) -> String {
         let ps = match c {
             b'c' if soft => "s",
             b'c' => "k",
-            b'g' if soft && !(i == 0 && matches!(r, _ if r.starts_with("get") || r.starts_with("give") || r.starts_with("gir"))) => "ʤ",
+            b'g' if soft
+                && !(i == 0
+                    && matches!(r, _ if r.starts_with("get") || r.starts_with("give") || r.starts_with("gir"))) =>
+            {
+                "ʤ"
+            }
             b'g' => "ɡ",
             b'x' if i == 0 => "z",
             b'x' => "ks",
             b'j' => "ʤ",
             b'r' => "ɹ",
             b'y' => "j",
-            b's' if i > 0 && i + 1 < n && letter_vowel(at(i - 1)) && letter_vowel(next) && at(i - 1) != b'y' => "z",
-            b's' if i + 1 == n && i > 0 && !matches!(at(i - 1), b'p' | b't' | b'k' | b'f' | b'c') => "z",
+            b's' if i > 0
+                && i + 1 < n
+                && letter_vowel(at(i - 1))
+                && letter_vowel(next)
+                && at(i - 1) != b'y' =>
+            {
+                "z"
+            }
+            b's' if i + 1 == n
+                && i > 0
+                && !matches!(at(i - 1), b'p' | b't' | b'k' | b'f' | b'c') =>
+            {
+                "z"
+            }
             b'b' => "b",
             b'd' => "d",
             b'f' => "f",
@@ -1394,15 +1496,36 @@ pub fn spell(word: &str, british_side: bool) -> String {
     }
     // Stress: before a suffix that draws it, else on the first syllable,
     // or the second after a prefix that seldom takes it.
-    let drawing = ["tion", "sion", "cian", "ic", "ical", "ity", "ial", "ian", "ious", "eous", "ient", "ics"];
-    let stressed = if let Some(suffix) = drawing.iter().find(|s| lower.ends_with(**s) && lower.len() > s.len() + 2) {
-        let in_suffix = suffix.chars().filter(|c| "aeiouy".contains(*c)).count().clamp(1, 2);
-        let syllables = if suffix.ends_with("ious") || suffix.ends_with("eous") || *suffix == "ial" || *suffix == "ian" || *suffix == "ient" { 1 } else { in_suffix };
+    let drawing = [
+        "tion", "sion", "cian", "ic", "ical", "ity", "ial", "ian", "ious", "eous", "ient", "ics",
+    ];
+    let stressed = if let Some(suffix) = drawing
+        .iter()
+        .find(|s| lower.ends_with(**s) && lower.len() > s.len() + 2)
+    {
+        let in_suffix = suffix
+            .chars()
+            .filter(|c| "aeiouy".contains(*c))
+            .count()
+            .clamp(1, 2);
+        let syllables = if suffix.ends_with("ious")
+            || suffix.ends_with("eous")
+            || *suffix == "ial"
+            || *suffix == "ian"
+            || *suffix == "ient"
+        {
+            1
+        } else {
+            in_suffix
+        };
         nuclei.len().saturating_sub(syllables + 1)
     } else if nuclei.len() >= 3
-        && ["be", "de", "re", "pre", "un", "dis", "mis", "con", "com", "pro", "ex", "in", "im", "ad", "ob", "per"]
-            .iter()
-            .any(|prefix| lower.starts_with(prefix))
+        && [
+            "be", "de", "re", "pre", "un", "dis", "mis", "con", "com", "pro", "ex", "in", "im",
+            "ad", "ob", "per",
+        ]
+        .iter()
+        .any(|prefix| lower.starts_with(prefix))
     {
         1
     } else {
@@ -1510,7 +1633,10 @@ mod tests {
         assert_eq!(cardinal(0), "zero");
         assert_eq!(cardinal(21), "twenty-one");
         assert_eq!(cardinal(101), "one hundred one");
-        assert_eq!(cardinal(1_234_567), "one million two hundred thirty-four thousand five hundred sixty-seven");
+        assert_eq!(
+            cardinal(1_234_567),
+            "one million two hundred thirty-four thousand five hundred sixty-seven"
+        );
         assert_eq!(ordinal(1), "first");
         assert_eq!(ordinal(22), "twenty-second");
         assert_eq!(ordinal(40), "fortieth");
@@ -1520,19 +1646,34 @@ mod tests {
         assert_eq!(year(1900), "nineteen hundred");
         assert_eq!(year(1905), "nineteen oh five");
         assert_eq!(year(2024), "twenty twenty-four");
-        assert_eq!(normalize("It costs $12.50."), "It costs twelve dollars and fifty cents.");
+        assert_eq!(
+            normalize("It costs $12.50."),
+            "It costs twelve dollars and fifty cents."
+        );
         assert_eq!(normalize("£1"), "one pound");
         assert_eq!(normalize("$5 million"), "five million dollars");
         assert_eq!(normalize("50% off"), "fifty percent off");
         assert_eq!(normalize("the 21st time"), "the twenty-first time");
-        assert_eq!(normalize("at 10:05 or 9:30"), "at ten oh five or nine thirty");
+        assert_eq!(
+            normalize("at 10:05 or 9:30"),
+            "at ten oh five or nine thirty"
+        );
         assert_eq!(normalize("at 3:00"), "at three o'clock");
         assert_eq!(normalize("in 1984"), "in nineteen eighty-four");
-        assert_eq!(normalize("1,234 people"), "one thousand two hundred thirty-four people");
+        assert_eq!(
+            normalize("1,234 people"),
+            "one thousand two hundred thirty-four people"
+        );
         assert_eq!(normalize("pi is 3.14"), "pi is three point one four");
-        assert_eq!(normalize("on January 5, 2024"), "on January fifth, twenty twenty-four");
+        assert_eq!(
+            normalize("on January 5, 2024"),
+            "on January fifth, twenty twenty-four"
+        );
         assert_eq!(normalize("5 March"), "the fifth of March");
-        assert_eq!(normalize("2024-01-15"), "January fifteenth, twenty twenty-four");
+        assert_eq!(
+            normalize("2024-01-15"),
+            "January fifteenth, twenty twenty-four"
+        );
         assert_eq!(normalize("-5 degrees"), "minus five degrees");
         assert_eq!(normalize("a 3D film"), "a three D film");
         assert_eq!(normalize("007"), "zero zero seven");
@@ -1581,7 +1722,10 @@ mod tests {
         ] {
             assert_eq!(spell(word, false), ps, "{word}");
         }
-        assert!(spell("Kubernetes", false).starts_with("kˈʌ") || spell("Kubernetes", false).starts_with("kˈu"));
+        assert!(
+            spell("Kubernetes", false).starts_with("kˈʌ")
+                || spell("Kubernetes", false).starts_with("kˈu")
+        );
         assert_eq!(british("kˈɑɹ"), "kˈɑː");
         assert_eq!(british("kˈæt"), "kˈat");
     }

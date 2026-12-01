@@ -207,16 +207,18 @@ pub fn voice_family(voice: i32) -> Option<Family> {
 
 /// The name of a voice, in either family.
 fn voice_name(voice: i32) -> Option<&'static str> {
-    kokoro_voice(voice).or_else(|| CHATTERBOX_VOICES
-        .iter()
-        .find(|(id, _, _)| *id == voice)
-        .map(|(_, name, _)| *name)
-        .or_else(|| {
-            SYSTEM_VOICES
-                .iter()
-                .find(|(id, _)| *id == voice)
-                .map(|(_, name)| *name)
-        }))
+    kokoro_voice(voice).or_else(|| {
+        CHATTERBOX_VOICES
+            .iter()
+            .find(|(id, _, _)| *id == voice)
+            .map(|(_, name, _)| *name)
+            .or_else(|| {
+                SYSTEM_VOICES
+                    .iter()
+                    .find(|(id, _)| *id == voice)
+                    .map(|(_, name)| *name)
+            })
+    })
 }
 
 fn known(id: &str) -> Option<&'static KnownModel> {
@@ -671,8 +673,15 @@ impl Speech {
         if family == Family::Kokoro {
             #[cfg(feature = "kokoro")]
             {
-                let duration =
-                    self.speak_kokoro(&dir, request.voice, text, speed, &file, &cancel, &mut progress)?;
+                let duration = self.speak_kokoro(
+                    &dir,
+                    request.voice,
+                    text,
+                    speed,
+                    &file,
+                    &cancel,
+                    &mut progress,
+                )?;
                 log::info!(
                     "tts: wrote {} ({duration:.2}s) in {:.1}s",
                     file.display(),

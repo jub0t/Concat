@@ -215,9 +215,9 @@ pub fn speak(
             }
         })?;
     Some(spoken.map_err(|halt| match halt {
-        Halt::Failed(why) if why.contains("stopped each time") => Halt::Failed(format!(
-            "The read stopped unexpectedly: {why}"
-        )),
+        Halt::Failed(why) if why.contains("stopped each time") => {
+            Halt::Failed(format!("The read stopped unexpectedly: {why}"))
+        }
         other => other,
     }))
 }

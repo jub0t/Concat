@@ -22,17 +22,60 @@
 use super::text;
 
 const ONES: [&str; 30] = [
-    "cero", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez",
-    "once", "doce", "trece", "catorce", "quince", "dieciséis", "diecisiete", "dieciocho",
-    "diecinueve", "veinte", "veintiuno", "veintidós", "veintitrés", "veinticuatro",
-    "veinticinco", "veintiséis", "veintisiete", "veintiocho", "veintinueve",
+    "cero",
+    "uno",
+    "dos",
+    "tres",
+    "cuatro",
+    "cinco",
+    "seis",
+    "siete",
+    "ocho",
+    "nueve",
+    "diez",
+    "once",
+    "doce",
+    "trece",
+    "catorce",
+    "quince",
+    "dieciséis",
+    "diecisiete",
+    "dieciocho",
+    "diecinueve",
+    "veinte",
+    "veintiuno",
+    "veintidós",
+    "veintitrés",
+    "veinticuatro",
+    "veinticinco",
+    "veintiséis",
+    "veintisiete",
+    "veintiocho",
+    "veintinueve",
 ];
 const TENS: [&str; 10] = [
-    "", "", "", "treinta", "cuarenta", "cincuenta", "sesenta", "setenta", "ochenta", "noventa",
+    "",
+    "",
+    "",
+    "treinta",
+    "cuarenta",
+    "cincuenta",
+    "sesenta",
+    "setenta",
+    "ochenta",
+    "noventa",
 ];
 const HUNDREDS: [&str; 10] = [
-    "", "ciento", "doscientos", "trescientos", "cuatrocientos", "quinientos", "seiscientos",
-    "setecientos", "ochocientos", "novecientos",
+    "",
+    "ciento",
+    "doscientos",
+    "trescientos",
+    "cuatrocientos",
+    "quinientos",
+    "seiscientos",
+    "setecientos",
+    "ochocientos",
+    "novecientos",
 ];
 
 /// A whole number in words: 21 is veintiuno, 100 cien, 1.000.000 un
@@ -114,11 +157,19 @@ pub fn normalize(text: &str) -> String {
         let mut said = if whole.len() > 1 && whole.starts_with('0') {
             digits(whole)
         } else {
-            whole.parse().map(cardinal).unwrap_or_else(|_| digits(whole))
+            whole
+                .parse()
+                .map(cardinal)
+                .unwrap_or_else(|_| digits(whole))
         };
         if let Some(fraction) = fraction {
             said.push_str(" coma ");
-            said.push_str(&fraction.parse().map(cardinal).unwrap_or_else(|_| digits(fraction)));
+            said.push_str(
+                &fraction
+                    .parse()
+                    .map(cardinal)
+                    .unwrap_or_else(|_| digits(fraction)),
+            );
         }
         if percent {
             said.push_str(" por ciento");
@@ -129,10 +180,9 @@ pub fn normalize(text: &str) -> String {
 
 /// The short words read without a stress of their own.
 const CLITICS: &[&str] = &[
-    "el", "la", "los", "las", "lo", "le", "les", "de", "del", "al", "a", "en", "con", "por",
-    "y", "e", "o", "u", "que", "se", "me", "te", "nos", "os", "mi", "mis", "tu", "tus", "su",
-    "sus", "un", "una", "unos", "unas", "sin", "pero", "mas", "si", "ni", "como", "cuando",
-    "para",
+    "el", "la", "los", "las", "lo", "le", "les", "de", "del", "al", "a", "en", "con", "por", "y",
+    "e", "o", "u", "que", "se", "me", "te", "nos", "os", "mi", "mis", "tu", "tus", "su", "sus",
+    "un", "una", "unos", "unas", "sin", "pero", "mas", "si", "ni", "como", "cuando", "para",
 ];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -281,7 +331,8 @@ pub fn word(word: &str) -> String {
     let penult = is_vowel_letter(last) || last == 'n' || last == 's';
     let stress = text::stressed(nuclei.len(), accented, penult);
     let lower_word: String = lower.iter().collect();
-    let unstressed = nuclei.len() <= 2 && accented.is_none() && CLITICS.contains(&lower_word.as_str());
+    let unstressed =
+        nuclei.len() <= 2 && accented.is_none() && CLITICS.contains(&lower_word.as_str());
     let mut out = String::new();
     for (k, seg) in segs.iter().enumerate() {
         let prev = k.checked_sub(1).map(|j| &segs[j]);
@@ -289,18 +340,19 @@ pub fn word(word: &str) -> String {
         let after_vowel = prev.is_some_and(|p| p.kind != Kind::Consonant);
         let ps = match seg.ps {
             // Soft between vowels and after most consonants.
-            "b" if after_vowel || prev.is_some_and(|p| matches!(p.ps, "ɾ" | "r" | "s" | "l")) => "β",
+            "b" if after_vowel || prev.is_some_and(|p| matches!(p.ps, "ɾ" | "r" | "s" | "l")) => {
+                "β"
+            }
             "d" if after_vowel || prev.is_some_and(|p| matches!(p.ps, "ɾ" | "r" | "s")) => "ð",
-            "ɡ" if after_vowel || prev.is_some_and(|p| matches!(p.ps, "ɾ" | "r" | "s" | "l")) => "ɣ",
+            "ɡ" if after_vowel || prev.is_some_and(|p| matches!(p.ps, "ɾ" | "r" | "s" | "l")) => {
+                "ɣ"
+            }
             "n" if next.is_some_and(|n| matches!(n.ps, "k" | "ɡ" | "x")) => "ŋ",
             "n" if next.is_some_and(|n| matches!(n.ps, "b" | "p" | "m")) => "m",
             "s" if next.is_some_and(|n| matches!(n.ps, "b" | "d" | "ɡ" | "m" | "n" | "l")) => "z",
             other => other,
         };
-        if seg.kind == Kind::Vowel
-            && !unstressed
-            && nuclei.get(stress) == Some(&k)
-        {
+        if seg.kind == Kind::Vowel && !unstressed && nuclei.get(stress) == Some(&k) {
             out.push('ˈ');
         }
         out.push_str(ps);
@@ -364,7 +416,10 @@ mod tests {
         assert_eq!(cardinal(21_000), "veintiún mil");
         assert_eq!(cardinal(1_000_000), "un millón");
         assert_eq!(cardinal(3_500_000), "tres millones quinientos mil");
-        assert_eq!(normalize("Tengo 3,5 kilos y el 20%"), "Tengo tres coma cinco kilos y el veinte por ciento");
+        assert_eq!(
+            normalize("Tengo 3,5 kilos y el 20%"),
+            "Tengo tres coma cinco kilos y el veinte por ciento"
+        );
     }
 
     #[test]

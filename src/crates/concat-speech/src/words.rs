@@ -273,7 +273,9 @@ mod tests {
 
     #[test]
     fn two_lines_are_broken_near_the_middle() {
-        let captions = captions(&said("one two three four five six seven eight nine ten eleven twelve"));
+        let captions = captions(&said(
+            "one two three four five six seven eight nine ten eleven twelve",
+        ));
         assert_eq!(captions.len(), 1);
         let lines: Vec<&str> = captions[0].text.split('\n').collect();
         assert_eq!(lines.len(), 2);

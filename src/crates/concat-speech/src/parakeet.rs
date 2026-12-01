@@ -30,8 +30,8 @@
 //! that a pause was there to take.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use concat_core::Halt;
 use concat_host::AppDirs;
@@ -107,7 +107,9 @@ pub const BYTES: u64 = 93_939 + 6_355_277 + 11_845_274 + 652_282_294;
 
 /// Where it lives: beside the whisper models, in a folder of its own.
 pub fn folder(dirs: &AppDirs) -> PathBuf {
-    dirs.data.join("whisper-models").join("parakeet-tdt-0.6b-v3-int8")
+    dirs.data
+        .join("whisper-models")
+        .join("parakeet-tdt-0.6b-v3-int8")
 }
 
 /// Whether every file is on disk, whole.
@@ -188,7 +190,8 @@ pub fn download(
 pub fn delete(dirs: &AppDirs) -> Result<(), String> {
     let dir = folder(dirs);
     concat_infer::forget(&dir);
-    std::fs::remove_dir_all(&dir).map_err(|error| format!("could not remove {}: {error}", dir.display()))
+    std::fs::remove_dir_all(&dir)
+        .map_err(|error| format!("could not remove {}: {error}", dir.display()))
 }
 
 // ── Features ─────────────────────────────────────────────────────────────
@@ -232,8 +235,7 @@ impl Mel {
     pub fn new() -> Mel {
         let window = (0..WINDOW_LEN)
             .map(|i| {
-                0.5 - 0.5
-                    * (2.0 * std::f64::consts::PI * i as f64 / (WINDOW_LEN - 1) as f64).cos()
+                0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / (WINDOW_LEN - 1) as f64).cos()
             })
             .map(|w| w as f32)
             .collect();
@@ -405,8 +407,11 @@ pub trait Transducer {
     /// The starting state.
     fn start(&self) -> Self::State;
     /// The prediction network's output after `token`, and its next state.
-    fn predict(&mut self, token: usize, state: &Self::State)
-    -> Result<(Vec<f32>, Self::State), String>;
+    fn predict(
+        &mut self,
+        token: usize,
+        state: &Self::State,
+    ) -> Result<(Vec<f32>, Self::State), String>;
     /// The joint network's logits for an encoder frame and a prediction:
     /// the vocabulary's, blank last, then the duration head's.
     fn joint(&mut self, frame: &[f32], prediction: &[f32]) -> Result<Vec<f32>, String>;
@@ -586,7 +591,8 @@ pub fn cuts(pcm: &[f32]) -> Vec<usize> {
         let quietest = (from..end.saturating_sub(step))
             .step_by(step)
             .min_by(|&a, &b| {
-                let energy = |start: usize| -> f32 { pcm[start..start + step].iter().map(|s| s * s).sum() };
+                let energy =
+                    |start: usize| -> f32 { pcm[start..start + step].iter().map(|s| s * s).sum() };
                 energy(a).total_cmp(&energy(b))
             })
             .map_or(end, |start| start + step / 2);
@@ -805,12 +811,16 @@ impl Recogniser for Parakeet {
             )?;
             let offset = from as f64 / RATE as f64;
             let end = to as f64 / RATE as f64;
-            words.extend(words_of(&tokens, &self.vocab, offset).into_iter().map(|mut word| {
-                // Nothing heard in the padding is past the window.
-                word.end = word.end.min(end);
-                word.start = word.start.min(word.end);
-                word
-            }));
+            words.extend(
+                words_of(&tokens, &self.vocab, offset)
+                    .into_iter()
+                    .map(|mut word| {
+                        // Nothing heard in the padding is past the window.
+                        word.end = word.end.min(end);
+                        word.start = word.start.min(word.end);
+                        word
+                    }),
+            );
             progress(end);
         }
         Ok(words)
@@ -950,8 +960,16 @@ mod tests {
             said_at: None,
         };
         let frames: Vec<f32> = (0..5).map(|t| t as f32).collect();
-        let tokens =
-            greedy_tdt(&mut net, &frames, 5, 1, 4, &DURATIONS, &AtomicBool::new(false)).unwrap();
+        let tokens = greedy_tdt(
+            &mut net,
+            &frames,
+            5,
+            1,
+            4,
+            &DURATIONS,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
         let heard: Vec<(usize, usize, usize)> =
             tokens.iter().map(|t| (t.id, t.frame, t.duration)).collect();
         // Frame 2 is skipped over: its token 0 is never heard.
@@ -975,8 +993,16 @@ mod tests {
                 Ok(vec![5.0, 0.0, 5.0, 0.0, 0.0, 0.0, 0.0])
             }
         }
-        let tokens =
-            greedy_tdt(&mut Stuck, &[0.0; 3], 3, 1, 2, &DURATIONS, &AtomicBool::new(false)).unwrap();
+        let tokens = greedy_tdt(
+            &mut Stuck,
+            &[0.0; 3],
+            3,
+            1,
+            2,
+            &DURATIONS,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
         assert_eq!(tokens.len(), 3 * MAX_SYMBOLS_PER_FRAME);
     }
 
@@ -1014,7 +1040,10 @@ mod tests {
 
     #[test]
     fn a_word_never_ends_after_the_next_begins() {
-        let vocab: Vec<String> = ["▁a", "▁b", "<blk>"].iter().map(|s| (*s).to_owned()).collect();
+        let vocab: Vec<String> = ["▁a", "▁b", "<blk>"]
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
         let tokens = [
             Token {
                 id: 0,
@@ -1097,7 +1126,10 @@ mod tests {
             text.join(" ")
         );
         for word in words.iter().take(40) {
-            eprintln!("  {:6.2} {:6.2} {:.2} {}", word.start, word.end, word.confidence, word.text);
+            eprintln!(
+                "  {:6.2} {:6.2} {:.2} {}",
+                word.start, word.end, word.confidence, word.text
+            );
         }
         if clip.is_none() {
             let lower = text.join(" ").to_lowercase();

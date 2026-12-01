@@ -247,8 +247,10 @@ impl Model {
 }
 
 fn file_name(path: &Path) -> String {
-    path.file_name()
-        .map_or_else(|| path.display().to_string(), |name| name.to_string_lossy().into_owned())
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
 }
 
 fn session(path: &Path, provider: Option<Provider>, threads: usize) -> Result<Session, String> {
