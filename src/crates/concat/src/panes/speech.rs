@@ -161,6 +161,8 @@ pub enum SpeechMsg {
     TextEdited(String),
     VoiceChanged(i32),
     ModelChanged(i32),
+    /// A row of [`SpeechPane::languages`]: whose voices the list offers.
+    LanguageChanged(i32),
     /// The rate, `0.5..=2`.
     SpeedChanged(f32),
     /// Seconds into the sample the voice is taken from.
@@ -219,6 +221,10 @@ pub struct SpeechPane {
     /// The family of the chosen model, which is which voices are offered
     /// and which of the dials below are read.
     pub family: Family,
+    /// The language whose voices the list offers, as a BCP 47 code: for
+    /// a model whose voices each read one language (Kokoro). None offers
+    /// them all.
+    pub language: Option<String>,
     /// The rate, `0.5..=2`; the phone's voice.
     pub speed: f32,
     /// Reading in a sample from the bin rather than a named voice;
@@ -323,6 +329,7 @@ impl SpeechPane {
                 });
                 let installed = installed(&studio.settings.voices);
                 let model = installed.iter().position(|model| model.active).unwrap_or(0);
+                let language = self.language.take();
                 let family = installed
                     .get(model)
                     .map(|model| family_of(&model.id))
@@ -349,6 +356,12 @@ impl SpeechPane {
                 // and the selected clip's recording as the sample to start
                 // from, since that is the voice most likely wanted.
                 let wanted = studio.prefs.tts_voice;
+                // The language that voice reads; else the one chosen
+                // before; else the interface's.
+                self.language = wanted
+                    .and_then(|id| self.language_of(id))
+                    .or(language)
+                    .or_else(|| self.default_language());
                 self.voice = self.voice_row(wanted);
                 self.sample = self.default_sample(studio);
             }
@@ -484,9 +497,30 @@ impl SpeechPane {
                     .get(self.model)
                     .map(|model| family_of(&model.id))
                     .unwrap_or_default();
+                // A model whose voices read the language chosen keeps it,
+                // and one whose voices read anything leaves it for later.
+                let languages = self.languages();
+                if !languages.is_empty()
+                    && !self
+                        .language
+                        .as_deref()
+                        .is_some_and(|code| languages.contains(&code))
+                {
+                    self.language = self.default_language();
+                }
                 self.voice = self.voice_row(chosen);
                 if self.sample_voice().is_none() {
                     self.saved_voice = None;
+                }
+            }
+            SpeechMsg::LanguageChanged(index) => {
+                let code = self
+                    .languages()
+                    .get(index.max(0) as usize)
+                    .map(|code| code.to_string());
+                if code.is_some() && code != self.language {
+                    self.language = code;
+                    self.voice = self.voice_row(None);
                 }
             }
             SpeechMsg::SpeedChanged(speed) => {
@@ -817,7 +851,55 @@ impl SpeechPane {
         self.speakers
             .iter()
             .filter(|speaker| speaker.family == self.family && !is_clone(speaker.id))
+            .filter(|speaker| {
+                self.language.is_none()
+                    || speaker.language.is_none()
+                    || speaker.language == self.language
+            })
             .collect()
+    }
+
+    /// The languages the chosen model's voices read, in its table's
+    /// order: the language list. Empty for a model whose voices read
+    /// whatever they are given.
+    pub fn languages(&self) -> Vec<&str> {
+        let mut codes: Vec<&str> = Vec::new();
+        for speaker in &self.speakers {
+            if speaker.family == self.family
+                && let Some(code) = speaker.language.as_deref()
+                && !codes.contains(&code)
+            {
+                codes.push(code);
+            }
+        }
+        codes
+    }
+
+    /// The language list's rows: each language in its own name, as a
+    /// language list is read by someone looking for theirs.
+    pub fn language_rows(&self) -> Vec<SharedString> {
+        self.languages()
+            .into_iter()
+            .map(|code| SharedString::from(language_name(code)))
+            .collect()
+    }
+
+    /// The language voice `id` reads, where it reads only one.
+    fn language_of(&self, id: i32) -> Option<String> {
+        self.speakers
+            .iter()
+            .find(|speaker| speaker.id == id)
+            .and_then(|speaker| speaker.language.clone())
+    }
+
+    /// The language the list starts on: the interface's, where a voice
+    /// reads it, else the first. Kokoro's voices of every language are
+    /// what a speaker of each one is looking for.
+    fn default_language(&self) -> Option<String> {
+        let languages = self.languages();
+        language_for_locale(&crate::i18n::current(), &languages)
+            .or_else(|| languages.first().copied())
+            .map(str::to_owned)
     }
 
     /// The row of `wanted` among the offered voices, or of the family's
@@ -871,7 +953,13 @@ impl SpeechPane {
     pub fn speaker_detail_rows(&self) -> Vec<SharedString> {
         self.offered()
             .iter()
-            .map(|speaker| voice_label(&speaker.name).1.into())
+            .map(|speaker| {
+                if speaker.language.is_some() && self.language.is_some() {
+                    capitalised(&voice_parts(&speaker.name).2).into()
+                } else {
+                    voice_label(&speaker.name).1.into()
+                }
+            })
             .chain(
                 self.saved_rows()
                     .iter()
@@ -1001,6 +1089,11 @@ impl SpeechPane {
                 .into(),
             saving: self.saving,
             model: self.model as i32,
+            language: self
+                .language
+                .as_deref()
+                .and_then(|code| self.languages().iter().position(|held| *held == code))
+                .map_or(-1, |row| row as i32),
             family: match self.family {
                 Family::System => 0,
                 Family::Kokoro => 1,
@@ -1103,6 +1196,9 @@ impl SpeechPane {
                             return;
                         }
                     }
+                }
+                if let Some(code) = self.language_of(id) {
+                    self.language = Some(code);
                 }
                 self.voice = self.voice_row(Some(id));
             }
@@ -1288,10 +1384,23 @@ pub fn voice_names(name: &str) -> (String, String) {
 /// "af_heart" as a person would say it: the name, and the accent and
 /// gender its prefix encodes; "bf_ruth" is Ruth, British, female.
 fn voice_label(name: &str) -> (String, String) {
+    let (title, accent, gender) = voice_parts(name);
+    let detail = match (accent.is_empty(), gender.is_empty()) {
+        (false, false) => tf("speech.accentAndGender", &[&accent, &gender]),
+        (false, true) => accent,
+        _ => gender,
+    };
+    (title, detail)
+}
+
+/// A voice's name, accent and gender, each on its own: empty where the
+/// name does not say.
+fn voice_parts(name: &str) -> (String, String, String) {
     if name == "chatterbox_clone" {
         return (
             t("speech.theSelectedClipsVoice"),
             t("speech.readsVoiceHeardClip"),
+            String::new(),
         );
     }
     let (prefix, rest) = name.split_once('_').unwrap_or(("", name));
@@ -1317,12 +1426,50 @@ fn voice_label(name: &str) -> (String, String) {
         Some('m') => t("speech.male"),
         _ => String::new(),
     };
-    let detail = [accent, gender]
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ");
-    (title, detail)
+    (title, accent, gender)
+}
+
+/// `text` with its first letter a capital: "female" standing alone.
+fn capitalised(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
+}
+
+/// A voice language in its own name, as language lists are written so
+/// each reader finds theirs; the code itself for one this does not know.
+fn language_name(code: &str) -> String {
+    match code {
+        "en-US" => "English (US)",
+        "en-GB" => "English (UK)",
+        "es" => "Español",
+        "fr" => "Français",
+        "hi" => "हिन्दी",
+        "it" => "Italiano",
+        "ja" => "日本語",
+        "zh" => "中文",
+        "pt-BR" => "Português (Brasil)",
+        other => other,
+    }
+    .to_owned()
+}
+
+/// Which of `codes` the interface's locale reads: its own code, else
+/// the first of its language ("pt-PT" finds "pt-BR", "en" "en-US").
+pub(crate) fn language_for_locale<'a>(locale: &str, codes: &[&'a str]) -> Option<&'a str> {
+    let base = |code: &str| {
+        code.split(['-', '_'])
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+    };
+    codes
+        .iter()
+        .find(|code| code.eq_ignore_ascii_case(&locale.replace('_', "-")))
+        .or_else(|| codes.iter().find(|code| base(code) == base(locale)))
+        .copied()
 }
 
 /// The letter a voice's avatar shows: the first of its first name.
@@ -1348,7 +1495,7 @@ fn avatar_hue(name: &str) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{avatar_hue, avatar_letter, insert_tag, voice_label};
+    use super::{avatar_hue, avatar_letter, insert_tag, language_for_locale, voice_label};
 
     /// An avatar is the first letter of the first name, in a colour the
     /// name settles: the same every time, one of the palette's eight.
@@ -1405,5 +1552,18 @@ mod tests {
         assert_eq!(title, "Bob");
         assert!(!detail.contains("·") && detail.contains("male"), "{detail}");
         assert!(voice_label("chatterbox_clone").0.contains("clip"));
+        assert!(!voice_label("bf_ruth").1.contains('·'));
+    }
+
+    #[test]
+    fn the_interface_language_finds_its_voices() {
+        let codes = ["en-US", "en-GB", "es", "hi", "it", "pt-BR"];
+        assert_eq!(language_for_locale("es", &codes), Some("es"));
+        assert_eq!(language_for_locale("en", &codes), Some("en-US"));
+        assert_eq!(language_for_locale("en-GB", &codes), Some("en-GB"));
+        assert_eq!(language_for_locale("en_gb", &codes), Some("en-GB"));
+        assert_eq!(language_for_locale("pt-PT", &codes), Some("pt-BR"));
+        assert_eq!(language_for_locale("de", &codes), None);
+        assert_eq!(language_for_locale("zh-Hans", &codes), None);
     }
 }

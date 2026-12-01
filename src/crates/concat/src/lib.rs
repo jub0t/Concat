@@ -646,6 +646,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         app.global::<Speech>()
             .set_voice_details(ModelRc::from(models.speaker_details.clone()));
         app.global::<Speech>()
+            .set_languages(ModelRc::from(models.speech_languages.clone()));
+        app.global::<Speech>()
             .set_voice_avatars(ModelRc::from(models.speaker_avatars.clone()));
         app.global::<Speech>()
             .set_samples(ModelRc::from(models.speech_samples.clone()));
@@ -2618,6 +2620,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.global::<Speech>()
         .on_model_changed(on_window!(|state, index: i32| {
             state.handle(Msg::Speech(SpeechMsg::ModelChanged(index)));
+        }));
+    app.global::<Speech>()
+        .on_language_changed(on_window!(|state, index: i32| {
+            state.handle(Msg::Speech(SpeechMsg::LanguageChanged(index)));
         }));
     app.global::<Speech>()
         .on_speed_changed(on_window!(|state, value: f32| {

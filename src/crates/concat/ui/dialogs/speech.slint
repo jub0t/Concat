@@ -46,6 +46,9 @@ export struct SpeechSheetData {
     voice-count: int,
     /// Row in the installed voice model list.
     model: int,
+    /// Row in the language list, whose voices the voice list offers; -1
+    /// for a model whose voices read whatever they are given.
+    language: int,
     /// 0 the phone's own voice, 2 Chatterbox: which controls the model has.
     family: int,
     /// The rate, 0.5..2; 1 is the voice's own. The phone's voice.
@@ -240,8 +243,10 @@ export global Speech {
     /// "Built-in speakers · fast", beside each model.
     in property <[string]> model-details;
     in property <[string]> voices;
-    /// "American · female", beside each voice.
+    /// "American, female", beside each voice; "Female" under a language.
     in property <[string]> voice-details;
+    /// The languages the model's voices read, each in its own name.
+    in property <[string]> languages;
     /// Each voice's avatar: its picture, or its first letter in its colour.
     in property <[AvatarData]> voice-avatars;
     /// The bin's recordings a voice can be taken from: their names, their
@@ -256,6 +261,7 @@ export global Speech {
     callback text-edited(text: string);
     callback voice-changed(index: int);
     callback model-changed(index: int);
+    callback language-changed(index: int);
     callback speed-changed(value: float);
     callback reference-start-changed(seconds: float);
     callback use-sample-changed(on: bool);
@@ -284,6 +290,7 @@ export component SpeechForm inherits VerticalLayout {
     property <[string]> model-details: Speech.model-details;
     property <[string]> voices: Speech.voices;
     property <[string]> voice-details: Speech.voice-details;
+    property <[string]> languages: Speech.languages;
     property <[AvatarData]> voice-avatars: Speech.voice-avatars;
     property <[string]> samples: Speech.samples;
     property <[string]> sample-waves: Speech.sample-waves;
@@ -430,6 +437,17 @@ export component SpeechForm inherits VerticalLayout {
                 placeholder: I18n.t("common.noneInstalled");
                 enabled: root.models.length > 0;
                 changed(index) => { Speech.model-changed(index); }
+            }
+        }
+
+        // A model whose voices each read one language offers them by
+        // language: the list below holds that language's voices.
+        if !root.data.use-sample && root.languages.length > 1: DialogRow {
+            label: I18n.t("common.language");
+            Select {
+                options: root.languages;
+                current: root.data.language;
+                changed(index) => { Speech.language-changed(index); }
             }
         }
 
