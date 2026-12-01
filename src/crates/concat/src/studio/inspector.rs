@@ -110,6 +110,29 @@ impl Studio {
         self.set_text_at(ClipTextField::Content, value, caret);
     }
 
+    /// The one editable caption whose words are in the inspector.
+    pub(super) fn selected_caption(&self) -> Option<ItemId> {
+        let [id] = self.selection.as_slice() else {
+            return None;
+        };
+        let clip = self.clip(id)?;
+        if self.lane_locked(clip.lane)
+            || !matches!(clip.content, Content::Title(_))
+            || doc_view::lane(self.doc(), clip.lane)?.captions.is_none()
+        {
+            return None;
+        }
+        doc_view::parse(id)
+    }
+
+    pub fn split_caption(&mut self, caret: i32) {
+        if let Some(item) = self.selected_caption()
+            && let Ok(at_byte) = usize::try_from(caret)
+        {
+            self.apply(Command::SplitCaption { item, at_byte });
+        }
+    }
+
     fn set_text_at(&mut self, field: ClipTextField, value: &str, caret: Option<usize>) {
         // The words are the caption's own; its face is its lane's.
         let ids = if field == ClipTextField::Content {

@@ -1212,6 +1212,7 @@ impl Studio {
         let enhanced = cut.and_then(|cut| cut.enhanced.as_ref());
         SelectedClipData {
             present: true,
+            caption: self.selected_caption().is_some(),
             batch: targets.len() as i32,
             batch_volume,
             has_sound: self.clip_has_sound(clip),

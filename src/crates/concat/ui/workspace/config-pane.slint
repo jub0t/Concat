@@ -237,6 +237,7 @@ export component ConfigPane inherits Rectangle {
     callback clip-set(field: ClipField, value: float);
     callback clip-set-text(field: ClipTextField, value: string);
     callback clip-set-words(text: string, caret: int);
+    callback split-caption(caret: int);
     callback clip-select-words(anchor: int, cursor: int);
     callback clip-reset-words();
     callback clip-set-colour(field: ClipTextField, value: color);
@@ -868,6 +869,7 @@ export component ConfigPane inherits Rectangle {
                     set(field, value) => { root.clip-set(field, value); }
                     set-text(field, value) => { root.clip-set-text(field, value); }
                     set-words(text, caret) => { root.clip-set-words(text, caret); }
+                    split-caption(caret) => { root.split-caption(caret); }
                     select-words(anchor, cursor) => { root.clip-select-words(anchor, cursor); }
                     reset-words => { root.clip-reset-words(); }
                     set-colour(field, value) => { root.clip-set-colour(field, value); }

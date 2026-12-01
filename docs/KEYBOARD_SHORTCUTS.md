@@ -41,6 +41,8 @@ On the start screen only `Ctrl` + `O`, `Ctrl` + `Q` (Windows/Linux) and `Ctrl` +
 
 `Q` and `W` cut the selected clips the playhead is over, as one undo step; with nothing selected they cut the one clip under the playhead, and ask you to select one when there are several. On a magnetic timeline the gap closes up, and after `Q` the playhead lands on the frame it was showing. Both are also in a clip's right-click menu, which is the **More** menu on a phone.
 
+When editing text on a caption track, press `Enter` at the text cursor to split the caption. Each part keeps its styling and gets a share of the original duration based on its character count, rounded to a timeline frame. One undo restores the whole caption. Use `Shift` + `Enter` for a line break inside a caption. In regular titles, `Enter` inserts a line break.
+
 ## Project and app
 
 | Shortcut | Action |

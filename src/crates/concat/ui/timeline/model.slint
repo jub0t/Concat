@@ -400,6 +400,8 @@ export struct MaskRowData {
 
 export struct SelectedClipData {
     present: bool,
+    /// One text clip on a caption lane.
+    caption: bool,
     /// how many clips the panel writes to: one, or every selected title
     /// when several are selected together, shown by the first's values
     batch: int,
