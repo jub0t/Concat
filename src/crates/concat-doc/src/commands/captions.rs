@@ -9,7 +9,7 @@
 
 use crate::id::TypedId;
 use crate::model::{Content, Item, ItemId, LaneId, TimedWord, Title, realign_words, word_spans};
-use crate::time::{TICKS_PER_SECOND, Tick, TickDur};
+use crate::time::{Rate, Snap, TICKS_PER_SECOND, Tick, TickDur, TickLen};
 
 use super::heard::heard_at;
 use super::place::is_free;
@@ -134,6 +134,53 @@ fn word_time(item: &Item, title: &Title, span: (u32, u32)) -> f64 {
     seconds(item.offset - Tick::ZERO) + seconds(item.len.dur()) * f64::from(span.0) / chars
 }
 
+/// Share an untimed cue by character count, on a frame where both
+/// halves can appear.
+fn proportional_cut(start: Tick, len: TickLen, rate: Rate, head: u32, tail: u32) -> Option<Tick> {
+    let share = len
+        .dur()
+        .scaled(i64::from(head), i64::from(head) + i64::from(tail))?;
+    let wanted = rate.snap(start.checked_add(share)?, Snap::Nearest)?;
+    let first_frame = rate.snap(start, Snap::Ceil)?;
+    let earliest = rate.frame_start(rate.frame_at(first_frame)?.checked_add(1)?)?;
+    let latest = rate.snap(start.checked_add(len)? - TickDur::new(1), Snap::Floor)?;
+    (earliest <= latest).then(|| wanted.clamp(earliest, latest))
+}
+
+/// The last sound before the cut and the first after it. An untimed word
+/// against either edge leaves that edge unknown; punctuation can sit
+/// outside the recognised word's range.
+fn spoken_cut(
+    item: &Item,
+    title: &Title,
+    head: &str,
+    tail: &str,
+    tail_from: u32,
+) -> Option<(Tick, Tick)> {
+    let head_len = head.chars().count() as u32;
+    let i = title.words.partition_point(|word| word.to <= head_len);
+    let before = title.words.get(i.checked_sub(1)?)?;
+    let after = title.words.get(i)?;
+    if head
+        .chars()
+        .skip(before.to as usize)
+        .any(char::is_alphanumeric)
+        || tail
+            .chars()
+            .take(after.from.checked_sub(tail_from)? as usize)
+            .any(char::is_alphanumeric)
+    {
+        return None;
+    }
+    let on_timeline = |seconds| {
+        item.start
+            .checked_add(Tick::from_display_seconds(seconds)?.checked_since(item.offset)?)
+    };
+    let end = on_timeline(before.end)?;
+    let start = on_timeline(after.start)?;
+    (item.start < end && end <= start && start < item.end()?).then_some((end, start))
+}
+
 /// Every place `find` is in `text`, as ranges of characters, as a
 /// [`CaptionEdit::Replace`] finds them: none for an empty `find`.
 pub fn caption_matches(
@@ -223,6 +270,98 @@ impl Ed<'_> {
                 title.words = words;
             }
         })
+    }
+
+    /// Enter in the text inspector. A timed word under the caret goes
+    /// whole to the tail, as it does for a split in the caption list.
+    pub(crate) fn split_caption_at_caret(
+        &mut self,
+        id: ItemId,
+        at_byte: usize,
+    ) -> Result<(), CommandError> {
+        let item = self.item(id)?;
+        let Content::Title(title) = &item.content else {
+            return Ok(());
+        };
+        let Some(lane) = self.d.lanes.get(item.lane).filter(|l| l.captions.is_some()) else {
+            return Ok(());
+        };
+        let Some((mut left, mut right)) = title.content.split_at_checked(at_byte) else {
+            return Ok(());
+        };
+        let caret = left.chars().count() as u32;
+        if let Some(word) = title.words.iter().find(|w| w.from < caret && caret < w.to)
+            && let Some((start, _)) = title.content.char_indices().nth(word.from as usize)
+        {
+            (left, right) = title.content.split_at(start);
+        }
+        let (head, tail) = (left.trim_end(), right.trim_start());
+        if head.is_empty() || tail.is_empty() {
+            return Ok(());
+        }
+        let head_len = head.chars().count() as u32;
+        let tail_len = tail.chars().count() as u32;
+        let tail_from = title.content[..title.content.len() - tail.len()]
+            .chars()
+            .count() as u32;
+        let cut = if title.words.is_empty() {
+            let Some(sequence) = self.d.sequences.get(lane.sequence) else {
+                return Ok(());
+            };
+            proportional_cut(
+                item.start,
+                item.len,
+                sequence.frame.rate,
+                head_len,
+                tail_len,
+            )
+            .map(|at| (at, at))
+        } else {
+            spoken_cut(&item, title, head, tail, tail_from)
+        };
+        let Some((head_end, tail_start)) = cut else {
+            return Ok(());
+        };
+        let Some(head_duration) = (head_end - item.start).to_len() else {
+            return Ok(());
+        };
+        let Some(tail_id) = self.split_one(id, tail_start, TickDur::ZERO)? else {
+            return Ok(());
+        };
+        let clip = item.heard.map(|heard| heard.clip);
+        for (piece, text, from, len) in [
+            (id, head, 0, head_len),
+            (tail_id, tail, tail_from, tail_len),
+        ] {
+            self.update(piece, |item| {
+                if piece == id {
+                    item.len = head_duration;
+                }
+                if let Content::Title(title) = &mut item.content {
+                    item.name = first_line(text);
+                    title.content = text.to_owned();
+                    title.runs.retain_mut(|run| {
+                        run.start = run.start.saturating_sub(from).min(len);
+                        run.end = run.end.saturating_sub(from).min(len);
+                        run.start < run.end
+                    });
+                    title.words.retain_mut(|word| {
+                        if word.from < from || word.to - from > len {
+                            return false;
+                        }
+                        word.from -= from;
+                        word.to -= from;
+                        true
+                    });
+                }
+            })?;
+            self.hear_again(piece, clip)?;
+            if clip.is_some() && self.item(piece)?.heard.is_none() {
+                return refuse("This caption would no longer be heard in its clip.");
+            }
+        }
+        self.created_item(tail_id);
+        Ok(())
     }
 
     fn split_caption(&mut self, id: ItemId, at_word: usize) -> Result<(), CommandError> {

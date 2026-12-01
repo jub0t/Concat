@@ -593,6 +593,185 @@ fn a_merge_gives_the_pieces_captions_to_the_clip_it_makes() {
 }
 
 #[test]
+fn splitting_at_the_caret_keeps_word_times_and_both_halves_heard() {
+    let (mut h, _, clip) = project();
+    let word = |start, end, from, to, keyword| TimedWord {
+        start,
+        end,
+        from,
+        to,
+        keyword,
+    };
+    let lane = created(&exec(
+        &mut h,
+        Command::PlaceCaptions {
+            cues: vec![Cue {
+                start: secs(3.0),
+                len: len(3.0),
+                words: "déjà vu   很 好".into(),
+                times: vec![
+                    word(0.12, 0.46, 0, 4, false),
+                    word(0.55, 0.92, 5, 7, true),
+                    word(1.75, 2.12, 10, 11, false),
+                    word(2.35, 2.70, 12, 13, true),
+                ],
+                heard: Some(clip),
+            }],
+            look: CaptionLook::default(),
+            lane: None,
+        },
+    ));
+    let (id, _) = saying(&h, lane, "déjà vu   很 好");
+    let undo_len = h.undo_len();
+    let split = exec(
+        &mut h,
+        Command::SplitCaption {
+            item: id,
+            at_byte: "déjà vu ".len(),
+        },
+    );
+    let tail: ItemId = created(&split);
+    assert_eq!(split.selection, Some(vec![tail]));
+    assert_eq!(h.undo_len(), undo_len + 1);
+    assert_eq!(
+        captions(&h, lane),
+        [
+            seen(3.0, 3.92, "déjà vu", Some(clip)),
+            seen(4.75, 6.0, "很 好", Some(clip)),
+        ]
+    );
+    for (id, spans, times) in [
+        (
+            id,
+            [(0, 4, false), (5, 7, true)],
+            [(0.12, 0.46), (0.55, 0.92)],
+        ),
+        (
+            tail,
+            [(0, 1, false), (2, 3, true)],
+            [(0.0, 0.37), (0.60, 0.95)],
+        ),
+    ] {
+        let caption = item(&h, id);
+        let Content::Title(title) = &caption.content else {
+            panic!("a caption is a title")
+        };
+        assert_eq!(
+            title
+                .words
+                .iter()
+                .map(|w| (w.from, w.to, w.keyword))
+                .collect::<Vec<_>>(),
+            spans
+        );
+        assert_eq!(words(&caption), times);
+    }
+
+    move_to(&mut h, clip, 4.0);
+    assert_eq!(
+        captions(&h, lane),
+        [
+            seen(5.0, 5.92, "déjà vu", Some(clip)),
+            seen(6.75, 8.0, "很 好", Some(clip)),
+        ]
+    );
+    exec(
+        &mut h,
+        Command::SetClipSpeed {
+            item: clip,
+            speed: speed_from_decimal(2.0).unwrap(),
+            ripple: false,
+        },
+    );
+    assert_eq!(
+        captions(&h, lane),
+        [
+            seen(4.5, 4.96, "déjà vu", Some(clip)),
+            seen(5.375, 6.0, "很 好", Some(clip)),
+        ]
+    );
+    assert_eq!(words(&item(&h, tail)), [(0.0, 0.185), (0.30, 0.475)]);
+}
+
+#[test]
+fn a_caret_inside_a_timed_word_leaves_the_entire_word_in_the_tail() {
+    let (mut h, clip, lane) = captioned();
+    let (id, _) = saying(&h, lane, "one two");
+    exec(
+        &mut h,
+        Command::SplitCaption {
+            item: id,
+            at_byte: "one t".len(),
+        },
+    );
+    assert_eq!(
+        captions(&h, lane)[..2],
+        [
+            seen(2.0, 2.4, "one", Some(clip)),
+            seen(2.5, 3.0, "two", Some(clip)),
+        ]
+    );
+}
+
+#[test]
+fn splitting_an_unlinked_caption_again_uses_the_tails_content_clock() {
+    let (mut h, _) = bare();
+    let mut row = cue(3.0, 6.0, "one two", None);
+    row.words.push_str(" three");
+    row.times.push(TimedWord {
+        start: 2.8,
+        end: 3.0,
+        from: 8,
+        to: 13,
+        keyword: false,
+    });
+    let lane = created(&exec(
+        &mut h,
+        Command::PlaceCaptions {
+            cues: vec![row],
+            look: CaptionLook::default(),
+            lane: None,
+        },
+    ));
+    let (one, _) = saying(&h, lane, "one two three");
+    let split = |h: &mut Hist, item| created(&exec(h, Command::SplitCaption { item, at_byte: 4 }));
+    let two = split(&mut h, one);
+    assert_eq!(item(&h, two).offset, secs(1.5));
+    let three = split(&mut h, two);
+    assert_eq!(
+        captions(&h, lane),
+        [
+            seen(3.0, 4.2, "one", None),
+            seen(4.5, 5.7, "two", None),
+            seen(5.8, 6.0, "three", None),
+        ]
+    );
+    assert_eq!(item(&h, three).offset, secs(2.8));
+}
+
+#[test]
+fn a_partly_timed_caption_requires_word_times_on_both_sides_of_the_caret() {
+    let (mut h, _, clip) = project();
+    let mut incomplete = cue(2.0, 4.0, "one two", Some(clip));
+    incomplete.times.truncate(1);
+    let lane = created(&exec(
+        &mut h,
+        Command::PlaceCaptions {
+            cues: vec![incomplete],
+            look: CaptionLook::default(),
+            lane: None,
+        },
+    ));
+    let (id, _) = saying(&h, lane, "one two");
+    let revision = h.current().revision();
+    for at_byte in ["on".len(), "one ".len()] {
+        let split = exec(&mut h, Command::SplitCaption { item: id, at_byte });
+        assert!(split.created.is_none());
+        assert_eq!(h.current().revision(), revision);
+    }
+}
+
+#[test]
 fn a_caption_split_or_joined_in_the_list_stays_with_its_clip() {
     use concat_doc::commands::CaptionEdit;
     let (mut h, clip, lane) = captioned();
