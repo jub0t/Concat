@@ -502,6 +502,7 @@ impl Studio {
             height,
             moving: false,
             proxy: false,
+            source_monitor: self.source.is_some(),
             color_space,
             canvas,
             nearest: false,

@@ -1149,6 +1149,7 @@ impl Api {
                     height,
                     moving: false,
                     proxy: false,
+                    source_monitor: false,
                     color_space: concat_export::ColorSpace::of(&settings.color),
                     canvas: [
                         settings.canvas.r,
