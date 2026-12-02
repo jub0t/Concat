@@ -44,6 +44,18 @@ impl Studio {
             }
         };
         let editor = app.global::<Editor>();
+        sync(
+            &models.templates,
+            self.saved_templates
+                .iter()
+                .map(|template| TemplateCardData {
+                    path: template.path.clone().into(),
+                    name: template.name.clone().into(),
+                    dimensions: format!("{} × {}", template.width, template.height).into(),
+                })
+                .collect(),
+        );
+        editor.set_templates(ModelRc::from(Rc::clone(&models.templates)));
         editor.set_keys_undo(hint("undo").into());
         editor.set_keys_redo(hint("redo").into());
         editor.set_keys_split(hint("split").into());
