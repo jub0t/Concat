@@ -1096,6 +1096,9 @@ pub struct Studio {
     pub media_focused: bool,
     pub playhead: f32,
     pub playing: bool,
+    /// Which of [`monitor::PLAY_RATES`] the timeline is watched at. The window's own,
+    /// not the project's: an export is never affected.
+    pub play_rate: usize,
     transport: slint::Timer,
     /// The preview axis: the instant under the pointer while it crosses the
     /// lanes, which the monitor shows instead of the playhead's. None when
@@ -2969,6 +2972,7 @@ impl Studio {
             playhead: 0.0,
             // ~20px a second: a ten-second cut fits a pane at its default width.
             playing: false,
+            play_rate: 0,
             transport: slint::Timer::default(),
             hover: None,
             hover_hush: slint::Timer::default(),
