@@ -134,10 +134,10 @@ fn restress(ps: &str) -> String {
         .map(|(index, c)| (index as f32, *c))
         .collect();
     for (index, c) in chars.iter().enumerate() {
-        if *c == PRIMARY || *c == SECONDARY {
-            if let Some(vowel) = (index..chars.len()).find(|&at| is_vowel(chars[at])) {
-                placed[index].0 = vowel as f32 - 0.5;
-            }
+        if (*c == PRIMARY || *c == SECONDARY)
+            && let Some(vowel) = (index..chars.len()).find(|&at| is_vowel(chars[at]))
+        {
+            placed[index].0 = vowel as f32 - 0.5;
         }
     }
     placed.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -585,7 +585,7 @@ impl Lexicon {
             .collect();
         let stressed = said.iter().filter(|ps| ps.contains(PRIMARY)).count();
         if said.len() >= 2
-            && stressed > said.len().div_ceil(2).max(1) - usize::from(said.len() % 2 == 0)
+            && stressed > said.len().div_ceil(2).max(1) - usize::from(said.len().is_multiple_of(2))
         {
             let mut order: Vec<usize> = (0..said.len()).collect();
             order.sort_by_key(|&index| {
@@ -786,7 +786,7 @@ pub fn ordinal(n: u64) -> String {
 /// A year as it is said: 1984 nineteen eighty-four, 2005 two thousand
 /// five, 1900 nineteen hundred, 2024 twenty twenty-four.
 pub fn year(n: u64) -> String {
-    if !(1000..10_000).contains(&n) || n % 1000 == 0 || (2000..2010).contains(&n) {
+    if !(1000..10_000).contains(&n) || n.is_multiple_of(1000) || (2000..2010).contains(&n) {
         return cardinal(n);
     }
     let (high, low) = (n / 100, n % 100);
@@ -1051,13 +1051,12 @@ fn take_number(chars: &[char], start: usize) -> (String, usize) {
     while end < chars.len() {
         let c = chars[end];
         let digit_after = chars.get(end + 1).is_some_and(char::is_ascii_digit);
-        if c.is_ascii_digit() {
-            written.push(c);
-        } else if c == ','
-            && !point
-            && digit_after
-            && chars.get(end + 3).is_some_and(char::is_ascii_digit)
-            && !chars.get(end + 4).is_some_and(char::is_ascii_digit)
+        if c.is_ascii_digit()
+            || (c == ','
+                && !point
+                && digit_after
+                && chars.get(end + 3).is_some_and(char::is_ascii_digit)
+                && !chars.get(end + 4).is_some_and(char::is_ascii_digit))
         {
             written.push(c);
         } else if c == '.' && !point && digit_after {

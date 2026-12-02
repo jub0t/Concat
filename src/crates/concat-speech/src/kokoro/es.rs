@@ -302,9 +302,7 @@ pub fn word(word: &str) -> String {
         }
         let next_vowel = vowel.get(k + 1).copied().unwrap_or(false);
         let prev_vowel = k > 0 && vowel[k - 1];
-        if next_vowel {
-            glide[k] = true;
-        } else if prev_vowel && !(high(&segs[k - 1]) && glide[k - 1]) {
+        if next_vowel || (prev_vowel && !(high(&segs[k - 1]) && glide[k - 1])) {
             glide[k] = true;
         }
     }

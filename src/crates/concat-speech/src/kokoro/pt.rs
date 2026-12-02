@@ -135,7 +135,7 @@ fn digits(text: &str) -> String {
 
 /// Numbers and the signs around them in words.
 pub fn normalize(text: &str) -> String {
-    let text = text::currency(&text, &[("R$", "reais"), ("€", "euros"), ("$", "dólares")]);
+    let text = text::currency(text, &[("R$", "reais"), ("€", "euros"), ("$", "dólares")]);
     text::numbers(&text, '.', &[',', '.'], |whole, fraction, percent| {
         let mut said = if whole.len() > 1 && whole.starts_with('0') {
             digits(whole)

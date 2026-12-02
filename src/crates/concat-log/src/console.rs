@@ -276,18 +276,29 @@ mod tests {
         assert!(console.drain(Duration::from_secs(10)), "drained once read");
         let out = text(&taken);
         let written = out.lines().filter(|line| line.starts_with("line ")).count();
-        let note = out
+        // A writer thread that starts late takes a line after some were
+        // dropped, so the count can come in more than one note.
+        let notes: Vec<&str> = out
             .lines()
-            .find(|line| line.contains("not shown"))
-            .expect("the dropped lines are counted");
-        let dropped: usize = note
-            .trim_start_matches("---- ")
-            .split(' ')
-            .next()
-            .and_then(|count| count.parse().ok())
-            .expect("a count");
-        assert_eq!(written + dropped, lines, "{note}");
-        assert!(out.starts_with("line 0\n"), "the first line is kept");
+            .filter(|line| line.contains("not shown"))
+            .collect();
+        assert!(!notes.is_empty(), "the dropped lines are counted");
+        let dropped: usize = notes
+            .iter()
+            .map(|note| {
+                note.trim_start_matches("---- ")
+                    .split(' ')
+                    .next()
+                    .and_then(|count| count.parse::<usize>().ok())
+                    .expect("a count")
+            })
+            .sum();
+        assert_eq!(written + dropped, lines, "{notes:?}");
+        assert_eq!(
+            out.lines().find(|line| line.starts_with("line ")),
+            Some("line 0"),
+            "the first line is kept"
+        );
     }
 
     #[test]
