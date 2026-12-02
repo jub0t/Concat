@@ -640,7 +640,11 @@ fn choose_template_slots(
 
     let title = tf("studio.chooseTemplateSlot", &[&slot.name]);
     crate::host::pick_files_then(title, None, move |studio, _, _, paths| {
-        if paths.len() != 1 {
+        // A dialog closed without a file ends the new project quietly.
+        if paths.is_empty() {
+            return;
+        }
+        if paths.len() > 1 {
             studio.notify(&t("studio.chooseOneTemplateFile"), true);
             return;
         }
