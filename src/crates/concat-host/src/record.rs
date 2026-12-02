@@ -486,9 +486,7 @@ where
             *config,
             move |data: &[T], info: &cpal::InputCallbackInfo| {
                 let stamp = info.timestamp();
-                let latency = stamp
-                    .callback
-                    .duration_since(stamp.capture);
+                let latency = stamp.callback.duration_since(stamp.capture);
                 let heard = Instant::now().checked_sub(latency);
                 let gain = f32::from_bits(shared.gain.load(Ordering::Relaxed));
                 let mono = mix_down(data.iter().map(|s| s.to_sample::<f32>()), channels, gain);
