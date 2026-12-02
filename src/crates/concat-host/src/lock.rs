@@ -105,7 +105,7 @@ impl ProjectLock {
                 }
                 Err(error) => return Err(could_not(&error)),
             };
-            match try_lock(&file, true) {
+            match try_lock(&file) {
                 Ok(()) => {}
                 Err(TryLockError::WouldBlock) => return Err(LockError::Held(owner_in(&mut file))),
                 Err(TryLockError::Error(error)) => return Err(could_not(&error)),
@@ -140,21 +140,6 @@ impl ProjectLock {
     pub fn path(&self) -> &Path {
         &self.path
     }
-
-    /// Who holds `folder`, if a live process does: the owner its lock file
-    /// names. `None` when nobody does, or when this process does.
-    pub fn holder(folder: &Path) -> Option<Owner> {
-        let path = folder.join(FILE);
-        let mut file = File::open(&path).ok()?;
-        match try_lock(&file, false) {
-            Ok(()) => None,
-            Err(TryLockError::WouldBlock) => {
-                let owner = owner_in(&mut file);
-                (owner.pid != Some(std::process::id())).then_some(owner)
-            }
-            Err(TryLockError::Error(_)) => None,
-        }
-    }
 }
 
 impl Drop for ProjectLock {
@@ -169,14 +154,10 @@ impl Drop for ProjectLock {
     }
 }
 
-/// Locks `file` without waiting: exclusively, or shared with other readers.
+/// Locks `file` exclusively without waiting.
 #[cfg(not(windows))]
-fn try_lock(file: &File, exclusive: bool) -> Result<(), TryLockError> {
-    if exclusive {
-        file.try_lock()
-    } else {
-        file.try_lock_shared()
-    }
+fn try_lock(file: &File) -> Result<(), TryLockError> {
+    file.try_lock()
 }
 
 #[cfg(not(windows))]
@@ -189,24 +170,27 @@ fn unlock(file: &File) {
 #[cfg(windows)]
 const LOCKED_BYTE: u32 = u32::MAX;
 
-/// Locks `file` without waiting: exclusively, or shared with other readers.
+/// Locks `file` exclusively without waiting.
 #[cfg(windows)]
-fn try_lock(file: &File, exclusive: bool) -> Result<(), TryLockError> {
+fn try_lock(file: &File) -> Result<(), TryLockError> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Foundation::{ERROR_IO_PENDING, ERROR_LOCK_VIOLATION};
     use windows_sys::Win32::Storage::FileSystem::{
         LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY, LockFileEx,
     };
-    let mut flags = LOCKFILE_FAIL_IMMEDIATELY;
-    if exclusive {
-        flags |= LOCKFILE_EXCLUSIVE_LOCK;
-    }
     // SAFETY: the handle is `file`'s and open for as long as the call; the
     // OVERLAPPED is zeroed apart from the offset, as LockFileEx wants.
     let locked = unsafe {
         let mut at: windows_sys::Win32::System::IO::OVERLAPPED = std::mem::zeroed();
         at.Anonymous.Anonymous.Offset = LOCKED_BYTE;
-        LockFileEx(file.as_raw_handle(), flags, 0, 1, 0, &mut at)
+        LockFileEx(
+            file.as_raw_handle(),
+            LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
+            0,
+            1,
+            0,
+            &mut at,
+        )
     };
     if locked != 0 {
         return Ok(());
@@ -273,11 +257,6 @@ mod tests {
         let lock = ProjectLock::acquire(scratch.path(), "window").expect("taken");
         let text = std::fs::read_to_string(lock.path()).expect("written");
         assert!(text.starts_with(&format!("{}\nwindow\n", std::process::id())));
-        assert_eq!(
-            ProjectLock::holder(scratch.path()),
-            None,
-            "ours is not another's"
-        );
         drop(lock);
         assert!(!scratch.path().join(FILE).exists(), "the file goes with it");
         let again = ProjectLock::acquire(scratch.path(), "api").expect("free again");
@@ -289,7 +268,6 @@ mod tests {
         let scratch = tempfile::tempdir().expect("scratch");
         // A crash leaves the file and its words, and no lock.
         std::fs::write(scratch.path().join(FILE), "999999\nwindow\n0\n").expect("written");
-        assert_eq!(ProjectLock::holder(scratch.path()), None);
         let lock = ProjectLock::acquire(scratch.path(), "api").expect("taken over");
         let text = std::fs::read_to_string(lock.path()).expect("rewritten");
         assert!(text.contains("\napi\n"), "{text}");
@@ -335,8 +313,7 @@ mod tests {
             pid: Some(child.id()),
             role: "window".to_owned(),
         };
-        assert_eq!(refused, LockError::Held(owner.clone()));
-        assert_eq!(ProjectLock::holder(scratch.path()), Some(owner));
+        assert_eq!(refused, LockError::Held(owner));
         // The child goes - as a crash would - and the folder is free.
         let _ = child.kill();
         let _ = child.wait();
