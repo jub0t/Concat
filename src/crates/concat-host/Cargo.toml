@@ -63,7 +63,7 @@ serde_json.workspace = true
 
 # Engine-owned audio playback: cpal talks to the output device, memmap2 keeps
 # decoded PCM disk-backed instead of resident.
-cpal = "0.16"
+cpal = "0.18"
 memmap2 = "0.9"
 
 # The machine's memory, for sizing the caches to it; see memory.rs.

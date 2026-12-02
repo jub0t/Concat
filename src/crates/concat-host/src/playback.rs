@@ -1518,7 +1518,7 @@ fn supervise_stream(
     events: Arc<dyn PlaybackEvents>,
     last_active: Arc<Mutex<Vec<ActiveClip>>>,
 ) {
-    use cpal::traits::{DeviceTrait, HostTrait};
+    use cpal::traits::HostTrait;
 
     // The callback drains this through a try-lock: uncontended in steady
     // state (the supervisor only takes it between streams), and a missed
@@ -1533,7 +1533,7 @@ fn supervise_stream(
             .default_output_device()
             .ok_or_else(|| "no audio output device".to_owned())
             .and_then(|device| {
-                let name = device.name().unwrap_or_default();
+                let name = crate::record::device_name(&device).unwrap_or_default();
                 build_stream(&device, &rx, &shared, &events, &last_active).map(|s| (s, name))
             });
 
@@ -1565,7 +1565,7 @@ fn supervise_stream(
                     }
                     let current = cpal::default_host()
                         .default_output_device()
-                        .and_then(|d| d.name().ok());
+                        .and_then(|d| crate::record::device_name(&d));
                     if let Some(current) = current
                         && current != device_name
                     {
@@ -1671,7 +1671,7 @@ where
     use cpal::traits::{DeviceTrait, StreamTrait};
 
     let channels = config.channels as usize;
-    let step = 1.0 / f64::from(config.sample_rate.0);
+    let step = 1.0 / f64::from(config.sample_rate);
 
     // Seed from the world as it is, not from zero: a stream rebuilt mid-
     // playback resumes the same clips at the shared clock's position.
@@ -1688,7 +1688,7 @@ where
 
     let stream = device
         .build_output_stream(
-            config,
+            *config,
             move |data: &mut [T], _| {
                 let mut sought = false;
                 // try_lock, not lock: the audio callback must never block.
