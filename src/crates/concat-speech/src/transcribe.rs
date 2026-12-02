@@ -600,23 +600,87 @@ impl<'a> SpeechReel<'a> {
 /// The rate whisper hears at.
 const SAMPLE_RATE: u32 = 16_000;
 
-/// A caption's span drawn in to the speech it covers. Whisper starts a
-/// caption where the one before it ended, so the silence between two lines
-/// went to the second, which came up seconds before it was said (#438); the
-/// voice detector knows where the words begin and end. A caption over no
-/// detected speech - a whisper too quiet for the detector, say - keeps the
-/// times whisper gave it.
-fn on_speech(start: f64, end: f64, speech: &[(f64, f64)]) -> (f64, f64) {
-    let mut covered = speech
+/// Times a Whisper line only over the speech it covers. One line may
+/// cross several speech spans after the reel has laid them side by side;
+/// joining the first start to the last end would subtitle the silence
+/// between them. Divide the line's words among those spans by duration and
+/// return one caption per span. If no speech was detected under the line,
+/// keep Whisper's timing: it may have heard a quiet voice VAD missed.
+fn on_speech(start: f64, end: f64, text: String, speech: &[(f64, f64)]) -> Vec<Segment> {
+    let covered: Vec<(f64, f64)> = speech
         .iter()
-        .filter(|(from, to)| *from < end && *to > start);
-    let Some(&(first, mut last)) = covered.next() else {
-        return (start, end);
-    };
-    if let Some(&(_, to)) = covered.next_back() {
-        last = to;
+        .filter_map(|&(from, to)| {
+            let from = start.max(from);
+            let to = end.min(to);
+            (to > from).then_some((from, to))
+        })
+        .collect();
+
+    if covered.is_empty() {
+        return keep_segment(start, end, text).into_iter().collect();
     }
-    (start.max(first), end.min(last))
+    if covered.len() == 1 {
+        let (from, to) = covered[0];
+        return keep_segment(from, to, text).into_iter().collect();
+    }
+
+    let words: Vec<&str> = text.split_whitespace().collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+
+    // Every active span needs a word. If Whisper returned fewer words than
+    // spans, keep the longest spans and leave the others unsubtitled.
+    let group_count = covered.len().min(words.len());
+    let mut active: Vec<(usize, f64, f64)> = covered
+        .into_iter()
+        .enumerate()
+        .map(|(index, (from, to))| (index, from, to))
+        .collect();
+    if active.len() > group_count {
+        active.sort_by(|left, right| {
+            (right.2 - right.1)
+                .total_cmp(&(left.2 - left.1))
+                .then_with(|| left.0.cmp(&right.0))
+        });
+        active.truncate(group_count);
+        active.sort_by_key(|span| span.0);
+    }
+
+    // Give each span one word, then apportion the rest by speech duration.
+    // Largest remainders ensure every word is assigned exactly once.
+    let mut counts = vec![1usize; group_count];
+    let total_duration: f64 = active.iter().map(|span| span.2 - span.1).sum();
+    let remaining = words.len() - group_count;
+    let mut apportioned = 0usize;
+    let mut fractions = Vec::with_capacity(group_count);
+    for (index, span) in active.iter().enumerate() {
+        let exact = remaining as f64 * (span.2 - span.1) / total_duration;
+        let whole = exact.floor() as usize;
+        counts[index] += whole;
+        apportioned += whole;
+        fractions.push((index, exact - whole as f64));
+    }
+    fractions.sort_by(|left, right| {
+        right
+            .1
+            .total_cmp(&left.1)
+            .then_with(|| left.0.cmp(&right.0))
+    });
+    for (index, _) in fractions.into_iter().take(remaining - apportioned) {
+        counts[index] += 1;
+    }
+
+    let mut word_at = 0usize;
+    let mut result = Vec::with_capacity(group_count);
+    for ((_, from, to), count) in active.into_iter().zip(counts) {
+        let text = words[word_at..word_at + count].join(" ");
+        word_at += count;
+        if let Some(segment) = keep_segment(from, to, text) {
+            result.push(segment);
+        }
+    }
+    result
 }
 
 /// What whisper hears of `samples`, and the speech its captions are timed
@@ -1330,23 +1394,25 @@ impl Transcriber {
         }
 
         let eot = context.token_eot();
-        let lines = state.as_iter().filter_map(|segment| {
+        let lines = state.as_iter().flat_map(|segment| {
             if recipe.prune && made_up(&segment, eot) {
                 log::debug!(
                     "transcribe: dropped as made up of silence: {:?}",
                     segment.to_str_lossy().unwrap_or_default()
                 );
-                return None;
+                return Vec::new();
             }
             // Whisper's timestamps are centiseconds, in what it heard.
             let start = reel.to_source(segment.start_timestamp() as f64 / 100.0);
             let end = reel.to_source(segment.end_timestamp() as f64 / 100.0);
-            let (start, end) = on_speech(start, end, &speech);
-            let mut text = segment.to_str_lossy().ok()?.trim().to_owned();
+            let Ok(text) = segment.to_str_lossy() else {
+                return Vec::new();
+            };
+            let mut text = text.trim().to_owned();
             if recipe.prune {
                 text = unloop(&text);
             }
-            keep_segment(start, end, text)
+            on_speech(start, end, text, &speech)
         });
         let lines: Vec<Segment> = lines.collect();
         Ok(if recipe.prune {
@@ -1828,22 +1894,42 @@ mod tests {
         }
     }
 
-    /// The reporter's clip in #438: five lines, each after a silence.
-    /// Whisper started each where the last had ended; the speech says
-    /// where it starts.
+    /// One Whisper line across two distant speech spans becomes two
+    /// captions. The twenty seconds between them are never subtitled.
     #[test]
-    fn a_caption_starts_and_ends_with_the_speech_it_covers() {
-        let speech = [(3.07, 4.93), (14.08, 16.48), (25.09, 27.52)];
-        assert_eq!(on_speech(0.0, 7.0, &speech), (3.07, 4.93));
-        assert_eq!(on_speech(7.0, 18.0, &speech), (14.08, 16.48));
-        // A line whisper split in two keeps its split.
-        assert_eq!(on_speech(25.0, 26.0, &speech), (25.09, 26.0));
-        assert_eq!(on_speech(26.0, 30.0, &speech), (26.0, 27.52));
-        // Two spans under one caption: from the first to the last.
-        assert_eq!(on_speech(0.0, 20.0, &speech), (3.07, 16.48));
-        // Over no detected speech, or with no detector: whisper's times.
-        assert_eq!(on_speech(40.0, 45.0, &speech), (40.0, 45.0));
-        assert_eq!(on_speech(0.0, 7.0, &[]), (0.0, 7.0));
+    fn one_whisper_line_is_split_at_a_long_silence_between_speech_spans() {
+        let speech = [(1.0, 2.0), (22.0, 23.0)];
+        let captions = on_speech(
+            0.0,
+            24.0,
+            "First phrase after the pause".to_owned(),
+            &speech,
+        );
+
+        assert_eq!(captions.len(), 2);
+        assert_eq!((captions[0].start, captions[0].end), (1.0, 2.0));
+        assert_eq!((captions[1].start, captions[1].end), (22.0, 23.0));
+        assert_eq!(captions[0].text, "First phrase after");
+        assert_eq!(captions[1].text, "the pause");
+        assert!(captions[0].end < captions[1].start);
+        assert_eq!(captions[1].start - captions[0].end, 20.0);
+    }
+
+    #[test]
+    fn one_matching_speech_span_clips_whisper_to_that_speech() {
+        let captions = on_speech(0.0, 7.0, "Hello there".to_owned(), &[(3.07, 4.93)]);
+        assert_eq!(captions.len(), 1);
+        assert_eq!((captions[0].start, captions[0].end), (3.07, 4.93));
+        assert_eq!(captions[0].text, "Hello there");
+    }
+
+    #[test]
+    fn whisper_timing_is_kept_when_no_speech_span_matches() {
+        let captions = on_speech(40.0, 45.0, "Still audible".to_owned(), &[(0.0, 2.0)]);
+        assert_eq!(captions.len(), 1);
+        assert_eq!((captions[0].start, captions[0].end), (40.0, 45.0));
+        assert_eq!(captions[0].text, "Still audible");
+        assert_eq!(on_speech(0.0, 7.0, "No detector".to_owned(), &[]).len(), 1);
     }
 
     #[test]
