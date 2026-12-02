@@ -48,6 +48,8 @@ pub fn is_project(root: &Path) -> bool {
 }
 
 const RECENTS: &str = "recents.json";
+/// Locked by whichever process is changing the recents list.
+const RECENTS_LOCK: &str = "recents.lock";
 /// Long enough to be a working set of projects, short enough that the
 /// launch screen's grid stays scannable - and past a page of it, the screen
 /// has a search and a sort to find one by.
@@ -623,7 +625,7 @@ pub fn save_document_ordered(
 
 /// Moves a project to the front of the recents list.
 pub fn remember(config: &Path, project: &ProjectInfo) -> Result<(), String> {
-    let _changing = recents_lock();
+    let _changing = recents_lock(config);
     let mut entries = read_recents(config);
     entries.retain(|entry| !same_path(&entry.path, &project.path));
     entries.insert(0, project.clone());
@@ -685,7 +687,7 @@ pub fn recents(config: &Path) -> Vec<Recent> {
 
 /// Removes one project from the list. The folder itself is left alone.
 pub fn forget(config: &Path, path: &str) -> Result<(), String> {
-    let _changing = recents_lock();
+    let _changing = recents_lock(config);
     let mut entries = read_recents(config);
     entries.retain(|entry| !same_path(&entry.path, path));
     write_recents(config, &entries)
@@ -717,11 +719,38 @@ fn write_recents(config: &Path, entries: &[ProjectInfo]) -> Result<(), String> {
 }
 
 /// Held across a read of the list and the write made from it, so two
-/// changes in this process cannot both start from the same reading and the
-/// second drop the first's project.
-fn recents_lock() -> std::sync::MutexGuard<'static, ()> {
+/// changes cannot both start from the same reading and the second drop
+/// the first's project (#932). The window, `concat --mcp`, the CLI and a
+/// second window are separate processes that each remember what they open,
+/// so a mutex orders this process's threads and an OS lock on a file beside
+/// the list orders the processes. A lock file that cannot be opened (a
+/// read-only folder) leaves the mutex alone: no worse than before.
+fn recents_lock(config: &Path) -> RecentsLock {
     static LOCK: Mutex<()> = Mutex::new(());
-    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    let threads = LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _ = std::fs::create_dir_all(config);
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(config.join(RECENTS_LOCK))
+        .and_then(|file| file.lock().map(|()| file))
+        .inspect_err(|error| {
+            log::warn!(
+                "projects: the recents list is changed without a lock other processes see: {error}"
+            );
+        })
+        .ok();
+    RecentsLock {
+        _file: file,
+        _threads: threads,
+    }
+}
+
+/// The two holds `recents_lock` takes; the file's lock goes when it closes.
+struct RecentsLock {
+    _file: Option<std::fs::File>,
+    _threads: std::sync::MutexGuard<'static, ()>,
 }
 
 /// Compares paths case-insensitively, because Windows does, and on Windows
@@ -917,6 +946,51 @@ mod tests {
         let read: Vec<ProjectInfo> = serde_json::from_str(&list).expect("reads");
         assert_eq!(read[0].canvas, [0, 177, 64, 255]);
         assert_eq!(read[1].canvas, [0, 0, 0, 0]);
+    }
+
+    /// Processes remembering projects at once - the window and an agent's
+    /// `concat --mcp`, say - lose none of them (#932): this test's own
+    /// binary, run as children that each remember their own projects.
+    #[test]
+    fn recents_remembered_by_processes_at_once_all_land() {
+        const EACH: usize = 10;
+        if let Ok(child) = std::env::var("CONCAT_RECENTS_CHILD") {
+            let (config, who) = child.split_once('|').expect("config|who");
+            for round in 0..EACH {
+                let info = ProjectInfo {
+                    path: format!("/projects/{who}-{round}"),
+                    name: format!("{who}-{round}"),
+                    width: 8,
+                    height: 8,
+                    rate_num: 30,
+                    rate_den: 1,
+                    canvas: [0, 0, 0, 255],
+                    opened_at: round as u64,
+                };
+                remember(Path::new(config), &info).expect("remembers");
+            }
+            return;
+        }
+        let config = scratch("recents-processes");
+        let children: Vec<_> = (0..4)
+            .map(|who| {
+                std::process::Command::new(std::env::current_exe().expect("this test"))
+                    .args([
+                        "--exact",
+                        "projects::tests::recents_remembered_by_processes_at_once_all_land",
+                        "--test-threads=1",
+                    ])
+                    .env("CONCAT_RECENTS_CHILD", format!("{config}|{who}"))
+                    .stdout(std::process::Stdio::null())
+                    .spawn()
+                    .expect("a child")
+            })
+            .collect();
+        for mut child in children {
+            assert!(child.wait().expect("waits").success(), "a child failed");
+        }
+        let read = read_recents(Path::new(&config));
+        assert_eq!(read.len(), 4 * EACH, "every process's projects are kept");
     }
 
     /// Projects remembered from many threads at once leave a list that
