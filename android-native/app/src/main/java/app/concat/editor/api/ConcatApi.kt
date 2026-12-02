@@ -144,7 +144,20 @@ class ConcatApi(val engine: EngineBridge) {
     suspend fun close(path: String, save: Boolean) = request(method("project.close").put("path", path).put("save", save))
     suspend fun undo(path: String) = view(method("edit.undo").put("path", path))
     suspend fun redo(path: String) = view(method("edit.redo").put("path", path))
-    suspend fun import(path: String, file: String) = view(method("media.import").put("path", path).put("file", file))
+    suspend fun import(path: String, file: String, motionPhoto: String? = null) = view(
+        method("media.import").put("path", path).put("file", file).apply {
+            if (motionPhoto != null) put("motionPhoto", motionPhoto)
+        },
+    )
+
+    suspend fun motionPhotoDetect(file: String): Boolean {
+        val reply = request(method("media.motionPhotoDetect").put("file", file)) as JSONObject
+        return reply.optBoolean("detected", false)
+    }
+
+    suspend fun motionPhotoUse(path: String, mediaId: String, mode: String) = view(
+        method("media.motionPhotoUse").put("path", path).put("mediaId", mediaId).put("mode", mode),
+    )
 
     suspend fun apply(path: String, command: JSONObject) =
         view(method("edit.apply").put("path", path).put("command", command))

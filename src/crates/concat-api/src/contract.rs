@@ -14,8 +14,8 @@ use serde_json::{Map, Value, json};
 
 use crate::message::{
     API_VERSION, ApiError, CaptionInfo, CaptionStyleInfo, CaptionsEdited, ClipBounds, Done,
-    ErrorCode, Event, JobStatus, ModelsInfo, PackageInfo, PeaksInfo, Picture, Request, ShapeCard,
-    Started, VersionInfo, Written,
+    ErrorCode, Event, JobStatus, ModelsInfo, MotionPhotoInfo, PackageInfo, PeaksInfo, Picture,
+    Request, ShapeCard, Started, VersionInfo, Written,
 };
 
 /// Where the published document lives: the website (ConcatApp/website)
@@ -74,6 +74,7 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "edit.undo"
         | "edit.redo"
         | "media.import"
+        | "media.motionPhotoUse"
         | "template.instantiate"
         | "captions.place"
         | "captions.import"
@@ -88,6 +89,7 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
             "description": "The `concat.json` a save would write, as it stands."
         }),
         "media.probe" => of::<MediaSummary>(generator),
+        "media.motionPhotoDetect" => of::<MotionPhotoInfo>(generator),
         "project.cover" => of::<Written>(generator),
         "catalogue.list" => of::<Vec<PackageInfo>>(generator),
         "template.list" => of::<Vec<TemplateInfo>>(generator),

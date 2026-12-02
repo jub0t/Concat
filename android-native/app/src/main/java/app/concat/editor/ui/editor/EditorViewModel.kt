@@ -15,7 +15,9 @@ import android.util.Log
 import android.view.Surface
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.concat.editor.MotionPhotoImport
 import app.concat.editor.api.AppliedEffect
+import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipBounds
 import app.concat.editor.api.ClipKind
 import app.concat.editor.api.Commands
@@ -47,6 +49,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
+data class MotionPhotoBatch(val files: List<File>, val overlay: Boolean)
+
 data class EditorUi(
     val view: ProjectView? = null,
     val selected: String? = null,
@@ -64,6 +68,8 @@ data class EditorUi(
     val stickers: List<ShapeCard> = emptyList(),
     /** The cover the project names, painted; none while it names none (the timeline shows its first frame). */
     val cover: Bitmap? = null,
+    /** Pending batch confirmation when Motion Photo preference is Ask. */
+    val motionPhotoPrompt: MotionPhotoBatch? = null,
 )
 
 /**
@@ -685,15 +691,31 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      */
     fun import(uris: List<Uri>, audio: Boolean) {
         if (uris.isEmpty()) return
+        val pref = if (audio) MotionPhotoImport.Photo else app.motionPhotoImport
         change(t(R.string.mediaPane_import)) {
+            val files = withContext(Dispatchers.IO) { uris.map(::copyIn) }
+            val normalFiles = mutableListOf<File>()
+            val motionFiles = mutableListOf<File>()
+            if (pref == MotionPhotoImport.Ask) {
+                for (file in files) {
+                    if (api.motionPhotoDetect(file.absolutePath)) motionFiles += file else normalFiles += file
+                }
+            } else {
+                normalFiles += files
+            }
             var view: ProjectView? = null
             val ids = mutableListOf<String>()
-            for (uri in uris) {
-                val file = withContext(Dispatchers.IO) { copyIn(uri) }
-                val after = api.import(path, file.absolutePath)
+            val modeWire = if (pref == MotionPhotoImport.Ask) null else pref.wire
+            for (file in normalFiles) {
+                val after = api.import(path, file.absolutePath, modeWire)
                 view = after
-                val id = after.createdId ?: after.media.firstOrNull { it.path == file.absolutePath || File(it.path).name == file.name }?.id
+                val id = after.createdId ?: after.media.firstOrNull {
+                    it.path == file.absolutePath || File(it.path).name == file.name || it.name == file.name
+                }?.id
                 if (id != null) ids += id
+            }
+            if (motionFiles.isNotEmpty()) {
+                _ui.update { it.copy(motionPhotoPrompt = MotionPhotoBatch(motionFiles, overlay = false)) }
             }
             if (ids.isEmpty()) return@change view
             val start = if (audio) _ui.value.position else view?.pictureEnd ?: 0.0
@@ -707,17 +729,32 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      */
     fun importOverlay(uris: List<Uri>) {
         if (uris.isEmpty()) return
+        val pref = app.motionPhotoImport
         change(t(R.string.phoneEditor_overlay)) {
+            val files = withContext(Dispatchers.IO) { uris.map(::copyIn) }
+            val normalFiles = mutableListOf<File>()
+            val motionFiles = mutableListOf<File>()
+            if (pref == MotionPhotoImport.Ask) {
+                for (file in files) {
+                    if (api.motionPhotoDetect(file.absolutePath)) motionFiles += file else normalFiles += file
+                }
+            } else {
+                normalFiles += files
+            }
             var view: ProjectView? = null
-            for (uri in uris) {
-                val file = withContext(Dispatchers.IO) { copyIn(uri) }
-                val after = api.import(path, file.absolutePath)
-                val id = after.createdId ?: after.media.firstOrNull { it.path == file.absolutePath || File(it.path).name == file.name }?.id
-                    ?: continue
+            val modeWire = if (pref == MotionPhotoImport.Ask) null else pref.wire
+            for (file in normalFiles) {
+                val after = api.import(path, file.absolutePath, modeWire)
+                val id = after.createdId ?: after.media.firstOrNull {
+                    it.path == file.absolutePath || File(it.path).name == file.name || it.name == file.name
+                }?.id ?: continue
                 val lane = apply(Commands.addTrack(bottom = false))
                 val trackId = lane.createdId ?: lane.tracks.last().id
                 view = apply(Commands.addClip(id, trackId, _ui.value.position, ripple = false))
                 view.createdId?.let { created -> _ui.update { it.copy(selected = created) } }
+            }
+            if (motionFiles.isNotEmpty()) {
+                _ui.update { it.copy(motionPhotoPrompt = MotionPhotoBatch(motionFiles, overlay = true)) }
             }
             view
         }
@@ -733,6 +770,42 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             } finally {
                 file.delete()
             }
+        }
+    }
+
+    fun resolveMotionPhotoPrompt(choice: MotionPhotoImport?) {
+        val batch = _ui.value.motionPhotoPrompt ?: return
+        _ui.update { it.copy(motionPhotoPrompt = null) }
+        if (choice == null) return
+        change(if (batch.overlay) "Overlay" else "Import") {
+            var view: ProjectView? = null
+            val ids = mutableListOf<String>()
+            for (file in batch.files) {
+                val after = api.import(path, file.absolutePath, choice.wire)
+                view = after
+                val id = after.createdId ?: after.media.firstOrNull {
+                    it.path == file.absolutePath || File(it.path).name == file.name || it.name == file.name
+                }?.id ?: continue
+                if (batch.overlay) {
+                    val lane = apply(Commands.addTrack(bottom = false))
+                    val trackId = lane.createdId ?: lane.tracks.last().id
+                    view = apply(Commands.addClip(id, trackId, _ui.value.position, ripple = false))
+                    view.createdId?.let { created -> _ui.update { it.copy(selected = created) } }
+                } else {
+                    ids += id
+                }
+            }
+            if (!batch.overlay && ids.isNotEmpty()) {
+                view = apply(Commands.addClipsInSequence(ids, view?.pictureEnd ?: 0.0))
+            }
+            view
+        }
+    }
+
+    fun useMotionPhoto(clip: Clip, asVideo: Boolean) {
+        if (clip.mediaId.isEmpty()) return
+        change(if (asVideo) "Use as video" else "Use as photo") {
+            api.motionPhotoUse(path, clip.mediaId, if (asVideo) "video" else "photo")
         }
     }
 

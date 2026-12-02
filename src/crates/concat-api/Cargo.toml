@@ -31,6 +31,7 @@ schema = ["dep:schemars", "concat-host/schema"]
 
 [dev-dependencies]
 tempfile = "3"
+concat-media.workspace = true
 
 [lints]
 workspace = true

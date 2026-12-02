@@ -88,6 +88,8 @@ export struct SettingsData {
     /// a scale set by hand in the environment decides the window's size,
     /// and the row can change nothing
     scale-by-environment: bool,
+    /// how Motion Photos are imported: 0 video, 1 photo, 2 ask
+    motion-photo-import: int,
     /// large files get a smaller copy for playback
     proxies: bool,
     library: bool,
@@ -703,6 +705,9 @@ export component SettingsDialog inherits Sheet {
     /// The steps a scrub moves in, as a row of the dropdown; see
     /// `playhead-step`.
     callback playhead-step-changed(index: int);
+    /// How Motion Photos are imported, as a row of the dropdown; see
+    /// `motion-photo-import`.
+    callback motion-photo-import-changed(index: int);
     callback proxies-changed(on: bool);
     callback library-changed(on: bool);
     callback remember-layout-changed(on: bool);
@@ -1111,6 +1116,22 @@ export component SettingsDialog inherits Sheet {
                     on: root.data.remember-layout;
                     open: false;
                     switched(on) => { root.remember-layout-changed(on); }
+                }
+
+                // How Samsung / Google Motion Photos are handled when imported
+                // into a project: extract the embedded MP4 video stream, keep
+                // the still image, or ask once per import batch.
+                DialogSection {
+                    ruled: false;
+                    title: I18n.t("settings.motionPhotos");
+                    hint: I18n.t("settings.motionPhotosHint");
+                    choices: [
+                        I18n.t("settings.motionPhotoVideo"),
+                        I18n.t("settings.motionPhotoPhoto"),
+                        I18n.t("settings.motionPhotoAsk"),
+                    ];
+                    choice: root.data.motion-photo-import;
+                    chose(index) => { root.motion-photo-import-changed(index); }
                 }
 
                 // Off, the window and the compositor draw in software:

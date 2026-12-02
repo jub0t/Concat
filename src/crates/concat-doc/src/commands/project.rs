@@ -5,14 +5,14 @@
 
 use crate::id::TypedId;
 use crate::model::{
-    Background, CaptionLook, Content, Cover, Frame, Item, ItemId, LaneId, Media, MediaId, Sequence,
-    SequenceId,
+    Background, CaptionLook, Content, Cover, Frame, Item, ItemId, LaneId, Media, MediaId,
+    MediaKind, Sequence, SequenceId, Speed, Take, TimeMap,
 };
-use crate::time::Tick;
+use crate::time::{Tick, TickLen};
 
 use super::place::{Stack, is_free, lanes, nearest_gap};
 use super::speed::with_in_point;
-use super::{CommandError, Cue, Ed, LaneFlag, first_line, refuse};
+use super::{CommandError, Cue, Ed, LaneFlag, MIN_LEN, first_line, refuse};
 
 /// A caption look as a lane holds it: no words or runs of its own.
 fn tidy_look(look: &CaptionLook) -> CaptionLook {
@@ -115,6 +115,140 @@ impl Ed<'_> {
                     item.name = name;
                 }
             })?;
+        }
+        Ok(())
+    }
+
+    /// `replaceMedia`: swaps an existing bin entry in place while keeping
+    /// its id and keeping dependent clips, backgrounds, and cover valid.
+    pub(crate) fn replace_media_entry(
+        &mut self,
+        media: MediaId,
+        file: &Media,
+    ) -> Result<(), CommandError> {
+        let Some(existing) = self.d.media.get(media).cloned() else {
+            return Err(CommandError::Gone {
+                what: "file",
+                id: media.any(),
+            });
+        };
+        if existing.placeholder {
+            return refuse("A template slot must be filled with fillSlot.");
+        }
+
+        let mut new = file.clone();
+        new.placeholder = false;
+        self.d.media.replace(media, new.clone())?;
+
+        if new.kind != MediaKind::Image {
+            if matches!(self.d.cover, Some(Cover::Picture { media: cover }) if cover == media) {
+                self.d.cover = None;
+            }
+            let behind: Vec<SequenceId> = self
+                .d
+                .sequences
+                .iter()
+                .filter(|(_, s)| s.background.media() == Some(media))
+                .map(|(id, _)| id)
+                .collect();
+            for id in behind {
+                self.d
+                    .sequences
+                    .update(id, |s| s.background = Background::None)?;
+            }
+        }
+
+        let users: Vec<ItemId> = self.d.items.index().using_media(media).collect();
+        let sequences = self.sequences_of(&users);
+        let mut changed_span = false;
+
+        for id in users {
+            let Some(item) = self.d.items.get(id).cloned() else {
+                continue;
+            };
+            if let Content::Media(cut) = &item.content
+                && cut.media == media
+                && cut.take == Take::Sound
+                && new.kind.can_sound() == Some(false)
+            {
+                self.take_out(id)?;
+                changed_span = true;
+                continue;
+            }
+
+            let new_kind = new.kind.clone();
+            let new_len = new.length;
+            let new_name = new.name.clone();
+            let old_len = item.len;
+            self.update(id, |item| {
+                if new_kind != MediaKind::Image
+                    && item.picture.background.as_ref().and_then(Background::media) == Some(media)
+                {
+                    item.picture.background = None;
+                }
+                let offset = item.offset;
+                if let Content::Media(cut) = &mut item.content {
+                    if cut.media == media {
+                        cut.stream = None;
+                        cut.enhanced = None;
+                        let mut next_time = with_in_point(&cut.time, offset, Tick::ZERO)
+                            .unwrap_or_else(|| cut.time.clone());
+
+                        if new_kind != MediaKind::Image
+                            && let Some(max_len) = new_len
+                        {
+                            let end_tick = offset + item.len;
+                            let fits = next_time.source_of(offset).is_some_and(|a| a >= Tick::ZERO)
+                                && next_time
+                                    .source_of(end_tick)
+                                    .is_some_and(|b| b >= Tick::ZERO && b <= Tick::ZERO + max_len);
+                            if !fits {
+                                match &next_time {
+                                    TimeMap::Linear { speed, .. } if speed.display() > 0.0 => {
+                                        let max_timeline =
+                                            ((max_len.get() as f64) / speed.display()).floor()
+                                                as i64;
+                                        if let Some(clamped) = TickLen::new(max_timeline)
+                                            && clamped >= MIN_LEN
+                                        {
+                                            item.len = item.len.min(clamped);
+                                        } else {
+                                            next_time = TimeMap::Linear {
+                                                src_in: Tick::ZERO,
+                                                speed: Speed::NORMAL,
+                                            };
+                                            item.len = item.len.min(max_len);
+                                        }
+                                    }
+                                    _ => {
+                                        next_time = TimeMap::Linear {
+                                            src_in: Tick::ZERO,
+                                            speed: Speed::NORMAL,
+                                        };
+                                        item.len = item.len.min(max_len);
+                                    }
+                                }
+                            }
+                        }
+
+                        cut.time = next_time;
+                        item.name = new_name;
+                    } else if cut.enhanced.as_ref().is_some_and(|e| e.copy == media) {
+                        cut.enhanced = None;
+                    }
+                }
+            })?;
+            if let Some(updated) = self.d.items.get(id)
+                && updated.len != old_len
+            {
+                changed_span = true;
+            }
+        }
+
+        if changed_span {
+            for sequence in sequences {
+                self.sweep_transitions(sequence)?;
+            }
         }
         Ok(())
     }

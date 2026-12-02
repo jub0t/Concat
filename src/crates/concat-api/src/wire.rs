@@ -143,6 +143,10 @@ pub struct NewMedia {
     /// What its picture was recorded in.
     #[serde(default)]
     pub color_space: ColorSpace,
+    /// Original Motion Photo container path when imported from a Samsung /
+    /// Google Motion Photo, enabling switching between Photo and Video.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion_photo: Option<String>,
 }
 
 impl NewMedia {
@@ -208,6 +212,7 @@ impl NewMedia {
                 MediaOrigin::Speech => m::MediaOrigin::Speech,
                 MediaOrigin::Processed => m::MediaOrigin::Processed,
             }),
+            motion_photo: self.motion_photo.clone(),
             ..m::Media::default()
         })
     }
@@ -1881,6 +1886,10 @@ pub enum Command {
         media_id: String,
         item: NewMedia,
     },
+    ReplaceMedia {
+        media_id: String,
+        item: NewMedia,
+    },
     Batch {
         commands: Vec<Command>,
     },
@@ -2680,6 +2689,10 @@ pub fn to_doc(model: &Model, command: &Command) -> Result<doc::Command, String> 
             placeholder: *placeholder,
         },
         W::FillSlot { media_id, item } => D::FillSlot {
+            media: id(media_id)?,
+            file: item.doc()?,
+        },
+        W::ReplaceMedia { media_id, item } => D::ReplaceMedia {
             media: id(media_id)?,
             file: item.doc()?,
         },

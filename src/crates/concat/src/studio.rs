@@ -2037,6 +2037,7 @@ fn command_kind(command: &Command) -> &'static str {
         Command::RemoveMedia { .. } => "Remove media",
         Command::SetMediaPlaceholder { .. } => "Set media as a template slot",
         Command::FillSlot { .. } => "Fill template slot",
+        Command::ReplaceMedia { .. } => "Switch media",
         Command::Batch { .. } => "Several edits",
         Command::AddClip { .. }
         | Command::AddClipAtFirstFree { .. }
@@ -2214,7 +2215,9 @@ fn command_words(command: &Command) -> String {
                 words.join(", ")
             }
         },
-        Command::AddMedia { media: file } | Command::FillSlot { file, .. } => {
+        Command::AddMedia { media: file }
+        | Command::FillSlot { file, .. }
+        | Command::ReplaceMedia { file, .. } => {
             format!("{kind} {}", file_name_of(&file.path))
         }
         Command::AddClip { start, ripple, .. } => {
@@ -2924,6 +2927,9 @@ pub enum Confirm {
     /// Applying a new address for the server, which restarts it and so
     /// stops the `jobs` scripts and apps have running.
     StopServerJobs { jobs: usize },
+    /// Asking once per import batch whether detected Motion Photos should be
+    /// imported as Video (embedded MP4) or as still Photos.
+    MotionPhotoImport { paths: Vec<std::path::PathBuf> },
 }
 
 /// One clip on the clipboard: the clip as it was when copied, the place

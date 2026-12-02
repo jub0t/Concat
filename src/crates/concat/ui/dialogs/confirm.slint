@@ -4,7 +4,7 @@
 import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
 import { Glyph } from "../icons.slint";
-import { ActionPair, Modal } from "../primitives/modal.slint";
+import { Button, ActionPair, Modal } from "../primitives/modal.slint";
 
 /// One question before something is thrown away: what it is, what goes
 /// with it, and the word on the button that does it. Rust fills it and
@@ -15,6 +15,9 @@ export struct ConfirmData {
     message: string,
     /// The button that goes ahead, in the danger tone: "Delete".
     action: string,
+    /// Optional non-primary alternative action (e.g. "Import as photos");
+    /// when set, Cancel stays on the left so Escape/X never picks it.
+    secondary: string,
     /// The button that backs out; empty is Cancel.
     cancel: string,
     /// Going ahead destroys nothing - a restart - so its button is the
@@ -32,12 +35,13 @@ export component ConfirmDialog inherits Modal {
     in property <ConfirmData> data;
 
     callback confirmed();
+    callback secondary-chosen();
     callback dismissed();
 
     open: root.data.open;
     title: root.data.title;
     glyph: root.data.glyph == Glyph.none ? Glyph.trash : root.data.glyph;
-    surface-width: 400px;
+    surface-width: root.data.secondary != "" ? 460px : 400px;
 
     closed => { root.dismissed(); }
 
@@ -73,12 +77,31 @@ export component ConfirmDialog inherits Modal {
                 wrap: word-wrap;
             }
 
-            ActionPair {
+            if root.data.secondary == "": ActionPair {
                 cancel-label: root.data.cancel == "" ? I18n.t("common.cancel") : root.data.cancel;
                 action-label: root.data.action;
                 danger: !root.data.calm;
                 cancel => { root.dismissed(); }
                 act => { root.confirmed(); }
+            }
+
+            if root.data.secondary != "": HorizontalLayout {
+                spacing: 8px;
+
+                Button {
+                    label: root.data.cancel == "" ? I18n.t("common.cancel") : root.data.cancel;
+                    clicked => { root.dismissed(); }
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                ActionPair {
+                    cancel-label: root.data.secondary;
+                    action-label: root.data.action;
+                    danger: !root.data.calm;
+                    cancel => { root.secondary-chosen(); }
+                    act => { root.confirmed(); }
+                }
             }
         }
     }

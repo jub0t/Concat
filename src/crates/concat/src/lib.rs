@@ -109,7 +109,7 @@ use ui::*;
 /// The media files offered by the Import dialog.
 const IMPORT_MEDIA_EXTENSIONS: &[&str] = &[
     "mp4", "mov", "mkv", "webm", "avi", "m4v", "mts", "m2ts", "mp3", "wav", "aac", "m4a", "flac",
-    "ogg", "png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff", "svg",
+    "ogg", "png", "jpg", "jpeg", "heic", "heif", "webp", "gif", "bmp", "tif", "tiff", "svg",
 ];
 
 /// Opens this run's log file and makes it where the app writes things down.
@@ -2401,6 +2401,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_confirm_accepted(on_window!(|state| {
         state.confirm_accepted();
     }));
+    app.on_confirm_secondary(on_window!(|state| {
+        state.confirm_secondary();
+    }));
     app.on_confirm_dismissed(on_window!(|state| {
         state.confirm = None;
     }));
@@ -2646,6 +2649,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     app.on_settings_playhead_step_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Settings(SettingsMsg::PlayheadStepChanged(index)));
+    }));
+    app.on_settings_motion_photo_import_changed(on_window!(|state, index: i32| {
+        state.handle(Msg::Settings(SettingsMsg::MotionPhotoImportChanged(index)));
     }));
     app.on_settings_proxies_changed(on_window!(|state, on: bool| {
         state.handle(Msg::Settings(SettingsMsg::ProxiesChanged(on)));
@@ -3716,12 +3722,14 @@ mod tests {
     use concat_host::session::PendingSave;
     use concat_host::{Session, projects};
 
-    /// The desktop Import dialog offers the AVCHD footage the media reader
-    /// already accepts.
+    /// The desktop Import dialog offers the AVCHD footage and HEIC/HEIF
+    /// stills the media reader already accepts.
     #[test]
     fn the_import_filter_offers_avchd_footage() {
         assert!(IMPORT_MEDIA_EXTENSIONS.contains(&"mts"));
         assert!(IMPORT_MEDIA_EXTENSIONS.contains(&"m2ts"));
+        assert!(IMPORT_MEDIA_EXTENSIONS.contains(&"heic"));
+        assert!(IMPORT_MEDIA_EXTENSIONS.contains(&"heif"));
     }
 
     /// A folder of one test's own under the temporary folder, removed when

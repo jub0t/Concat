@@ -454,6 +454,50 @@ fn fill_slot_keeps_the_id_and_resets_the_in_point() {
     assert!(!m(&h).media.get(slot).unwrap().placeholder);
 }
 
+#[test]
+fn replace_media_switches_still_to_shorter_video_and_back_with_detached_sound() {
+    let mut h = project();
+    let mut still = video("PXL_01.jpg", 1.0);
+    still.kind = MediaKind::Image;
+    still.length = None;
+    still.has_sound = false;
+    still.motion_photo = Some("/photos/PXL_01.jpg".to_owned());
+    let media_id = add_media(&mut h, still);
+    let clip = clip_at(&mut h, media_id, 0.0);
+    assert_eq!(item(&h, clip).len, len(5.0));
+
+    // Switch still (5s) -> embedded MP4 (2.5s): clip clamps to 2.5s and keeps MediaId.
+    let mut mp4 = video("/proj/media/motion-photos/PXL_01-abc.mp4", 2.5);
+    mp4.name = "PXL_01.jpg".to_owned();
+    mp4.motion_photo = Some("/photos/PXL_01.jpg".to_owned());
+    exec(
+        &mut h,
+        Command::ReplaceMedia {
+            media: media_id,
+            file: mp4,
+        },
+    );
+    assert_eq!(m(&h).media.get(media_id).unwrap().kind, MediaKind::Video);
+    assert_eq!(item(&h, clip).len, len(2.5));
+
+    // Detach audio, then switch Video -> Photo: detached sound clip is removed cleanly.
+    exec(&mut h, Command::DetachAudio { item: clip });
+    let mut back_still = video("/photos/PXL_01.jpg", 1.0);
+    back_still.kind = MediaKind::Image;
+    back_still.length = None;
+    back_still.has_sound = false;
+    back_still.motion_photo = Some("/photos/PXL_01.jpg".to_owned());
+    exec(
+        &mut h,
+        Command::ReplaceMedia {
+            media: media_id,
+            file: back_still,
+        },
+    );
+    assert_eq!(m(&h).media.get(media_id).unwrap().kind, MediaKind::Image);
+    assert_eq!(m(&h).items.len(), 1);
+}
+
 // ----- Placing -----
 
 #[test]

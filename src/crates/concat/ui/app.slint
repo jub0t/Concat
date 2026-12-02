@@ -410,6 +410,7 @@ export component App inherits Window {
     callback settings-playhead-stops-changed(on: bool);
     callback settings-click-moves-playhead-changed(on: bool);
     callback settings-playhead-step-changed(index: int);
+    callback settings-motion-photo-import-changed(index: int);
     callback settings-proxies-changed(on: bool);
     callback settings-library-changed(on: bool);
     callback settings-remember-layout-changed(on: bool);
@@ -1030,6 +1031,7 @@ export component App inherits Window {
         playhead-stops-changed(on) => { root.settings-playhead-stops-changed(on); }
         click-moves-playhead-changed(on) => { root.settings-click-moves-playhead-changed(on); }
         playhead-step-changed(index) => { root.settings-playhead-step-changed(index); }
+        motion-photo-import-changed(index) => { root.settings-motion-photo-import-changed(index); }
         proxies-changed(on) => { root.settings-proxies-changed(on); }
         library-changed(on) => { root.settings-library-changed(on); }
         remember-layout-changed(on) => { root.settings-remember-layout-changed(on); }
@@ -1129,6 +1131,7 @@ export component App inherits Window {
     // nothing asks it while another sheet is up.
     in property <ConfirmData> confirm;
     callback confirm-accepted();
+    callback confirm-secondary();
     callback confirm-dismissed();
 
     ConfirmDialog {
@@ -1142,6 +1145,7 @@ export component App inherits Window {
         height: root.height - root.sheets-top;
         data: root.confirm;
         confirmed => { root.confirm-accepted(); }
+        secondary-chosen => { root.confirm-secondary(); }
         dismissed => { root.confirm-dismissed(); }
     }
 

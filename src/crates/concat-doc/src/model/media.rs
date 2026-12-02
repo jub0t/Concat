@@ -57,6 +57,10 @@ pub struct Media {
     /// Whether this is a template's slot: a stand-in that says what kind
     /// of file belongs here, for the person's own to replace.
     pub placeholder: bool,
+    /// Where the original Motion Photo container (`.jpg` / `.heic`) lives on
+    /// disk, so an entry imported as photo or extracted video can switch
+    /// between the two later.
+    pub motion_photo: Option<String>,
     /// Fields this build does not know.
     pub residual: Residual,
 }
@@ -195,6 +199,7 @@ impl Weigh for Media {
         std::mem::size_of::<Media>()
             + self.path.len()
             + self.name.len()
+            + self.motion_photo.as_ref().map_or(0, String::len)
             + streams
             + self.residual.weight()
     }

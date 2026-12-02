@@ -1198,6 +1198,7 @@ dependencies = [
  "concat-effects",
  "concat-export",
  "concat-host",
+ "concat-media",
  "concat-speech",
  "png 0.17.16",
  "schemars",

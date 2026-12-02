@@ -65,6 +65,9 @@ pub enum SettingsMsg {
     /// The playhead steps' row: an index into `PlayheadStep::ALL`; see
     /// `Preferences::playhead_step`.
     PlayheadStepChanged(i32),
+    /// The Motion Photos import row: an index into `MotionPhotoImport::ALL`;
+    /// see `Preferences::motion_photo_import`.
+    MotionPhotoImportChanged(i32),
     /// The scrub copies switch: whether every video gets a small copy that
     /// a scrub reads; see `Preferences::scrub_copies`.
     ProxiesChanged(bool),
@@ -459,6 +462,17 @@ impl SettingsPane {
                 };
                 log::info!("settings: Playhead steps {step:?}");
                 studio.prefs.playhead_step = Some(step);
+                studio.prefs.save(&studio.host.dirs);
+            }
+            SettingsMsg::MotionPhotoImportChanged(index) => {
+                let Some(mode) = usize::try_from(index)
+                    .ok()
+                    .and_then(crate::prefs::MotionPhotoImport::at)
+                else {
+                    return;
+                };
+                log::info!("settings: Motion Photos import {mode:?}");
+                studio.prefs.motion_photo_import = Some(mode);
                 studio.prefs.save(&studio.host.dirs);
             }
             SettingsMsg::ProxiesChanged(on) => {
@@ -1313,6 +1327,7 @@ impl SettingsPane {
                     .collect::<Vec<_>>(),
             )),
             scale_by_environment: platform::ui_scale_by_environment(),
+            motion_photo_import: studio.prefs.motion_photo_import().index() as i32,
             proxies: studio.prefs.scrub_copies(),
             library: studio.prefs.syncs_library(),
             remember_layout: studio.prefs.remembers_layout(),

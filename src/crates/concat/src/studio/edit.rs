@@ -136,7 +136,27 @@ impl Studio {
                 self.release_project();
                 slint::quit_event_loop().ok();
             }
+            Some(Confirm::MotionPhotoImport { paths }) => {
+                self.handle(crate::panes::Msg::Media(
+                    crate::panes::media_bin::MediaMsg::ImportMotionPhotos {
+                        paths,
+                        as_video: true,
+                    },
+                ));
+            }
             None => {}
+        }
+    }
+
+    /// The confirmation sheet's non-primary choice (when `secondary` is shown).
+    pub fn confirm_secondary(&mut self) {
+        if let Some(Confirm::MotionPhotoImport { paths }) = self.confirm.take() {
+            self.handle(crate::panes::Msg::Media(
+                crate::panes::media_bin::MediaMsg::ImportMotionPhotos {
+                    paths,
+                    as_video: false,
+                },
+            ));
         }
     }
 
@@ -186,6 +206,7 @@ impl Studio {
                 cancel: t("settings.restartLater").into(),
                 calm: true,
                 glyph: crate::ui::Glyph::Reset,
+                ..Default::default()
             },
             Confirm::StopServerJobs { jobs } => crate::ui::ConfirmData {
                 open: true,
@@ -196,6 +217,20 @@ impl Studio {
                 }
                 .into(),
                 action: t("settings.applyAndStop").into(),
+                ..Default::default()
+            },
+            Confirm::MotionPhotoImport { paths } => crate::ui::ConfirmData {
+                open: true,
+                title: t("mediaBin.motionPhotoAskTitle").into(),
+                message: match paths.len() {
+                    1 => t("mediaBin.motionPhotoAskOne"),
+                    many => tf("mediaBin.motionPhotoAskMany", &[&many]),
+                }
+                .into(),
+                action: t("mediaBin.importAsVideo").into(),
+                secondary: t("mediaBin.importAsPhotos").into(),
+                calm: true,
+                glyph: crate::ui::Glyph::Film,
                 ..Default::default()
             },
         }

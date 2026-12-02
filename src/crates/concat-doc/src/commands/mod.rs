@@ -344,6 +344,15 @@ pub enum Command {
         /// The file taking its place.
         file: Media,
     },
+    /// `replaceMedia`: swaps an existing bin entry's underlying file and
+    /// probed metadata in place, keeping its id and updating dependent clips
+    /// (for example switching a Motion Photo between still and extracted MP4).
+    ReplaceMedia {
+        /// The bin entry.
+        media: MediaId,
+        /// The new file details.
+        file: Media,
+    },
     /// `updateMediaPath`: where a file is now (relink).
     UpdateMediaPath {
         /// The file.
@@ -993,6 +1002,7 @@ impl Command {
             Command::RemoveMedia { .. } => "Remove file",
             Command::SetMediaPlaceholder { .. } => "Mark slot",
             Command::FillSlot { .. } => "Fill slot",
+            Command::ReplaceMedia { .. } => "Switch media",
             Command::UpdateMediaPath { .. } => "Relink file",
             Command::SetMediaColorRange { .. } => "Set colour range",
             Command::SetMediaBeats { .. } => "Mark beats",
@@ -1250,6 +1260,7 @@ impl Ed<'_> {
                 self.media_mut(*media, |m| m.placeholder = *placeholder)
             }
             C::FillSlot { media, file } => self.fill_slot(*media, file),
+            C::ReplaceMedia { media, file } => self.replace_media_entry(*media, file),
             C::UpdateMediaPath { media, path } => {
                 self.media_mut(*media, |m| m.path.clone_from(path))
             }

@@ -1442,6 +1442,13 @@ impl Form for Media {
             &self.placeholder,
             &base.placeholder,
         );
+        field(
+            out,
+            obj,
+            "motion_photo",
+            &self.motion_photo,
+            &base.motion_photo,
+        );
         out.end(rec);
     }
     fn get(node: &Node<'_>, cx: &mut Cx) -> R<Self> {
@@ -1463,6 +1470,7 @@ impl Form for Media {
                 "beats" => media.beats = Form::get(node, cx)?,
                 "origin" => media.origin = Form::get(node, cx)?,
                 "placeholder" => media.placeholder = Form::get(node, cx)?,
+                "motion_photo" => media.motion_photo = Form::get(node, cx)?,
                 _ => return Ok(false),
             }
             Ok(true)
