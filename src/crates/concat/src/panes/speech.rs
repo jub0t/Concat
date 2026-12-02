@@ -743,7 +743,7 @@ impl SpeechPane {
                     })
                     .flatten()
                     .and_then(|program| {
-                        concat_speech::apart::speak(&program, &dirs, &request, report.clone())
+                        concat_speech::apart::speak(&program, &dirs, &request, report)
                     }) {
                     Some(spoken) => spoken?,
                     None => speech.speak(&dirs, &request, report)?,
