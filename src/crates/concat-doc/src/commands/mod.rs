@@ -482,6 +482,13 @@ pub enum Command {
         /// The look.
         look: Option<CaptionLook>,
     },
+    /// Split a caption's words and time together, leaving its tail selected.
+    SplitCaption {
+        /// A title on a caption lane.
+        item: ItemId,
+        /// The text cursor's UTF-8 byte offset.
+        at_byte: usize,
+    },
 
     // ----- Keys -----
     /// `setClipKey`: a key on one of an item's numbers, replacing one
@@ -948,6 +955,7 @@ impl Command {
             Command::AddTransitionClip { .. } => "Add transition",
             Command::PlaceCaptions { .. } => "Add captions",
             Command::SetCaptionLook { .. } => "Restyle captions",
+            Command::SplitCaption { .. } => "Split caption",
             Command::SetClipKey { .. }
             | Command::SetEffectKey { .. }
             | Command::SetMaskKey { .. } => "Add key",
@@ -1266,6 +1274,7 @@ impl Ed<'_> {
             }
             C::PlaceCaptions { cues, look, lane } => self.place_captions(cues, look, *lane),
             C::SetCaptionLook { lane, look } => self.set_caption_look(*lane, look.as_ref()),
+            C::SplitCaption { item, at_byte } => self.split_caption(*item, *at_byte),
             C::SetClipKey {
                 item,
                 property,

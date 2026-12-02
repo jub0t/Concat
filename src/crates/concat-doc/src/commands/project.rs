@@ -8,7 +8,7 @@ use crate::model::{
     Background, CaptionLook, Content, Cover, Frame, Item, ItemId, LaneId, Media, MediaId, Sequence,
     SequenceId,
 };
-use crate::time::Tick;
+use crate::time::{Rate, Snap, Tick, TickDur, TickLen};
 
 use super::place::{Stack, is_free, lanes, nearest_gap};
 use super::speed::with_in_point;
@@ -24,6 +24,19 @@ fn tidy_look(look: &CaptionLook) -> CaptionLook {
     }
     look.offset_y = look.offset_y.clamp(-2.0, 2.0);
     look
+}
+
+/// Captions retain cue times, not word times. Share the cue by character
+/// count and choose the nearest frame on which both halves can appear.
+fn caption_cut(start: Tick, len: TickLen, rate: Rate, head: u32, tail: u32) -> Option<Tick> {
+    let share = len
+        .dur()
+        .scaled(i64::from(head), i64::from(head) + i64::from(tail))?;
+    let wanted = rate.snap(start.checked_add(share)?, Snap::Nearest)?;
+    let first_frame = rate.snap(start, Snap::Ceil)?;
+    let earliest = rate.frame_start(rate.frame_at(first_frame)?.checked_add(1)?)?;
+    let latest = rate.snap(start.checked_add(len)? - TickDur::new(1), Snap::Floor)?;
+    (earliest <= latest).then(|| wanted.clamp(earliest, latest))
 }
 
 impl Ed<'_> {
@@ -188,6 +201,63 @@ impl Ed<'_> {
             self.insert_item(item)?;
         }
         self.out.created = Some(lane.any());
+        Ok(())
+    }
+
+    /// Split the text at the caret, trimming only the newly exposed ends.
+    pub(crate) fn split_caption(&mut self, id: ItemId, at_byte: usize) -> Result<(), CommandError> {
+        let item = self.item(id)?;
+        let Content::Title(title) = &item.content else {
+            return Ok(());
+        };
+        let Some(lane) = self.d.lanes.get(item.lane).filter(|l| l.captions.is_some()) else {
+            return Ok(());
+        };
+        let Some((left, right)) = title.content.split_at_checked(at_byte) else {
+            return Ok(());
+        };
+        let (head, tail) = (left.trim_end(), right.trim_start());
+        if head.is_empty() || tail.is_empty() {
+            return Ok(());
+        }
+        let head_len = head.chars().count() as u32;
+        let tail_len = tail.chars().count() as u32;
+        let tail_from = title.content[..title.content.len() - tail.len()]
+            .chars()
+            .count() as u32;
+        let Some(sequence) = self.d.sequences.get(lane.sequence) else {
+            return Ok(());
+        };
+        let Some(at) = caption_cut(
+            item.start,
+            item.len,
+            sequence.frame.rate,
+            head_len,
+            tail_len,
+        ) else {
+            return Ok(());
+        };
+        let Some(tail_id) = self.split_one(id, at, TickDur::ZERO)? else {
+            return Ok(());
+        };
+        // Run offsets count Unicode scalar values in the original title.
+        for (piece, words, from, len) in [
+            (id, head, 0, head_len),
+            (tail_id, tail, tail_from, tail_len),
+        ] {
+            self.update(piece, |item| {
+                if let Content::Title(title) = &mut item.content {
+                    item.name = first_line(words);
+                    title.content = words.to_owned();
+                    title.runs.retain_mut(|run| {
+                        run.start = run.start.saturating_sub(from).min(len);
+                        run.end = run.end.saturating_sub(from).min(len);
+                        run.start < run.end
+                    });
+                }
+            })?;
+        }
+        self.created_item(tail_id);
         Ok(())
     }
 

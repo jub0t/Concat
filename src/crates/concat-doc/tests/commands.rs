@@ -733,6 +733,113 @@ fn captions_go_on_a_caption_lane_in_its_look() {
     assert!(m(&h).lanes.get(lane).unwrap().captions.is_none());
 }
 
+fn caption(h: &mut Hist, start: Tick, len: TickLen, words: &str) -> ItemId {
+    let lane: LaneId = created(&exec(
+        h,
+        Command::PlaceCaptions {
+            cues: vec![Cue {
+                start,
+                len,
+                words: words.into(),
+            }],
+            look: CaptionLook {
+                title: Title {
+                    font_size: 0.07,
+                    ..Title::default()
+                },
+                offset_y: -0.25,
+            },
+            lane: None,
+        },
+    ));
+    m(h).items.index().on_lane(lane).next().unwrap().0
+}
+
+#[test]
+fn splitting_a_caption_keeps_its_frames_words_and_styles_in_one_step() {
+    let mut h = project();
+    let id = caption(&mut h, secs(1.011), len(0.5), "你🎬 \t好效果");
+    let red = Color::rgb(255, 0, 0);
+    exec(
+        &mut h,
+        Command::StyleTextRange {
+            item: id,
+            start: 1,
+            end: 6,
+            style: RunStyle {
+                color: Some(red),
+                ..RunStyle::default()
+            },
+        },
+    );
+    let original = item(&h, id);
+    let undo_len = h.undo_len();
+    let split = exec(
+        &mut h,
+        Command::SplitCaption {
+            item: id,
+            at_byte: "你🎬 ".len(),
+        },
+    );
+    let tail_id: ItemId = created(&split);
+    assert_eq!(split.selection, Some(vec![tail_id]));
+    assert_eq!(h.undo_len(), undo_len + 1);
+
+    let (head, tail) = (item(&h, id), item(&h, tail_id));
+    // Two of five visible characters; 1.211 s rounds to absolute frame 36 at 30 fps.
+    assert_eq!((head.start, end(&head)), (original.start, secs(1.2)));
+    assert_eq!((tail.start, end(&tail)), (secs(1.2), end(&original)));
+    for (part, words, range) in [(&head, "你🎬", (1, 2)), (&tail, "好效果", (0, 2))] {
+        assert_eq!(part.lane, original.lane);
+        assert_eq!(part.name, words);
+        assert_eq!(part.picture, original.picture);
+        let Content::Title(title) = &part.content else {
+            panic!()
+        };
+        assert_eq!(title.content, words);
+        assert_eq!(title.font_size, 0.07);
+        assert_eq!(title.runs.len(), 1);
+        let run = &title.runs[0];
+        assert_eq!((run.start, run.end), range);
+        assert_eq!(run.color, Some(red));
+    }
+}
+
+#[test]
+fn an_invalid_caret_or_unsplittable_caption_does_not_make_an_edit() {
+    let mut h = project();
+    let words = " 你 好 ";
+    let id = caption(&mut h, Tick::ZERO, len(1.0), words);
+    let short = caption(&mut h, Tick::ZERO, len(1.0 / 30.0), "ab");
+    let lane = item(&h, id).lane;
+    let rev = h.current().revision();
+    for (item, at_byte) in [
+        (id, 1),
+        (id, 2),
+        (id, words.len() - 1),
+        (id, usize::MAX),
+        (short, 1),
+    ] {
+        let split = exec(&mut h, Command::SplitCaption { item, at_byte });
+        assert!(split.created.is_none());
+    }
+    assert_eq!(h.current().revision(), rev);
+    exec(&mut h, Command::SetCaptionLook { lane, look: None });
+    let rev = h.current().revision();
+    exec(
+        &mut h,
+        Command::SplitCaption {
+            item: id,
+            at_byte: " 你".len(),
+        },
+    );
+    assert_eq!(
+        h.current().revision(),
+        rev,
+        "ordinary titles keep multiline editing"
+    );
+}
+
 // ----- Moving and cutting -----
 
 #[test]
