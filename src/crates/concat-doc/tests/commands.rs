@@ -676,18 +676,21 @@ fn captions_go_on_a_caption_lane_in_its_look() {
             len: len(1.0),
             words: "second".into(),
             times: Vec::new(),
+            heard: None,
         },
         Cue {
             start: secs(0.0),
             len: len(5.0),
             words: "first".into(),
             times: Vec::new(),
+            heard: None,
         },
         Cue {
             start: secs(4.0),
             len: len(1.0),
             words: "  ".into(),
             times: Vec::new(),
+            heard: None,
         },
     ];
     let lane: LaneId = created(&exec(
@@ -763,6 +766,7 @@ fn a_caption_keeps_its_timed_words_through_an_edit_and_a_restyle() {
                     word(0.8, 8, 12),
                     word(1.0, 13, 20),
                 ],
+                heard: None,
             }],
             look: CaptionLook::default(),
             lane: None,

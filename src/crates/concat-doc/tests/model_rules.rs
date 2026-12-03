@@ -12,8 +12,8 @@ use std::collections::BTreeMap;
 
 use concat_doc::model::{
     Animated, Background, BrushTool, CaptionLook, Color, Content, Cover, Crop, Cutout, CutoutMode,
-    Derived, Ease, Effect, EffectId, Enhanced, Entry, Font, Item, ItemId, Key, Lane, LaneId, Link,
-    LinkKind, Loop, Marker, MarkerId, Mask, MaskId, MediaCut, MediaId, Model, Nest, OrderKey,
+    Derived, Ease, Effect, EffectId, Enhanced, Entry, Font, Heard, Item, ItemId, Key, Lane, LaneId,
+    Link, LinkKind, Loop, Marker, MarkerId, Mask, MaskId, MediaCut, MediaId, Model, Nest, OrderKey,
     Param, Raw, Residual, Rule, Sequence, SequenceId, ShapeStyle, SoundStream, Speed, SpeedGraph,
     SpeedPoint, Stabilize, Stroke, Subject, TICK_LIMIT, Take, TextRun, TimeCurve, TimeMap,
     TimePoint, Title, Violation, VoiceKind, VoiceMix,
@@ -2720,6 +2720,105 @@ fn a_caption_lane_restyled_is_one_step_and_each_caption_keeps_its_words() {
             .unwrap();
     });
     assert_eq!(plain.items.index().on_lane(fx.high).count(), 3);
+}
+
+// --- 51, 52. Heard captions ----------------------------------------------------
+
+/// A caption on the high lane heard in a clip on the low one.
+fn heard_caption(fx: &mut Fixture) -> (ItemId, ItemId) {
+    let clip = place(&mut fx.doc, cut(fx.low, 0.0, 4.0, fx.video));
+    let mut caption = Item::new(
+        fx.high,
+        at(1.0),
+        len(1.0),
+        Content::Title(Title {
+            content: "Hello".into(),
+            ..Title::default()
+        }),
+    );
+    caption.heard = Some(Heard {
+        clip,
+        from: at(1.0),
+        to: at(2.0),
+    });
+    let caption = place(&mut fx.doc, caption);
+    (clip, caption)
+}
+
+#[test]
+fn a_caption_heard_in_nothing_is_refused() {
+    let mut fx = fixture();
+    let (clip, caption) = heard_caption(&mut fx);
+    // The clip taken away from under it.
+    assert_refused(
+        &fx.doc,
+        caption,
+        Rule::Dangling {
+            what: "heard.clip",
+            to: clip.any(),
+        },
+        |draft| {
+            draft.items.remove(clip).unwrap();
+        },
+    );
+    // Heard in itself, or in what cuts no file.
+    assert_refused(
+        &fx.doc,
+        caption,
+        Rule::WrongKind {
+            what: "heard.clip",
+            to: caption.any(),
+        },
+        |draft| {
+            draft
+                .items
+                .update(caption, |item| {
+                    item.heard.as_mut().unwrap().clip = caption;
+                })
+                .unwrap();
+        },
+    );
+    // Heard in a clip that moved to another sequence.
+    assert_refused(&fx.doc, caption, Rule::HeardElsewhere { clip }, |draft| {
+        let other: SequenceId = draft.mint().unwrap();
+        draft
+            .sequences
+            .insert(
+                other,
+                Sequence::new("Other", concat_doc::model::Frame::hd()),
+            )
+            .unwrap();
+        let lane: LaneId = draft.mint().unwrap();
+        draft
+            .lanes
+            .insert(lane, Lane::new(other, OrderKey::middle()))
+            .unwrap();
+        draft.items.update(clip, |item| item.lane = lane).unwrap();
+    });
+}
+
+#[test]
+fn a_hidden_caption_of_another_clip_is_refused() {
+    let mut fx = fixture();
+    let (clip, caption) = heard_caption(&mut fx);
+    let other = place(&mut fx.doc, cut(fx.low, 5.0, 1.0, fx.video));
+    let hidden = (**fx.doc.items.get(caption).unwrap()).clone();
+    // Kept by a clip it was not heard in.
+    let kept = hidden.clone();
+    assert_refused(&fx.doc, other, Rule::BadUnheard { index: 0 }, |draft| {
+        draft
+            .items
+            .update(other, |item| item.unheard = vec![kept])
+            .unwrap();
+    });
+    // Kept by its own clip, it stands.
+    apply(&fx.doc, |draft| {
+        draft.items.remove(caption).unwrap();
+        draft
+            .items
+            .update(clip, |item| item.unheard = vec![hidden])
+            .unwrap();
+    });
 }
 
 // --- The cover -----------------------------------------------------------------

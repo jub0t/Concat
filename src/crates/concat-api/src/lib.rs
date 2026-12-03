@@ -1307,6 +1307,8 @@ impl Api {
             let clip = facts(&session.document(), clip_id)?;
             (clip.start, clip.speed)
         };
+        // `facts` has read the id: the captions are heard in that clip.
+        let clip: Option<ItemId> = clip_id.parse().ok();
         let heard: Vec<Heard> = resplit(segments, split)
             .into_iter()
             .map(|segment| Heard {
@@ -1326,7 +1328,8 @@ impl Api {
             })
             .collect();
         let look = (offset, font_size * style.size);
-        let Some(command) = place_captions(heard_cues(&heard, start, speed), look, Some(&base))
+        let Some(command) =
+            place_captions(heard_cues(&heard, clip, start, speed), look, Some(&base))
         else {
             return Err(ApiError::invalid("there are no words to place"));
         };

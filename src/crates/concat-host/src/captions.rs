@@ -11,7 +11,7 @@
 //! all is one `SetCaptionLook` rather than an edit to every caption.
 
 use concat_doc::commands::{Command, Cue};
-use concat_doc::model::{CaptionLook, TimedWord, Title, realign_words};
+use concat_doc::model::{CaptionLook, ItemId, TimedWord, Title, realign_words};
 use concat_doc::{Tick, TickLen};
 
 /// Where a caption sits, by the sheet's row: a frame-height fraction from
@@ -151,8 +151,9 @@ pub struct HeardWord {
 /// never shorter than a word can be read, each word timed from the cue's
 /// start at the clip's speed. Stretches with no words are left out. A
 /// stretch whose text was corrected keeps the times of the words still
-/// in it.
-pub fn heard_cues(heard: &[Heard], clip_start: f64, speed: f64) -> Vec<Cue> {
+/// in it. Each cue is heard in `clip`, when it is named, so it stays with
+/// the clip as the clip is edited.
+pub fn heard_cues(heard: &[Heard], clip: Option<ItemId>, clip_start: f64, speed: f64) -> Vec<Cue> {
     let speed = if speed > 0.0 { speed } else { 1.0 };
     heard
         .iter()
@@ -167,6 +168,7 @@ pub fn heard_cues(heard: &[Heard], clip_start: f64, speed: f64) -> Vec<Cue> {
                 len,
                 words: text.to_owned(),
                 times: timed(stretch, text, speed),
+                heard: clip,
             })
         })
         .collect()
@@ -268,6 +270,7 @@ mod tests {
     fn a_stretch_lands_where_it_was_said_at_the_clips_speed() {
         let cues = heard_cues(
             &[heard(2.0, 4.0, " hello "), heard(5.0, 5.05, "hi")],
+            None,
             10.0,
             2.0,
         );
@@ -296,7 +299,7 @@ mod tests {
             ],
             ..heard(2.0, 5.0, "we went home.")
         };
-        let cues = heard_cues(std::slice::from_ref(&stretch), 10.0, 2.0);
+        let cues = heard_cues(std::slice::from_ref(&stretch), None, 10.0, 2.0);
         let times: Vec<(f64, f64, u32, u32)> = cues[0]
             .times
             .iter()
@@ -310,14 +313,14 @@ mod tests {
             text: "we walked home.".to_owned(),
             ..stretch
         };
-        let cues = heard_cues(&[corrected], 10.0, 2.0);
+        let cues = heard_cues(&[corrected], None, 10.0, 2.0);
         let kept: Vec<(u32, u32)> = cues[0].times.iter().map(|w| (w.from, w.to)).collect();
         assert_eq!(kept, [(0, 2), (10, 15)]);
     }
 
     #[test]
     fn a_stretch_with_no_words_is_left_out() {
-        assert!(heard_cues(&[heard(0.0, 1.0, "   ")], 0.0, 1.0).is_empty());
+        assert!(heard_cues(&[heard(0.0, 1.0, "   ")], None, 0.0, 1.0).is_empty());
         assert!(place_captions(Vec::new(), (0.0, 0.05), None).is_none());
     }
 
@@ -334,6 +337,7 @@ mod tests {
                 heard(1.0, 3.0, "two"),
                 heard(4.0, 5.0, "three"),
             ],
+            None,
             0.0,
             1.0,
         );

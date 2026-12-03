@@ -31,13 +31,14 @@ use crate::id::TypedId;
 use crate::model::{
     Animated, Background, BeatMarks, Blend, BrushTool, CaptionLook, Color, ColorRange, ColorSpace,
     Content, Cover, Crop, CutIn, Cutout, CutoutMode, Derived, Ease, Effect, EffectId, Enhanced,
-    Entry, Font, Frame, Gradient, GraphFault, HeldId, Item, ItemId, Key, Lane, LaneId, LineHead,
-    Link, LinkKind, Loop, Marker, MarkerId, Mask, MaskId, MaskMode, MaskShape, MaskSource, Media,
-    MediaCut, MediaId, MediaKind, MediaOrigin, Motion, Move, Nest, OrderKey, Param, Picture, Raw,
-    Residual, Sequence, SequenceId, ShapeKind, ShapeShadow, ShapeStyle, Size, Sound, SoundStream,
-    Speed, SpeedGraph, SpeedPoint, Stabilize, Stroke, StrokeAlign, StrokeDash, Subject, Take,
-    TextAlign, TextCase, TextRun, TimeCurve, TimeMap, TimePoint, TimedWord, Title, VarietyOrder,
-    VoiceKind, VoiceMix, WordLook, WordLooks, WordMotion, WordMotionKind, WordVariety,
+    Entry, Font, Frame, Gradient, GraphFault, Heard, HeldId, Item, ItemId, Key, Lane, LaneId,
+    LineHead, Link, LinkKind, Loop, Marker, MarkerId, Mask, MaskId, MaskMode, MaskShape,
+    MaskSource, Media, MediaCut, MediaId, MediaKind, MediaOrigin, Motion, Move, Nest, OrderKey,
+    Param, Picture, Raw, Residual, Sequence, SequenceId, ShapeKind, ShapeShadow, ShapeStyle, Size,
+    Sound, SoundStream, Speed, SpeedGraph, SpeedPoint, Stabilize, Stroke, StrokeAlign, StrokeDash,
+    Subject, Take, TextAlign, TextCase, TextRun, TimeCurve, TimeMap, TimePoint, TimedWord, Title,
+    VarietyOrder, VoiceKind, VoiceMix, WordLook, WordLooks, WordMotion, WordMotionKind,
+    WordVariety,
 };
 use crate::time::{Rate, Tick, TickDur, TickLen};
 
@@ -1080,6 +1081,7 @@ part!(VoiceMix {
 });
 part!(CutIn { effect, len });
 part!(Link { to, kind });
+part!(Heard { clip, from, to });
 part!(Enhanced {
     copy,
     copy_start,
@@ -1604,6 +1606,8 @@ impl Form for Item {
         entries_field(out, obj, "markers", &self.markers);
         field(out, obj, "cut_in", &self.cut_in, &None);
         field(out, obj, "link", &self.link, &None);
+        field(out, obj, "heard", &self.heard, &None);
+        field(out, obj, "unheard", &self.unheard, &Vec::new());
         out.end(rec);
     }
     fn get(node: &Node<'_>, cx: &mut Cx) -> R<Self> {
@@ -1614,7 +1618,8 @@ impl Form for Item {
         let mut sound = Sound::default();
         let (mut effects, mut filters, mut masks, mut markers) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        let (mut cut_in, mut link) = (None, None);
+        let (mut cut_in, mut link, mut heard) = (None, None, None);
+        let mut unheard = Vec::new();
         let (own, derived) = record(node, cx, |key, node, cx| {
             match key {
                 "lane" => lane = Some(LaneId::get(node, cx)?),
@@ -1631,6 +1636,8 @@ impl Form for Item {
                 "markers" => markers = get_entries(node, cx, "a marker")?,
                 "cut_in" => cut_in = Option::get(node, cx)?,
                 "link" => link = Option::get(node, cx)?,
+                "heard" => heard = Option::get(node, cx)?,
+                "unheard" => unheard = Vec::get(node, cx)?,
                 _ => return Ok(false),
             }
             Ok(true)
@@ -1650,6 +1657,8 @@ impl Form for Item {
             markers,
             cut_in,
             link,
+            heard,
+            unheard,
             residual: Residual {
                 fields: own,
                 derived: None,

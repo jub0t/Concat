@@ -43,6 +43,7 @@
 
 mod clips;
 pub mod consolidation;
+mod heard;
 mod look;
 mod place;
 mod project;
@@ -201,6 +202,11 @@ pub struct Cue {
     /// When each of its words is said, in seconds from its start, over
     /// the characters of `words`; empty when that is not known.
     pub times: Vec<TimedWord>,
+    /// The clip it was heard in, which it then stays with as the clip is
+    /// edited (see [`Heard`](crate::model::Heard)); none for a caption from
+    /// a script or a file. A cue that does not fall inside the clip's
+    /// window is placed as heard in none.
+    pub heard: Option<ItemId>,
 }
 
 /// Where one clip of a drag is going: `ClipMove`.
@@ -1154,6 +1160,7 @@ pub fn apply(draft: &mut Draft<Model>, command: &Command) -> Result<Applied, Com
         out: Applied::default(),
     };
     ed.apply(command)?;
+    ed.follow_heard()?;
     Ok(ed.out)
 }
 

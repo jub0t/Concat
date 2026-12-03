@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use concat_core::Halt;
 use concat_doc::commands::{Command, Cue};
-use concat_doc::model::{LaneId, Title};
+use concat_doc::model::{ItemId, LaneId, Title};
 use concat_host::captions::{
     CAPTION_OFFSETS, CAPTION_SIZES, Heard, HeardWord, heard_cues, place_captions,
 };
@@ -92,6 +92,8 @@ pub enum CaptionsMsg {
 /// need it: where it starts on the timeline and how fast it plays.
 #[derive(Clone, Debug)]
 struct Subject {
+    /// The clip, which the captions are heard in.
+    clip: Option<ItemId>,
     start: f64,
     speed: f64,
     /// The look chosen when the run began.
@@ -280,7 +282,8 @@ impl CaptionsPane {
                                     .collect(),
                             })
                             .collect();
-                        let cues: Vec<Cue> = heard_cues(&heard, subject.start, subject.speed);
+                        let cues: Vec<Cue> =
+                            heard_cues(&heard, subject.clip, subject.start, subject.speed);
                         let count = cues.len();
                         let commands: Vec<Command> = place_captions(cues, look, base.as_ref())
                             .into_iter()
@@ -543,6 +546,7 @@ impl CaptionsPane {
                     len: doc_view::len(seconds),
                     words: text,
                     times: Vec::new(),
+                    heard: None,
                 };
                 at += seconds;
                 cue
@@ -568,11 +572,8 @@ impl CaptionsPane {
     /// the sheet as it goes.
     fn run_sound(&mut self, studio: &mut Studio) {
         // The clip the panel shows, and no other: see `subject_clip`.
-        let Some(clip) = self
-            .subject_clip(studio, &sources(studio))
-            .and_then(|id| studio.clip(&id))
-            .cloned()
-        else {
+        let heard_in = self.subject_clip(studio, &sources(studio));
+        let Some(clip) = heard_in.as_ref().and_then(|id| studio.clip(id)).cloned() else {
             self.message = t("captions.clipNoLongerTimeline");
             return;
         };
@@ -635,6 +636,7 @@ impl CaptionsPane {
             (Stage::Working, windows * per_window),
         ]);
         self.subject = Some(Subject {
+            clip: heard_in.and_then(|id| id.parse().ok()),
             start: doc_view::start_s(&clip),
             speed,
             look: self.look(),

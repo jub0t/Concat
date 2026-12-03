@@ -190,6 +190,9 @@ impl Ed<'_> {
             );
             item.name = first_line(&cue.words);
             item.picture.offset_y.value = look.offset_y;
+            item.heard = cue
+                .heard
+                .and_then(|clip| super::heard::heard_at(self.d, clip, lane, start, len));
             self.insert_item(item)?;
         }
         self.out.created = Some(lane.any());

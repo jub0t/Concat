@@ -2737,6 +2737,7 @@ pub fn to_doc(model: &Model, command: &Command) -> Result<doc::Command, String> 
                         len: length(cue.duration, "a cue's duration")?,
                         words: cue.text.clone(),
                         times: Vec::new(),
+                        heard: None,
                     })
                 })
                 .collect::<Result<_, String>>()?,
