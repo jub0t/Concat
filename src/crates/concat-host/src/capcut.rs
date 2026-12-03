@@ -562,8 +562,9 @@ fn widest_line(faces: &concat_text::Fonts, title: &Title, frame: &Frame) -> Opti
 ///
 /// CapCut's box is as wide as the text's widest line, or as the title's
 /// own box where that line is broken to fit it, and its lines meet the
-/// box's side, so the edge they share is half that width from the centre. A title here holds that edge still: at the frame's centre for
-/// an unboxed title, and for a boxed one wider than half the frame at the
+/// box's side, so the edge they share is half that width from the centre.
+/// A title here holds that edge still: at the frame's centre for an
+/// unboxed title, and for a boxed one wider than half the frame at the
 /// side of the frame its box is pushed back in to.
 fn aligned_offset(faces: &concat_text::Fonts, title: &Title, frame: &Frame, x: f64) -> Option<f64> {
     let towards = match title.align {
