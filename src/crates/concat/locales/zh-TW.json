@@ -1126,6 +1126,7 @@
   "textPanel.fontNotFound": "找不到字型",
   "textPanel.fontNotFoundTip": "此裝置未安裝該字型，標題以替代字型顯示。請安裝它，或選擇其他字型。",
   "textPanel.fontWeight": "字重",
+  "textPanel.glow": "Glow",
   "textPanel.horizontal": "水平",
   "textPanel.importFont": "匯入字型…",
   "textPanel.italic": "斜體",

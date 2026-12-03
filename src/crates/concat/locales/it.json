@@ -1126,6 +1126,7 @@
   "textPanel.fontNotFound": "FONT NON TROVATO",
   "textPanel.fontNotFoundTip": "Questo font non è installato su questo dispositivo, quindi il titolo usa un font di ripiego. Installalo o scegline un altro.",
   "textPanel.fontWeight": "Peso del carattere",
+  "textPanel.glow": "Glow",
   "textPanel.horizontal": "Orizzontale",
   "textPanel.importFont": "Importa un font…",
   "textPanel.italic": "Corsivo",

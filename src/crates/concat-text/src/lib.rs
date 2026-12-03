@@ -2007,11 +2007,11 @@ fn paint(
     // the words with the outer half of their outlines, their copy set
     // off behind them, their shadow and halo with their blur, and the
     // glyphs that paint their own colours. The words' advances are not
-    // their ink - a letter's outline, an italic's lean, a
-    // side bearing below zero all reach past them - so the outlines are
-    // measured, not the line. Whatever reaches past the frame's edge
-    // grows the canvas by that much on both sides, so it is painted
-    // rather than cut, and the canvas's centre stays the frame's.
+    // their ink - a letter's outline, an italic's lean, a side bearing
+    // below zero all reach past them - so the outlines are measured, not
+    // the line. Whatever reaches past the frame's edge grows the canvas
+    // by that much on both sides, so it is painted rather than cut, and
+    // the canvas's centre stays the frame's.
     // No outline is wider than the frame is high, and no copy further off,
     // whatever a file or a caller asks: the canvas grows to hold both.
     let stroke_w = style.stroke_width.clamp(0.0, 1.0) as f32 * frame_h;

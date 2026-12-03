@@ -1126,6 +1126,7 @@
   "textPanel.fontNotFound": "ไม่พบฟอนต์",
   "textPanel.fontNotFoundTip": "ฟอนต์นี้ไม่ได้ติดตั้งในเครื่องนี้ ไตเติลจึงแสดงด้วยฟอนต์สำรอง ติดตั้งฟอนต์นี้ หรือเลือกฟอนต์อื่น",
   "textPanel.fontWeight": "น้ำหนักฟอนต์",
+  "textPanel.glow": "Glow",
   "textPanel.horizontal": "แนวนอน",
   "textPanel.importFont": "นำเข้าฟอนต์…",
   "textPanel.italic": "ตัวเอียง",

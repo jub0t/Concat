@@ -1126,6 +1126,7 @@
   "textPanel.fontNotFound": "YAZI TİPİ BULUNAMADI",
   "textPanel.fontNotFoundTip": "Bu yazı tipi bu cihazda yüklü değil, bu yüzden başlık yedek bir yazı tipiyle çiziliyor. Yükleyin ya da başka birini seçin.",
   "textPanel.fontWeight": "Yazı kalınlığı",
+  "textPanel.glow": "Glow",
   "textPanel.horizontal": "Yatay",
   "textPanel.importFont": "Yazı tipi içe aktar…",
   "textPanel.italic": "İtalik",

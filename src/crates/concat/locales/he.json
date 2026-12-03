@@ -1126,6 +1126,7 @@
   "textPanel.fontNotFound": "הגופן לא נמצא",
   "textPanel.fontNotFoundTip": "הגופן הזה לא מותקן במחשב הזה, ולכן הכותרת מוצגת בגופן חלופי. אפשר להתקין אותו, או לבחור אחר.",
   "textPanel.fontWeight": "משקל גופן",
+  "textPanel.glow": "Glow",
   "textPanel.horizontal": "אופקי",
   "textPanel.importFont": "ייבוא גופן…",
   "textPanel.italic": "נטוי",
