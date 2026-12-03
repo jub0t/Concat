@@ -542,6 +542,13 @@ fn set_title(text: &mut Title, field: ClipField, value: f64) {
 /// their style - unless the caret, a character into the new words, says
 /// they were put down in front of it instead.
 fn set_words(text: &mut Title, words: String, caret: Option<usize>) {
+    map_word_runs(text, &words, caret);
+    text.runs = crate::presets::tidy_runs(std::mem::take(&mut text.runs), &words);
+    text.content = words;
+}
+
+/// Map each range before empty or overlapping ranges are tidied away.
+pub(crate) fn map_word_runs(text: &mut Title, words: &str, caret: Option<usize>) {
     let old: Vec<char> = text.content.chars().collect();
     let new: Vec<char> = words.chars().collect();
     let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
@@ -573,17 +580,10 @@ fn set_words(text: &mut Title, words: String, caret: Option<usize>) {
             head
         }
     };
-    let runs = std::mem::take(&mut text.runs)
-        .into_iter()
-        .map(|mut run| {
-            let (start, end) = (run.start as usize, run.end as usize);
-            run.start = u32::try_from(moved(start, false)).unwrap_or(u32::MAX);
-            run.end = u32::try_from(moved(end, true)).unwrap_or(u32::MAX);
-            run
-        })
-        .collect();
-    text.runs = crate::presets::tidy_runs(runs, &words);
-    text.content = words;
+    for run in &mut text.runs {
+        run.start = u32::try_from(moved(run.start as usize, false)).unwrap_or(u32::MAX);
+        run.end = u32::try_from(moved(run.end as usize, true)).unwrap_or(u32::MAX);
+    }
 }
 
 /// One of the Shape section's numbers onto `shape`. A switch turned on

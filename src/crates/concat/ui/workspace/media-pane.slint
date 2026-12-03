@@ -1609,7 +1609,7 @@ export component MediaPane inherits Rectangle {
     callback captions-size-changed(index: int);
     callback captions-begin();
     callback captions-cancel();
-    callback captions-import-srt();
+    callback captions-import-srt(update-track: bool);
     callback captions-export-srt();
 
     callback import-media();
@@ -2526,7 +2526,7 @@ export component MediaPane inherits Rectangle {
                         size-changed(index) => { root.captions-size-changed(index); }
                         begin => { root.captions-begin(); }
                         cancel => { root.captions-cancel(); }
-                        import-srt => { root.captions-import-srt(); }
+                        import-srt(update-track) => { root.captions-import-srt(update-track); }
                         export-srt => { root.captions-export-srt(); }
                     }
                 }
