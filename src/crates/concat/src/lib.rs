@@ -1774,7 +1774,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }
     app.global::<crate::ui::CaptionStyles>()
         .on_picked(on_window!(|state, id: SharedString| {
-            state.prefs.caption_style = Some(id.to_string());
+            state.prefs.caption_look = Some(id.to_string());
             state.prefs.save(&state.host.dirs);
         }));
     app.global::<Meters>().on_clip_cleared({

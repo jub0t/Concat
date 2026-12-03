@@ -1119,18 +1119,16 @@ fn source_label(name: &str, start: f64) -> String {
 
 /// The look captions are set in, before their own size and place: one
 /// of the caption styles, with its words' looks; or
-/// the text preset picked on the sheet (`Preferences::caption_style`),
+/// the text preset picked on the sheet (`Preferences::caption_look`),
 /// with the font it brings registered on the project in the same undo
 /// step; or, for the plain preset or none, the look a title was kept as.
 /// And the style's own size, as a multiple of the sheet's.
 fn caption_base(studio: &Studio) -> (Option<Title>, Option<Command>, f64) {
-    let picked = studio.prefs.caption_style.as_deref();
-    if let Some(style) = picked.and_then(|id| style_package(studio, id)) {
+    let picked = caption_style_id(studio);
+    if let Some(style) = style_package(studio, picked) {
         return (Some(style.title(CAPTION_SIZES[1])), None, style.size);
     }
-    let picked = picked
-        .filter(|id| *id != "default")
-        .and_then(|id| studio.text_presets.iter().find(|preset| preset.id == id));
+    let picked = studio.text_presets.iter().find(|preset| preset.id == picked);
     match picked {
         Some(preset) => (
             Some(preset.style.clone()),
@@ -1164,9 +1162,7 @@ pub fn style_package(studio: &Studio, id: &str) -> Option<CaptionPackage> {
 /// short line for a text preset - or the one the sheet's words-on-screen
 /// row picks over it.
 fn caption_layout(studio: &Studio, row: usize) -> Layout {
-    let picked = studio.prefs.caption_style.as_deref();
-    let base = picked
-        .and_then(|id| style_package(studio, id))
+    let base = style_package(studio, caption_style_id(studio))
         .map_or(Layout::SHORT, |style| style.layout);
     let over = match row {
         1 => Layout::SHORT,
@@ -1195,18 +1191,23 @@ fn in_split(segments: Vec<Segment>, split: Layout) -> Vec<Segment> {
     out
 }
 
-/// The preset the sheet shows as picked: the one remembered, while it is
-/// still on the list, else the plain one.
+/// The style captions are first set in, before one is picked.
+const FIRST_STYLE: &str = "caption-style:concat.classic";
+
+/// The look the sheet shows as picked and captions are set in: the one
+/// remembered, while it is still on the list or is the plain look, else
+/// the Classic caption style.
 pub fn caption_style_id(studio: &Studio) -> &str {
     studio
         .prefs
-        .caption_style
+        .caption_look
         .as_deref()
         .filter(|id| {
-            style_package(studio, id).is_some()
+            *id == "default"
+                || style_package(studio, id).is_some()
                 || studio.text_presets.iter().any(|preset| preset.id == *id)
         })
-        .unwrap_or("default")
+        .unwrap_or(FIRST_STYLE)
 }
 
 /// Longest a caption line gets before it is wrapped: about what two lines
