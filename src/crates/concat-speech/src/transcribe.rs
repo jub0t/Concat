@@ -1385,7 +1385,7 @@ impl Transcriber {
                 // Whisper's token times are missing, out of order, or for
                 // words a loop taken out no longer has: the line's time is
                 // spread over its words by their length instead.
-                spread(line.start, line.end, &line.text)
+                spread_across_speech(line.start, line.end, &line.text, &speech)
             };
             Some(line)
         });
@@ -1733,6 +1733,87 @@ fn spread(start: f64, end: f64, line: &str) -> Vec<Word> {
     out
 }
 
+/// A line Whisper did not time, shared among the speech regions it covers.
+/// Without this, its words are spread from the first region to the last and
+/// can be assigned times inside a long silence. Give each region at least one
+/// word, then share the rest by speech duration; the caption layout will see
+/// the gap between the resulting words and keep it off screen.
+fn spread_across_speech(
+    start: f64,
+    end: f64,
+    line: &str,
+    speech: &[(f64, f64)],
+) -> Vec<Word> {
+    let covered: Vec<(f64, f64)> = speech
+        .iter()
+        .filter_map(|&(from, to)| {
+            let from = start.max(from);
+            let to = end.min(to);
+            (to > from).then_some((from, to))
+        })
+        .collect();
+
+    if covered.len() < 2 {
+        return spread(start, end, line);
+    }
+
+    let words: Vec<&str> = line.split_whitespace().collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+
+    // A region cannot receive a word if there are fewer words than regions:
+    // keep the longest regions, with the earlier one winning a tie.
+    let group_count = covered.len().min(words.len());
+    let mut active: Vec<(usize, f64, f64)> = covered
+        .into_iter()
+        .enumerate()
+        .map(|(index, (from, to))| (index, from, to))
+        .collect();
+    if active.len() > group_count {
+        active.sort_by(|left, right| {
+            (right.2 - right.1)
+                .total_cmp(&(left.2 - left.1))
+                .then_with(|| left.0.cmp(&right.0))
+        });
+        active.truncate(group_count);
+        active.sort_by_key(|span| span.0);
+    }
+
+    // Give every selected region one word, then apportion the rest by
+    // duration. Largest remainders ensure every word is assigned once.
+    let mut counts = vec![1usize; group_count];
+    let total_duration: f64 = active.iter().map(|span| span.2 - span.1).sum();
+    let remaining = words.len() - group_count;
+    let mut apportioned = 0usize;
+    let mut fractions = Vec::with_capacity(group_count);
+    for (index, span) in active.iter().enumerate() {
+        let exact = remaining as f64 * (span.2 - span.1) / total_duration;
+        let whole = exact.floor() as usize;
+        counts[index] += whole;
+        apportioned += whole;
+        fractions.push((index, exact - whole as f64));
+    }
+    fractions.sort_by(|left, right| {
+        right
+            .1
+            .total_cmp(&left.1)
+            .then_with(|| left.0.cmp(&right.0))
+    });
+    for (index, _) in fractions.into_iter().take(remaining - apportioned) {
+        counts[index] += 1;
+    }
+
+    let mut word_at = 0usize;
+    let mut result = Vec::with_capacity(words.len());
+    for ((_, from, to), count) in active.into_iter().zip(counts) {
+        let phrase = words[word_at..word_at + count].join(" ");
+        word_at += count;
+        result.extend(spread(from, to, &phrase));
+    }
+    result
+}
+
 /// Whisper marks silence and music with bracketed stage directions
 /// ("[BLANK_AUDIO]", "(upbeat music)") or with notes ("♪"). Those are not
 /// captions, and neither is a line with no letter or digit in it, nor an
@@ -2014,6 +2095,31 @@ mod tests {
             2
         ];
         assert!(!timed_well(&stuck, "a a"), "all at one moment");
+    }
+
+    #[test]
+    fn untimed_whisper_words_are_distributed_only_over_speech_regions() {
+        let words = spread_across_speech(
+            0.0,
+            24.0,
+            "First phrase after the pause",
+            &[(1.0, 2.0), (22.0, 23.0)],
+        );
+
+        let cues = captions(&words, Layout::default());
+        assert_eq!(cues.len(), 2);
+        assert_eq!(cues[0].text, "First phrase after");
+        assert_eq!(cues[1].text, "the pause");
+        assert_eq!((cues[0].start, cues[0].end), (1.0, 2.0));
+        assert_eq!((cues[1].start, cues[1].end), (22.0, 23.0));
+        assert_eq!(cues[1].start - cues[0].end, 20.0);
+    }
+
+    #[test]
+    fn untimed_words_keep_whisper_timing_when_no_speech_regions_are_available() {
+        let whole = spread(1.0, 3.0, "ab abcdef ab");
+        let fallback = spread_across_speech(1.0, 3.0, "ab abcdef ab", &[]);
+        assert_eq!(fallback, whole);
     }
 
     /// Prints the captions a downloaded model makes of a file, for timing
