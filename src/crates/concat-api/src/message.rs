@@ -292,6 +292,28 @@ pub enum Request {
         #[serde(default)]
         size: Option<String>,
     },
+    /// Every caption on the caption lanes of the timeline showing, or of
+    /// one of them, in time order: each with its words, their times on the
+    /// timeline and which are keywords, and the clip it was heard in.
+    #[serde(rename = "captions.list")]
+    CaptionsList {
+        /// The project folder.
+        path: String,
+        /// One caption lane; every one when absent.
+        #[serde(default)]
+        lane_id: Option<String>,
+    },
+    /// A caption list's edits, in order, as one undo step: new text, a
+    /// split before a word, a join with the next, a move, a keyword, a
+    /// find and replace, a delete. Answers with the project and how many
+    /// places a replace replaced.
+    #[serde(rename = "captions.edit")]
+    CaptionsEdit {
+        /// The project folder.
+        path: String,
+        /// The edits.
+        edits: Vec<CaptionEditOp>,
+    },
     /// Stops the running transcription. Its job then ends with
     /// [`Event::CaptionsFailed`] carrying [`ErrorCode::Cancelled`].
     #[serde(rename = "captions.cancel")]
@@ -607,6 +629,127 @@ pub struct SettingsView {
     pub rate_den: i64,
 }
 
+/// One caption, as [`Request::CaptionsList`] lists it.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptionInfo {
+    /// The caption: a text clip.
+    pub id: String,
+    /// Its caption lane.
+    pub lane_id: String,
+    /// Seconds on the timeline.
+    pub start: f64,
+    /// Seconds on the timeline.
+    pub end: f64,
+    /// What it says.
+    pub text: String,
+    /// Its words as whitespace parts them, counted from zero as
+    /// `captions.edit` counts them.
+    pub words: Vec<CaptionWordInfo>,
+    /// The clip it was heard in, which it moves, trims and splits with;
+    /// absent for one placed by hand, from a script or from a file.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub heard_in: Option<String>,
+}
+
+/// One word of a caption.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptionWordInfo {
+    /// The word, with the punctuation that touches it.
+    pub text: String,
+    /// Seconds on the timeline where it starts being said, where known.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub start: Option<f64>,
+    /// Seconds on the timeline where it has been said, where known.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub end: Option<f64>,
+    /// Drawn in its caption's keyword look.
+    pub keyword: bool,
+}
+
+/// One edit of [`Request::CaptionsEdit`]. Words are counted from zero as
+/// [`CaptionInfo::words`] lists them.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum CaptionEditOp {
+    /// New words for a caption, each word keeping its time where the
+    /// words are as many as before, and each word still there otherwise.
+    SetText {
+        /// The caption.
+        id: String,
+        /// Its words; not blank.
+        text: String,
+    },
+    /// The caption cut in two before a word: the second part starts where
+    /// that word is said.
+    Split {
+        /// The caption.
+        id: String,
+        /// The word the second part starts with; not the first.
+        at_word: usize,
+    },
+    /// The caption joined with the next on its lane.
+    Merge {
+        /// The first caption.
+        id: String,
+    },
+    /// Captions moved along their lanes; a caption moved is placed by
+    /// hand, and no longer moves with the clip it was heard in.
+    Shift {
+        /// The captions.
+        ids: Vec<String>,
+        /// Seconds; later above zero.
+        seconds: f64,
+    },
+    /// A word marked as a keyword, or not.
+    SetKeyword {
+        /// The caption.
+        id: String,
+        /// The word.
+        word: usize,
+        /// A keyword.
+        on: bool,
+    },
+    /// `find` replaced by `with` in every caption, or those of one lane.
+    Replace {
+        /// What to find; not empty.
+        find: String,
+        /// What to put in its place.
+        with: String,
+        /// Upper and lower case told apart.
+        #[serde(default)]
+        match_case: bool,
+        /// Only where it is a whole word.
+        #[serde(default)]
+        whole_word: bool,
+        /// One caption lane; every one when absent.
+        #[serde(default)]
+        lane_id: Option<String>,
+    },
+    /// Captions taken away.
+    Delete {
+        /// The captions.
+        ids: Vec<String>,
+    },
+}
+
+/// [`Request::CaptionsEdit`]'s answer: the project, and how many places
+/// its replaces replaced.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptionsEdited {
+    /// The project after the edits.
+    #[serde(flatten)]
+    pub view: EditorView,
+    /// How many places the edits' replaces replaced; zero without one.
+    pub replaced: usize,
+}
+
 /// What a request hands back. Serialised as the payload alone: the variant
 /// is implied by the method, so a caller that sent `project.get` reads an
 /// editor view and nothing wraps it.
@@ -650,6 +793,10 @@ pub enum Reply {
     Bounds(Vec<ClipBounds>),
     /// [`Request::MediaPeaks`].
     Peaks(PeaksInfo),
+    /// [`Request::CaptionsList`].
+    Captions(Vec<CaptionInfo>),
+    /// [`Request::CaptionsEdit`].
+    CaptionsEdited(Box<CaptionsEdited>),
 }
 
 /// One title's or shape's painted block, in fractions of the frame, before

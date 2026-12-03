@@ -59,11 +59,11 @@ use concat_host::{ProjectInfo, Session, Titles, lock, media, projects};
 pub use wire::{Command, VideoSettings};
 
 pub use message::{
-    API_VERSION, ApiError, CaptionLayoutChange, CaptionLayoutInfo, CaptionSegment,
-    CaptionStyleInfo, CaptionWord, ClipBounds, Dirs, Done, EditorView, ErrorCode, Event,
-    ExportSpec, Fill, JobState, JobStatus, ModelInfo, ModelsInfo, PackageInfo, ParamInfo,
-    PeaksInfo, Picture, Reply, Request, Response, SettingsView, ShapeCard, Started, VersionInfo,
-    VoiceItem, Written,
+    API_VERSION, ApiError, CaptionEditOp, CaptionInfo, CaptionLayoutChange, CaptionLayoutInfo,
+    CaptionSegment, CaptionStyleInfo, CaptionWord, CaptionWordInfo, CaptionsEdited, ClipBounds,
+    Dirs, Done, EditorView, ErrorCode, Event, ExportSpec, Fill, JobState, JobStatus, ModelInfo,
+    ModelsInfo, PackageInfo, ParamInfo, PeaksInfo, Picture, Reply, Request, Response, SettingsView,
+    ShapeCard, Started, VersionInfo, VoiceItem, Written,
 };
 
 /// The export sheet's middle quality, and what an export gets when the
@@ -562,6 +562,12 @@ impl Api {
                 placement,
                 size,
             } => view(self.import_captions(&path, &file, placement.as_deref(), size.as_deref())?),
+            Request::CaptionsList { path, lane_id } => Ok(Reply::Captions(
+                self.list_captions(&path, lane_id.as_deref())?,
+            )),
+            Request::CaptionsEdit { path, edits } => Ok(Reply::CaptionsEdited(Box::new(
+                self.edit_captions(&path, &edits)?,
+            ))),
             Request::CaptionsCancel { job } => {
                 self.cancel_transcription(&job)?;
                 Ok(Reply::Done(Done {}))
@@ -1334,6 +1340,109 @@ impl Api {
             return Err(ApiError::invalid("there are no words to place"));
         };
         self.apply_doc(path, command)
+    }
+
+    /// [`Request::CaptionsList`]: every caption of the timeline showing,
+    /// or of one caption lane.
+    fn list_captions(
+        &self,
+        path: &str,
+        lane_id: Option<&str>,
+    ) -> Result<Vec<CaptionInfo>, ApiError> {
+        let document = self.session(path)?.document();
+        let lane = lane_id.map(|id| lane_of(&document, id)).transpose()?;
+        let Some(sequence) = document.view.showing else {
+            return Ok(Vec::new());
+        };
+        let rows = concat_host::captions::caption_rows(&document, sequence, lane);
+        Ok(rows
+            .into_iter()
+            .map(|row| CaptionInfo {
+                id: row.id.to_string(),
+                lane_id: row.lane.to_string(),
+                start: row.start,
+                end: row.end,
+                text: row.text,
+                words: row
+                    .words
+                    .into_iter()
+                    .map(|word| CaptionWordInfo {
+                        text: word.text,
+                        start: word.start,
+                        end: word.end,
+                        keyword: word.keyword,
+                    })
+                    .collect(),
+                heard_in: row.heard_in.map(|clip| clip.to_string()),
+            })
+            .collect())
+    }
+
+    /// [`Request::CaptionsEdit`]: the edits as one undo step.
+    fn edit_captions(
+        &mut self,
+        path: &str,
+        edits: &[CaptionEditOp],
+    ) -> Result<CaptionsEdited, ApiError> {
+        use concat_doc::commands::CaptionEdit as E;
+        let document = self.session(path)?.document();
+        let one = |id: &str| -> Result<ItemId, ApiError> {
+            id.parse()
+                .map_err(|_| ApiError::invalid(format!("no caption {id} on the timeline")))
+        };
+        let many = |ids: &[String]| ids.iter().map(|id| one(id)).collect::<Result<Vec<_>, _>>();
+        let edits = edits
+            .iter()
+            .map(|edit| {
+                Ok(match edit {
+                    CaptionEditOp::SetText { id, text } => E::SetText {
+                        item: one(id)?,
+                        text: text.clone(),
+                    },
+                    CaptionEditOp::Split { id, at_word } => E::Split {
+                        item: one(id)?,
+                        at_word: *at_word,
+                    },
+                    CaptionEditOp::Merge { id } => E::Merge { item: one(id)? },
+                    CaptionEditOp::Shift { ids, seconds } => E::Shift {
+                        items: many(ids)?,
+                        by: concat_doc::TickDur::from_display_seconds(*seconds)
+                            .filter(|_| seconds.is_finite())
+                            .ok_or_else(|| ApiError::invalid("a shift is a number of seconds"))?,
+                    },
+                    CaptionEditOp::SetKeyword { id, word, on } => E::SetKeyword {
+                        item: one(id)?,
+                        word: *word,
+                        on: *on,
+                    },
+                    CaptionEditOp::Replace {
+                        find,
+                        with,
+                        match_case,
+                        whole_word,
+                        lane_id,
+                    } => E::Replace {
+                        find: find.clone(),
+                        with: with.clone(),
+                        match_case: *match_case,
+                        whole_word: *whole_word,
+                        lane: lane_id
+                            .as_deref()
+                            .map(|id| lane_of(&document, id))
+                            .transpose()?,
+                    },
+                    CaptionEditOp::Delete { ids } => E::Delete { items: many(ids)? },
+                })
+            })
+            .collect::<Result<Vec<_>, ApiError>>()?;
+        let session = self.session_mut(path)?;
+        let change = session
+            .apply(&DocCommand::EditCaptions { edits })
+            .map_err(refused)?;
+        Ok(CaptionsEdited {
+            replaced: change.applied.count.unwrap_or(0),
+            view: view_of(session, change.applied.created),
+        })
     }
 
     /// [`Request::CaptionsImport`]: a SubRip file's cues as captions where
@@ -2123,6 +2232,18 @@ fn shape_cards() -> Vec<ShapeCard> {
 
 /// The view a reply carries: the document as its file writes it, the
 /// history's state, the settings, and the id an edit made.
+/// A caption lane of the document, by its id.
+fn lane_of(document: &Model, id: &str) -> Result<dm::LaneId, ApiError> {
+    let no_lane = || ApiError::invalid(format!("no caption lane {id}"));
+    let lane: dm::LaneId = id.parse().map_err(|_| no_lane())?;
+    document
+        .lanes
+        .get(lane)
+        .filter(|l| l.captions.is_some())
+        .map(|_| lane)
+        .ok_or_else(no_lane)
+}
+
 fn view_of(session: &Session, created: Option<AnyId>) -> EditorView {
     let frame = session.frame();
     EditorView {
@@ -3016,6 +3137,139 @@ mod tests {
             style: None,
             layout: None,
         }));
+    }
+
+    /// The captions are listed with their words, their times and the clip
+    /// they were heard in, and a list's edits are one undo step: new text
+    /// keeping the words' times, a split where a word is said, a join, a
+    /// move that leaves the clip, a keyword, a replace that counts, and a
+    /// delete.
+    #[test]
+    fn captions_are_listed_and_edited_as_one_step() {
+        let (mut api, scratch, _) = api();
+        let path = project(&mut api, &scratch, "Listed");
+        let added = view(ok(api.dispatch(Request::EditApply {
+            path: path.clone(),
+            command: Box::new(Command::AddMedia {
+                item: still("/nowhere/still.png"),
+            }),
+        })));
+        ok(api.dispatch(Request::EditApply {
+            path: path.clone(),
+            command: Box::new(Command::AddClipAtFirstFree {
+                media_id: added.created_id.expect("minted"),
+                start: 2.0,
+            }),
+        }));
+        let clip_id = clips(&api, &path)[0].0.to_string();
+        let request: Request = serde_json::from_value(json!({
+            "method": "captions.place", "path": path, "clipId": clip_id,
+            "segments": [
+                { "start": 0.0, "end": 1.5, "text": "the cat sat",
+                  "words": [
+                    { "start": 0.0, "end": 0.4, "text": "the" },
+                    { "start": 0.5, "end": 0.9, "text": "cat" },
+                    { "start": 1.0, "end": 1.4, "text": "sat" }
+                  ] },
+                { "start": 2.0, "end": 3.0, "text": "a cat",
+                  "words": [
+                    { "start": 2.0, "end": 2.4, "text": "a" },
+                    { "start": 2.5, "end": 2.9, "text": "cat" }
+                  ] }
+            ],
+            "layout": { "wordsPerLine": 3, "lines": 1 }
+        }))
+        .expect("parses");
+        ok(api.dispatch(request));
+        let list = |api: &mut Api| -> Vec<CaptionInfo> {
+            match ok(api.dispatch(Request::CaptionsList {
+                path: path.clone(),
+                lane_id: None,
+            })) {
+                Reply::Captions(list) => list,
+                _ => panic!("not a list"),
+            }
+        };
+        let before = list(&mut api);
+        let texts: Vec<&str> = before.iter().map(|c| c.text.as_str()).collect();
+        assert_eq!(texts, ["the cat sat", "a cat"]);
+        assert!(
+            before
+                .iter()
+                .all(|c| c.heard_in.as_deref() == Some(&clip_id))
+        );
+        assert_eq!(before[0].words[1].text, "cat");
+        assert!((before[0].words[1].start.expect("timed") - 2.5).abs() < 1e-6);
+        let edit = |api: &mut Api, edits: serde_json::Value| -> CaptionsEdited {
+            let request: Request = serde_json::from_value(json!({
+                "method": "captions.edit", "path": path, "edits": edits
+            }))
+            .expect("parses");
+            match ok(api.dispatch(request)) {
+                Reply::CaptionsEdited(edited) => *edited,
+                _ => panic!("not an edit"),
+            }
+        };
+        let (first, second) = (before[0].id.clone(), before[1].id.clone());
+        let edited = edit(
+            &mut api,
+            json!([
+                { "op": "replace", "find": "CAT", "with": "dog", "wholeWord": true },
+                { "op": "setKeyword", "id": first, "word": 1, "on": true },
+                { "op": "split", "id": first, "atWord": 1 }
+            ]),
+        );
+        assert_eq!(edited.replaced, 2);
+        let after = list(&mut api);
+        let texts: Vec<&str> = after.iter().map(|c| c.text.as_str()).collect();
+        assert_eq!(texts, ["the", "dog sat", "a dog"]);
+        // The second part starts where its first word is said, the word
+        // keeping its time and its mark, and both stay with the clip.
+        assert!((after[1].start - 2.5).abs() < 1e-6, "{}", after[1].start);
+        assert!((after[1].words[0].start.expect("timed") - 2.5).abs() < 1e-6);
+        assert!(after[1].words[0].keyword);
+        assert!(
+            after
+                .iter()
+                .all(|c| c.heard_in.as_deref() == Some(&clip_id))
+        );
+        // One undo takes it all back.
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        assert_eq!(list(&mut api), before);
+        edit(
+            &mut api,
+            json!([
+                { "op": "setText", "id": first, "text": "the cats sat" },
+                { "op": "merge", "id": first }
+            ]),
+        );
+        let merged = list(&mut api);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].text, "the cats sat a cat");
+        assert!((merged[0].end - 4.9).abs() < 1e-6, "to the second's end");
+        let times: Vec<Option<f64>> = merged[0].words.iter().map(|w| w.start).collect();
+        assert_eq!(times.len(), 5);
+        assert!(times.iter().all(Option::is_some), "{times:?}");
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        edit(
+            &mut api,
+            json!([
+                { "op": "shift", "ids": [second], "seconds": 0.5 },
+                { "op": "delete", "ids": [first] }
+            ]),
+        );
+        let moved = list(&mut api);
+        assert_eq!(moved.len(), 1);
+        assert!((moved[0].start - 4.5).abs() < 1e-6);
+        assert_eq!(moved[0].heard_in, None, "moved by hand");
+        // Edits that cannot be made are refused, and change nothing.
+        let request: Request = serde_json::from_value(json!({
+            "method": "captions.edit", "path": path,
+            "edits": [{ "op": "split", "id": second, "atWord": 0 }]
+        }))
+        .expect("parses");
+        err(api.dispatch(request));
+        assert_eq!(list(&mut api), moved);
     }
 
     /// Heard words are laid into captions afresh in the style's layout or

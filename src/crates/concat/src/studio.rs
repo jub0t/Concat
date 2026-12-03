@@ -863,6 +863,8 @@ pub struct Models {
     pub font_matches: Rc<VecModel<SharedString>>,
     /// The text presets the captions' style search lets through.
     pub caption_styles: Rc<VecModel<TextPresetData>>,
+    /// The caption list's rows.
+    pub caption_rows: Rc<VecModel<crate::ui::CaptionRowData>>,
 }
 
 impl Models {
@@ -941,6 +943,7 @@ impl Models {
             font_families: Rc::new(VecModel::default()),
             font_matches: Rc::new(VecModel::default()),
             caption_styles: Rc::new(VecModel::default()),
+            caption_rows: Rc::new(VecModel::default()),
         }
     }
 }
@@ -2033,6 +2036,7 @@ fn command_kind(command: &Command) -> &'static str {
             }
         }
         Command::PlaceCaptions { .. } => "Add captions",
+        Command::EditCaptions { .. } => "Edit captions",
         Command::SetCaptionLook { look: Some(_), .. } => "Caption style",
         Command::SetCaptionLook { look: None, .. } => "Captions to titles",
         Command::SetCover { cover: Some(_) } => "Set cover",

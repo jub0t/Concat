@@ -20,10 +20,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use concat_core::Halt;
-use concat_doc::commands::{Command, Cue};
+use concat_doc::commands::{CaptionEdit, Command, Cue};
 use concat_doc::model::{ItemId, LaneId, Title};
 use concat_host::captions::{
-    CAPTION_OFFSETS, CAPTION_SIZES, Heard, HeardWord, heard_cues, place_captions,
+    CAPTION_OFFSETS, CAPTION_SIZES, CaptionRow, Heard, HeardWord, caption_rows, heard_cues,
+    place_captions,
 };
 
 use crate::doc_view::{self, Kind};
@@ -40,7 +41,7 @@ use crate::panes::Msg;
 use crate::panes::pace::{Pace, Stage, Timings};
 use crate::panes::settings::installed;
 use crate::studio::Studio;
-use crate::ui::CaptionsSheetData;
+use crate::ui::{CaptionRowData, CaptionsSheetData};
 
 /// A rough speaking rate, for a script's timing and the speech sheet's
 /// estimate.
@@ -86,6 +87,61 @@ pub enum CaptionsMsg {
     ExportSrt,
     /// Where they go.
     ExportSrtTo(PathBuf),
+    /// A row of the caption list clicked: with `range`, every row from the
+    /// last one clicked; with `toggle`, the row added or taken out.
+    ListClicked {
+        /// The row.
+        index: usize,
+        /// Shift was held.
+        range: bool,
+        /// Ctrl or Cmd was held.
+        toggle: bool,
+    },
+    /// A row's words taken up to type in: the playhead to its start.
+    ListFocused(usize),
+    /// A caption's words, edited in its row.
+    ListText {
+        /// The caption.
+        item: ItemId,
+        /// Its words.
+        text: String,
+    },
+    /// Find and replace over every caption.
+    ListReplace {
+        /// What to find.
+        find: String,
+        /// What to put in its place.
+        with: String,
+        /// Upper and lower case told apart.
+        match_case: bool,
+        /// Only whole words.
+        whole_word: bool,
+    },
+    /// The row holding the caret cut in two before the word the caret is
+    /// in, the caret a byte offset into its words.
+    ListSplit {
+        /// The row.
+        index: usize,
+        /// The caret.
+        caret: usize,
+    },
+    /// The selected captions joined, or the one holding the caret with the
+    /// next.
+    ListMerge {
+        /// The row holding the caret, if one does.
+        caret_row: Option<usize>,
+    },
+    /// The selected captions taken away.
+    ListDelete,
+    /// The selected captions moved by this many seconds.
+    ListNudge(f64),
+    /// The word at the caret marked as a keyword, or not.
+    ListKeyword {
+        /// The row.
+        index: usize,
+        /// The caret.
+        caret: usize,
+    },
 }
 
 /// The clip a transcription is running over, as the finished segments
@@ -159,6 +215,10 @@ pub struct CaptionsPane {
     timings: Timings,
     /// What the style picker's search holds.
     pub style_query: String,
+    /// The captions selected in the caption list.
+    list_selected: Vec<ItemId>,
+    /// The row last clicked in it, which a Shift-click selects from.
+    list_anchor: Option<usize>,
 }
 
 impl CaptionsPane {
@@ -330,7 +390,169 @@ impl CaptionsPane {
             CaptionsMsg::ImportSrtFrom(path) => self.import_srt(studio, &path),
             CaptionsMsg::ExportSrt => self.ask_export_srt(studio),
             CaptionsMsg::ExportSrtTo(path) => self.export_srt(studio, &path),
+            CaptionsMsg::ListClicked {
+                index,
+                range,
+                toggle,
+            } => self.list_click(studio, index, range, toggle),
+            CaptionsMsg::ListFocused(index) => {
+                if let Some(row) = list_rows(studio).into_iter().nth(index) {
+                    studio.seek(row.start as f32);
+                }
+            }
+            CaptionsMsg::ListText { item, text } => {
+                if let Some(row) = list_rows(studio).into_iter().find(|row| row.id == item) {
+                    if text.trim().is_empty() {
+                        edit_captions(studio, vec![CaptionEdit::Delete { items: vec![item] }]);
+                    } else if text != row.text {
+                        edit_captions(studio, vec![CaptionEdit::SetText { item, text }]);
+                    }
+                }
+            }
+            CaptionsMsg::ListReplace {
+                find,
+                with,
+                match_case,
+                whole_word,
+            } => {
+                let count: usize = list_rows(studio)
+                    .iter()
+                    .map(|row| {
+                        concat_doc::commands::caption_matches(
+                            &row.text, &find, match_case, whole_word,
+                        )
+                        .len()
+                    })
+                    .sum();
+                if count == 0 {
+                    studio.notify(&t("captions.nothingMatched"), false);
+                    return;
+                }
+                edit_captions(
+                    studio,
+                    vec![CaptionEdit::Replace {
+                        find,
+                        with,
+                        match_case,
+                        whole_word,
+                        lane: None,
+                    }],
+                );
+                studio.notify(&tf("captions.replacedCount", &[&count]), false);
+            }
+            CaptionsMsg::ListSplit { index, caret } => {
+                if let Some(row) = list_rows(studio).into_iter().nth(index)
+                    && let Some(word) = word_at(&row.text, caret)
+                    && word > 0
+                {
+                    edit_captions(
+                        studio,
+                        vec![CaptionEdit::Split {
+                            item: row.id,
+                            at_word: word,
+                        }],
+                    );
+                }
+            }
+            CaptionsMsg::ListMerge { caret_row } => {
+                let rows = list_rows(studio);
+                let chosen: Vec<&CaptionRow> = rows
+                    .iter()
+                    .filter(|row| self.list_selected.contains(&row.id))
+                    .collect();
+                let edits: Vec<CaptionEdit> = match chosen.as_slice() {
+                    [first, rest @ ..] if !rest.is_empty() => rest
+                        .iter()
+                        .map(|_| CaptionEdit::Merge { item: first.id })
+                        .collect(),
+                    [only] => vec![CaptionEdit::Merge { item: only.id }],
+                    _ => caret_row
+                        .and_then(|index| rows.get(index))
+                        .map(|row| vec![CaptionEdit::Merge { item: row.id }])
+                        .unwrap_or_default(),
+                };
+                if !edits.is_empty() {
+                    edit_captions(studio, edits);
+                }
+            }
+            CaptionsMsg::ListDelete => {
+                let items = self.chosen(studio);
+                if !items.is_empty() {
+                    edit_captions(studio, vec![CaptionEdit::Delete { items }]);
+                    self.list_selected.clear();
+                }
+            }
+            CaptionsMsg::ListNudge(seconds) => {
+                let items = self.chosen(studio);
+                if let Some(by) = concat_doc::TickDur::from_display_seconds(seconds)
+                    && !items.is_empty()
+                {
+                    edit_captions(studio, vec![CaptionEdit::Shift { items, by }]);
+                }
+            }
+            CaptionsMsg::ListKeyword { index, caret } => {
+                if let Some(row) = list_rows(studio).into_iter().nth(index)
+                    && let Some(word) = word_at(&row.text, caret)
+                {
+                    let on = !row.words.get(word).is_some_and(|w| w.keyword);
+                    edit_captions(
+                        studio,
+                        vec![CaptionEdit::SetKeyword {
+                            item: row.id,
+                            word,
+                            on,
+                        }],
+                    );
+                }
+            }
         }
+    }
+
+    /// The captions the list's edits act on: those selected that are still
+    /// there.
+    fn chosen(&self, studio: &Studio) -> Vec<ItemId> {
+        list_rows(studio)
+            .into_iter()
+            .map(|row| row.id)
+            .filter(|id| self.list_selected.contains(id))
+            .collect()
+    }
+
+    /// A row clicked: the playhead to where the caption starts, and the
+    /// selection as the keys held say.
+    fn list_click(&mut self, studio: &mut Studio, index: usize, range: bool, toggle: bool) {
+        let rows = list_rows(studio);
+        let Some(row) = rows.get(index) else {
+            return;
+        };
+        if range && let Some(anchor) = self.list_anchor.filter(|a| *a < rows.len()) {
+            let (from, to) = (anchor.min(index), anchor.max(index));
+            self.list_selected = rows[from..=to].iter().map(|row| row.id).collect();
+        } else if toggle {
+            if let Some(at) = self.list_selected.iter().position(|id| *id == row.id) {
+                self.list_selected.remove(at);
+            } else {
+                self.list_selected.push(row.id);
+            }
+            self.list_anchor = Some(index);
+        } else {
+            self.list_selected = vec![row.id];
+            self.list_anchor = Some(index);
+        }
+        studio.seek(row.start as f32);
+    }
+
+    /// The caption list's rows as the window draws them.
+    pub fn list_data(&self, studio: &Studio) -> Vec<CaptionRowData> {
+        list_rows(studio)
+            .into_iter()
+            .map(|row| CaptionRowData {
+                id: row.id.to_string().into(),
+                time: caption_time(row.start).into(),
+                text: row.text.as_str().into(),
+                selected: self.list_selected.contains(&row.id),
+            })
+            .collect()
     }
 
     /// A SubRip file's cues as captions where the file times them, with
@@ -1074,6 +1296,46 @@ fn wrap_caption(sentence: &str) -> Vec<String> {
         lines.push(line);
     }
     lines
+}
+
+/// Every caption of the timeline showing, in time order.
+fn list_rows(studio: &Studio) -> Vec<CaptionRow> {
+    let doc = studio.doc();
+    doc.view
+        .showing
+        .map(|sequence| caption_rows(doc, sequence, None))
+        .unwrap_or_default()
+}
+
+/// The caption list's edits as one step.
+fn edit_captions(studio: &mut Studio, edits: Vec<CaptionEdit>) {
+    studio.apply(Command::EditCaptions { edits });
+}
+
+/// The word of `text` a caret at byte `caret` is in, or the next one
+/// when it is between words, counted as whitespace parts them.
+fn word_at(text: &str, caret: usize) -> Option<usize> {
+    let at = text
+        .char_indices()
+        .take_while(|(byte, _)| *byte < caret)
+        .count() as u32;
+    let spans = concat_doc::model::word_spans(text);
+    spans
+        .iter()
+        .position(|(_, from, to)| at >= *from && at <= *to)
+        .or_else(|| spans.iter().position(|(_, from, _)| *from >= at))
+}
+
+/// Where a caption starts, as the list shows it: minutes, seconds and
+/// hundredths.
+fn caption_time(seconds: f64) -> String {
+    let hundredths = (seconds.max(0.0) * 100.0).round() as u64;
+    format!(
+        "{}:{:02}.{:02}",
+        hundredths / 6000,
+        hundredths / 100 % 60,
+        hundredths % 100
+    )
 }
 
 #[cfg(test)]

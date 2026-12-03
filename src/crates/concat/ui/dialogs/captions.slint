@@ -5,7 +5,7 @@ import { ResizeBox } from "../primitives/resize-box.slint";
 import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
 import { Glyph, Icon } from "../icons.slint";
-import { Button, CopyChip, DialogRow, DialogSection, Modal, Progress } from "../primitives/modal.slint";
+import { Button, CopyChip, DialogRow, DialogSection, Field, Modal, Progress } from "../primitives/modal.slint";
 import { SegmentedControl } from "../primitives/segmented-control.slint";
 import { Select } from "../primitives/select.slint";
 import { StylePicker, TextPresetData } from "../inspector/style-picker.slint";
@@ -21,6 +21,238 @@ export global CaptionStyles {
     in property <TextPresetData> current;
     callback query-changed(text: string);
     callback picked(id: string);
+}
+
+/// One caption in the caption list.
+export struct CaptionRowData {
+    id: string,
+    /// Where it starts, as the timeline's clock reads it.
+    time: string,
+    text: string,
+    selected: bool,
+}
+
+/// The caption list: every caption of the timeline showing, edited in
+/// place. A global, as the style search is, so the Library page and the
+/// phone's sheet read one list without it being handed down through
+/// every layer between.
+export global CaptionList {
+    in property <[CaptionRowData]> rows;
+    /// What the find and replace bar holds.
+    in-out property <string> find;
+    in-out property <string> with;
+    in-out property <bool> match-case;
+    in-out property <bool> whole-word;
+    /// The row whose words hold the caret, and the caret's byte offset in
+    /// them; -1 when none does.
+    in-out property <int> caret-row: -1;
+    in-out property <int> caret: 0;
+    /// A row clicked: with Shift, the rows from the last click to it; with
+    /// Ctrl or Cmd, it added to the selection or taken out.
+    callback row-clicked(index: int, range: bool, toggle: bool);
+    /// A row's words taken up to type in: the playhead goes to it.
+    callback row-focused(index: int);
+    /// A caption's words, once its row's field is let go.
+    callback text-committed(id: string, text: string);
+    callback replace-all(find: string, with: string, match-case: bool, whole-word: bool);
+    /// The row holding the caret cut before the word the caret is in.
+    callback split(row: int, caret: int);
+    /// The rows selected joined, or the one holding the caret with the
+    /// next.
+    callback merge(caret-row: int);
+    callback delete();
+    /// The selection moved by this many seconds.
+    callback nudge(seconds: float);
+    /// The word at the caret marked as a keyword, or not.
+    callback keyword(row: int, caret: int);
+}
+
+/// One row: where the caption starts, and its words to edit.
+component CaptionListRow inherits Rectangle {
+    in property <CaptionRowData> caption;
+    in property <int> index;
+
+    property <bool> lit: touch.has-hover;
+    background: root.caption.selected ? Theme.accent-soft
+        : root.lit ? Theme.field-hover
+        : transparent;
+    border-radius: Theme.r;
+    min-height: words.preferred-height + 12px;
+
+    touch := TouchArea {
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                CaptionList.row-clicked(root.index, event.modifiers.shift,
+                    event.modifiers.control || event.modifiers.meta);
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 10px;
+
+        Text {
+            text: root.caption.time;
+            color: Theme.fg-muted;
+            font-family: Theme.font-technical;
+            font-size: Theme.fs;
+            vertical-alignment: top;
+            min-width: 64px;
+        }
+
+        words := TextInput {
+            horizontal-stretch: 1;
+            color: Theme.fg;
+            font-size: Theme.fs;
+            single-line: false;
+            wrap: word-wrap;
+            selection-background-color: Theme.accent;
+            selection-foreground-color: Theme.on-accent;
+            // Seeded from the caption, and never while it is typed in: an
+            // edit elsewhere must not yank the caret.
+            property <string> said: root.caption.text;
+            init => { self.text = self.said; }
+            changed said => {
+                if (!self.has-focus) {
+                    self.text = self.said;
+                }
+            }
+            changed has-focus => {
+                if (self.has-focus) {
+                    CaptionList.caret-row = root.index;
+                    CaptionList.caret = self.cursor-position-byte-offset;
+                    CaptionList.row-focused(root.index);
+                } else if (self.text != root.caption.text) {
+                    CaptionList.text-committed(root.caption.id, self.text);
+                }
+            }
+            changed cursor-position-byte-offset => {
+                if (self.has-focus) {
+                    CaptionList.caret = self.cursor-position-byte-offset;
+                }
+            }
+        }
+    }
+}
+
+/// The caption list with its find and replace bar and the edits on the
+/// rows selected, or on the one holding the caret.
+export component CaptionListSection inherits DialogSection {
+    title: I18n.t("captions.captionList");
+
+    HorizontalLayout {
+        spacing: 6px;
+        Field {
+            value: CaptionList.find;
+            placeholder: I18n.t("captions.find");
+            edited(text) => { CaptionList.find = text; }
+        }
+        Field {
+            value: CaptionList.with;
+            placeholder: I18n.t("captions.replaceWith");
+            edited(text) => { CaptionList.with = text; }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        Button {
+            label: I18n.t("captions.matchCase");
+            ghost: !CaptionList.match-case;
+            clicked => { CaptionList.match-case = !CaptionList.match-case; }
+        }
+        Button {
+            label: I18n.t("captions.wholeWord");
+            ghost: !CaptionList.whole-word;
+            clicked => { CaptionList.whole-word = !CaptionList.whole-word; }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Button {
+            label: I18n.t("captions.replaceAll");
+            glyph: Glyph.search;
+            enabled: CaptionList.find != "";
+            clicked => { CaptionList.replace-all(CaptionList.find, CaptionList.with, CaptionList.match-case, CaptionList.whole-word); }
+        }
+    }
+
+    Rectangle {
+        border-width: 1px;
+        border-color: Theme.line;
+        border-radius: Theme.r;
+        clip: true;
+        height: Math.min(list.preferred-height + 8px, 320px);
+
+        flick := Flickable {
+            x: 4px;
+            y: 4px;
+            width: parent.width - 8px;
+            height: parent.height - 8px;
+            content-height: list.preferred-height;
+
+            list := VerticalLayout {
+                width: flick.width;
+                spacing: 2px;
+                for row[index] in CaptionList.rows: CaptionListRow {
+                    caption: row;
+                    index: index;
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        Button {
+            label: I18n.t("captions.splitAtCursor");
+            glyph: Glyph.split;
+            ghost: true;
+            enabled: CaptionList.caret-row >= 0;
+            clicked => { CaptionList.split(CaptionList.caret-row, CaptionList.caret); }
+        }
+        Button {
+            label: I18n.t("captions.mergeWithNext");
+            glyph: Glyph.merge;
+            ghost: true;
+            clicked => { CaptionList.merge(CaptionList.caret-row); }
+        }
+        Button {
+            label: I18n.t("captions.keyword");
+            ghost: true;
+            enabled: CaptionList.caret-row >= 0;
+            clicked => { CaptionList.keyword(CaptionList.caret-row, CaptionList.caret); }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        Button {
+            label: I18n.t("captions.earlier");
+            glyph: Glyph.chevron-left;
+            ghost: true;
+            clicked => { CaptionList.nudge(-0.1); }
+        }
+        Button {
+            label: I18n.t("captions.later");
+            glyph: Glyph.chevron-right;
+            ghost: true;
+            clicked => { CaptionList.nudge(0.1); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Button {
+            label: I18n.t("common.delete");
+            glyph: Glyph.trash;
+            ghost: true;
+            danger: true;
+            clicked => { CaptionList.delete(); }
+        }
+    }
 }
 
 // Captions: what the tray's Captions tool opens.
@@ -280,6 +512,8 @@ export component CaptionsForm inherits VerticalLayout {
                 wrap: word-wrap;
             }
         }
+
+        if !root.data.running && CaptionList.rows.length > 0: CaptionListSection {}
 
         Rectangle {
             height: 1px;

@@ -1991,6 +1991,10 @@ impl Studio {
         );
         sync(&models.caption_languages, self.captions.language_rows(self));
         let captions = self.captions.data(self);
+        // The caption list, while the panel showing it is up.
+        if self.captions.shown || self.captions.open {
+            sync(&models.caption_rows, self.captions.list_data(self));
+        }
         // The captions' style picker: the presets its search lets through,
         // by name or by the writing they are for, and the one picked.
         let query = self.captions.style_query.trim().to_lowercase();

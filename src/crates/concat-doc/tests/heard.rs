@@ -591,3 +591,39 @@ fn a_merge_gives_the_pieces_captions_to_the_clip_it_makes() {
     assert!(captions(&h, lane).iter().all(|c| c.heard == Some(clip)));
     assert_eq!(captions(&h, lane).len(), 4);
 }
+
+#[test]
+fn a_caption_split_or_joined_in_the_list_stays_with_its_clip() {
+    use concat_doc::commands::CaptionEdit;
+    let (mut h, clip, lane) = captioned();
+    let (id, _) = saying(&h, lane, "one two");
+    exec(
+        &mut h,
+        Command::EditCaptions {
+            edits: vec![CaptionEdit::Split {
+                item: id,
+                at_word: 1,
+            }],
+        },
+    );
+    assert_eq!(
+        captions(&h, lane)[..2],
+        [
+            seen(2.0, 2.5, "one", Some(clip)),
+            seen(2.5, 3.0, "two", Some(clip)),
+        ]
+    );
+    let (_, two) = saying(&h, lane, "two");
+    assert_eq!(words(&two), [(0.0, 0.4)], "timed from where it starts");
+    move_to(&mut h, clip, 3.0);
+    assert_eq!(captions(&h, lane)[1], seen(3.5, 4.0, "two", Some(clip)));
+    exec(
+        &mut h,
+        Command::EditCaptions {
+            edits: vec![CaptionEdit::Merge { item: id }],
+        },
+    );
+    assert_eq!(captions(&h, lane)[0], seen(3.0, 4.0, "one two", Some(clip)));
+    move_to(&mut h, clip, 2.0);
+    assert_eq!(captions(&h, lane)[0], seen(2.0, 3.0, "one two", Some(clip)));
+}

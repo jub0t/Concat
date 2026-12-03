@@ -11,7 +11,10 @@
 //! all is one `SetCaptionLook` rather than an edit to every caption.
 
 use concat_doc::commands::{Command, Cue};
-use concat_doc::model::{CaptionLook, ItemId, TimedWord, Title, realign_words};
+use concat_doc::model::{
+    CaptionLook, Content, ItemId, LaneId, Model, SequenceId, TimedWord, Title, realign_words,
+    word_spans,
+};
 use concat_doc::{Tick, TickLen};
 
 /// Where a caption sits, by the sheet's row: a frame-height fraction from
@@ -246,6 +249,95 @@ pub fn place_captions(cues: Vec<Cue>, look: (f64, f64), base: Option<&Title>) ->
         cues,
     })
 }
+
+/// One caption as a caption list shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CaptionRow {
+    /// The caption.
+    pub id: ItemId,
+    /// Its caption lane.
+    pub lane: LaneId,
+    /// Where it starts on the timeline, in seconds.
+    pub start: f64,
+    /// Where it ends, in seconds.
+    pub end: f64,
+    /// What it says.
+    pub text: String,
+    /// Its words, as whitespace parts them, in order.
+    pub words: Vec<CaptionWord>,
+    /// The clip it was heard in, which it stays with; none for one placed
+    /// by hand, from a script or from a file.
+    pub heard_in: Option<ItemId>,
+}
+
+/// One word of a caption.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CaptionWord {
+    /// The word.
+    pub text: String,
+    /// Where on the timeline it starts being said, in seconds, where that
+    /// is known.
+    pub start: Option<f64>,
+    /// Where it has been said.
+    pub end: Option<f64>,
+    /// Drawn in its caption's keyword look.
+    pub keyword: bool,
+}
+
+/// Every caption on the caption lanes of a sequence, or of one of them,
+/// in time order, lower lane first at one time.
+pub fn caption_rows(model: &Model, sequence: SequenceId, lane: Option<LaneId>) -> Vec<CaptionRow> {
+    let lanes: Vec<LaneId> = model
+        .lanes
+        .index()
+        .of(sequence)
+        .map(|(id, _)| id)
+        .filter(|id| lane.is_none_or(|only| only == *id))
+        .filter(|id| model.lanes.get(*id).is_some_and(|l| l.captions.is_some()))
+        .collect();
+    let mut rows = Vec::new();
+    for (order, lane) in lanes.iter().enumerate() {
+        for (id, _, _) in model.items.index().on_lane(*lane) {
+            let Some(item) = model.items.get(id) else {
+                continue;
+            };
+            let Content::Title(title) = &item.content else {
+                continue;
+            };
+            let zero = (item.start.get() - item.offset.get()) as f64 / TICKS as f64;
+            let words = word_spans(&title.content)
+                .into_iter()
+                .map(|(text, from, _)| {
+                    let timed = title.words.iter().find(|w| w.from == from);
+                    CaptionWord {
+                        text,
+                        start: timed.map(|w| zero + w.start),
+                        end: timed.map(|w| zero + w.end),
+                        keyword: timed.is_some_and(|w| w.keyword),
+                    }
+                })
+                .collect();
+            let end = item.end().unwrap_or(item.start);
+            rows.push((
+                order,
+                CaptionRow {
+                    id,
+                    lane: *lane,
+                    start: item.start.display_seconds(),
+                    end: end.display_seconds(),
+                    text: title.content.clone(),
+                    words,
+                    heard_in: item.heard.map(|heard| heard.clip),
+                },
+            ));
+        }
+    }
+    rows.sort_by(|(a, x), (b, y)| x.start.total_cmp(&y.start).then(a.cmp(b)));
+    rows.into_iter().map(|(_, row)| row).collect()
+}
+
+/// Ticks in a second.
+const TICKS: i64 = concat_doc::TICKS_PER_SECOND;
 
 #[cfg(test)]
 mod tests {

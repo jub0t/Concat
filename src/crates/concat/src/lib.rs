@@ -681,6 +681,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             .set_matches(ModelRc::from(models.font_matches.clone()));
         app.global::<crate::ui::CaptionStyles>()
             .set_matches(ModelRc::from(models.caption_styles.clone()));
+        app.global::<crate::ui::CaptionList>()
+            .set_rows(ModelRc::from(models.caption_rows.clone()));
     }
 
     // Settings > About's block, gathered once: nothing in it changes while
@@ -1712,6 +1714,64 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         .on_query_changed(on_window!(|state, text: SharedString| {
             state.captions.style_query = text.to_string();
         }));
+    {
+        use crate::panes::captions::CaptionsMsg as M;
+        let list = app.global::<crate::ui::CaptionList>();
+        list.on_row_clicked(on_window!(
+            |state, index: i32, range: bool, toggle: bool| {
+                if let Ok(index) = usize::try_from(index) {
+                    state.handle(Msg::Captions(M::ListClicked {
+                        index,
+                        range,
+                        toggle,
+                    }));
+                }
+            }
+        ));
+        list.on_row_focused(on_window!(|state, index: i32| {
+            if let Ok(index) = usize::try_from(index) {
+                state.handle(Msg::Captions(M::ListFocused(index)));
+            }
+        }));
+        list.on_text_committed(on_window!(|state, id: SharedString, text: SharedString| {
+            if let Ok(item) = id.parse() {
+                state.handle(Msg::Captions(M::ListText {
+                    item,
+                    text: text.to_string(),
+                }));
+            }
+        }));
+        list.on_replace_all(on_window!(
+            |state, find: SharedString, with: SharedString, match_case: bool, whole_word: bool| {
+                state.handle(Msg::Captions(M::ListReplace {
+                    find: find.to_string(),
+                    with: with.to_string(),
+                    match_case,
+                    whole_word,
+                }));
+            }
+        ));
+        list.on_split(on_window!(|state, row: i32, caret: i32| {
+            if let (Ok(index), Ok(caret)) = (usize::try_from(row), usize::try_from(caret)) {
+                state.handle(Msg::Captions(M::ListSplit { index, caret }));
+            }
+        }));
+        list.on_merge(on_window!(|state, caret_row: i32| {
+            let caret_row = usize::try_from(caret_row).ok();
+            state.handle(Msg::Captions(M::ListMerge { caret_row }));
+        }));
+        list.on_delete(on_window!(|state| {
+            state.handle(Msg::Captions(M::ListDelete));
+        }));
+        list.on_nudge(on_window!(|state, seconds: f32| {
+            state.handle(Msg::Captions(M::ListNudge(f64::from(seconds))));
+        }));
+        list.on_keyword(on_window!(|state, row: i32, caret: i32| {
+            if let (Ok(index), Ok(caret)) = (usize::try_from(row), usize::try_from(caret)) {
+                state.handle(Msg::Captions(M::ListKeyword { index, caret }));
+            }
+        }));
+    }
     app.global::<crate::ui::CaptionStyles>()
         .on_picked(on_window!(|state, id: SharedString| {
             state.prefs.caption_style = Some(id.to_string());

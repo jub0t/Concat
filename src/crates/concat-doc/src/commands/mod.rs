@@ -41,6 +41,7 @@
 //! placed against the footage stays on its frames. Removing clips with
 //! ripple closes up only the lanes it took clips from.
 
+mod captions;
 mod clips;
 pub mod consolidation;
 mod heard;
@@ -63,6 +64,7 @@ use crate::model::{
 use crate::table::TableError;
 use crate::time::{Tick, TickDur, TickLen};
 
+pub use captions::{CaptionEdit, caption_matches};
 pub use speed::{speed_from_decimal, speed_graph};
 
 /// The shortest a trim, a split or a speed change leaves a clip: a
@@ -481,6 +483,12 @@ pub enum Command {
         look: CaptionLook,
         /// The lane.
         lane: Option<LaneId>,
+    },
+    /// `editCaptions`: a caption list's edits, in order, as one step (see
+    /// [`CaptionEdit`]). The count says how many words a replace replaced.
+    EditCaptions {
+        /// The edits.
+        edits: Vec<CaptionEdit>,
     },
     /// `setCaptionLook`: a caption lane's look, and every title on it
     /// restyled to it, each keeping its words, runs and timed words. None makes it a
@@ -956,6 +964,7 @@ impl Command {
             Command::AddLayerClip { .. } => "Add layer",
             Command::AddTransitionClip { .. } => "Add transition",
             Command::PlaceCaptions { .. } => "Add captions",
+            Command::EditCaptions { .. } => "Edit captions",
             Command::SetCaptionLook { .. } => "Restyle captions",
             Command::SetClipKey { .. }
             | Command::SetEffectKey { .. }
@@ -1034,6 +1043,9 @@ pub struct Applied {
     /// What to select after it, where the edit says; none leaves the
     /// selection as it is.
     pub selection: Option<Vec<ItemId>>,
+    /// How many things the edit changed, where it counts them: the
+    /// places an `editCaptions` replace replaced.
+    pub count: Option<usize>,
 }
 
 /// Why a command was not made. The document is as it was.
@@ -1275,6 +1287,7 @@ impl Ed<'_> {
                 Ok(())
             }
             C::PlaceCaptions { cues, look, lane } => self.place_captions(cues, look, *lane),
+            C::EditCaptions { edits } => self.edit_captions(edits),
             C::SetCaptionLook { lane, look } => self.set_caption_look(*lane, look.as_ref()),
             C::SetClipKey {
                 item,
