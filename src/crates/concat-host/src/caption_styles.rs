@@ -33,6 +33,7 @@
 //! [words.spoken]
 //! color = "#ffd60a"
 //! scale = 1.15
+//! glow = "#ffd60a"
 //!
 //! [motion]
 //! kind = "pop"
@@ -446,6 +447,10 @@ struct LookTable {
     plate: Option<String>,
     plate_radius: Option<f64>,
     line_height: Option<f64>,
+    /// A halo round the whole caption, and how far it spreads as a share
+    /// of the frame's height.
+    glow: Option<String>,
+    glow_size: Option<f64>,
 }
 
 impl LookTable {
@@ -462,6 +467,8 @@ impl LookTable {
         within("look.line_height", line_height, 0.5, 4.0)?;
         let plate_radius = self.plate_radius.unwrap_or(base.plate_radius);
         within("look.plate_radius", plate_radius, 0.0, 1.0)?;
+        let glow_size = self.glow_size.unwrap_or(0.0);
+        within("look.glow_size", glow_size, 0.0, 0.15)?;
         let case = match self.case.as_deref() {
             None | Some("original") => TextCase::Original,
             Some("upper") => TextCase::Upper,
@@ -491,6 +498,8 @@ impl LookTable {
                 0.0
             },
             shadow: self.shadow,
+            glow_color: color("look.glow", self.glow.as_deref())?.unwrap_or(base.glow_color),
+            glow_size,
             plate: color("look.plate", self.plate.as_deref())?,
             plate_radius,
             ..base
@@ -523,6 +532,7 @@ struct WordTable {
     opacity: Option<f64>,
     outline: Option<String>,
     font_weight: Option<f64>,
+    glow: Option<String>,
 }
 
 impl WordTable {
@@ -543,6 +553,7 @@ impl WordTable {
             opacity: self.opacity,
             stroke_color: color(&format!("{table}.outline"), self.outline.as_deref())?,
             font_weight: self.font_weight,
+            glow_color: color(&format!("{table}.glow"), self.glow.as_deref())?,
         })
     }
 }
@@ -687,10 +698,13 @@ size = 1.2
 case = "upper"
 outline = "#000000"
 outline_width = 0.006
+glow = "#00ff00"
+glow_size = 0.01
 
 [words.spoken]
 color = "#ffd60a"
 scale = 1.15
+glow = "#ff0000"
 
 [words.other_line]
 opacity = 0.5
@@ -722,10 +736,15 @@ order = "shuffle"
         assert!((title.font_size - 0.06).abs() < 1e-12);
         assert_eq!(title.case, TextCase::Upper);
         assert!(title.stroke_width > 0.0 && title.font_weight == 900.0);
+        assert_eq!(
+            (title.glow_color, title.glow_size),
+            (Color::rgb(0, 255, 0), 0.01)
+        );
         let looks = title.word_looks.expect("word looks");
         let spoken = looks.resolve(WordTime::Spoken, false, true);
         assert_eq!(spoken.color, Some(Color::rgb(0xff, 0xd6, 0x0a)));
         assert_eq!(spoken.opacity, Some(0.5), "the other line dims it");
+        assert_eq!(spoken.glow_color, Some(Color::rgb(255, 0, 0)));
         assert_eq!(
             looks.motion.map(|m| (m.kind, m.seconds)),
             Some((WordMotionKind::Bounce, 0.2))
@@ -753,6 +772,7 @@ order = "shuffle"
             ("kind = \"bounce\"", "kind = \"twirl\"", "motion.kind"),
             ("order = \"shuffle\"", "order = \"random\"", "variety.order"),
             ("scale = 1.15", "scale = 15", "words.spoken.scale"),
+            ("glow_size = 0.01", "glow_size = 0.5", "look.glow_size"),
             ("lines = 2", "lines = 2\nrows = 3", "unknown field"),
             ("color = \"#ffd60a\"", "color = \"gold\"", "colour"),
         ];

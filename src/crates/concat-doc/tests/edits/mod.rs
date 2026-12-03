@@ -314,6 +314,7 @@ pub fn run(draft: &mut Draft<Model>, op: &Op) {
                         spoken: concat_doc::model::WordLook {
                             color: Some(concat_doc::model::Color::rgb(255, 214, 10)),
                             scale: Some(1.15),
+                            glow_color: Some(concat_doc::model::Color::rgb(255, 214, 10)),
                             ..concat_doc::model::WordLook::default()
                         },
                         upcoming: concat_doc::model::WordLook {

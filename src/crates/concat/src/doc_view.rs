@@ -1063,6 +1063,7 @@ pub fn restyle_runs(
                     piece.underline = s.underline.or(piece.underline);
                     piece.strikethrough = s.strikethrough.or(piece.strikethrough);
                     piece.stroke_color = s.stroke_color.or(piece.stroke_color);
+                    piece.glow_color = s.glow_color.or(piece.glow_color);
                 }
                 None => {
                     piece = TextRun {

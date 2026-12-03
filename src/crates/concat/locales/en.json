@@ -1126,6 +1126,7 @@
   "textPanel.fontNotFound": "FONT NOT FOUND",
   "textPanel.fontNotFoundTip": "This font is not installed on this machine, so the title is drawn in a fallback face. Install it, or pick another.",
   "textPanel.fontWeight": "Font Weight",
+  "textPanel.glow": "Glow",
   "textPanel.horizontal": "Horizontal",
   "textPanel.importFont": "Import a font…",
   "textPanel.italic": "Italic",

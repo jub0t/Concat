@@ -67,6 +67,7 @@ export component TextPanel inherits VerticalLayout {
     property <float> alpha;
     property <float> stroke-width;
     property <float> stroke-alpha;
+    property <float> glow-size;
     property <float> plate-alpha;
     property <float> plate-radius;
     /// The background's air, in pixels of the frame like the box's sides.
@@ -102,6 +103,7 @@ export component TextPanel inherits VerticalLayout {
         root.alpha = root.selected.text-opacity;
         root.stroke-width = root.selected.stroke-width;
         root.stroke-alpha = root.selected.stroke-opacity;
+        root.glow-size = root.selected.glow-size;
         root.plate-alpha = root.selected.plate-opacity;
         root.plate-radius = root.selected.plate-radius;
         root.plate-pad-x = root.selected.plate-padding-x * root.frame-h;
@@ -677,6 +679,44 @@ export component TextPanel inherits VerticalLayout {
             unit: "%";
             unit-scale: 100;
             changed(v) => { root.set(ClipField.stroke-opacity, v); root.commit(); }
+        }
+        }
+    }
+
+    // ── glow ─────────────────────────────────────────────────────────────
+    // A soft halo round the letters, the stroke's twin: a size, and a
+    // colour that is dulled while there is no halo to colour.
+    Section {
+        glow := SectionHeader {
+            title: I18n.t("textPanel.glow");
+            collapsible: true;
+            open: false;
+            summary: InspectorFmt.format(ParamFormat.outline, root.glow-size);
+        }
+
+        if glow.open: SectionBody {
+        Param {
+            label: I18n.t("common.size");
+            value <=> root.glow-size;
+            minimum: 0;
+            maximum: 0.15;
+            step: 0.005;
+            default-value: 0;
+            fmt: ParamFormat.outline;
+            unit: "%";
+            unit-scale: 100;
+            changed(v) => { root.set(ClipField.glow-size, v); root.commit(); }
+        }
+
+        ColourField {
+            enabled: root.glow-size > 0;
+            label: I18n.t("common.color");
+            value: root.selected.glow;
+            alpha: true;
+            changed(shade) => {
+                root.set-colour(ClipTextField.glow-color, shade);
+                root.commit();
+            }
         }
         }
     }

@@ -1116,6 +1116,7 @@ part!(TextRun {
     underline = None,
     strikethrough = None,
     stroke_color = None,
+    glow_color = None,
 });
 part!(TimedWord {
     start,
@@ -1131,6 +1132,7 @@ part!(WordLook {
     opacity = None,
     stroke_color = None,
     font_weight = None,
+    glow_color = None,
 });
 part!(WordLooks {
     upcoming = WordLook::default(),
@@ -1163,8 +1165,8 @@ over!(Picture = Picture::default();
 over!(Title = Title::default();
     content, font_family, font_size, font_weight, italic, underline, strikethrough, color,
     opacity, align, case, line_height, tracking, max_width, max_height, stroke_color,
-    stroke_width, shadow, plate, plate_padding_x, plate_padding_y, plate_radius, runs, words,
-    word_looks);
+    stroke_width, shadow, glow_color, glow_size, plate, plate_padding_x, plate_padding_y,
+    plate_radius, runs, words, word_looks);
 over!(ShapeStyle = ShapeStyle::default();
     kind, width, height, corner_radius, sides, points, inner_radius, fill, gradient, stroke,
     stroke_width, stroke_align, dash, trim_start, trim_end, start_head, end_head, shadow);

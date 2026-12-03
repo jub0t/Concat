@@ -90,6 +90,8 @@ pub struct TitleLook {
     pub stroke_color: String,
     pub stroke_width: f64,
     pub shadow: bool,
+    pub glow_color: String,
+    pub glow_size: f64,
     /// The plate behind the words; none for none.
     pub plate: Option<String>,
     pub plate_padding_x: f64,
@@ -111,6 +113,7 @@ pub struct TitleLookRun {
     pub underline: Option<bool>,
     pub strikethrough: Option<bool>,
     pub stroke_color: Option<String>,
+    pub glow_color: Option<String>,
 }
 
 impl Default for TitleLook {
@@ -153,6 +156,8 @@ impl TitleLook {
             stroke_color: hex(title.stroke_color),
             stroke_width: title.stroke_width,
             shadow: title.shadow,
+            glow_color: hex(title.glow_color),
+            glow_size: title.glow_size,
             plate: title.plate.map(hex),
             plate_padding_x: title.plate_padding_x,
             plate_padding_y: title.plate_padding_y,
@@ -170,6 +175,7 @@ impl TitleLook {
                     underline: run.underline,
                     strikethrough: run.strikethrough,
                     stroke_color: run.stroke_color.map(hex),
+                    glow_color: run.glow_color.map(hex),
                 })
                 .collect(),
         }
@@ -201,6 +207,10 @@ impl TitleLook {
                 strikethrough: run.strikethrough,
                 stroke_color: run
                     .stroke_color
+                    .as_deref()
+                    .and_then(crate::doc_view::parse_hex),
+                glow_color: run
+                    .glow_color
                     .as_deref()
                     .and_then(crate::doc_view::parse_hex),
             })
@@ -238,6 +248,8 @@ impl TitleLook {
             stroke_color: colour(&self.stroke_color, base.stroke_color),
             stroke_width: finite(self.stroke_width, 0.0).max(0.0),
             shadow: self.shadow,
+            glow_color: colour(&self.glow_color, base.glow_color),
+            glow_size: finite(self.glow_size, 0.0).max(0.0),
             plate: self.plate.as_deref().and_then(crate::doc_view::parse_hex),
             plate_padding_x: finite(self.plate_padding_x, base.plate_padding_x).max(0.0),
             plate_padding_y: finite(self.plate_padding_y, base.plate_padding_y).max(0.0),
@@ -1055,6 +1067,8 @@ mod tests {
             }),
             case: TextCase::Upper,
             align: TextAlign::Left,
+            glow_color: Color::rgb(255, 230, 0),
+            glow_size: 0.01,
             runs: vec![TextRun {
                 start: 0,
                 end: 0,
