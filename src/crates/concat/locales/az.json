@@ -1126,6 +1126,7 @@
   "textPanel.fontNotFound": "ŞRİFT TAPILMADI",
   "textPanel.fontNotFoundTip": "Bu şrift bu maşında quraşdırılmayıb, ona görə başlıq ehtiyat şriftlə çəkilir. Onu quraşdırın və ya başqasını seçin.",
   "textPanel.fontWeight": "Şrift qalınlığı",
+  "textPanel.glow": "Glow",
   "textPanel.horizontal": "Üfüqi",
   "textPanel.importFont": "Şrift idxal et…",
   "textPanel.italic": "Kursiv",

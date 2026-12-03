@@ -1126,6 +1126,7 @@
   "textPanel.fontNotFound": "A BETŰTÍPUS NEM TALÁLHATÓ",
   "textPanel.fontNotFoundTip": "Ez a betűtípus nincs telepítve ezen a gépen, ezért a cím tartalék betűtípussal jelenik meg. Telepítsd, vagy válassz másikat.",
   "textPanel.fontWeight": "Betűvastagság",
+  "textPanel.glow": "Glow",
   "textPanel.horizontal": "Vízszintes",
   "textPanel.importFont": "Betűtípus importálása…",
   "textPanel.italic": "Dőlt",

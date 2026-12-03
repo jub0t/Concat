@@ -1126,6 +1126,7 @@
   "textPanel.fontNotFound": "فونت پیدا نشد",
   "textPanel.fontNotFoundTip": "این فونت روی این دستگاه نصب نیست، پس عنوان با فونت جایگزین کشیده می‌شود. آن را نصب کنید یا فونت دیگری انتخاب کنید.",
   "textPanel.fontWeight": "وزن فونت",
+  "textPanel.glow": "Glow",
   "textPanel.horizontal": "افقی",
   "textPanel.importFont": "وارد کردن قلم…",
   "textPanel.italic": "ایتالیک",
