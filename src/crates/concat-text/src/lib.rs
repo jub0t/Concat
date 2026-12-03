@@ -1993,11 +1993,11 @@ fn paint(
     // Everything about to be painted, in the frame's pixels: the plate,
     // the words with the outer half of their outline, their shadow and
     // halo with their blur, and the glyphs that paint their own colours.
-    // The words' advances are not their ink - a letter's outline, an italic's lean, a
-    // side bearing below zero all reach past them - so the outlines are
-    // measured, not the line. Whatever reaches past the frame's edge
-    // grows the canvas by that much on both sides, so it is painted
-    // rather than cut, and the canvas's centre stays the frame's.
+    // The words' advances are not their ink - a letter's outline, an
+    // italic's lean, a side bearing below zero all reach past them - so
+    // the outlines are measured, not the line. Whatever reaches past the
+    // frame's edge grows the canvas by that much on both sides, so it is
+    // painted rather than cut, and the canvas's centre stays the frame's.
     let stroke_w = style.stroke_width.max(0.0) as f32 * frame_h;
     let shadow_offset = (em * 0.05, em * 0.07);
     let shadow_blur = (em * 0.04).round().max(1.0) as usize;
