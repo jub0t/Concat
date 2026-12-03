@@ -426,6 +426,9 @@ impl<'a> Check<'a> {
             self.animated(id, "source.height", height, Domain::NonNegative);
             self.animated(id, "source.roundness", roundness, Domain::Unit);
         }
+        if let MaskSource::Text { size, .. } = &mask.source {
+            self.animated(id, "source.size", size, Domain::Positive);
+        }
     }
 
     fn marker(&mut self, marker: &Marker) {

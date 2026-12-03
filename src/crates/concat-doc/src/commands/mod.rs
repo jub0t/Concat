@@ -159,6 +159,8 @@ pub enum MaskNumber {
     Height,
     /// Its box's corners.
     Roundness,
+    /// Its text size, as a fraction of frame height.
+    Size,
 }
 
 /// Which end of a clip a trim drags: `TrimEdge`.
