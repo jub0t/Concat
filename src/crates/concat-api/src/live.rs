@@ -15,11 +15,12 @@
 //! ([`concat_host::session::SCRIPT`]). What a request means stays the API's;
 //! the window lends its session, one call at a time.
 //!
-//! A caller is attached from its first call on the project until
-//! `project.close`, or until the API goes: the window shows that a script
-//! is editing while one is attached, with a way to stop it.
+//! A caller is attached from its first call on the project until its
+//! `project.close`, until its connection ends ([`crate::Api::caller_gone`]),
+//! or until the API goes: the window shows that a script is editing while
+//! any caller is attached, with a way to stop it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use concat_doc::AnyId;
@@ -73,12 +74,13 @@ pub struct Lent {
     pub created: Option<AnyId>,
 }
 
-/// The window, when there is one, and which of its projects a caller has
-/// attached to, so each is detached when the API goes.
+/// The window, when there is one, and which callers are attached to which
+/// of its projects, so each is detached when the last of them is done.
+/// A caller is its connection's number; `None` is one in this process.
 #[derive(Default)]
 pub(crate) struct Live {
     window: Option<Arc<dyn WindowLink>>,
-    attached: BTreeSet<String>,
+    attached: BTreeMap<String, BTreeSet<Option<u64>>>,
 }
 
 impl Live {
@@ -96,19 +98,42 @@ impl Live {
         self.window.as_ref().filter(|window| window.live()).cloned()
     }
 
-    /// Notes a caller at work on `path`, telling the window the first time.
-    pub(crate) fn attach(&mut self, window: &dyn WindowLink, path: &str) {
-        if self.attached.insert(key_of(path)) {
+    /// Notes `caller` at work on `path`, telling the window when it is the
+    /// first.
+    pub(crate) fn attach(&mut self, window: &dyn WindowLink, path: &str, caller: Option<u64>) {
+        let callers = self.attached.entry(key_of(path)).or_default();
+        let first = callers.is_empty();
+        callers.insert(caller);
+        if first {
             window.attach(path);
         }
     }
 
-    /// The caller is done with `path`.
-    pub(crate) fn detach(&mut self, path: &str) {
-        if self.attached.remove(&key_of(path))
-            && let Some(window) = &self.window
-        {
-            window.detach(path);
+    /// `caller` is done with `path`; the window hears when it was the last.
+    pub(crate) fn detach(&mut self, path: &str, caller: Option<u64>) {
+        let key = key_of(path);
+        let Some(callers) = self.attached.get_mut(&key) else {
+            return;
+        };
+        callers.remove(&caller);
+        if callers.is_empty() {
+            self.attached.remove(&key);
+            if let Some(window) = &self.window {
+                window.detach(path);
+            }
+        }
+    }
+
+    /// `caller` has gone: it is done with every project it was editing.
+    pub(crate) fn caller_gone(&mut self, caller: Option<u64>) {
+        let held: Vec<String> = self
+            .attached
+            .iter()
+            .filter(|(_, callers)| callers.contains(&caller))
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in held {
+            self.detach(&key, caller);
         }
     }
 }
@@ -117,7 +142,7 @@ impl Drop for Live {
     /// A server that stops leaves no project marked as being edited.
     fn drop(&mut self) {
         if let Some(window) = &self.window {
-            for key in &self.attached {
+            for key in self.attached.keys() {
                 window.detach(key);
             }
         }

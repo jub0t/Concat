@@ -269,6 +269,9 @@ pub struct Api {
     /// The window this API is embedded in, when it lends the project it
     /// has open ("live mode", #337), and who is editing that project.
     live: live::Live,
+    /// The connection the request being dispatched came from, when a
+    /// server says ([`Api::set_caller`]).
+    caller: Option<u64>,
 }
 
 /// A session to read from: one of the API's own, or a copy of the
@@ -356,6 +359,7 @@ impl Api {
             speech: Arc::new(concat_speech::Speech::new()),
             reversers: Arc::new(concat_host::Reversers::new()),
             live: live::Live::default(),
+            caller: None,
         }
     }
 
@@ -420,6 +424,20 @@ impl Api {
         self.add_capability("project.live");
     }
 
+    /// Says which connection the next requests come from, so what one
+    /// caller holds open in the window is let go when that caller goes
+    /// ([`Api::caller_gone`]). A server sets it before each dispatch; an
+    /// API driven in-process leaves it `None`.
+    pub fn set_caller(&mut self, caller: Option<u64>) {
+        self.caller = caller;
+    }
+
+    /// Connection `caller` has ended: the window's project is no longer
+    /// marked as being edited by it.
+    pub fn caller_gone(&mut self, caller: u64) {
+        self.live.caller_gone(Some(caller));
+    }
+
     /// The window, when `path` is the project it has open and lets scripts
     /// edit. A project of the API's own is never the window's.
     fn live_window(&self, path: &str) -> Option<Arc<dyn WindowLink>> {
@@ -433,7 +451,7 @@ impl Api {
 
     /// The window's project as a call left it, with the script attached.
     fn lent_view(&mut self, window: &dyn WindowLink, path: &str, lent: Lent) -> EditorView {
-        self.live.attach(window, path);
+        self.live.attach(window, path, self.caller);
         view_parts(&lent.session, lent.can_undo, lent.can_redo, lent.created)
     }
 
@@ -807,7 +825,7 @@ impl Api {
             if save {
                 window.save(path)?;
             }
-            self.live.detach(path);
+            self.live.detach(path, self.caller);
             return Ok(());
         }
         if save {

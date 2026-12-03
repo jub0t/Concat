@@ -25,10 +25,18 @@ use concat_api::{Api, ApiError, ErrorCode, Event, EventSink, Request, Response, 
 /// gone, after which it is dropped.
 pub type Subscriber = Arc<dyn Fn(&Event) -> bool + Send + Sync>;
 
-/// One call waiting its turn.
-struct Task {
-    request: Request,
-    respond: Box<dyn FnOnce(Response) + Send>,
+/// One call waiting its turn, or word that a caller has gone.
+enum Task {
+    Call {
+        request: Request,
+        respond: Box<dyn FnOnce(Response) + Send>,
+        /// The connection it came from, for the API to tell callers apart
+        /// (see [`Api::set_caller`]); none for a caller in this process.
+        caller: Option<u64>,
+    },
+    /// The connection has ended: what it held open in the window is let
+    /// go ([`Api::caller_gone`]).
+    Gone(u64),
 }
 
 /// The API's front door, shared by every transport. Cheap to clone.
@@ -81,6 +89,18 @@ impl Hub {
                     }
                 };
                 for task in queue {
+                    let (request, respond, caller) = match task {
+                        Task::Call {
+                            request,
+                            respond,
+                            caller,
+                        } => (request, respond, caller),
+                        Task::Gone(caller) => {
+                            api.caller_gone(caller);
+                            continue;
+                        }
+                    };
+                    api.set_caller(caller);
                     // A panic in one method is that caller's error, not the
                     // end of the thread every later caller waits on. The
                     // documents a method had half-edited stay as they are,
@@ -89,7 +109,7 @@ impl Hub {
                     // CLI's server and the tests, not the window built
                     // with `--profile app`, which aborts on any panic.
                     let response = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        api.dispatch(task.request)
+                        api.dispatch(request)
                     }))
                     .unwrap_or_else(|panic| {
                         let what = panic
@@ -102,7 +122,7 @@ impl Hub {
                             format!("the method failed inside the server: {what}"),
                         ))
                     });
-                    (task.respond)(response);
+                    respond(response);
                 }
                 api.finish();
             })
@@ -122,6 +142,11 @@ impl Hub {
 
     /// Runs one request on the API's thread and waits for its response.
     pub fn call(&self, request: Request) -> Response {
+        self.call_from(None, request)
+    }
+
+    /// [`Hub::call`] for connection `caller`.
+    pub(crate) fn call_from(&self, caller: Option<u64>, request: Request) -> Response {
         let gone = || {
             Response::Error(ApiError::new(
                 ErrorCode::Failed,
@@ -129,11 +154,12 @@ impl Hub {
             ))
         };
         let (answer, wait) = mpsc::channel::<Response>();
-        let task = Task {
+        let task = Task::Call {
             request,
             respond: Box::new(move |response| {
                 let _ = answer.send(response);
             }),
+            caller,
         };
         let sent = match self.tasks.lock() {
             Ok(tasks) => tasks.as_ref().is_some_and(|tasks| tasks.send(task).is_ok()),
@@ -143,6 +169,16 @@ impl Hub {
             return gone();
         }
         wait.recv().unwrap_or_else(|_| gone())
+    }
+
+    /// Connection `caller` has ended. Queued behind its last call, so
+    /// that call is answered first; not waited for.
+    pub(crate) fn caller_gone(&self, caller: u64) {
+        if let Ok(tasks) = self.tasks.lock()
+            && let Some(tasks) = tasks.as_ref()
+        {
+            let _ = tasks.send(Task::Gone(caller));
+        }
     }
 
     /// Registers a way to hand events to one caller.

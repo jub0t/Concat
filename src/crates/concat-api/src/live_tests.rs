@@ -313,3 +313,22 @@ fn the_api_says_it_can_edit_the_window_s_project() {
             .any(|name| name == "project.live")
     );
 }
+
+#[test]
+fn a_caller_that_hangs_up_is_done_with_the_window_s_project_but_another_is_not() {
+    let (mut api, _scratch, path, _open, window) = handed_to_window(true);
+    api.set_caller(Some(1));
+    answered(api.dispatch(add_track(&path)));
+    api.set_caller(Some(2));
+    answered(api.dispatch(Request::ProjectOpen { path: path.clone() }));
+    assert_eq!(window.attached().len(), 1, "one bar for both");
+
+    api.caller_gone(1);
+    assert_eq!(
+        window.attached().len(),
+        1,
+        "the second caller is still at it"
+    );
+    api.caller_gone(2);
+    assert!(window.attached().is_empty(), "both gone, the bar goes");
+}
