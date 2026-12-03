@@ -648,12 +648,14 @@ export component TextPanel inherits VerticalLayout {
             changed(v) => { root.set(ClipField.stroke-width, v); root.commit(); }
         }
 
-        // Only once there is a stroke to colour: a swatch for a stroke of
-        // zero width sets something nobody can see. The stroke's opacity is
-        // its colour's alpha - the picker's strip and this dial are one
-        // number - kept apart from the title's own Opacity so an outline
-        // can fade while the words stay solid.
-        if root.selected.stroke-width > 0: ColourField {
+        // Always there, dulled while the stroke has no width: the rows
+        // stay where they are, so the colour is found before the width is
+        // dragged up. The stroke's opacity is its colour's alpha - the
+        // picker's strip and this dial are one number - kept apart from
+        // the title's own Opacity so an outline can fade while the words
+        // stay solid.
+        ColourField {
+            enabled: root.stroke-width > 0;
             label: I18n.t("common.color");
             value: root.selected.stroke;
             alpha: true;
@@ -663,7 +665,8 @@ export component TextPanel inherits VerticalLayout {
             }
         }
 
-        if root.selected.stroke-width > 0: Param {
+        Param {
+            enabled: root.stroke-width > 0;
             label: I18n.t("common.opacity");
             value <=> root.stroke-alpha;
             minimum: 0;
