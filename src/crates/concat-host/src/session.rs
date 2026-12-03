@@ -67,6 +67,12 @@ const GESTURE_SPAN: Duration = Duration::from_secs(600);
 /// Who writes the edits of this process: the window and the API alike.
 const ORIGIN: Origin = Origin(0);
 
+/// Who writes a script's edits to the project open in the window ("live
+/// mode", #337): one history with the person's, each step marked as the
+/// script's, so the script's undo takes back only steps of its own. See
+/// [`Session::apply_from`].
+pub const SCRIPT: Origin = Origin(1);
+
 /// What the person selected, as the history keeps it beside each step and
 /// gives back on undo and redo.
 pub type Selection = Vec<ItemId>;
@@ -335,6 +341,91 @@ impl Session {
             .map_err(|error| error.to_string())?;
         self.selection = after;
         Ok(self.change(outcome.applied, Some(changes)))
+    }
+
+    /// Applies one command as a step of its own made by `origin`, leaving
+    /// the selection where it is: a script editing the project open in the
+    /// window never moves what the person has selected, and its step is
+    /// never joined to a gesture of theirs. The step remembers who made it,
+    /// for [`Session::undo_from`].
+    pub fn apply_from(&mut self, origin: Origin, command: &Command) -> Result<Change, String> {
+        let outcome = commands::run(self.history.current(), command, origin)
+            .map_err(|error| error.to_string())?;
+        let Some(commit) = outcome.commit else {
+            return Ok(self.change(outcome.applied, None));
+        };
+        let changes = commit.changes().clone();
+        let entry = Entry::new(
+            vec![command.clone()],
+            self.selection.clone(),
+            self.selection.clone(),
+        );
+        self.history
+            .record(commit, entry)
+            .map_err(|error| error.to_string())?;
+        let applied = Applied {
+            selection: None,
+            ..outcome.applied
+        };
+        Ok(self.change(applied, Some(changes)))
+    }
+
+    /// Whether the step undo would take back is `origin`'s.
+    pub fn can_undo_from(&self, origin: Origin) -> bool {
+        self.history
+            .next_undo()
+            .is_some_and(|step| step.origin() == origin)
+    }
+
+    /// Whether the step redo would make again is `origin`'s.
+    pub fn can_redo_from(&self, origin: Origin) -> bool {
+        self.history
+            .next_redo()
+            .is_some_and(|step| step.origin() == origin)
+    }
+
+    /// [`Session::undo`] for `origin`: refused, with why, when the latest
+    /// step is someone else's, so a script's undo never takes back an
+    /// edit the person made after it. `None` when there is nothing to undo.
+    pub fn undo_from(&mut self, origin: Origin) -> Result<Option<Change>, String> {
+        match self.history.next_undo() {
+            None => Ok(None),
+            Some(step) if step.origin() != origin => Err(format!(
+                "The last edit, {}, was not yours to undo",
+                step.label()
+            )),
+            Some(_) => Ok(self.undo()),
+        }
+    }
+
+    /// [`Session::redo`] for `origin`, refused the same way as
+    /// [`Session::undo_from`].
+    pub fn redo_from(&mut self, origin: Origin) -> Result<Option<Change>, String> {
+        match self.history.next_redo() {
+            None => Ok(None),
+            Some(step) if step.origin() != origin => Err(format!(
+                "The next edit to redo, {}, was not yours",
+                step.label()
+            )),
+            Some(_) => Ok(self.redo()),
+        }
+    }
+
+    /// A copy of this session as it stands, with no history: what reads
+    /// or renders the project off the thread that owns it, such as an API
+    /// caller's export of the project open in the window. One pointer to
+    /// copy, since documents share what they have in common.
+    pub fn snapshot(&self) -> Session {
+        Session {
+            path: self.path.clone(),
+            settings: self.settings.clone(),
+            history: History::new(self.document(), Budget::default()),
+            notes: Vec::new(),
+            imported: None,
+            upgraded: Vec::new(),
+            selection: self.selection.clone(),
+            gesture: self.gesture,
+        }
     }
 
     fn change(&self, applied: Applied, changes: Option<ModelChanges>) -> Change {
@@ -745,6 +836,82 @@ mod tests {
         assert!(session.undo().is_some(), "the second gesture");
         assert!(session.undo().is_some(), "the first, whole");
         assert!(session.undo().is_none());
+    }
+
+    #[test]
+    fn a_script_undoes_only_its_own_steps() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let mut session = Session::open_info(&made(scratch.path())).expect("opens");
+        session
+            .apply_from(SCRIPT, &Command::AddTrack { bottom: true })
+            .expect("the script adds a lane");
+        assert!(session.can_undo_from(SCRIPT));
+        session
+            .apply(&Command::AddTrack { bottom: true })
+            .expect("the person adds one after it");
+        assert!(!session.can_undo_from(SCRIPT), "the latest is the person's");
+        let refused = session.undo_from(SCRIPT).expect_err("not the script's");
+        assert!(refused.contains("not yours"), "{refused}");
+        assert!(session.can_undo(), "the person's step still there");
+
+        session.undo().expect("the person undoes their own");
+        assert!(session.can_undo_from(SCRIPT), "now the script's is next");
+        assert!(
+            session.redo_from(SCRIPT).is_err(),
+            "and the person's undone step is theirs to redo"
+        );
+        let undone = session.undo_from(SCRIPT).expect("its own").expect("a step");
+        assert!(!undone.can_undo);
+        assert!(session.undo_from(SCRIPT).expect("nothing").is_none());
+    }
+
+    #[test]
+    fn a_script_s_edit_leaves_the_selection_and_the_gesture_alone() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let mut session = Session::open_info(&made(scratch.path())).expect("opens");
+        let lane = a_lane(&session);
+        let mute = |value| Command::SetTrackFlag {
+            lane,
+            flag: LaneFlag::Muted,
+            value,
+        };
+        session
+            .apply_within(Some("mute"), &mute(true))
+            .expect("mutes");
+        let change = session
+            .apply_from(SCRIPT, &Command::AddTrack { bottom: true })
+            .expect("adds");
+        assert!(change.applied.selection.is_none(), "nothing to select");
+        assert!(change.applied.created.is_some(), "still says what it made");
+        session
+            .apply_within(Some("mute"), &mute(false))
+            .expect("unmutes");
+        assert!(session.undo().is_some(), "the person's second move");
+        assert!(session.undo_from(SCRIPT).expect("its own").is_some());
+        assert!(
+            session.undo().is_some() && session.undo().is_none(),
+            "the person's first move, a step of its own: a script's step between two moves is never folded into them"
+        );
+    }
+
+    #[test]
+    fn a_snapshot_is_the_document_as_it_stands_with_no_history() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let mut session = Session::open_info(&made(scratch.path())).expect("opens");
+        session
+            .apply(&Command::AddTrack { bottom: true })
+            .expect("adds");
+        let mut snapshot = session.snapshot();
+        assert!(snapshot.document().same_content(&session.document()));
+        assert_eq!(snapshot.path(), session.path());
+        assert!(!snapshot.can_undo(), "no history of its own");
+        snapshot
+            .apply(&Command::AddTrack { bottom: true })
+            .expect("a snapshot edits like any session");
+        assert!(
+            !snapshot.document().same_content(&session.document()),
+            "without reaching the session it was taken from"
+        );
     }
 
     #[test]
