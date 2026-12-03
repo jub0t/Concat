@@ -8,7 +8,7 @@ id = "concat.sparkle-in"
 name = "Sparkle In"
 kind = "effect"
 category = "Text"
-order = 1
+order = 10
 intensity = "duration"
 description = "A title's way in: its words are swept into view through a shimmer of bright snow that drifts off them and fades. Timed from the start of the clip."
 

@@ -54,9 +54,9 @@ fn flakes(uv: vec2<f32>, rows: f32, seed: f32, p: f32) -> vec3<f32> {
             let d = hash(id, seed + 3.0);
             let origin = id + vec2<f32>(a, b);
             let origin_uv = origin * cell / frame.size;
-            // Thrown a little before the front arrives, gone well before
-            // the way in is over.
-            let born = front(origin_uv) + (c - 0.5) * 0.12 - 0.05;
+            // Thrown a little before the front arrives - never before the
+            // way in starts - and gone well before it is over.
+            let born = max(front(origin_uv) + (c - 0.5) * 0.12 - 0.05, 0.0);
             let age = (p - born) / (0.3 + 0.14 * d);
             if (age <= 0.0 || age >= 1.0) {
                 continue;
