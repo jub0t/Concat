@@ -750,18 +750,9 @@ fn language_at(index: i32) -> Option<String> {
 /// generated speech segments. The title command applies the engine's minimum
 /// clip duration where needed.
 fn srt_commands(cues: Vec<srt::Cue>, look: (f64, f64), base: Option<&Title>) -> Vec<Command> {
-    let cues = cues
+    place_captions(concat_host::srt::to_captions(cues), look, base)
         .into_iter()
-        .filter(|cue| !cue.text.trim().is_empty())
-        .map(|cue| Cue {
-            start: cue.start,
-            len: (cue.end - cue.start)
-                .to_len()
-                .unwrap_or(concat_doc::commands::MIN_LEN),
-            words: cue.text.trim().to_owned(),
-        })
-        .collect();
-    place_captions(cues, look, base).into_iter().collect()
+        .collect()
 }
 
 /// The lane an SRT export writes out.

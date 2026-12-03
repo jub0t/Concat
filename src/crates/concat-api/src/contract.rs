@@ -75,6 +75,7 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "media.import"
         | "template.instantiate"
         | "captions.place"
+        | "captions.import"
         | "clips.freeze"
         | "clips.replace"
         | "clips.useReversed" => of::<EditorView>(generator),

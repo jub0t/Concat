@@ -52,6 +52,7 @@ pub mod reverse;
 mod route;
 pub mod session;
 pub mod sounds;
+pub mod srt;
 pub mod stabilize;
 pub mod templates;
 #[cfg(test)]

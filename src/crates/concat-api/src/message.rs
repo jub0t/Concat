@@ -259,6 +259,22 @@ pub enum Request {
         #[serde(default)]
         size: Option<String>,
     },
+    /// Puts a SubRip (`.srt`) file's subtitles on the timeline as captions
+    /// where the file times them, as the window's Import subtitles does:
+    /// one undo step. A file that is not UTF-8 is read as best it can be.
+    #[serde(rename = "captions.import")]
+    CaptionsImport {
+        /// The project folder.
+        path: String,
+        /// The `.srt` file to read.
+        file: String,
+        /// "top", "middle" or "bottom"; bottom when absent.
+        #[serde(default)]
+        placement: Option<String>,
+        /// "small", "medium" or "large"; medium when absent.
+        #[serde(default)]
+        size: Option<String>,
+    },
     /// Stops the running transcription. Its job then ends with
     /// [`Event::CaptionsFailed`] carrying [`ErrorCode::Cancelled`].
     #[serde(rename = "captions.cancel")]

@@ -548,6 +548,12 @@ impl Api {
                 placement.as_deref(),
                 size.as_deref(),
             )?),
+            Request::CaptionsImport {
+                path,
+                file,
+                placement,
+                size,
+            } => view(self.import_captions(&path, &file, placement.as_deref(), size.as_deref())?),
             Request::CaptionsCancel { job } => {
                 self.cancel_transcription(&job)?;
                 Ok(Reply::Done(Done {}))
@@ -1257,29 +1263,8 @@ impl Api {
         placement: Option<&str>,
         size: Option<&str>,
     ) -> Result<EditorView, ApiError> {
-        use concat_host::captions::{
-            CAPTION_OFFSETS, CAPTION_SIZES, Heard, heard_cues, place_captions,
-        };
-        let offset = match placement.unwrap_or("bottom") {
-            "bottom" => CAPTION_OFFSETS[0],
-            "middle" => CAPTION_OFFSETS[1],
-            "top" => CAPTION_OFFSETS[2],
-            other => {
-                return Err(ApiError::invalid(format!(
-                    "unknown placement {other:?}: top, middle or bottom"
-                )));
-            }
-        };
-        let font_size = match size.unwrap_or("medium") {
-            "small" => CAPTION_SIZES[0],
-            "medium" => CAPTION_SIZES[1],
-            "large" => CAPTION_SIZES[2],
-            other => {
-                return Err(ApiError::invalid(format!(
-                    "unknown size {other:?}: small, medium or large"
-                )));
-            }
-        };
+        use concat_host::captions::{Heard, heard_cues, place_captions};
+        let look = caption_look(placement, size)?;
         let (start, speed) = {
             let session = self.session(path)?;
             let clip = facts(&session.document(), clip_id)?;
@@ -1293,10 +1278,29 @@ impl Api {
                 text: segment.text.clone(),
             })
             .collect();
-        let Some(command) =
-            place_captions(heard_cues(&heard, start, speed), (offset, font_size), None)
-        else {
+        let Some(command) = place_captions(heard_cues(&heard, start, speed), look, None) else {
             return Err(ApiError::invalid("there are no words to place"));
+        };
+        self.apply_doc(path, command)
+    }
+
+    /// [`Request::CaptionsImport`]: a SubRip file's cues as captions where
+    /// the file times them, in one undo step.
+    fn import_captions(
+        &mut self,
+        path: &str,
+        file: &str,
+        placement: Option<&str>,
+        size: Option<&str>,
+    ) -> Result<EditorView, ApiError> {
+        let look = caption_look(placement, size)?;
+        let bytes = std::fs::read(file)
+            .map_err(|error| ApiError::invalid(format!("could not read the subtitles: {error}")))?;
+        let cues = concat_host::srt::parse(&String::from_utf8_lossy(&bytes));
+        let Some(command) =
+            concat_host::captions::place_captions(concat_host::srt::to_captions(cues), look, None)
+        else {
+            return Err(ApiError::invalid("there are no subtitles in the file"));
         };
         self.apply_doc(path, command)
     }
@@ -2110,6 +2114,33 @@ struct Facts {
 }
 
 /// The clip `clip_id` names, in seconds.
+/// [`Request::CaptionsPlace`] and [`Request::CaptionsImport`]'s look: where
+/// the captions sit and how big they are, as the sheet names them.
+fn caption_look(placement: Option<&str>, size: Option<&str>) -> Result<(f64, f64), ApiError> {
+    use concat_host::captions::{CAPTION_OFFSETS, CAPTION_SIZES};
+    let offset = match placement.unwrap_or("bottom") {
+        "bottom" => CAPTION_OFFSETS[0],
+        "middle" => CAPTION_OFFSETS[1],
+        "top" => CAPTION_OFFSETS[2],
+        other => {
+            return Err(ApiError::invalid(format!(
+                "unknown placement {other:?}: top, middle or bottom"
+            )));
+        }
+    };
+    let font_size = match size.unwrap_or("medium") {
+        "small" => CAPTION_SIZES[0],
+        "medium" => CAPTION_SIZES[1],
+        "large" => CAPTION_SIZES[2],
+        other => {
+            return Err(ApiError::invalid(format!(
+                "unknown size {other:?}: small, medium or large"
+            )));
+        }
+    };
+    Ok((offset, font_size))
+}
+
 fn facts(document: &Model, clip_id: &str) -> Result<Facts, ApiError> {
     let no_clip = || ApiError::invalid(format!("no clip {clip_id} on the timeline"));
     let id: ItemId = clip_id.parse().map_err(|_| no_clip())?;
@@ -2632,6 +2663,45 @@ mod tests {
         assert!(mask.invert && (mask.feather.value - 0.3).abs() < 1e-12);
         let width = concat_export::flatten::value_at(&clip, width, 0.5);
         assert!((width - 0.7).abs() < 1e-9, "the key rides: {width}");
+    }
+
+    /// A SubRip file's subtitles go on the timeline where the file times
+    /// them, in one undo step; a file with none is refused (#918).
+    #[test]
+    fn a_subtitles_file_is_placed_as_captions_where_it_times_them() {
+        let (mut api, scratch, _) = api();
+        let path = project(&mut api, &scratch, "Subtitled");
+        let file = scratch.path().join("words.srt");
+        std::fs::write(
+            &file,
+            "1\n00:00:01,000 --> 00:00:02,500\nHello\n\n2\n00:00:04,000 --> 00:00:05,000\nAgain\n",
+        )
+        .unwrap();
+        let request: Request = serde_json::from_value(json!({
+            "method": "captions.import", "path": path, "file": file.to_string_lossy(),
+            "placement": "bottom", "size": "large"
+        }))
+        .expect("parses");
+        ok(api.dispatch(request));
+        let mut starts: Vec<f64> = clips(&api, &path)
+            .into_iter()
+            .filter(|(_, item)| matches!(item.content, dm::Content::Title(_)))
+            .map(|(_, item)| secs(item.start))
+            .collect();
+        starts.sort_by(f64::total_cmp);
+        assert_eq!(starts.len(), 2);
+        assert!(
+            (starts[0] - 1.0).abs() < 1e-9 && (starts[1] - 4.0).abs() < 1e-9,
+            "{starts:?}"
+        );
+        let empty = scratch.path().join("empty.srt");
+        std::fs::write(&empty, "not subtitles").unwrap();
+        err(api.dispatch(Request::CaptionsImport {
+            path: path.clone(),
+            file: empty.to_string_lossy().into_owned(),
+            placement: None,
+            size: None,
+        }));
     }
 
     /// Heard words go on the timeline as one title each, where they were
