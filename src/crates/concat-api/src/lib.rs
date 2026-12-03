@@ -3489,6 +3489,68 @@ mod tests {
         }
     }
 
+    /// A spoken word's move, drawn: captions in a popping and a rising
+    /// style over a plain grey picture, composited as the monitor and an
+    /// export composite them, a moment apart from the word's start. The
+    /// word moves at first and has settled once its move is over. With
+    /// `CONCAT_FRAMES_OUT` set, every frame is written there as a PNG to
+    /// be looked at.
+    #[test]
+    fn a_spoken_word_s_move_is_drawn_frame_by_frame() {
+        let (mut api, scratch, _) = api();
+        let path = project(&mut api, &scratch, "Moving");
+        let grey = scratch.path().join("grey.png");
+        write_png(&grey, 640, 360, &[0x60, 0x60, 0x60, 0xff].repeat(640 * 360)).expect("grey");
+        let added = view(ok(api.dispatch(Request::EditApply {
+            path: path.clone(),
+            command: Box::new(Command::AddMedia {
+                item: still(&grey.to_string_lossy()),
+            }),
+        })));
+        ok(api.dispatch(Request::EditApply {
+            path: path.clone(),
+            command: Box::new(Command::AddClipAtFirstFree {
+                media_id: added.created_id.expect("minted"),
+                start: 0.0,
+            }),
+        }));
+        let clip_id = clips(&api, &path)[0].0.to_string();
+        let out = std::env::var_os("CONCAT_FRAMES_OUT").map(std::path::PathBuf::from);
+        // "two" is said 1.5 s in.
+        let said = 1.5;
+        for (style, name) in [("concat.pop", "pop"), ("concat.box", "rise")] {
+            let request: Request = serde_json::from_value(json!({
+                "method": "captions.place", "path": path, "clipId": clip_id,
+                "style": style,
+                "segments": [{
+                    "start": 0.5, "end": 3.3, "text": "one two three",
+                    "words": [
+                        { "start": 0.5, "end": 1.3, "text": "one" },
+                        { "start": 1.5, "end": 2.3, "text": "two" },
+                        { "start": 2.5, "end": 3.3, "text": "three" }
+                    ]
+                }]
+            }))
+            .expect("parses");
+            ok(api.dispatch(request));
+            let mut frames = Vec::new();
+            for after in [0.0, 0.05, 0.10, 0.20, 0.40, 0.60] {
+                let (width, height, pixels) = api
+                    .pixels(&path, said + after, Some((640, 360)))
+                    .expect("a frame");
+                if let Some(out) = &out {
+                    std::fs::create_dir_all(out).expect("the folder");
+                    let file = out.join(format!("{name}-{:03}ms.png", (after * 1000.0) as u32));
+                    write_png(&file, width, height, &pixels).expect("written");
+                }
+                frames.push(pixels);
+            }
+            assert_ne!(frames[0], frames[4], "{name}: the word moves");
+            assert_eq!(frames[4], frames[5], "{name}: and has settled");
+            ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+        }
+    }
+
     #[test]
     fn a_frame_comes_back_inline_when_no_output_is_named() {
         let (mut api, scratch, _) = api();

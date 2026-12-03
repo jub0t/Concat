@@ -386,6 +386,8 @@ impl Titles {
         &self,
         package: &crate::caption_styles::CaptionPackage,
     ) -> Result<PathBuf, String> {
+        // Two lines, whatever the style's layout: the card shows the
+        // look, not the timing.
         let content = PREVIEW_LINE.to_owned();
         let words = concat_doc::model::word_spans(&content)
             .into_iter()
@@ -413,11 +415,12 @@ impl Titles {
             layer: Layer::Whole,
             tint,
         };
-        let (style, _) = spoken_style(&title, moment);
+        let (mut style, _) = spoken_style(&title, moment);
         let mut bytes = format!("preview:{style:?}").into_bytes();
         bytes.extend_from_slice(&PREVIEW.0.to_le_bytes());
         bytes.extend_from_slice(&PREVIEW.1.to_le_bytes());
-        bytes.extend_from_slice(&1u32.to_le_bytes());
+        // 2: the line is sized to fill the card.
+        bytes.extend_from_slice(&2u32.to_le_bytes());
         let path = self
             .previews
             .join(format!("{:016x}.png", crate::media::fnv1a(&bytes)));
@@ -427,6 +430,22 @@ impl Titles {
         let png = {
             let mut fonts = self.fonts.lock().unwrap_or_else(|e| e.into_inner());
             let fonts = fonts.get_or_insert_with(Fonts::new);
+            // Measured small, where it surely sits on its own two lines,
+            // then grown as large as the card holds with a margin - most
+            // of its width and of its height - air and outline with it.
+            let measured = concat_text::render_frame(fonts, &style, PREVIEW.0, PREVIEW.1)
+                .map_err(|error| error.to_string())?;
+            let (wide, tall) = (
+                f64::from(measured.block_width.max(1)),
+                f64::from(measured.block_height.max(1)),
+            );
+            let grow = (PREVIEW_FILL.0 * f64::from(PREVIEW.0) / wide)
+                .min(PREVIEW_FILL.1 * f64::from(PREVIEW.1) / tall);
+            style.font_size *= grow;
+            style.stroke_width *= grow;
+            style.background_padding_x *= grow;
+            style.background_padding_y *= grow;
+            style.background_radius *= grow;
             concat_text::render_over(fonts, &style, PREVIEW.0, PREVIEW.1, PREVIEW_GROUND)
                 .map_err(|error| error.to_string())?
         };
@@ -457,6 +476,14 @@ impl Titles {
         }
         let mut out = Vec::new();
         let mut complete = true;
+        // A word drawn alone over its caption is a second picture on the
+        // caption's lane at once, and a lane draws one picture at a time:
+        // it goes on a lane of its own above every lane, in the order of
+        // the lanes the words are on.
+        let lanes = project
+            .view
+            .showing
+            .map_or(0, |sequence| project.lanes.index().of(sequence).count());
         for (placed, key) in placed(project).into_iter().zip(keys) {
             let Placed {
                 id,
@@ -612,6 +639,7 @@ impl Titles {
                                 (width, height),
                             );
                             share.animation.extend(keys);
+                            share.track = lanes + share.track;
                         }
                         share
                     }
@@ -1161,8 +1189,10 @@ fn key_of(project: &Model, painting: Painting<'_>, width: u32, height: u32) -> u
 /// A caption style's card: its size, its line, the line's size and the
 /// ground under it.
 const PREVIEW: (u32, u32) = (320, 180);
-const PREVIEW_LINE: &str = "Make every word count";
-const PREVIEW_SIZE: f64 = 0.11;
+const PREVIEW_LINE: &str = "Make every\nword count";
+const PREVIEW_SIZE: f64 = 0.05;
+/// How much of the card's width and height the sample fills at most.
+const PREVIEW_FILL: (f64, f64) = (0.8, 0.7);
 const PREVIEW_GROUND: &str = "#1c1c1e";
 
 /// How many painted titles the directory keeps. Each is a frame-sized PNG -
@@ -1574,7 +1604,7 @@ fn motion_keys(
         WordMotionKind::Pop => {
             if focus.is_some() && !keyed("scale") && !keyed("offsetX") && !keyed("offsetY") {
                 for (f, grown, ease) in
-                    [(0.0, 0.6, LINEAR), (0.6, 1.12, EASE_OUT), (1.0, 1.0, EASE)]
+                    [(0.0, 0.7, LINEAR), (0.6, 1.08, EASE_OUT), (1.0, 1.0, EASE)]
                 {
                     keys.push(key("scale", f, grown, ease));
                     keys.push(key("offsetX", f, dx * (1.0 - grown) / frame_w, ease));
@@ -2118,7 +2148,7 @@ mod tests {
                 .filter(|key| key.property == "scale")
                 .collect();
             assert_eq!(scale.len(), 3, "{:?}", alone.animation);
-            assert!((scale[0].value - 0.6).abs() < 1e-9 && scale[2].value == 1.0);
+            assert!((scale[0].value - 0.7).abs() < 1e-9 && scale[2].value == 1.0);
             assert!(scale[2].at <= 1.0 && scale[0].at < scale[2].at);
         }
         // The first word starts 0.2 s into its share; the last is right of
@@ -2208,8 +2238,11 @@ mod tests {
             let info = reader.info();
             assert_eq!((info.width, info.height), PREVIEW);
             assert_eq!(titles.caption_preview(package).unwrap(), path, "kept");
-            if let Ok(out) = std::env::var("CONCAT_PREVIEW_OUT") {
-                let _ = std::fs::copy(&path, std::path::Path::new(&out).join(format!("{}.png", package.id)));
+            // Written out to be looked at, where asked.
+            if let Some(out) = std::env::var_os("CONCAT_FRAMES_OUT") {
+                let out = PathBuf::from(out);
+                std::fs::create_dir_all(&out).expect("the folder");
+                std::fs::copy(&path, out.join(format!("card-{}.png", package.id))).expect("copied");
             }
             paths.insert(path);
         }
