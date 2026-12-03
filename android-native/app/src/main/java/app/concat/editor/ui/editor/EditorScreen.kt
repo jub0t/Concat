@@ -6,8 +6,6 @@ package app.concat.editor.ui.editor
 import android.app.Application
 import androidx.compose.ui.res.stringResource
 import app.concat.editor.R
-import android.view.SurfaceHolder
-import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -18,6 +16,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.AndroidExternalSurface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -81,7 +80,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -756,20 +754,15 @@ private fun SlowerPreviewNote(modifier: Modifier) {
 /** The engine's picture: a SurfaceView it draws on, attached and detached with the surface's life. */
 @Composable
 private fun PreviewSurface(model: EditorViewModel, modifier: Modifier) {
-    AndroidView(
-        modifier = modifier,
-        factory = { context ->
-            SurfaceView(context).apply {
-                holder.addCallback(object : SurfaceHolder.Callback {
-                    override fun surfaceCreated(holder: SurfaceHolder) {}
-                    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                        model.surfaceChanged(holder.surface, width, height)
-                    }
-                    override fun surfaceDestroyed(holder: SurfaceHolder) {
-                        model.surfaceDestroyed()
-                    }
-                })
-            }
-        },
-    )
+    // Before Android 12 a SurfaceView makes its hole in the window by
+    // clearing the whole clip it is drawn under, and Compose does not clip a
+    // view to its own bounds: the hole took in the top bar, which then took
+    // taps while showing nothing (#924). Clipped, the hole is the preview's.
+    AndroidExternalSurface(modifier = modifier.clipToBounds()) {
+        onSurface { surface, width, height ->
+            model.surfaceChanged(surface, width, height)
+            surface.onChanged { w, h -> model.surfaceChanged(this, w, h) }
+            surface.onDestroyed { model.surfaceDestroyed() }
+        }
+    }
 }
