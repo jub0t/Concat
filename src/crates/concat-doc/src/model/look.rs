@@ -64,6 +64,12 @@ pub struct Title {
     /// Stretches of the words with a look of their own, in order, apart
     /// and inside the words.
     pub runs: Vec<TextRun>,
+    /// When each word is said, for a caption heard from speech: in order,
+    /// apart and inside the words. Empty for a title typed in.
+    pub words: Vec<TimedWord>,
+    /// How the word being said stands out while it is said, or none: a
+    /// title with timed words and a highlight is drawn a word at a time.
+    pub highlight: Option<WordHighlight>,
 }
 
 impl Default for Title {
@@ -93,6 +99,8 @@ impl Default for Title {
             plate_padding_y: 0.018,
             plate_radius: 0.0135,
             runs: Vec::new(),
+            words: Vec::new(),
+            highlight: None,
         }
     }
 }
@@ -107,9 +115,10 @@ impl Default for Title {
 /// all" puts back on every one.
 #[derive(Clone, PartialEq, Debug)]
 pub struct CaptionLook {
-    /// The look, as a title holds it. It has no words and no runs of its
-    /// own: each caption's words, and any of them styled apart, are the
-    /// caption's.
+    /// The look, as a title holds it, the spoken word's highlight
+    /// included. It has no words, no runs and no timed words of its own:
+    /// each caption's words, any of them styled apart and when each is
+    /// said are the caption's.
     pub title: Title,
     /// Down from centred, as a share of the frame's height: where a
     /// caption's `picture.offset_y` is put.
@@ -118,11 +127,17 @@ pub struct CaptionLook {
 
 impl CaptionLook {
     /// A caption of these words in this look: the look's title, with the
-    /// words and the stretches of them styled apart.
-    pub fn title_for(&self, words: impl Into<String>, runs: Vec<TextRun>) -> Title {
+    /// words, the stretches of them styled apart and when each is said.
+    pub fn title_for(
+        &self,
+        content: impl Into<String>,
+        runs: Vec<TextRun>,
+        words: Vec<TimedWord>,
+    ) -> Title {
         Title {
-            content: words.into(),
+            content: content.into(),
             runs,
+            words,
             ..self.title.clone()
         }
     }
@@ -165,6 +180,146 @@ pub struct TextRun {
     pub strikethrough: Option<bool>,
     /// The outline's colour.
     pub stroke_color: Option<Color>,
+}
+
+/// When one word of a title is said: seconds into the title's own content
+/// time (zero where the item showed it from when it was placed), and the
+/// characters it is. `from` and `to` count characters (Unicode scalar
+/// values) into the words as [`TextRun`]'s ends do; `to` is one past the
+/// last, and is after `from`.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct TimedWord {
+    /// When it starts being said.
+    pub start: f64,
+    /// When it has been said; not before `start`.
+    pub end: f64,
+    /// Its first character.
+    pub from: u32,
+    /// One past its last.
+    pub to: u32,
+}
+
+/// How the word being said stands out from the rest of a caption. Each
+/// field left `None` is the title's own.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct WordHighlight {
+    /// The spoken word's fill.
+    pub color: Option<Color>,
+    /// A rounded box behind the spoken word alone.
+    pub plate: Option<Color>,
+    /// The spoken word's size as a multiple of the title's, 0.1 to 10.
+    pub scale: Option<f64>,
+}
+
+/// `words`, timed in `old`, moved onto `new`: a word whose text is still
+/// there, in the same order among the others kept, keeps its times on its
+/// new characters; a word changed or gone loses them, and a word added has
+/// none. Words are what whitespace parts; a timed word is matched by its
+/// own characters in `old`.
+pub fn realign_words(old: &str, words: &[TimedWord], new: &str) -> Vec<TimedWord> {
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let old_chars: Vec<char> = old.chars().collect();
+    let said: Vec<String> = words
+        .iter()
+        .map(|word| {
+            let from = (word.from as usize).min(old_chars.len());
+            let to = (word.to as usize).clamp(from, old_chars.len());
+            old_chars[from..to].iter().collect()
+        })
+        .collect();
+    let now = word_spans(new);
+    // The longest run of the old words found in order among the new: a
+    // table of how many match from each pair on.
+    let (n, m) = (said.len(), now.len());
+    let mut longest = vec![0u32; (n + 1) * (m + 1)];
+    let at = |i: usize, j: usize| i * (m + 1) + j;
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            longest[at(i, j)] = if said[i] == now[j].0 {
+                longest[at(i + 1, j + 1)] + 1
+            } else {
+                longest[at(i + 1, j)].max(longest[at(i, j + 1)])
+            };
+        }
+    }
+    let mut out = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    while i < n && j < m {
+        if said[i] == now[j].0 {
+            out.push(TimedWord {
+                from: now[j].1,
+                to: now[j].2,
+                ..words[i]
+            });
+            i += 1;
+            j += 1;
+        } else if longest[at(i + 1, j)] >= longest[at(i, j + 1)] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    out
+}
+
+/// The first of a title's timed words that breaks their rules - empty,
+/// past the words, overlapping or before the one before it, or timed with
+/// something not a number or ending before it starts - or none.
+pub(crate) fn bad_word(title: &Title) -> Option<usize> {
+    let chars = title.content.chars().count();
+    let mut after_last = 0_u32;
+    title.words.iter().position(|word| {
+        let fits = usize::try_from(word.to).is_ok_and(|to| to <= chars);
+        let timed = word.start.is_finite() && word.end.is_finite() && word.end >= word.start;
+        let bad = word.from >= word.to || word.from < after_last || !fits || !timed;
+        after_last = after_last.max(word.to);
+        bad
+    })
+}
+
+/// `words` with every one that breaks their rules for `content` left out
+/// (see [`TimedWord`]), so what is left can be kept in a title.
+pub fn tidy_words(content: &str, words: &[TimedWord]) -> Vec<TimedWord> {
+    let chars = content.chars().count();
+    let mut after_last = 0_u32;
+    let mut out = Vec::with_capacity(words.len());
+    for word in words {
+        let fits = usize::try_from(word.to).is_ok_and(|to| to <= chars);
+        let timed = word.start.is_finite() && word.end.is_finite() && word.end >= word.start;
+        if word.from < word.to && word.from >= after_last && fits && timed {
+            after_last = word.to;
+            out.push(*word);
+        }
+    }
+    out
+}
+
+/// The words of `text` as whitespace parts them, each with the characters
+/// it starts at and ends one past.
+pub fn word_spans(text: &str) -> Vec<(String, u32, u32)> {
+    let mut out = Vec::new();
+    let mut word = String::new();
+    let mut from = 0u32;
+    let mut count = 0u32;
+    for c in text.chars() {
+        if c.is_whitespace() {
+            if !word.is_empty() {
+                out.push((std::mem::take(&mut word), from, count));
+            }
+        } else {
+            if word.is_empty() {
+                from = count;
+            }
+            word.push(c);
+        }
+        count += 1;
+    }
+    if !word.is_empty() {
+        out.push((word, from, count));
+    }
+    out
 }
 
 /// How a title's lines sit in their block.
@@ -476,6 +631,49 @@ impl ShapeStyle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn timed(text: &str) -> Vec<TimedWord> {
+        word_spans(text)
+            .into_iter()
+            .enumerate()
+            .map(|(index, (_, from, to))| TimedWord {
+                start: index as f64,
+                end: index as f64 + 0.5,
+                from,
+                to,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_edit_keeps_the_times_of_the_words_it_left_alone() {
+        let old = "so we went home";
+        let words = timed(old);
+        let new = "so then we went  home!";
+        let kept = realign_words(old, &words, new);
+        // "so", "we" and "went" kept on their new characters; "home" is
+        // "home!" now and lost its times; "then" never had any.
+        let spans: Vec<(f64, &str)> = kept
+            .iter()
+            .map(|word| {
+                let text: &str = &new[word.from as usize..word.to as usize];
+                (word.start, text)
+            })
+            .collect();
+        assert_eq!(spans, [(0.0, "so"), (1.0, "we"), (2.0, "went")]);
+        assert_eq!(realign_words(old, &words, old), words, "unchanged");
+        assert!(realign_words(old, &words, "").is_empty());
+    }
+
+    #[test]
+    fn words_are_matched_in_order_and_by_characters() {
+        let old = "é é b";
+        let words = timed(old);
+        let kept = realign_words(old, &words, "b é é");
+        assert_eq!(kept.len(), 2, "the longest run in order: é é");
+        assert_eq!((kept[0].from, kept[0].to), (2, 3));
+        assert_eq!(kept[0].start, 0.0);
+    }
 
     #[test]
     fn a_title_paints_in_its_case_and_its_runs_follow_the_characters() {

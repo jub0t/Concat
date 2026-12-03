@@ -675,16 +675,19 @@ fn captions_go_on_a_caption_lane_in_its_look() {
             start: secs(2.0),
             len: len(1.0),
             words: "second".into(),
+            times: Vec::new(),
         },
         Cue {
             start: secs(0.0),
             len: len(5.0),
             words: "first".into(),
+            times: Vec::new(),
         },
         Cue {
             start: secs(4.0),
             len: len(1.0),
             words: "  ".into(),
+            times: Vec::new(),
         },
     ];
     let lane: LaneId = created(&exec(
@@ -731,6 +734,80 @@ fn captions_go_on_a_caption_lane_in_its_look() {
     assert_eq!(first.picture.offset_y.value, -0.2);
     exec(&mut h, Command::SetCaptionLook { lane, look: None });
     assert!(m(&h).lanes.get(lane).unwrap().captions.is_none());
+}
+
+/// A caption keeps when each of its words is said, and an edit to its
+/// text keeps the times of the words it left alone.
+#[test]
+fn a_caption_keeps_its_timed_words_through_an_edit_and_a_restyle() {
+    use concat_doc::model::{TimedWord, WordHighlight};
+    let mut h = project();
+    let word = |start: f64, from: u32, to: u32| TimedWord {
+        start,
+        end: start + 0.3,
+        from,
+        to,
+    };
+    let lane: LaneId = created(&exec(
+        &mut h,
+        Command::PlaceCaptions {
+            cues: vec![Cue {
+                start: secs(1.0),
+                len: len(2.0),
+                words: "we went home".into(),
+                // The last is past the words, and is left out.
+                times: vec![
+                    word(0.0, 0, 2),
+                    word(0.4, 3, 7),
+                    word(0.8, 8, 12),
+                    word(1.0, 13, 20),
+                ],
+            }],
+            look: CaptionLook::default(),
+            lane: None,
+        },
+    ));
+    let id = m(&h).items.index().on_lane(lane).next().unwrap().0;
+    let Content::Title(t) = &item(&h, id).content else {
+        panic!()
+    };
+    assert_eq!(t.words.len(), 3);
+    let mut edited = t.clone();
+    edited.content = "we all went home".into();
+    edited.words.clear();
+    exec(
+        &mut h,
+        Command::UpdateClip {
+            item: id,
+            patch: ItemPatch {
+                title: Some(edited),
+                ..ItemPatch::default()
+            },
+        },
+    );
+    let Content::Title(t) = &item(&h, id).content else {
+        panic!()
+    };
+    let kept: Vec<(f64, u32, u32)> = t.words.iter().map(|w| (w.start, w.from, w.to)).collect();
+    assert_eq!(kept, [(0.0, 0, 2), (0.4, 7, 11), (0.8, 12, 16)]);
+
+    let mut look = CaptionLook::default();
+    look.title.highlight = Some(WordHighlight {
+        color: Some(Color::rgb(255, 214, 10)),
+        ..WordHighlight::default()
+    });
+    exec(
+        &mut h,
+        Command::SetCaptionLook {
+            lane,
+            look: Some(look),
+        },
+    );
+    let Content::Title(t) = &item(&h, id).content else {
+        panic!()
+    };
+    assert_eq!(t.words.len(), 3, "a restyle keeps the words' times");
+    assert!(t.highlight.is_some(), "and gives the highlight");
 }
 
 // ----- Moving and cutting -----

@@ -57,7 +57,7 @@ use crate::id::{AnyId, MintError, RawId, TypedId, Writer};
 use crate::model::{
     Background, BeatMarks, CaptionLook, Color, ColorRange, Cover, Crop, CutIn, Cutout, Ease,
     Effect, Frame, Item, ItemId, LaneId, Mask, MaskId, Media, MediaId, Model, Motion, SequenceId,
-    ShapeStyle, Speed, SpeedPoint, Stabilize, Stroke, Title, Violation, VoiceMix,
+    ShapeStyle, Speed, SpeedPoint, Stabilize, Stroke, TimedWord, Title, Violation, VoiceMix,
 };
 use crate::table::TableError;
 use crate::time::{Tick, TickDur, TickLen};
@@ -198,6 +198,9 @@ pub struct Cue {
     pub len: TickLen,
     /// What it says.
     pub words: String,
+    /// When each of its words is said, in seconds from its start, over
+    /// the characters of `words`; empty when that is not known.
+    pub times: Vec<TimedWord>,
 }
 
 /// Where one clip of a drag is going: `ClipMove`.
@@ -474,7 +477,7 @@ pub enum Command {
         lane: Option<LaneId>,
     },
     /// `setCaptionLook`: a caption lane's look, and every title on it
-    /// restyled to it, each keeping its words and runs. None makes it a
+    /// restyled to it, each keeping its words, runs and timed words. None makes it a
     /// plain lane and leaves the titles as they are.
     SetCaptionLook {
         /// The lane.

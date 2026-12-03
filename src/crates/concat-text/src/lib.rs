@@ -157,6 +157,10 @@ pub struct TitleRun {
     pub font_scale: Option<f64>,
     /// Outline colour, where the title has an outline.
     pub stroke_color: Option<String>,
+    /// A rounded box behind these characters alone, `#rrggbb[aa]`, sized
+    /// to them in their own size: under every word of the title, over the
+    /// title's own plate. On each line the characters reach, its own box.
+    pub plate: Option<String>,
 }
 
 /// One word's box in canvas pixels, top-left origin, in reading order
@@ -907,6 +911,8 @@ struct Look {
     /// The outline's colour; none for one that does not parse, which the
     /// title's outline did not draw either.
     edge: Option<Color>,
+    /// A box behind its characters alone; none for none.
+    plate: Option<Color>,
 }
 
 /// The looks a title is set in - its own first, then one per run - and,
@@ -921,6 +927,7 @@ fn looks_of(style: &TitleStyle) -> (Vec<Look>, Vec<usize>) {
         scale: 1.0,
         fill: colour(&style.color).unwrap_or(Color::WHITE),
         edge: colour(&style.stroke_color),
+        plate: None,
     };
     let mut look_of = vec![0; style.content.len()];
     let mut looks = vec![base.clone()];
@@ -951,6 +958,7 @@ fn looks_of(style: &TitleStyle) -> (Vec<Look>, Vec<usize>) {
                 .map_or(1.0, |scale| scale.clamp(0.1, 10.0) as f32),
             fill: run.color.as_deref().and_then(colour).unwrap_or(base.fill),
             edge: run.stroke_color.as_deref().and_then(colour).or(base.edge),
+            plate: run.plate.as_deref().and_then(colour),
         });
         look_of[bytes[start]..bytes[end]].fill(looks.len() - 1);
     }
@@ -1778,6 +1786,32 @@ fn paint(
         .enumerate()
         .filter_map(|(look, builder)| Some((look, builder.finish()?)))
         .collect();
+    // The boxes behind the runs that have one: each stretch of such a run
+    // on a line, its glyphs' advance across and its own face's height
+    // down, with air round it in proportion to its size.
+    let run_plates: Vec<(Color, Rect, f32)> = lines
+        .iter()
+        .enumerate()
+        .flat_map(|(row, line)| {
+            let (indent, baseline) = (indent_of(line), baseline_of(row));
+            let (looks, metrics) = (&looks, &metrics);
+            line.stretches
+                .iter()
+                .filter_map(move |&(look, start_x, end_x)| {
+                    let fill = looks[look].plate?;
+                    let em = em * looks[look].scale;
+                    let (ascent, descent) = metrics[look];
+                    let (air_x, air_y) = (em * 0.18, em * 0.08);
+                    let rect = Rect::from_xywh(
+                        left + indent + start_x - air_x,
+                        baseline - ascent - air_y,
+                        end_x - start_x + 2.0 * air_x,
+                        ascent + descent + 2.0 * air_y,
+                    )?;
+                    Some((fill, rect, em * 0.25))
+                })
+        })
+        .collect();
 
     // Everything about to be painted, in the frame's pixels: the plate,
     // the words with the outer half of their outline, their shadow and
@@ -1796,6 +1830,9 @@ fn paint(
     let mut ink = Ink(None);
     if let Some(rect) = plate_rect {
         ink.add(rect, (0.0, 0.0), 1.0);
+    }
+    for (_, rect, _) in &run_plates {
+        ink.add(*rect, (0.0, 0.0), 1.0);
     }
     for (look, path) in &words {
         let edge = if stroke_w > 0.0 && looks[*look].edge.is_some() {
@@ -1861,6 +1898,15 @@ fn paint(
         let radius = (style.background_radius.max(0.0) as f32) * frame_h;
         let mut plate_path = PathBuilder::new();
         push_rounded_rect(&mut plate_path, rect, radius);
+        if let Some(plate_path) = plate_path.finish() {
+            canvas.fill_path(&plate_path, &paint, FillRule::Winding, shift, None);
+        }
+    }
+    // The runs' own boxes, over it and under the words.
+    for (fill, rect, radius) in &run_plates {
+        paint.set_color(*fill);
+        let mut plate_path = PathBuilder::new();
+        push_rounded_rect(&mut plate_path, *rect, *radius);
         if let Some(plate_path) = plate_path.finish() {
             canvas.fill_path(&plate_path, &paint, FillRule::Winding, shift, None);
         }
@@ -2273,6 +2319,39 @@ mod tests {
 
     fn is_red(r: u8, g: u8, b: u8) -> bool {
         r > 180 && g < 80 && b < 80
+    }
+
+    /// A run's plate is a box behind that run's word alone: blue round
+    /// "Make", none round "this".
+    #[test]
+    fn a_run_s_plate_is_behind_its_word_alone() {
+        let fonts = Fonts::new();
+        let mut styled = style("Make this");
+        styled.shadow = false;
+        styled.runs = vec![TitleRun {
+            start: 0,
+            end: 4,
+            plate: Some("#0000ff".into()),
+            ..TitleRun::default()
+        }];
+        let frame = render_frame(&fonts, &styled, 640, 360).expect("renders");
+        let (make, this) = (frame.words[0], frame.words[1]);
+        let is_blue = |r: u8, g: u8, b: u8| r < 60 && g < 60 && b > 200;
+        assert!(pixels_in(&frame, make, is_blue) > 50, "a box behind it");
+        assert!(pixels_in(&frame, make, is_white) > 50, "the word over it");
+        // Its far side's air may reach the next word's first pixels.
+        let inside = WordRect {
+            x: this.x + this.width as i32 / 4,
+            width: this.width / 2,
+            ..this
+        };
+        assert_eq!(
+            pixels_in(&frame, inside, is_blue),
+            0,
+            "none behind the rest"
+        );
+        let plain = render_frame(&fonts, &style("Make this"), 640, 360).expect("renders");
+        assert_eq!(plain.words, frame.words, "the words sit where they did");
     }
 
     /// "Make" in red, "this" in the title's white: each word is painted in

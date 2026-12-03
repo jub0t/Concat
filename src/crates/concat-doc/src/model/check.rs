@@ -200,6 +200,13 @@ pub enum Rule {
         /// Which run, counted from zero.
         index: usize,
     },
+    /// A timed word of a title is empty, past the end of the words,
+    /// overlaps or comes before the word before it, or has times that are
+    /// not numbers or end before they start.
+    BadWord {
+        /// Which word, counted from zero.
+        index: usize,
+    },
     /// A caption lane's look holds words or runs of its own, which are
     /// each caption's.
     CaptionWords,
@@ -617,7 +624,10 @@ pub(crate) fn lanes(cx: &mut Check<'_>) {
             // Its numbers are a title's, and where it sits an offset's.
             title(cx, any, &look.title);
             cx.number(any, "captions.offset_y", look.offset_y, Domain::Any);
-            if !look.title.content.is_empty() || !look.title.runs.is_empty() {
+            if !look.title.content.is_empty()
+                || !look.title.runs.is_empty()
+                || !look.title.words.is_empty()
+            {
                 cx.fault(any, Rule::CaptionWords);
             }
         }
@@ -1180,6 +1190,17 @@ fn title(cx: &mut Check<'_>, id: AnyId, title: &Title) {
                 Domain::Between(100.0, 900.0),
             );
         }
+    }
+    if let Some(index) = super::look::bad_word(title) {
+        cx.fault(id, Rule::BadWord { index });
+    }
+    if let Some(scale) = title.highlight.and_then(|highlight| highlight.scale) {
+        cx.number(
+            id,
+            "title.highlight.scale",
+            scale,
+            Domain::Between(0.1, 10.0),
+        );
     }
 }
 

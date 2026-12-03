@@ -594,6 +594,8 @@ fn every_kind_of_thing_a_document_holds_reads_back_as_it_was() {
         "\"motion\":",
         "\"voice\":",
         "\"runs\":",
+        "\"words\":",
+        "\"highlight\":",
         "\"gradient\":",
         "\"captions\":",
         "\"fonts\":",

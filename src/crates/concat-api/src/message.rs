@@ -26,7 +26,7 @@
 //! is one an API caller can perform, with the same clamps and the same
 //! refusals.
 
-use crate::wire::{Command, ShapeStyle, VideoSettings};
+use crate::wire::{Command, ShapeStyle, TextStyle, VideoSettings};
 use concat_host::export::Progress;
 use concat_host::media::MediaSummary;
 use concat_host::templates::TemplateInfo;
@@ -243,7 +243,10 @@ pub enum Request {
         language: Option<String>,
     },
     /// Puts heard words on the timeline as captions over their clip, each
-    /// a title where it was said: one undo step.
+    /// a title where it was said, its words timed: one undo step. Where
+    /// the segments carry their words, the words are laid into captions
+    /// afresh as `split` says, whatever segments they came in; segments
+    /// without words are placed as they are.
     #[serde(rename = "captions.place")]
     CaptionsPlace {
         /// The project folder.
@@ -258,7 +261,20 @@ pub enum Request {
         /// "small", "medium" or "large"; medium when absent.
         #[serde(default)]
         size: Option<String>,
+        /// How the words are laid into captions: "short" (one line of a
+        /// few words, cut at breaths), "twoLines" (blocks of up to two
+        /// full lines) or "oneWord" (a word at a time); short when absent.
+        #[serde(default)]
+        split: Option<String>,
+        /// The look, as [`Request::CaptionsStyles`] names one ("classic",
+        /// "highlight", ...); classic when absent.
+        #[serde(default)]
+        style: Option<String>,
     },
+    /// The built-in caption styles, in order, each with its look - the
+    /// spoken word's highlight included - for `captions.place`'s `style`.
+    #[serde(rename = "captions.styles")]
+    CaptionsStyles,
     /// Puts a SubRip (`.srt`) file's subtitles on the timeline as captions
     /// where the file times them, as the window's Import subtitles does:
     /// one undo step. A file that is not UTF-8 is read as best it can be.
@@ -627,6 +643,8 @@ pub enum Reply {
     Models(ModelsInfo),
     /// [`Request::ShapesList`].
     Shapes(Vec<ShapeCard>),
+    /// [`Request::CaptionsStyles`].
+    CaptionStyles(Vec<CaptionStyleInfo>),
     /// [`Request::ClipsBounds`].
     Bounds(Vec<ClipBounds>),
     /// [`Request::MediaPeaks`].
@@ -805,6 +823,37 @@ pub struct CaptionSegment {
     pub end: f64,
     /// What was said.
     pub text: String,
+    /// Its words, each timed, where they were heard; absent where not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<Vec<CaptionWord>>,
+}
+
+/// One word heard: seconds into the clip's own sound, and the word with
+/// the punctuation after it.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptionWord {
+    /// Seconds into the clip's sound where it starts.
+    pub start: f64,
+    /// Seconds into the clip's sound where it ends.
+    pub end: f64,
+    /// The word.
+    pub text: String,
+}
+
+/// One built-in caption style: [`Request::CaptionsStyles`]'s reply.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptionStyleInfo {
+    /// What `captions.place` asks for it by.
+    pub id: String,
+    /// The key its name is translated under, as "captionStyle.classic".
+    pub name: String,
+    /// The look at the medium size: font, size, weight, colour, outline,
+    /// shadow, plate and the spoken word's highlight. It has no words.
+    pub look: TextStyle,
 }
 
 /// Where a job is in its life.

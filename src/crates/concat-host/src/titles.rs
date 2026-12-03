@@ -28,7 +28,7 @@ use concat_media::SparseStill;
 
 use concat_doc::model::{
     Color, Content, Item, ItemId, LineHead, Model, ShapeKind, ShapeStyle, StrokeAlign, StrokeDash,
-    TextAlign, Title,
+    TextAlign, TextRun, Title,
 };
 use concat_export::{ClipKind, ExportClip};
 use concat_text::{Align, Figure, Fonts, TitleRun, TitleStyle, WordRect};
@@ -60,7 +60,20 @@ pub struct TitleClip {
 #[derive(Clone, Copy)]
 enum Painting<'a> {
     Title(&'a Title),
+    /// A title while its word of this index, counted among its timed
+    /// words, is said: the word in the title's highlight.
+    Spoken(&'a Title, usize),
     Shape(&'a ShapeStyle),
+}
+
+impl<'a> Painting<'a> {
+    /// The title painted, for a title in either of its paintings.
+    fn text(self) -> Option<&'a Title> {
+        match self {
+            Painting::Title(title) | Painting::Spoken(title, _) => Some(title),
+            Painting::Shape(_) => None,
+        }
+    }
 }
 
 /// What one render left behind.
@@ -89,9 +102,10 @@ pub struct Titles {
     /// most recently asked for of the rest, so a width dragged back and
     /// forth over the same values paints each once.
     live: Mutex<LivePaintings>,
-    /// The live painting last shown of each clip, by its id: what stands
-    /// in while its new look paints. See [`Titles::ready_live`].
-    shown: Mutex<HashMap<ItemId, u64>>,
+    /// The live painting last shown of each clip, by its id and which of
+    /// its words is said (zero for a title drawn whole): what stands in
+    /// while its new look paints. See [`Titles::ready_live`].
+    shown: Mutex<HashMap<(ItemId, usize), u64>>,
 }
 
 /// The live paintings kept, in bytes of pixels, beyond the ones the
@@ -364,7 +378,9 @@ impl Titles {
                 item: clip,
                 index,
                 visible,
+                word,
             } = placed;
+            let slot = (id, word.map_or(0, |word| word.index));
             let Some((key, painting)) = key else {
                 continue;
             };
@@ -383,7 +399,7 @@ impl Titles {
                     // this clip stands in until it is, so an edit to every
                     // caption at once leaves them showing, not gone.
                     let shown = self.shown.lock().unwrap_or_else(|e| e.into_inner());
-                    match shown.get(&id).copied().filter(|last| held.has(*last)) {
+                    match shown.get(&slot).copied().filter(|last| held.has(*last)) {
                         Some(last) => last,
                         None => continue,
                     }
@@ -398,7 +414,7 @@ impl Titles {
                 self.shown
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
-                    .insert(id, key);
+                    .insert(slot, key);
             }
             let painted = if live {
                 self.painted_live(project, key, painting, width, height)
@@ -415,80 +431,82 @@ impl Titles {
                     continue;
                 }
             };
+            let whole = ExportClip {
+                path: path.to_string_lossy().into_owned(),
+                hidden: !visible,
+                muted: true,
+                volume: 0.0,
+                // A title's width and height keys go the way its
+                // constant pull does, below: never onto the glyphs.
+                animation: concat_export::flatten::keys(clip)
+                    .into_iter()
+                    .filter(|key| {
+                        painting.text().is_none()
+                            || !matches!(key.property.as_str(), "stretchX" | "stretchY")
+                    })
+                    .collect(),
+                // What a media clip carries in the flattening and a
+                // title or a shape would otherwise lose here, starting
+                // from blank: the Animate moves, the mask and the
+                // fades. Without them no In, Out or Loop played on any
+                // title, caption or shape.
+                motion: base.motion,
+                masks: concat_export::flatten::masks(clip),
+                fade_in: base.fade_in,
+                fade_out: base.fade_out,
+                flip_h: clip.picture.flip_h,
+                flip_v: clip.picture.flip_v,
+                blend: base.blend.clone(),
+                effects: concat_export::flatten::links(clip, &clip.effects),
+                // A keyed property's keys travel absolute, on a
+                // neutral base, as a media clip's do: the clip's own
+                // offset under keys put the title at the two added,
+                // away from the gizmo and often off the frame (#512).
+                scale: base.scale,
+                offset_x: base.offset_x,
+                offset_y: base.offset_y,
+                rotation: base.rotation,
+                // A title is never pulled along an axis: its box is
+                // sized by the style, and its glyphs keep their shape.
+                // 0.2.2's side grips wrote a stretch onto title clips
+                // to make a long caption fit, and honouring it here
+                // kept those captions squashed after the wrap arrived.
+                // https://github.com/jub0t/Concat/issues/119
+                // A shape is pulled: that is how a square becomes
+                // the rectangle that was wanted.
+                stretch_x: match painting.text() {
+                    Some(_) => 1.0,
+                    None => base.stretch_x,
+                },
+                stretch_y: match painting.text() {
+                    Some(_) => 1.0,
+                    None => base.stretch_y,
+                },
+                // The style's own opacity multiplies the clip's: a
+                // half-transparent title fades to half, not to solid.
+                opacity: match painting.text() {
+                    Some(text) => (base.opacity * text.opacity).clamp(0.0, 1.0),
+                    None => base.opacity.clamp(0.0, 1.0),
+                },
+                // The canvas, which is the frame's size unless the
+                // title's ink runs past the frame - a box pulled wider,
+                // a word too long for a line - when it is larger and
+                // drawn at one to one, so the ink is shown rather than
+                // cut where the frame ends.
+                media_width: Some(art.canvas.0),
+                media_height: Some(art.canvas.1),
+                overscan: overscan_of(art.canvas, width, height),
+                has_audio: Some(false),
+                // A shape has no words to reveal one at a time.
+                reveal_map: painting.text().map(|_| Arc::clone(&art.reveal)),
+                ..ExportClip::blank(ClipKind::Image, base.start, base.duration, index)
+            };
             out.push(TitleClip {
                 clip_id: id,
-                clip: ExportClip {
-                    path: path.to_string_lossy().into_owned(),
-                    hidden: !visible,
-                    muted: true,
-                    volume: 0.0,
-                    // A title's width and height keys go the way its
-                    // constant pull does, below: never onto the glyphs.
-                    animation: concat_export::flatten::keys(clip)
-                        .into_iter()
-                        .filter(|key| {
-                            matches!(painting, Painting::Shape(_))
-                                || !matches!(key.property.as_str(), "stretchX" | "stretchY")
-                        })
-                        .collect(),
-                    // What a media clip carries in the flattening and a
-                    // title or a shape would otherwise lose here, starting
-                    // from blank: the Animate moves, the mask and the
-                    // fades. Without them no In, Out or Loop played on any
-                    // title, caption or shape.
-                    motion: base.motion,
-                    masks: concat_export::flatten::masks(clip),
-                    fade_in: base.fade_in,
-                    fade_out: base.fade_out,
-                    flip_h: clip.picture.flip_h,
-                    flip_v: clip.picture.flip_v,
-                    blend: base.blend.clone(),
-                    effects: concat_export::flatten::links(clip, &clip.effects),
-                    // A keyed property's keys travel absolute, on a
-                    // neutral base, as a media clip's do: the clip's own
-                    // offset under keys put the title at the two added,
-                    // away from the gizmo and often off the frame (#512).
-                    scale: base.scale,
-                    offset_x: base.offset_x,
-                    offset_y: base.offset_y,
-                    rotation: base.rotation,
-                    // A title is never pulled along an axis: its box is
-                    // sized by the style, and its glyphs keep their shape.
-                    // 0.2.2's side grips wrote a stretch onto title clips
-                    // to make a long caption fit, and honouring it here
-                    // kept those captions squashed after the wrap arrived.
-                    // https://github.com/jub0t/Concat/issues/119
-                    // A shape is pulled: that is how a square becomes
-                    // the rectangle that was wanted.
-                    stretch_x: match painting {
-                        Painting::Title(_) => 1.0,
-                        Painting::Shape(_) => base.stretch_x,
-                    },
-                    stretch_y: match painting {
-                        Painting::Title(_) => 1.0,
-                        Painting::Shape(_) => base.stretch_y,
-                    },
-                    // The style's own opacity multiplies the clip's: a
-                    // half-transparent title fades to half, not to solid.
-                    opacity: match painting {
-                        Painting::Title(text) => (base.opacity * text.opacity).clamp(0.0, 1.0),
-                        Painting::Shape(_) => base.opacity.clamp(0.0, 1.0),
-                    },
-                    // The canvas, which is the frame's size unless the
-                    // title's ink runs past the frame - a box pulled wider,
-                    // a word too long for a line - when it is larger and
-                    // drawn at one to one, so the ink is shown rather than
-                    // cut where the frame ends.
-                    media_width: Some(art.canvas.0),
-                    media_height: Some(art.canvas.1),
-                    overscan: overscan_of(art.canvas, width, height),
-                    has_audio: Some(false),
-                    // A shape has no words to reveal one at a time.
-                    reveal_map: match painting {
-                        Painting::Title(_) => Some(Arc::clone(&art.reveal)),
-                        Painting::Shape(_) => None,
-                    },
-                    ..ExportClip::blank(ClipKind::Image, base.start, base.duration, index)
+                // A word's painting plays its share of the title's time.
+                clip: match word {
+                    Some(word) => cut_to(whole, word.from, word.to),
+                    None => whole,
                 },
                 block: art.block,
                 offset: art.offset,
@@ -540,6 +558,10 @@ impl Titles {
         let rendered = match painting {
             Painting::Title(style) => {
                 concat_text::render_frame(fonts, &title_style(style), width, height)
+                    .map_err(|error| error.to_string())?
+            }
+            Painting::Spoken(style, index) => {
+                concat_text::render_frame(fonts, &spoken_style(style, index), width, height)
                     .map_err(|error| error.to_string())?
             }
             Painting::Shape(style) => {
@@ -622,6 +644,10 @@ impl Titles {
         let rendered = match painting {
             Painting::Title(style) => {
                 concat_text::render(fonts, &title_style(style), width, height)
+                    .map_err(|error| error.to_string())?
+            }
+            Painting::Spoken(style, index) => {
+                concat_text::render(fonts, &spoken_style(style, index), width, height)
                     .map_err(|error| error.to_string())?
             }
             Painting::Shape(style) => concat_text::render_shape(&shape_style(style), width, height)
@@ -767,9 +793,10 @@ fn keys_of(project: &Model, width: u32, height: u32) -> Vec<Option<(u64, Paintin
     placed(project)
         .into_iter()
         .map(|placed| {
-            let painting = match &placed.item.content {
-                Content::Title(title) => Painting::Title(title),
-                Content::Shape(shape) => Painting::Shape(shape),
+            let painting = match (&placed.item.content, placed.word) {
+                (Content::Title(title), Some(word)) => Painting::Spoken(title, word.index),
+                (Content::Title(title), None) => Painting::Title(title),
+                (Content::Shape(shape), _) => Painting::Shape(shape),
                 _ => return None,
             };
             Some((key_of(project, painting, width, height), painting))
@@ -777,7 +804,8 @@ fn keys_of(project: &Model, width: u32, height: u32) -> Vec<Option<(u64, Paintin
         .collect()
 }
 
-/// An item of the sequence showing, where it is drawn.
+/// An item of the sequence showing, where it is drawn: the whole of it, or
+/// for a title drawn a word at a time, one word's share.
 struct Placed<'a> {
     id: ItemId,
     item: &'a Item,
@@ -785,10 +813,53 @@ struct Placed<'a> {
     index: usize,
     /// Whether its lane's pictures are drawn.
     visible: bool,
+    /// The word said in this share of the title, or none for the whole.
+    word: Option<WordPart>,
+}
+
+/// One timed word's share of a title drawn a word at a time: which word,
+/// and from where to where in the item, as fractions of its length.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct WordPart {
+    index: usize,
+    from: f64,
+    to: f64,
+}
+
+/// The shares of `item`'s time a title with timed words and a highlight is
+/// drawn in, one a word said: each from its word's start to the next
+/// word's, the first from the item's start and the last to its end, as
+/// the item shows its content from its `offset`. Words said outside what
+/// the item shows have no share. Empty for a title drawn whole.
+fn word_parts(item: &Item, title: &Title) -> Vec<WordPart> {
+    if title.highlight.is_none() || title.words.is_empty() {
+        return Vec::new();
+    }
+    let length = concat_doc::TickDur::from(item.len).display_seconds();
+    if length <= 0.0 {
+        return Vec::new();
+    }
+    let shown_from = item.offset.display_seconds();
+    let last = title.words.len() - 1;
+    let at = |seconds: f64| ((seconds - shown_from) / length).clamp(0.0, 1.0);
+    title
+        .words
+        .iter()
+        .enumerate()
+        .filter_map(|(index, word)| {
+            let from = if index == 0 { 0.0 } else { at(word.start) };
+            let to = match title.words.get(index + 1) {
+                Some(next) if index < last => at(next.start),
+                _ => 1.0,
+            };
+            (to - from > 1e-9).then_some(WordPart { index, from, to })
+        })
+        .collect()
 }
 
 /// Every item of the sequence showing, lane by lane from the bottom and in
-/// time order on each: the order the flattener lists them in.
+/// time order on each: the order the flattener lists them in. A title
+/// drawn a word at a time is there once a word, in order.
 fn placed(model: &Model) -> Vec<Placed<'_>> {
     let Some(sequence) = model.view.showing else {
         return Vec::new();
@@ -798,12 +869,27 @@ fn placed(model: &Model) -> Vec<Placed<'_>> {
         let visible = model.lanes.get(lane_id).is_none_or(|lane| lane.visible);
         for (id, _, _) in model.items.index().on_lane(lane_id) {
             if let Some(item) = model.items.get(id) {
-                out.push(Placed {
+                let item = item.as_ref();
+                let parts = match &item.content {
+                    Content::Title(title) => word_parts(item, title),
+                    _ => Vec::new(),
+                };
+                if parts.is_empty() {
+                    out.push(Placed {
+                        id,
+                        item,
+                        index,
+                        visible,
+                        word: None,
+                    });
+                }
+                out.extend(parts.into_iter().map(|part| Placed {
                     id,
-                    item: item.as_ref(),
+                    item,
                     index,
                     visible,
-                });
+                    word: Some(part),
+                }));
             }
         }
     }
@@ -846,8 +932,22 @@ fn key_of(project: &Model, painting: Painting<'_>, width: u32, height: u32) -> u
     // need to keep a serialiser in step with the struct. A shape's is prefixed, so
     // it can never collide with a title's.
     match painting {
-        Painting::Title(style) => {
+        // When each word is said is not painted, so a title's timed words
+        // are left out of its key; its spoken word, and how it is
+        // highlighted, are.
+        Painting::Title(style) if style.words.is_empty() && style.highlight.is_none() => {
             bytes.extend_from_slice(format!("{style:?}").as_bytes());
+        }
+        Painting::Title(style) => {
+            let painted = Title {
+                words: Vec::new(),
+                highlight: None,
+                ..style.clone()
+            };
+            bytes.extend_from_slice(format!("{painted:?}").as_bytes());
+        }
+        Painting::Spoken(style, index) => {
+            bytes.extend_from_slice(format!("spoken:{:?}", spoken_style(style, index)).as_bytes());
         }
         Painting::Shape(style) => {
             bytes.extend_from_slice(b"shape:");
@@ -872,7 +972,8 @@ fn key_of(project: &Model, painting: Painting<'_>, width: u32, height: u32) -> u
     // the sidecar says how big it is. 7: shapes gained their own width and
     // height, corners, gradients, outline placement, dashes, line ends,
     // shadows and trim. 8: the style is the document's own, written out.
-    bytes.extend_from_slice(&8u32.to_le_bytes());
+    // 9: a run can have a box behind it, and a title its spoken word.
+    bytes.extend_from_slice(&9u32.to_le_bytes());
     crate::media::fnv1a(&bytes)
 }
 
@@ -1055,9 +1156,148 @@ fn title_style(style: &Title) -> TitleStyle {
                 strikethrough: run.strikethrough,
                 font_scale: run.font_scale,
                 stroke_color: run.stroke_color.map(hex),
+                plate: None,
             })
             .collect(),
     }
+}
+
+/// A title while its timed word `index` is said, in the painter's terms:
+/// the title with that word in its highlight - the fill, the size and the
+/// box behind it - over whatever look of its own the word had. A word
+/// past the title's, or a title with no highlight, is the title as it is.
+fn spoken_style(title: &Title, index: usize) -> TitleStyle {
+    let (Some(highlight), Some(word)) = (title.highlight, title.words.get(index)) else {
+        return title_style(title);
+    };
+    let (from, to) = (word.from, word.to);
+    // The word's own look, where a run gave it one, under the highlight.
+    let own = title
+        .runs
+        .iter()
+        .find(|run| run.start < to && run.end > from)
+        .cloned()
+        .unwrap_or_default();
+    let spoken = TextRun {
+        start: from,
+        end: to,
+        color: highlight.color.or(own.color),
+        font_scale: highlight
+            .scale
+            .map(|scale| scale * own.font_scale.unwrap_or(1.0))
+            .or(own.font_scale),
+        ..own
+    };
+    // The other runs, cut away from the word.
+    let mut runs: Vec<TextRun> = Vec::with_capacity(title.runs.len() + 2);
+    for run in &title.runs {
+        if run.end <= from || run.start >= to {
+            runs.push(run.clone());
+            continue;
+        }
+        if run.start < from {
+            runs.push(TextRun {
+                end: from,
+                ..run.clone()
+            });
+        }
+        if run.end > to {
+            runs.push(TextRun {
+                start: to,
+                ..run.clone()
+            });
+        }
+    }
+    let at = runs.partition_point(|run| run.start < from);
+    runs.insert(at, spoken);
+    let mut style = title_style(&Title {
+        runs,
+        words: Vec::new(),
+        highlight: None,
+        ..title.clone()
+    });
+    // The box is the painter's alone: the document's runs have none.
+    if let Some(run) = style.runs.get_mut(at) {
+        run.plate = highlight.plate.map(hex);
+    }
+    style
+}
+
+/// `clip`, a title's whole time, cut to the share of it from `from` to
+/// `to`, fractions of its length: its keys and its masks' keys replay the
+/// part of their rides that falls in the share; the fade in and the
+/// entrance play in the share that starts the title and the fade out and
+/// the exit in the one that ends it, so the title comes and goes as it
+/// would whole.
+fn cut_to(clip: ExportClip, from: f64, to: f64) -> ExportClip {
+    let length = clip.duration;
+    let (first, last) = (from <= 0.0, to >= 1.0);
+    ExportClip {
+        start: clip.start + from * length,
+        duration: (to - from) * length,
+        animation: slice_keys(&clip.animation, from, to),
+        masks: clip
+            .masks
+            .iter()
+            .map(|mask| concat_core::animate::RidingMask {
+                tracks: mask.tracks.slice(from, to),
+                ..mask.clone()
+            })
+            .collect(),
+        fade_in: if first { clip.fade_in } else { 0.0 },
+        fade_out: if last { clip.fade_out } else { 0.0 },
+        motion: clip.motion.map(|motion| concat_core::motion::Motion {
+            enter: motion.enter.filter(|_| first),
+            exit: motion.exit.filter(|_| last),
+            cycle: motion.cycle,
+        }),
+        ..clip
+    }
+}
+
+/// A clip's keys, property by property, as the part of their rides from
+/// `from` to `to`; see `concat_core::animate::Track::slice`.
+fn slice_keys(
+    keys: &[concat_export::ExportKey],
+    from: f64,
+    to: f64,
+) -> Vec<concat_export::ExportKey> {
+    use concat_core::animate::{Ease, Key, Track};
+    let mut properties: Vec<&str> = Vec::new();
+    for key in keys {
+        if !properties.contains(&key.property.as_str()) {
+            properties.push(&key.property);
+        }
+    }
+    let mut out = Vec::new();
+    for property in properties {
+        let track = Track::new(
+            keys.iter()
+                .filter(|key| key.property == property)
+                .map(|key| {
+                    let [x1, y1, x2, y2] = key.ease;
+                    Key {
+                        at: key.at,
+                        value: key.value,
+                        ease: Ease::new(x1, y1, x2, y2),
+                    }
+                })
+                .collect(),
+        );
+        out.extend(
+            track
+                .slice(from, to)
+                .keys()
+                .iter()
+                .map(|key| concat_export::ExportKey {
+                    property: property.to_owned(),
+                    at: key.at,
+                    value: key.value,
+                    ease: [key.ease.x1, key.ease.y1, key.ease.x2, key.ease.y2],
+                }),
+        );
+    }
+    out
 }
 
 /// The document's shape, in the painter's terms: the box resolved, a
@@ -1264,6 +1504,123 @@ mod tests {
         assert_eq!((painted.runs[0].start, painted.runs[0].end), (8, 11));
         assert_eq!(painted.runs[0].color.as_deref(), Some("#ff0000"));
         let _ = std::fs::remove_dir_all(dirs.data.parent().expect("a scratch root"));
+    }
+
+    /// A caption with timed words and a highlight is a painting a word,
+    /// each up from its word's start to the next one's - the first from
+    /// the caption's start, the last to its end - and each a different
+    /// picture; without the highlight, or without words, it is one.
+    #[test]
+    fn a_highlighted_caption_is_a_still_a_word_each_timed_to_its_word() {
+        use concat_doc::model::{TimedWord, WordHighlight};
+        let dirs = scratch("spoken");
+        let mut doc = Doc::new();
+        let word = |start: f64, from: u32, to: u32| TimedWord {
+            start,
+            end: start + 0.3,
+            from,
+            to,
+        };
+        let spoken = Title {
+            content: "one two three".into(),
+            words: vec![word(0.2, 0, 3), word(0.8, 4, 7), word(1.5, 8, 13)],
+            highlight: Some(WordHighlight {
+                color: Some(Color::rgb(0xff, 0xd6, 0x0a)),
+                plate: Some(Color::rgb(0x20, 0x40, 0xa0)),
+                scale: Some(1.15),
+            }),
+            ..Title::default()
+        };
+        let id = doc.item(Command::AddTextClip {
+            start: at(2.0),
+            len: Some(long(3.0)),
+            lane: None,
+            above: false,
+            offset_y: None,
+            title: Some(spoken.clone()),
+        });
+        let titles = Titles::new(&dirs);
+        let out = titles.clips(doc.model(), 640, 360);
+        assert_eq!(out.len(), 3, "a still a word");
+        assert!(out.iter().all(|title| title.clip_id == id));
+        let spans: Vec<(f64, f64)> = out
+            .iter()
+            .map(|title| (title.clip.start, title.clip.start + title.clip.duration))
+            .collect();
+        for (got, want) in spans.iter().zip([(2.0, 2.8), (2.8, 3.5), (3.5, 5.0)]) {
+            assert!(
+                (got.0 - want.0).abs() < 1e-6 && (got.1 - want.1).abs() < 1e-6,
+                "{spans:?}"
+            );
+        }
+        let paths: HashSet<&str> = out.iter().map(|title| title.clip.path.as_str()).collect();
+        assert_eq!(paths.len(), 3, "each word's is its own picture");
+        let live = titles.clips_live(doc.model(), 640, 360);
+        assert_eq!(live.len(), 3, "the monitor's the same");
+
+        // The highlight goes on the spoken word alone, the box with it.
+        let painted = spoken_style(&spoken, 1);
+        let run = painted
+            .runs
+            .iter()
+            .find(|run| run.start == 4)
+            .expect("a run");
+        assert_eq!((run.end, run.font_scale), (7, Some(1.15)));
+        assert_eq!(run.plate.as_deref(), Some("#2040a0"));
+        assert_eq!(painted.runs.len(), 1);
+
+        // No highlight, or no words: one still, as any title.
+        for title in [
+            Title {
+                highlight: None,
+                ..spoken.clone()
+            },
+            Title {
+                words: Vec::new(),
+                ..spoken.clone()
+            },
+        ] {
+            let mut doc = Doc::new();
+            doc.item(Command::AddTextClip {
+                start: at(2.0),
+                len: Some(long(3.0)),
+                lane: None,
+                above: false,
+                offset_y: None,
+                title: Some(title),
+            });
+            let out = titles.clips(doc.model(), 640, 360);
+            assert_eq!(out.len(), 1);
+            assert!((out[0].clip.duration - 3.0).abs() < 1e-6);
+        }
+        let _ = std::fs::remove_dir_all(dirs.data.parent().expect("a scratch root"));
+    }
+
+    /// A word's still replays the part of the title's keys and moves that
+    /// falls in its time.
+    #[test]
+    fn a_word_s_share_replays_its_part_of_the_keys() {
+        let key = |at: f64, value: f64| concat_export::ExportKey {
+            property: "opacity".to_owned(),
+            at,
+            value,
+            ease: [0.0, 0.0, 1.0, 1.0],
+        };
+        let part = slice_keys(&[key(0.0, 0.0), key(1.0, 1.0)], 0.5, 1.0);
+        let values: Vec<(f64, f64)> = part.iter().map(|k| (k.at, k.value)).collect();
+        assert_eq!(values, [(0.0, 0.5), (1.0, 1.0)]);
+        let clip = ExportClip {
+            fade_in: 0.3,
+            fade_out: 0.3,
+            ..ExportClip::blank(ClipKind::Image, 1.0, 4.0, 0)
+        };
+        let middle = cut_to(clip.clone(), 0.25, 0.5);
+        assert_eq!((middle.start, middle.duration), (2.0, 1.0));
+        assert_eq!((middle.fade_in, middle.fade_out), (0.0, 0.0));
+        let first = cut_to(clip.clone(), 0.0, 0.25);
+        assert_eq!((first.fade_in, first.fade_out), (0.3, 0.0));
+        let last = cut_to(clip, 0.5, 1.0);
+        assert_eq!((last.fade_in, last.fade_out), (0.0, 0.3));
     }
 
     /// The window's look paints nothing; once a painter has been through,

@@ -292,7 +292,29 @@ pub fn run(draft: &mut Draft<Model>, op: &Op) {
                 lane,
                 quarters(i64::from(*start)),
                 quarter_len(*len),
-                Content::Title(Title::default()),
+                // Timed words and a highlight, as a caption heard has.
+                Content::Title(Title {
+                    words: vec![
+                        concat_doc::model::TimedWord {
+                            start: 0.0,
+                            end: 0.25,
+                            from: 0,
+                            to: 4,
+                        },
+                        concat_doc::model::TimedWord {
+                            start: 0.5,
+                            end: 0.75,
+                            from: 5,
+                            to: 9,
+                        },
+                    ],
+                    highlight: Some(concat_doc::model::WordHighlight {
+                        color: Some(concat_doc::model::Color::rgb(255, 214, 10)),
+                        plate: None,
+                        scale: Some(1.15),
+                    }),
+                    ..Title::default()
+                }),
             );
             let id: ItemId = draft.mint().unwrap();
             draft.items.insert(id, item).unwrap();

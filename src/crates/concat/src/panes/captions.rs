@@ -22,7 +22,9 @@ use std::sync::Arc;
 use concat_core::Halt;
 use concat_doc::commands::{Command, Cue};
 use concat_doc::model::{LaneId, Title};
-use concat_host::captions::{CAPTION_OFFSETS, CAPTION_SIZES, place_captions};
+use concat_host::captions::{
+    CAPTION_OFFSETS, CAPTION_SIZES, Heard, HeardWord, heard_cues, place_captions,
+};
 
 use crate::doc_view::{self, Kind};
 use crate::srt;
@@ -248,19 +250,26 @@ impl CaptionsPane {
                         };
                         let look = subject.look;
                         let (base, font) = caption_base(studio);
-                        let cues: Vec<Cue> = segments
+                        // Each caption with its words timed, where they
+                        // were heard.
+                        let heard: Vec<Heard> = segments
                             .into_iter()
-                            .filter(|segment| !segment.text.trim().is_empty())
-                            .map(|segment| Cue {
-                                start: doc_view::tick(
-                                    subject.start + segment.start / subject.speed,
-                                ),
-                                len: doc_view::len(
-                                    ((segment.end - segment.start) / subject.speed).max(0.2),
-                                ),
-                                words: segment.text.trim().to_owned(),
+                            .map(|segment| Heard {
+                                start: segment.start,
+                                end: segment.end,
+                                text: segment.text,
+                                words: segment
+                                    .words
+                                    .into_iter()
+                                    .map(|word| HeardWord {
+                                        start: word.start,
+                                        end: word.end,
+                                        text: word.text,
+                                    })
+                                    .collect(),
                             })
                             .collect();
+                        let cues: Vec<Cue> = heard_cues(&heard, subject.start, subject.speed);
                         let count = cues.len();
                         let commands: Vec<Command> = place_captions(cues, look, base.as_ref())
                             .into_iter()
@@ -522,6 +531,7 @@ impl CaptionsPane {
                     start: doc_view::tick(at),
                     len: doc_view::len(seconds),
                     words: text,
+                    times: Vec::new(),
                 };
                 at += seconds;
                 cue

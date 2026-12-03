@@ -827,6 +827,47 @@ pub struct TextStyle {
     pub background_radius: f64,
     /// Words with a look of their own.
     pub runs: Vec<TextRun>,
+    /// When each word is said, for a caption heard from speech. Left out
+    /// of a change, a title keeps the times of the words it still has.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<TimedWord>,
+    /// How the word being said stands out while it is said; none for a
+    /// title drawn whole.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub highlight: Option<WordHighlight>,
+}
+
+/// When one word of a title is said: seconds into the title's own time,
+/// and the characters it is, counted as a run's are.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimedWord {
+    /// Seconds from the title's start where it is said.
+    pub start: f64,
+    /// Seconds from the title's start where it has been said.
+    pub end: f64,
+    /// Its first character.
+    pub from: u32,
+    /// One past its last.
+    pub to: u32,
+}
+
+/// How the word being said stands out from the rest of its caption. A
+/// field left out is the title's own.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WordHighlight {
+    /// The spoken word's fill.
+    #[serde(default)]
+    pub color: Option<String>,
+    /// A rounded box behind the spoken word.
+    #[serde(default)]
+    pub plate: Option<String>,
+    /// The spoken word's size as a multiple of the title's.
+    #[serde(default)]
+    pub scale: Option<f64>,
 }
 
 impl Default for TextStyle {
@@ -903,6 +944,21 @@ impl TextStyle {
                     stroke_color: run.stroke_color.map(hex),
                 })
                 .collect(),
+            words: title
+                .words
+                .iter()
+                .map(|word| TimedWord {
+                    start: word.start,
+                    end: word.end,
+                    from: word.from,
+                    to: word.to,
+                })
+                .collect(),
+            highlight: title.highlight.map(|highlight| WordHighlight {
+                color: highlight.color.map(hex),
+                plate: highlight.plate.map(hex),
+                scale: highlight.scale,
+            }),
         }
     }
 
@@ -955,6 +1011,27 @@ impl TextStyle {
             plate_padding_y: self.background_padding_y,
             plate_radius: self.background_radius,
             runs,
+            words: self
+                .words
+                .iter()
+                .map(|word| m::TimedWord {
+                    start: word.start,
+                    end: word.end,
+                    from: word.from,
+                    to: word.to,
+                })
+                .collect(),
+            highlight: self
+                .highlight
+                .as_ref()
+                .map(|highlight| {
+                    Ok::<_, String>(m::WordHighlight {
+                        color: highlight.color.as_deref().map(colour).transpose()?,
+                        plate: highlight.plate.as_deref().map(colour).transpose()?,
+                        scale: highlight.scale,
+                    })
+                })
+                .transpose()?,
         })
     }
 }
@@ -2503,6 +2580,7 @@ pub fn to_doc(model: &Model, command: &Command) -> Result<doc::Command, String> 
                         start: floored(cue.start, "a cue's start")?,
                         len: length(cue.duration, "a cue's duration")?,
                         words: cue.text.clone(),
+                        times: Vec::new(),
                     })
                 })
                 .collect::<Result<_, String>>()?,

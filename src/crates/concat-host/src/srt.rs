@@ -144,6 +144,7 @@ pub fn to_captions(cues: Vec<Cue>) -> Vec<concat_doc::commands::Cue> {
                 .to_len()
                 .unwrap_or(concat_doc::commands::MIN_LEN),
             words: cue.text.trim().to_owned(),
+            times: Vec::new(),
         })
         .collect()
 }

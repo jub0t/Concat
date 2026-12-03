@@ -313,10 +313,18 @@ impl Ed<'_> {
             {
                 *old = shape;
             }
-            if let Some(title) = p.title
+            if let Some(mut title) = p.title
                 && let Content::Title(old) = &mut item.content
             {
                 item.name = first_line(&title.content);
+                // A title given no timed words keeps those of the words it
+                // had that are still there: an edit to a caption's text
+                // keeps when each word left alone is said.
+                title.words = if title.words.is_empty() {
+                    crate::model::realign_words(&old.content, &old.words, &title.content)
+                } else {
+                    crate::model::tidy_words(&title.content, &title.words)
+                };
                 *old = title;
             }
             if let Some(cut_in) = p.cut_in {

@@ -238,7 +238,8 @@ pub use item::{
 };
 pub use look::{
     CaptionLook, Gradient, LineHead, ShapeKind, ShapeShadow, ShapeStyle, StrokeAlign, StrokeDash,
-    TextAlign, TextCase, TextRun, Title,
+    TextAlign, TextCase, TextRun, TimedWord, Title, WordHighlight, realign_words, tidy_words,
+    word_spans,
 };
 pub use media::{
     BeatMarks, ColorRange, ColorSpace, Media, MediaKind, MediaOrigin, Size, SoundStream,

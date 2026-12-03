@@ -2097,6 +2097,44 @@ fn a_transition_over_nothing_is_refused() {
 }
 
 #[test]
+fn a_badly_timed_word_is_refused() {
+    use concat_doc::model::TimedWord;
+    let mut fx = fixture();
+    let mut title = Item::new(fx.high, at(0.0), len(2.0), Content::Title(Title::default()));
+    title.name = "Your text".into();
+    let clip = place(&mut fx.doc, title);
+    let word = |from, to, start: f64, end: f64| TimedWord {
+        start,
+        end,
+        from,
+        to,
+    };
+    // "Your text" is nine characters.
+    for (words, bad) in [
+        (vec![word(2, 2, 0.0, 0.1)], 0),
+        (vec![word(5, 10, 0.0, 0.1)], 0),
+        (vec![word(0, 4, 0.0, 0.1), word(3, 9, 0.2, 0.3)], 1),
+        (vec![word(0, 4, 0.5, 0.1)], 0),
+        (vec![word(0, 4, f64::NAN, 0.1)], 0),
+    ] {
+        assert_refused(&fx.doc, clip, Rule::BadWord { index: bad }, |draft| {
+            draft
+                .items
+                .update(clip, |item| title_of(item).words = words)
+                .unwrap();
+        });
+    }
+    apply(&fx.doc, |draft| {
+        draft
+            .items
+            .update(clip, |item| {
+                title_of(item).words = vec![word(0, 4, 0.0, 0.2), word(5, 9, 0.2, 0.6)]
+            })
+            .unwrap();
+    });
+}
+
+#[test]
 fn a_bad_run_of_words_is_refused() {
     let mut fx = fixture();
     let mut title = Item::new(fx.high, at(0.0), len(2.0), Content::Title(Title::default()));
@@ -2556,7 +2594,7 @@ fn captions_in(fx: &mut Fixture, look: &CaptionLook, words: &[&str]) -> Vec<Item
                 fx.high,
                 at(n as f64),
                 len(1.0),
-                Content::Title(look.title_for(*said, Vec::new())),
+                Content::Title(look.title_for(*said, Vec::new(), Vec::new())),
             );
             caption.picture.offset_y = Animated::fixed(look.offset_y);
             let id: ItemId = draft.mint().unwrap();
@@ -2605,7 +2643,11 @@ fn a_caption_lane_restyled_is_one_step_and_each_caption_keeps_its_words() {
             .items
             .update(*id, |item| {
                 let title = title_of(item);
-                *title = bold.title_for(title.content.clone(), title.runs.clone());
+                *title = bold.title_for(
+                    title.content.clone(),
+                    title.runs.clone(),
+                    title.words.clone(),
+                );
                 item.picture.offset_y = Animated::fixed(bold.offset_y);
             })
             .unwrap();

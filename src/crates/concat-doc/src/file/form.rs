@@ -36,7 +36,8 @@ use crate::model::{
     MediaCut, MediaId, MediaKind, MediaOrigin, Motion, Move, Nest, OrderKey, Param, Picture, Raw,
     Residual, Sequence, SequenceId, ShapeKind, ShapeShadow, ShapeStyle, Size, Sound, SoundStream,
     Speed, SpeedGraph, SpeedPoint, Stabilize, Stroke, StrokeAlign, StrokeDash, Subject, Take,
-    TextAlign, TextCase, TextRun, TimeCurve, TimeMap, TimePoint, Title, VoiceKind, VoiceMix,
+    TextAlign, TextCase, TextRun, TimeCurve, TimeMap, TimePoint, TimedWord, Title, VoiceKind,
+    VoiceMix, WordHighlight,
 };
 use crate::time::{Rate, Tick, TickDur, TickLen};
 
@@ -1112,6 +1113,17 @@ part!(TextRun {
     strikethrough = None,
     stroke_color = None,
 });
+part!(TimedWord {
+    start,
+    end,
+    from,
+    to
+});
+part!(WordHighlight {
+    color = None,
+    plate = None,
+    scale = None,
+});
 part!(SoundStream {
     index,
     channels = 0,
@@ -1129,7 +1141,8 @@ over!(Picture = Picture::default();
 over!(Title = Title::default();
     content, font_family, font_size, font_weight, italic, underline, strikethrough, color,
     opacity, align, case, line_height, tracking, max_width, max_height, stroke_color,
-    stroke_width, shadow, plate, plate_padding_x, plate_padding_y, plate_radius, runs);
+    stroke_width, shadow, plate, plate_padding_x, plate_padding_y, plate_radius, runs, words,
+    highlight);
 over!(ShapeStyle = ShapeStyle::default();
     kind, width, height, corner_radius, sides, points, inner_radius, fill, gradient, stroke,
     stroke_width, stroke_align, dash, trim_start, trim_end, start_head, end_head, shadow);
@@ -1536,10 +1549,13 @@ impl Form for Lane {
         // The words are each caption's; a look that has some is a look
         // written wrong, and the words are no caption's.
         if let Some(look) = &mut lane.captions
-            && (!look.title.content.is_empty() || !look.title.runs.is_empty())
+            && (!look.title.content.is_empty()
+                || !look.title.runs.is_empty()
+                || !look.title.words.is_empty())
         {
             look.title.content.clear();
             look.title.runs.clear();
+            look.title.words.clear();
             cx.note("its caption look had words of its own, which were taken out");
         }
         Ok(lane)

@@ -1275,6 +1275,10 @@ fn rule_words(rule: &Rule) -> String {
             "run {} of its words is empty, past the words, or out of order",
             index + 1
         ),
+        Rule::BadWord { index } => format!(
+            "timed word {} of its words is empty, past the words, out of order or mistimed",
+            index + 1
+        ),
         Rule::CaptionWords => "its caption look has words of its own".into(),
         Rule::TabTwice => "it is open in two tabs".into(),
         Rule::NothingShowing => "no sequence is showing".into(),
