@@ -252,7 +252,7 @@ impl PresetStyle {
             max_width: self.max_width.unwrap_or(0.0).max(0.0),
             max_height: self.max_height.unwrap_or(0.0).max(0.0),
             words: Vec::new(),
-            highlight: None,
+            word_looks: None,
         }
     }
 }

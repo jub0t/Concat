@@ -1682,6 +1682,30 @@ fn numbers_outside_their_field_are_refused() {
             Box::new(|i| title_of(i).plate_radius = -0.1),
         ),
         (
+            "title.word_looks.opacity",
+            Box::new(|i| {
+                title_of(i).word_looks = Some(concat_doc::model::WordLooks {
+                    said: concat_doc::model::WordLook {
+                        opacity: Some(1.5),
+                        ..concat_doc::model::WordLook::default()
+                    },
+                    ..concat_doc::model::WordLooks::default()
+                })
+            }),
+        ),
+        (
+            "title.word_looks.motion.seconds",
+            Box::new(|i| {
+                title_of(i).word_looks = Some(concat_doc::model::WordLooks {
+                    motion: Some(concat_doc::model::WordMotion {
+                        kind: concat_doc::model::WordMotionKind::Pop,
+                        seconds: -1.0,
+                    }),
+                    ..concat_doc::model::WordLooks::default()
+                })
+            }),
+        ),
+        (
             "title.runs.font_scale",
             Box::new(|i| {
                 title_of(i).runs = vec![TextRun {
@@ -2108,6 +2132,7 @@ fn a_badly_timed_word_is_refused() {
         end,
         from,
         to,
+        keyword: false,
     };
     // "Your text" is nine characters.
     for (words, bad) in [

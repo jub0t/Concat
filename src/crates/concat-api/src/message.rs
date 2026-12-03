@@ -245,8 +245,9 @@ pub enum Request {
     /// Puts heard words on the timeline as captions over their clip, each
     /// a title where it was said, its words timed: one undo step. Where
     /// the segments carry their words, the words are laid into captions
-    /// afresh as `split` says, whatever segments they came in; segments
-    /// without words are placed as they are.
+    /// afresh as the style's layout says - or `layout`, over it - whatever
+    /// segments they came in; segments without words are placed as they
+    /// are.
     #[serde(rename = "captions.place")]
     CaptionsPlace {
         /// The project folder.
@@ -261,18 +262,18 @@ pub enum Request {
         /// "small", "medium" or "large"; medium when absent.
         #[serde(default)]
         size: Option<String>,
-        /// How the words are laid into captions: "short" (one line of a
-        /// few words, cut at breaths), "twoLines" (blocks of up to two
-        /// full lines) or "oneWord" (a word at a time); short when absent.
-        #[serde(default)]
-        split: Option<String>,
-        /// The look, as [`Request::CaptionsStyles`] names one ("classic",
-        /// "highlight", ...); classic when absent.
+        /// The style, as [`Request::CaptionsStyles`] names one
+        /// ("concat.classic", "concat.pop", ...); classic when absent.
         #[serde(default)]
         style: Option<String>,
+        /// How the words are laid on screen, over the style's own layout;
+        /// the style's when absent.
+        #[serde(default)]
+        layout: Option<CaptionLayoutChange>,
     },
-    /// The built-in caption styles, in order, each with its look - the
-    /// spoken word's highlight included - for `captions.place`'s `style`.
+    /// Every caption style, the built-in ones first and then those
+    /// installed, each with its layout, its look - its words' looks
+    /// included - and a card picturing it, for `captions.place`'s `style`.
     #[serde(rename = "captions.styles")]
     CaptionsStyles,
     /// Puts a SubRip (`.srt`) file's subtitles on the timeline as captions
@@ -840,20 +841,68 @@ pub struct CaptionWord {
     pub end: f64,
     /// The word.
     pub text: String,
+    /// A word that matters more than the rest, drawn in its style's
+    /// keyword look.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keyword: bool,
 }
 
-/// One built-in caption style: [`Request::CaptionsStyles`]'s reply.
+/// How captions are laid on screen, over a style's own layout: each field
+/// left out is the style's.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptionLayoutChange {
+    /// Characters a line holds, about.
+    #[serde(default)]
+    pub chars_per_line: Option<u32>,
+    /// Lines a screen holds.
+    #[serde(default)]
+    pub lines_per_screen: Option<u32>,
+    /// Words a line holds; zero for as many as fit.
+    #[serde(default)]
+    pub words_per_line: Option<u32>,
+}
+
+/// A caption style's layout: how its words are laid on screen.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptionLayoutInfo {
+    /// Characters a line holds, about.
+    pub chars_per_line: u32,
+    /// Lines a screen holds.
+    pub lines_per_screen: u32,
+    /// Words a line holds; absent for as many as fit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words_per_line: Option<u32>,
+    /// Seconds a screen stays up at the most.
+    pub max_seconds: f64,
+}
+
+/// One caption style: [`Request::CaptionsStyles`]'s reply.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CaptionStyleInfo {
-    /// What `captions.place` asks for it by.
+    /// What `captions.place` asks for it by, as "concat.classic".
     pub id: String,
-    /// The key its name is translated under, as "captionStyle.classic".
+    /// Its name in English.
     pub name: String,
+    /// The key its name is translated under, for a style that ships with
+    /// the app, as "captionStyle.classic".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_key: Option<String>,
+    /// How it lays words on screen.
+    pub layout: CaptionLayoutInfo,
     /// The look at the medium size: font, size, weight, colour, outline,
-    /// shadow, plate and the spoken word's highlight. It has no words.
+    /// shadow, plate and its words' looks. It has no words.
     pub look: TextStyle,
+    /// A card picturing it - a sample line, one word said, on a dark
+    /// ground - as the path of a PNG; absent where it could not be
+    /// painted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
 }
 
 /// Where a job is in its life.

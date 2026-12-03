@@ -1194,13 +1194,35 @@ fn title(cx: &mut Check<'_>, id: AnyId, title: &Title) {
     if let Some(index) = super::look::bad_word(title) {
         cx.fault(id, Rule::BadWord { index });
     }
-    if let Some(scale) = title.highlight.and_then(|highlight| highlight.scale) {
-        cx.number(
-            id,
-            "title.highlight.scale",
-            scale,
-            Domain::Between(0.1, 10.0),
-        );
+    if let Some(looks) = &title.word_looks {
+        for look in [
+            &looks.upcoming,
+            &looks.spoken,
+            &looks.said,
+            &looks.keyword,
+            &looks.other_line,
+        ] {
+            if let Some(scale) = look.scale {
+                let domain = Domain::Between(0.1, 10.0);
+                cx.number(id, "title.word_looks.scale", scale, domain);
+            }
+            if let Some(opacity) = look.opacity {
+                cx.number(id, "title.word_looks.opacity", opacity, Domain::Unit);
+            }
+            if let Some(weight) = look.font_weight {
+                let domain = Domain::Between(100.0, 900.0);
+                cx.number(id, "title.word_looks.font_weight", weight, domain);
+            }
+        }
+        if let Some(motion) = &looks.motion {
+            let domain = Domain::NonNegative;
+            cx.number(
+                id,
+                "title.word_looks.motion.seconds",
+                motion.seconds,
+                domain,
+            );
+        }
     }
 }
 

@@ -28,7 +28,7 @@ use concat_media::SparseStill;
 
 use concat_doc::model::{
     Color, Content, Item, ItemId, LineHead, Model, ShapeKind, ShapeStyle, StrokeAlign, StrokeDash,
-    TextAlign, TextRun, Title,
+    TextAlign, TextRun, Title, WordMotion, WordMotionKind, WordTime,
 };
 use concat_export::{ClipKind, ExportClip};
 use concat_text::{Align, Figure, Fonts, TitleRun, TitleStyle, WordRect};
@@ -60,9 +60,9 @@ pub struct TitleClip {
 #[derive(Clone, Copy)]
 enum Painting<'a> {
     Title(&'a Title),
-    /// A title while its word of this index, counted among its timed
-    /// words, is said: the word in the title's highlight.
-    Spoken(&'a Title, usize),
+    /// A title while one of its timed words is said: each word in its
+    /// look by where it stands against that one.
+    Spoken(&'a Title, Moment),
     Shape(&'a ShapeStyle),
 }
 
@@ -74,6 +74,29 @@ impl<'a> Painting<'a> {
             Painting::Shape(_) => None,
         }
     }
+}
+
+/// Which word of a title is being said, and what of the title is painted
+/// for it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Moment {
+    /// The word said, counted among the title's timed words.
+    word: usize,
+    /// What is painted.
+    layer: Layer,
+    /// The spoken colour the title takes from its lane's variety, over
+    /// its spoken look's.
+    tint: Option<Color>,
+}
+
+/// What of a title is painted for a word said: all of it, or - where the
+/// word comes in with a move of its own - all of it but that word, and
+/// that word alone over it, which is what moves.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Layer {
+    Whole,
+    Without,
+    Alone,
 }
 
 /// What one render left behind.
@@ -88,11 +111,16 @@ struct Art {
     /// The title's per-word reveal order, baked once here rather than on
     /// every clip build - see `concat_core::RevealMap`.
     reveal: Arc<RevealMap>,
+    /// The box round the spoken word, on the canvas, for a title painted
+    /// while a word is said: what that word's move is about.
+    focus: Option<WordRect>,
 }
 
 /// The title painter and its cache.
 pub struct Titles {
     dir: PathBuf,
+    /// Where the caption styles' sample cards are kept.
+    previews: PathBuf,
     /// The system's faces plus the project's files, loaded once each.
     fonts: Mutex<Option<Fonts>>,
     loaded_files: Mutex<HashSet<String>>,
@@ -237,6 +265,7 @@ impl Titles {
         sweep(&dir, TITLES_KEPT);
         Titles {
             dir,
+            previews: dirs.data.join("caption-previews"),
             fonts: Mutex::new(None),
             loaded_files: Mutex::new(HashSet::new()),
             memo: Mutex::new(HashMap::new()),
@@ -350,6 +379,62 @@ impl Titles {
     /// The titles as image clips, and whether every one is there: `paint`
     /// paints those that are not, and without it they are left out. None
     /// once `cancel` is set.
+    /// A card showing caption style `package`: a sample line, one word
+    /// said, on a dark neutral ground, as the PNG's path. Painted once,
+    /// then kept under the data directory by everything that is drawn.
+    pub fn caption_preview(
+        &self,
+        package: &crate::caption_styles::CaptionPackage,
+    ) -> Result<PathBuf, String> {
+        let content = PREVIEW_LINE.to_owned();
+        let words = concat_doc::model::word_spans(&content)
+            .into_iter()
+            .enumerate()
+            .map(|(index, (_, from, to))| concat_doc::model::TimedWord {
+                start: index as f64,
+                end: index as f64 + 0.5,
+                from,
+                to,
+                keyword: false,
+            })
+            .collect();
+        let title = Title {
+            content,
+            words,
+            ..package.title(PREVIEW_SIZE)
+        };
+        let tint = title
+            .word_looks
+            .as_ref()
+            .and_then(|looks| looks.variety.as_ref())
+            .and_then(|variety| variety.colors.first().copied());
+        let moment = Moment {
+            word: 1,
+            layer: Layer::Whole,
+            tint,
+        };
+        let (style, _) = spoken_style(&title, moment);
+        let mut bytes = format!("preview:{style:?}").into_bytes();
+        bytes.extend_from_slice(&PREVIEW.0.to_le_bytes());
+        bytes.extend_from_slice(&PREVIEW.1.to_le_bytes());
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        let path = self
+            .previews
+            .join(format!("{:016x}.png", crate::media::fnv1a(&bytes)));
+        if path.is_file() {
+            return Ok(path);
+        }
+        let png = {
+            let mut fonts = self.fonts.lock().unwrap_or_else(|e| e.into_inner());
+            let fonts = fonts.get_or_insert_with(Fonts::new);
+            concat_text::render_over(fonts, &style, PREVIEW.0, PREVIEW.1, PREVIEW_GROUND)
+                .map_err(|error| error.to_string())?
+        };
+        std::fs::create_dir_all(&self.previews).map_err(|error| error.to_string())?;
+        std::fs::write(&path, png).map_err(|error| error.to_string())?;
+        Ok(path)
+    }
+
     fn clips_with(
         &self,
         project: &Model,
@@ -380,7 +465,10 @@ impl Titles {
                 visible,
                 word,
             } = placed;
-            let slot = (id, word.map_or(0, |word| word.index));
+            let slot = (
+                id,
+                word.map_or(0, |word| 3 * word.index + word.layer as usize),
+            );
             let Some((key, painting)) = key else {
                 continue;
             };
@@ -501,11 +589,32 @@ impl Titles {
                 reveal_map: painting.text().map(|_| Arc::clone(&art.reveal)),
                 ..ExportClip::blank(ClipKind::Image, base.start, base.duration, index)
             };
+            let item_seconds = whole.duration;
             out.push(TitleClip {
                 clip_id: id,
-                // A word's painting plays its share of the title's time.
+                // A word's painting plays its share of the title's time,
+                // and a word alone the move it comes in with.
                 clip: match word {
-                    Some(word) => cut_to(whole, word.from, word.to),
+                    Some(word) => {
+                        let mut share = cut_to(whole, word.from, word.to);
+                        if word.layer == Layer::Alone
+                            && let Some(motion) = painting
+                                .text()
+                                .and_then(|text| text.word_looks.as_ref())
+                                .and_then(|looks| looks.motion.as_ref())
+                        {
+                            let keys = motion_keys(
+                                motion,
+                                &share,
+                                (word.said - word.from) * item_seconds,
+                                art.focus,
+                                art.canvas,
+                                (width, height),
+                            );
+                            share.animation.extend(keys);
+                        }
+                        share
+                    }
                     None => whole,
                 },
                 block: art.block,
@@ -555,14 +664,19 @@ impl Titles {
         height: u32,
     ) -> Result<(PathBuf, Art, Arc<SparseStill>), String> {
         let path = PathBuf::from(format!("memory://titles/{key:016x}"));
+        let mut focus = None;
         let rendered = match painting {
             Painting::Title(style) => {
                 concat_text::render_frame(fonts, &title_style(style), width, height)
                     .map_err(|error| error.to_string())?
             }
-            Painting::Spoken(style, index) => {
-                concat_text::render_frame(fonts, &spoken_style(style, index), width, height)
-                    .map_err(|error| error.to_string())?
+            Painting::Spoken(style, moment) => {
+                let (style, spoken) = spoken_style(style, moment);
+                let mut rendered = concat_text::render_frame(fonts, &style, width, height)
+                    .map_err(|error| error.to_string())?;
+                focus = spoken.and_then(|run| rendered.runs.get(run).copied().flatten());
+                rendered.runs.clear();
+                rendered
             }
             Painting::Shape(style) => {
                 concat_text::render_shape_frame(&shape_style(style), width, height)
@@ -574,6 +688,7 @@ impl Titles {
             offset: (rendered.block_dx, rendered.block_dy),
             canvas: (rendered.width, rendered.height),
             reveal: reveal_of(&rendered.words, rendered.width, rendered.height),
+            focus,
         };
         let held = Arc::new(
             sparse_of(rendered.width, rendered.height, &rendered.rgba)
@@ -641,14 +756,18 @@ impl Titles {
     ) -> Result<(PathBuf, Art), String> {
         let png = self.dir.join(format!("{key:016x}.png"));
         let side = self.dir.join(format!("{key:016x}.json"));
+        let mut focus = None;
         let rendered = match painting {
             Painting::Title(style) => {
                 concat_text::render(fonts, &title_style(style), width, height)
                     .map_err(|error| error.to_string())?
             }
-            Painting::Spoken(style, index) => {
-                concat_text::render(fonts, &spoken_style(style, index), width, height)
-                    .map_err(|error| error.to_string())?
+            Painting::Spoken(style, moment) => {
+                let (style, spoken) = spoken_style(style, moment);
+                let rendered = concat_text::render(fonts, &style, width, height)
+                    .map_err(|error| error.to_string())?;
+                focus = spoken.and_then(|run| rendered.runs.get(run).copied().flatten());
+                rendered
             }
             Painting::Shape(style) => concat_text::render_shape(&shape_style(style), width, height)
                 .map_err(|error| error.to_string())?,
@@ -660,6 +779,7 @@ impl Titles {
             offset: (rendered.block_dx, rendered.block_dy),
             canvas: (rendered.width, rendered.height),
             reveal: reveal_of(&rendered.words, rendered.width, rendered.height),
+            focus,
         };
         let words: Vec<String> = rendered
             .words
@@ -669,14 +789,18 @@ impl Titles {
         let _ = std::fs::write(
             &side,
             format!(
-                "{{\"w\":{},\"h\":{},\"x\":{},\"y\":{},\"cw\":{},\"ch\":{},\"words\":[{}]}}",
+                "{{\"w\":{},\"h\":{},\"x\":{},\"y\":{},\"cw\":{},\"ch\":{},\"words\":[{}],\"focus\":{}}}",
                 art.block.0,
                 art.block.1,
                 art.offset.0,
                 art.offset.1,
                 art.canvas.0,
                 art.canvas.1,
-                words.join(",")
+                words.join(","),
+                art.focus.map_or("null".to_owned(), |w| format!(
+                    "[{},{},{},{}]",
+                    w.x, w.y, w.width, w.height
+                )),
             ),
         );
         self.remember(key, art.clone());
@@ -794,7 +918,14 @@ fn keys_of(project: &Model, width: u32, height: u32) -> Vec<Option<(u64, Paintin
         .into_iter()
         .map(|placed| {
             let painting = match (&placed.item.content, placed.word) {
-                (Content::Title(title), Some(word)) => Painting::Spoken(title, word.index),
+                (Content::Title(title), Some(word)) => Painting::Spoken(
+                    title,
+                    Moment {
+                        word: word.index,
+                        layer: word.layer,
+                        tint: word.tint,
+                    },
+                ),
                 (Content::Title(title), None) => Painting::Title(title),
                 (Content::Shape(shape), _) => Painting::Shape(shape),
                 _ => return None,
@@ -818,27 +949,47 @@ struct Placed<'a> {
 }
 
 /// One timed word's share of a title drawn a word at a time: which word,
-/// and from where to where in the item, as fractions of its length.
+/// from where to where in the item, as fractions of its length, when the
+/// word itself starts, and what of the title is painted for it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct WordPart {
     index: usize,
     from: f64,
     to: f64,
+    /// When the word starts being said, as a fraction of the item.
+    said: f64,
+    layer: Layer,
+    /// The spoken colour from its lane's variety.
+    tint: Option<Color>,
 }
 
-/// The shares of `item`'s time a title with timed words and a highlight is
-/// drawn in, one a word said: each from its word's start to the next
-/// word's, the first from the item's start and the last to its end, as
-/// the item shows its content from its `offset`. Words said outside what
-/// the item shows have no share. Empty for a title drawn whole.
-fn word_parts(item: &Item, title: &Title) -> Vec<WordPart> {
-    if title.highlight.is_none() || title.words.is_empty() {
+/// The shares of `item`'s time a title with timed words and looks for
+/// them is drawn in, one a word said: each from its word's start to the
+/// next word's, the first from the item's start and the last to its end,
+/// as the item shows its content from its `offset`. Words said outside
+/// what the item shows have no share. Where the spoken word comes in with
+/// a move, each share is two: the title without the word, and the word
+/// alone over it. Empty for a title drawn whole.
+fn word_parts(item: &Item, title: &Title, tint: Option<Color>) -> Vec<WordPart> {
+    let Some(looks) = &title.word_looks else {
+        return Vec::new();
+    };
+    if looks.is_plain() || title.words.is_empty() {
         return Vec::new();
     }
     let length = concat_doc::TickDur::from(item.len).display_seconds();
     if length <= 0.0 {
         return Vec::new();
     }
+    let moves = looks
+        .motion
+        .as_ref()
+        .is_some_and(|motion| !matches!(motion.kind, WordMotionKind::Unknown(_)));
+    let layers: &[Layer] = if moves {
+        &[Layer::Without, Layer::Alone]
+    } else {
+        &[Layer::Whole]
+    };
     let shown_from = item.offset.display_seconds();
     let last = title.words.len() - 1;
     let at = |seconds: f64| ((seconds - shown_from) / length).clamp(0.0, 1.0);
@@ -852,7 +1003,17 @@ fn word_parts(item: &Item, title: &Title) -> Vec<WordPart> {
                 Some(next) if index < last => at(next.start),
                 _ => 1.0,
             };
-            (to - from > 1e-9).then_some(WordPart { index, from, to })
+            (to - from > 1e-9).then_some((index, from, to, at(word.start)))
+        })
+        .flat_map(|(index, from, to, said)| {
+            layers.iter().map(move |&layer| WordPart {
+                index,
+                from,
+                to,
+                said,
+                layer,
+                tint,
+            })
         })
         .collect()
 }
@@ -867,11 +1028,27 @@ fn placed(model: &Model) -> Vec<Placed<'_>> {
     let mut out = Vec::new();
     for (index, (lane_id, _)) in model.lanes.index().of(sequence).enumerate() {
         let visible = model.lanes.get(lane_id).is_none_or(|lane| lane.visible);
+        // The captions along the lane that take a variety's colours in
+        // turn, counted, and the colour the one before took.
+        let (mut varied, mut before) = (0usize, None);
         for (id, _, _) in model.items.index().on_lane(lane_id) {
             if let Some(item) = model.items.get(id) {
                 let item = item.as_ref();
                 let parts = match &item.content {
-                    Content::Title(title) => word_parts(item, title),
+                    Content::Title(title) => {
+                        let variety = title
+                            .word_looks
+                            .as_ref()
+                            .and_then(|looks| looks.variety.as_ref())
+                            .filter(|_| !title.words.is_empty());
+                        let tint = variety.and_then(|variety| {
+                            let pick = variety.pick(varied, before)?;
+                            varied += 1;
+                            before = Some(pick);
+                            variety.colors.get(pick).copied()
+                        });
+                        word_parts(item, title, tint)
+                    }
                     _ => Vec::new(),
                 };
                 if parts.is_empty() {
@@ -935,19 +1112,21 @@ fn key_of(project: &Model, painting: Painting<'_>, width: u32, height: u32) -> u
         // When each word is said is not painted, so a title's timed words
         // are left out of its key; its spoken word, and how it is
         // highlighted, are.
-        Painting::Title(style) if style.words.is_empty() && style.highlight.is_none() => {
+        Painting::Title(style) if style.words.is_empty() && style.word_looks.is_none() => {
             bytes.extend_from_slice(format!("{style:?}").as_bytes());
         }
         Painting::Title(style) => {
             let painted = Title {
                 words: Vec::new(),
-                highlight: None,
+                word_looks: None,
                 ..style.clone()
             };
             bytes.extend_from_slice(format!("{painted:?}").as_bytes());
         }
-        Painting::Spoken(style, index) => {
-            bytes.extend_from_slice(format!("spoken:{:?}", spoken_style(style, index)).as_bytes());
+        // Every word's look at this moment is in the style painted, and
+        // which run is the spoken word's.
+        Painting::Spoken(style, moment) => {
+            bytes.extend_from_slice(format!("spoken:{:?}", spoken_style(style, moment)).as_bytes());
         }
         Painting::Shape(style) => {
             bytes.extend_from_slice(b"shape:");
@@ -973,9 +1152,18 @@ fn key_of(project: &Model, painting: Painting<'_>, width: u32, height: u32) -> u
     // height, corners, gradients, outline placement, dashes, line ends,
     // shadows and trim. 8: the style is the document's own, written out.
     // 9: a run can have a box behind it, and a title its spoken word.
-    bytes.extend_from_slice(&9u32.to_le_bytes());
+    // 10: every word has a look by its time, a run an opacity, and the
+    // sidecar the spoken word's box.
+    bytes.extend_from_slice(&10u32.to_le_bytes());
     crate::media::fnv1a(&bytes)
 }
+
+/// A caption style's card: its size, its line, the line's size and the
+/// ground under it.
+const PREVIEW: (u32, u32) = (320, 180);
+const PREVIEW_LINE: &str = "Make every word count";
+const PREVIEW_SIZE: f64 = 0.11;
+const PREVIEW_GROUND: &str = "#1c1c1e";
 
 /// How many painted titles the directory keeps. Each is a frame-sized PNG -
 /// larger for a title whose ink runs past the frame - mostly transparent, so this is tens of megabytes at most; above it the
@@ -1087,6 +1275,17 @@ fn read_block(side: &Path, width: u32, height: u32) -> Option<Art> {
         offset: (offset("x"), offset("y")),
         canvas,
         reveal: Arc::new(RevealMap::from_rects(canvas.0, canvas.1, &rects)),
+        focus: value
+            .get("focus")
+            .and_then(|v| v.as_array())
+            .and_then(|rect| {
+                Some(WordRect {
+                    x: rect.first()?.as_i64()? as i32,
+                    y: rect.get(1)?.as_i64()? as i32,
+                    width: rect.get(2)?.as_u64()? as u32,
+                    height: rect.get(3)?.as_u64()? as u32,
+                })
+            }),
     })
 }
 
@@ -1157,70 +1356,256 @@ fn title_style(style: &Title) -> TitleStyle {
                 font_scale: run.font_scale,
                 stroke_color: run.stroke_color.map(hex),
                 plate: None,
+                opacity: None,
             })
             .collect(),
     }
 }
 
-/// A title while its timed word `index` is said, in the painter's terms:
-/// the title with that word in its highlight - the fill, the size and the
-/// box behind it - over whatever look of its own the word had. A word
-/// past the title's, or a title with no highlight, is the title as it is.
-fn spoken_style(title: &Title, index: usize) -> TitleStyle {
-    let (Some(highlight), Some(word)) = (title.highlight, title.words.get(index)) else {
-        return title_style(title);
+/// A title at `moment`, in the painter's terms: each timed word in its
+/// look by where it stands against the word said (see
+/// `concat_doc::model::WordLooks`), over whatever look of its own the word
+/// had; with the lane's tint as the spoken word's colour. Painted without
+/// the spoken word, that word keeps its room and is not drawn; painted
+/// alone, it is drawn and the rest keep theirs - the title's plate too,
+/// left clear - so the two lie one over the other exactly. With it, the
+/// spoken word's run among the style's runs. A word past the title's, or
+/// a title with no looks for its words, is the title as it is.
+fn spoken_style(title: &Title, moment: Moment) -> (TitleStyle, Option<usize>) {
+    let (Some(looks), Some(said)) = (&title.word_looks, title.words.get(moment.word)) else {
+        return (title_style(title), None);
     };
-    let (from, to) = (word.from, word.to);
-    // The word's own look, where a run gave it one, under the highlight.
-    let own = title
-        .runs
-        .iter()
-        .find(|run| run.start < to && run.end > from)
-        .cloned()
-        .unwrap_or_default();
-    let spoken = TextRun {
-        start: from,
-        end: to,
-        color: highlight.color.or(own.color),
-        font_scale: highlight
-            .scale
-            .map(|scale| scale * own.font_scale.unwrap_or(1.0))
-            .or(own.font_scale),
-        ..own
-    };
-    // The other runs, cut away from the word.
-    let mut runs: Vec<TextRun> = Vec::with_capacity(title.runs.len() + 2);
-    for run in &title.runs {
-        if run.end <= from || run.start >= to {
-            runs.push(run.clone());
+    // Which line each character is on: the lines the text breaks itself.
+    let breaks: Vec<u32> = title
+        .content
+        .chars()
+        .enumerate()
+        .filter(|(_, ch)| *ch == '\n')
+        .map(|(at, _)| at as u32)
+        .collect();
+    let line_of = |at: u32| breaks.partition_point(|&brk| brk < at);
+    let said_line = line_of(said.from);
+    // Each word's run, and what the painter alone draws: its box and how
+    // much of it shows.
+    let mut words: Vec<Piece> = Vec::new();
+    for (index, word) in title.words.iter().enumerate() {
+        let time = match index.cmp(&moment.word) {
+            std::cmp::Ordering::Less => WordTime::Said,
+            std::cmp::Ordering::Equal => WordTime::Spoken,
+            std::cmp::Ordering::Greater => WordTime::Upcoming,
+        };
+        let other_line = !breaks.is_empty() && line_of(word.from) != said_line;
+        let mut look = looks.resolve(time, word.keyword, other_line);
+        let spoken = time == WordTime::Spoken;
+        if spoken && moment.tint.is_some() {
+            look.color = moment.tint;
+        }
+        match moment.layer {
+            Layer::Without if spoken => look.opacity = Some(0.0),
+            Layer::Alone if !spoken => look.opacity = Some(0.0),
+            _ => {}
+        }
+        if look.is_empty() && !(spoken && moment.layer == Layer::Alone) {
             continue;
         }
-        if run.start < from {
-            runs.push(TextRun {
-                end: from,
-                ..run.clone()
-            });
-        }
-        if run.end > to {
-            runs.push(TextRun {
-                start: to,
-                ..run.clone()
-            });
-        }
+        let own = title
+            .runs
+            .iter()
+            .find(|run| run.start < word.to && run.end > word.from)
+            .cloned()
+            .unwrap_or_default();
+        let run = TextRun {
+            start: word.from,
+            end: word.to,
+            color: look.color.or(own.color),
+            font_weight: look.font_weight.or(own.font_weight),
+            stroke_color: look.stroke_color.or(own.stroke_color),
+            font_scale: look
+                .scale
+                .map(|scale| scale * own.font_scale.unwrap_or(1.0))
+                .or(own.font_scale),
+            ..own
+        };
+        words.push(Piece {
+            run,
+            plate: look.plate,
+            opacity: look.opacity,
+            spoken,
+        });
     }
-    let at = runs.partition_point(|run| run.start < from);
-    runs.insert(at, spoken);
+    // The title's runs, cut away from the words that have runs of their
+    // own, then those words', all in order.
+    let hidden = (moment.layer == Layer::Alone).then_some(0.0);
+    let mut runs: Vec<Piece> = Vec::new();
+    if hidden.is_some() {
+        // Whatever no word covers is not drawn with the word alone either,
+        // the words' looks laid over this one.
+        runs.push(Piece {
+            run: TextRun {
+                start: 0,
+                end: title.content.chars().count() as u32,
+                ..TextRun::default()
+            },
+            plate: None,
+            opacity: hidden,
+            spoken: false,
+        });
+    }
+    for run in &title.runs {
+        let mut pieces = vec![run.clone()];
+        for Piece { run: word, .. } in &words {
+            pieces = pieces
+                .into_iter()
+                .flat_map(|piece| {
+                    let mut kept = Vec::new();
+                    if piece.end <= word.start || piece.start >= word.end {
+                        kept.push(piece);
+                        return kept;
+                    }
+                    if piece.start < word.start {
+                        kept.push(TextRun {
+                            end: word.start,
+                            ..piece.clone()
+                        });
+                    }
+                    if piece.end > word.end {
+                        kept.push(TextRun {
+                            start: word.end,
+                            ..piece
+                        });
+                    }
+                    kept
+                })
+                .collect();
+        }
+        // The rest of the title is not drawn with the word alone.
+        runs.extend(pieces.into_iter().map(|run| Piece {
+            run,
+            plate: None,
+            opacity: hidden,
+            spoken: false,
+        }));
+    }
+    runs.extend(words);
+    // In order; the one over the whole title, first in, stays first, and
+    // the rest are laid over it.
+    runs.sort_by_key(|piece| piece.run.start);
+    let spoken = runs.iter().position(|piece| piece.spoken);
     let mut style = title_style(&Title {
-        runs,
+        runs: runs.iter().map(|piece| piece.run.clone()).collect(),
         words: Vec::new(),
-        highlight: None,
+        word_looks: None,
         ..title.clone()
     });
-    // The box is the painter's alone: the document's runs have none.
-    if let Some(run) = style.runs.get_mut(at) {
-        run.plate = highlight.plate.map(hex);
+    // The box and the opacity are the painter's alone: the document's
+    // runs have neither.
+    for (painted, piece) in style.runs.iter_mut().zip(&runs) {
+        painted.plate = piece.plate.map(hex);
+        painted.opacity = piece.opacity;
     }
-    style
+    if hidden.is_some() && !style.background.is_empty() {
+        // The plate keeps its room, so the word lies where it does on it.
+        style.background = "#00000000".to_owned();
+    }
+    (style, spoken)
+}
+
+/// One run of a title painted at a moment, and what the painter alone
+/// draws of it: its box and how much of it shows.
+struct Piece {
+    run: TextRun,
+    plate: Option<Color>,
+    opacity: Option<f64>,
+    /// Whether it is the spoken word's.
+    spoken: bool,
+}
+
+/// The keys that bring a spoken word in by `motion`, over `share` - one
+/// word's share of a caption, painted as that word alone - whose word
+/// starts `said` seconds into it. `focus` is the word's box on a canvas
+/// `canvas` big, the frame `frame`: a word grows about its own centre, so
+/// the share moves as it scales. A property the share is keyed on already
+/// is left as it is; a word with no box does not grow.
+fn motion_keys(
+    motion: &WordMotion,
+    share: &ExportClip,
+    said: f64,
+    focus: Option<WordRect>,
+    canvas: (u32, u32),
+    frame: (u32, u32),
+) -> Vec<concat_export::ExportKey> {
+    if share.duration <= 0.0 {
+        return Vec::new();
+    }
+    let keyed = |property: &str| share.animation.iter().any(|key| key.property == property);
+    let begin = (said / share.duration).clamp(0.0, 1.0);
+    let end = (begin + motion.seconds.max(0.0) / share.duration).min(1.0);
+    let at = |f: f64| begin + (end - begin) * f;
+    const LINEAR: [f64; 4] = [0.0, 0.0, 1.0, 1.0];
+    const EASE_OUT: [f64; 4] = [0.0, 0.0, 0.58, 1.0];
+    const EASE_IN: [f64; 4] = [0.42, 0.0, 1.0, 1.0];
+    const EASE: [f64; 4] = [0.42, 0.0, 0.58, 1.0];
+    let key = |property: &str, f: f64, value: f64, ease: [f64; 4]| concat_export::ExportKey {
+        property: property.to_owned(),
+        at: at(f),
+        value,
+        ease,
+    };
+    let (frame_w, frame_h) = (f64::from(frame.0.max(1)), f64::from(frame.1.max(1)));
+    // The word's centre from the canvas's, and its height, in frame
+    // pixels as the share is scaled.
+    let (dx, dy, tall) = focus.map_or((0.0, 0.0, 0.0), |rect| {
+        (
+            (f64::from(rect.x) + f64::from(rect.width) / 2.0 - f64::from(canvas.0) / 2.0)
+                * share.scale,
+            (f64::from(rect.y) + f64::from(rect.height) / 2.0 - f64::from(canvas.1) / 2.0)
+                * share.scale,
+            f64::from(rect.height) * share.scale,
+        )
+    });
+    let mut keys = Vec::new();
+    let fade_in = |keys: &mut Vec<concat_export::ExportKey>| {
+        if !keyed("opacity") {
+            keys.push(key("opacity", 0.0, 0.0, LINEAR));
+            keys.push(key("opacity", 1.0, 1.0, EASE_OUT));
+        }
+    };
+    match motion.kind {
+        WordMotionKind::Pop => {
+            if focus.is_some() && !keyed("scale") && !keyed("offsetX") && !keyed("offsetY") {
+                for (f, grown, ease) in
+                    [(0.0, 0.6, LINEAR), (0.6, 1.12, EASE_OUT), (1.0, 1.0, EASE)]
+                {
+                    keys.push(key("scale", f, grown, ease));
+                    keys.push(key("offsetX", f, dx * (1.0 - grown) / frame_w, ease));
+                    keys.push(key("offsetY", f, dy * (1.0 - grown) / frame_h, ease));
+                }
+            }
+        }
+        WordMotionKind::Bounce => {
+            if !keyed("offsetY") {
+                let lift = -0.45 * tall / frame_h;
+                for (f, y, ease) in [
+                    (0.0, lift, LINEAR),
+                    (0.5, 0.0, EASE_IN),
+                    (0.75, 0.3 * lift, EASE_OUT),
+                    (1.0, 0.0, EASE_IN),
+                ] {
+                    keys.push(key("offsetY", f, y, ease));
+                }
+            }
+        }
+        WordMotionKind::Rise => {
+            if !keyed("offsetY") {
+                keys.push(key("offsetY", 0.0, 0.35 * tall / frame_h, LINEAR));
+                keys.push(key("offsetY", 1.0, 0.0, EASE_OUT));
+            }
+            fade_in(&mut keys);
+        }
+        WordMotionKind::Fade => fade_in(&mut keys),
+        WordMotionKind::Unknown(_) => {}
+    }
+    keys
 }
 
 /// `clip`, a title's whole time, cut to the share of it from `from` to
@@ -1506,28 +1891,44 @@ mod tests {
         let _ = std::fs::remove_dir_all(dirs.data.parent().expect("a scratch root"));
     }
 
-    /// A caption with timed words and a highlight is a painting a word,
-    /// each up from its word's start to the next one's - the first from
-    /// the caption's start, the last to its end - and each a different
-    /// picture; without the highlight, or without words, it is one.
-    #[test]
-    fn a_highlighted_caption_is_a_still_a_word_each_timed_to_its_word() {
-        use concat_doc::model::{TimedWord, WordHighlight};
-        let dirs = scratch("spoken");
-        let mut doc = Doc::new();
-        let word = |start: f64, from: u32, to: u32| TimedWord {
+    fn timed(start: f64, from: u32, to: u32) -> concat_doc::model::TimedWord {
+        concat_doc::model::TimedWord {
             start,
             end: start + 0.3,
             from,
             to,
-        };
+            keyword: false,
+        }
+    }
+
+    fn spoken_at(word: usize, layer: Layer) -> Moment {
+        Moment {
+            word,
+            layer,
+            tint: None,
+        }
+    }
+
+    /// A caption with timed words and looks for them is a still a word,
+    /// each up from its word's start to the next one's - the first from
+    /// the caption's start, the last to its end - and each a different
+    /// picture; without the looks, or without words, it is one.
+    #[test]
+    fn a_caption_with_word_looks_is_a_still_a_word_each_timed_to_its_word() {
+        use concat_doc::model::{WordLook, WordLooks};
+        let dirs = scratch("spoken");
+        let mut doc = Doc::new();
         let spoken = Title {
             content: "one two three".into(),
-            words: vec![word(0.2, 0, 3), word(0.8, 4, 7), word(1.5, 8, 13)],
-            highlight: Some(WordHighlight {
-                color: Some(Color::rgb(0xff, 0xd6, 0x0a)),
-                plate: Some(Color::rgb(0x20, 0x40, 0xa0)),
-                scale: Some(1.15),
+            words: vec![timed(0.2, 0, 3), timed(0.8, 4, 7), timed(1.5, 8, 13)],
+            word_looks: Some(WordLooks {
+                spoken: WordLook {
+                    color: Some(Color::rgb(0xff, 0xd6, 0x0a)),
+                    plate: Some(Color::rgb(0x20, 0x40, 0xa0)),
+                    scale: Some(1.15),
+                    ..WordLook::default()
+                },
+                ..WordLooks::default()
             }),
             ..Title::default()
         };
@@ -1558,21 +1959,17 @@ mod tests {
         let live = titles.clips_live(doc.model(), 640, 360);
         assert_eq!(live.len(), 3, "the monitor's the same");
 
-        // The highlight goes on the spoken word alone, the box with it.
-        let painted = spoken_style(&spoken, 1);
-        let run = painted
-            .runs
-            .iter()
-            .find(|run| run.start == 4)
-            .expect("a run");
-        assert_eq!((run.end, run.font_scale), (7, Some(1.15)));
+        // The spoken look goes on the spoken word alone, the box with it.
+        let (painted, at_run) = spoken_style(&spoken, spoken_at(1, Layer::Whole));
+        let run = &painted.runs[at_run.expect("the spoken word's run")];
+        assert_eq!((run.start, run.end, run.font_scale), (4, 7, Some(1.15)));
         assert_eq!(run.plate.as_deref(), Some("#2040a0"));
         assert_eq!(painted.runs.len(), 1);
 
-        // No highlight, or no words: one still, as any title.
+        // No looks, or no words: one still, as any title.
         for title in [
             Title {
-                highlight: None,
+                word_looks: None,
                 ..spoken.clone()
             },
             Title {
@@ -1593,6 +1990,227 @@ mod tests {
             assert_eq!(out.len(), 1);
             assert!((out[0].clip.duration - 3.0).abs() < 1e-6);
         }
+        let _ = std::fs::remove_dir_all(dirs.data.parent().expect("a scratch root"));
+    }
+
+    /// Words still to come, said, on the other line and keywords each take
+    /// their look, the spoken one over a keyword's.
+    #[test]
+    fn each_word_takes_the_look_of_where_it_stands() {
+        use concat_doc::model::{WordLook, WordLooks};
+        let look = |opacity: f64| WordLook {
+            opacity: Some(opacity),
+            ..WordLook::default()
+        };
+        let red = Color::rgb(255, 0, 0);
+        let mut words = vec![timed(0.0, 0, 3), timed(0.5, 4, 7), timed(1.0, 8, 13)];
+        words[1].keyword = true;
+        let title = Title {
+            content: "one two\nthree".into(),
+            words,
+            word_looks: Some(WordLooks {
+                upcoming: look(0.4),
+                said: look(0.9),
+                other_line: look(0.2),
+                keyword: WordLook {
+                    color: Some(red),
+                    ..WordLook::default()
+                },
+                spoken: WordLook {
+                    color: Some(Color::WHITE),
+                    ..WordLook::default()
+                },
+                ..WordLooks::default()
+            }),
+            ..Title::default()
+        };
+        let runs = |word: usize| -> Vec<(u32, Option<String>, Option<f64>)> {
+            spoken_style(&title, spoken_at(word, Layer::Whole))
+                .0
+                .runs
+                .into_iter()
+                .map(|run| (run.start as u32, run.color, run.opacity))
+                .collect()
+        };
+        let white = Some("#ffffff".to_owned());
+        assert_eq!(
+            runs(0),
+            [
+                (0, white.clone(), None),
+                (4, Some("#ff0000".to_owned()), Some(0.4)),
+                (8, None, Some(0.4)),
+            ],
+            "the other line's look, then the time's over it"
+        );
+        assert_eq!(
+            runs(1),
+            [
+                (0, None, Some(0.9)),
+                (4, white.clone(), None),
+                (8, None, Some(0.4))
+            ],
+            "the spoken look wins over the keyword's"
+        );
+        assert_eq!(
+            runs(2),
+            [
+                (0, None, Some(0.9)),
+                (4, Some("#ff0000".to_owned()), Some(0.9)),
+                (8, white, None),
+            ]
+        );
+        // A tint from the lane's variety is the spoken word's colour.
+        let tinted = Moment {
+            tint: Some(Color::rgb(0, 0xff, 0)),
+            ..spoken_at(1, Layer::Whole)
+        };
+        let (style, spoken) = spoken_style(&title, tinted);
+        assert_eq!(
+            style.runs[spoken.unwrap()].color.as_deref(),
+            Some("#00ff00")
+        );
+    }
+
+    /// A word that comes in with a move is painted alone over the caption
+    /// without it, the two the same size and the word's room kept, and
+    /// the word alone plays the move from its start, about its centre.
+    #[test]
+    fn a_word_with_a_move_is_a_still_of_its_own_with_keys() {
+        use concat_doc::model::{WordLooks, WordMotion};
+        let dirs = scratch("motion");
+        let mut doc = Doc::new();
+        let title = Title {
+            content: "one two three".into(),
+            words: vec![timed(0.2, 0, 3), timed(0.8, 4, 7), timed(1.5, 8, 13)],
+            word_looks: Some(WordLooks {
+                motion: Some(WordMotion {
+                    kind: WordMotionKind::Pop,
+                    seconds: 0.2,
+                }),
+                ..WordLooks::default()
+            }),
+            ..Title::default()
+        };
+        doc.item(Command::AddTextClip {
+            start: at(2.0),
+            len: Some(long(3.0)),
+            lane: None,
+            above: false,
+            offset_y: None,
+            title: Some(title.clone()),
+        });
+        let titles = Titles::new(&dirs);
+        let out = titles.clips(doc.model(), 640, 360);
+        assert_eq!(out.len(), 6, "the caption without the word, and the word");
+        let paths: HashSet<&str> = out.iter().map(|title| title.clip.path.as_str()).collect();
+        assert_eq!(paths.len(), 6);
+        for pair in out.chunks(2) {
+            let (without, alone) = (&pair[0].clip, &pair[1].clip);
+            assert_eq!(
+                (without.start, without.duration),
+                (alone.start, alone.duration)
+            );
+            assert_eq!(without.media_width, alone.media_width, "one over the other");
+            assert!(without.animation.is_empty());
+            let scale: Vec<&concat_export::ExportKey> = alone
+                .animation
+                .iter()
+                .filter(|key| key.property == "scale")
+                .collect();
+            assert_eq!(scale.len(), 3, "{:?}", alone.animation);
+            assert!((scale[0].value - 0.6).abs() < 1e-9 && scale[2].value == 1.0);
+            assert!(scale[2].at <= 1.0 && scale[0].at < scale[2].at);
+        }
+        // The first word starts 0.2 s into its share; the last is right of
+        // the centre, so it moves left as it grows.
+        let first = &out[1].clip;
+        let begin = first.animation[0].at * first.duration;
+        assert!((begin - 0.2).abs() < 1e-6, "{begin}");
+        let last = &out[5].clip;
+        let x0 = last
+            .animation
+            .iter()
+            .find(|key| key.property == "offsetX")
+            .expect("an x key");
+        assert!(x0.value > 0.0, "grown from small, the word stays put");
+        // The word alone: the rest of the caption is not drawn but keeps
+        // its room; without it, the reverse.
+        let (alone, at_run) = spoken_style(&title, spoken_at(1, Layer::Alone));
+        let at_run = at_run.unwrap();
+        assert_eq!(alone.runs[at_run].opacity, None);
+        assert!(
+            alone
+                .runs
+                .iter()
+                .enumerate()
+                .all(|(i, run)| i == at_run || run.opacity == Some(0.0))
+        );
+        let (without, at_run) = spoken_style(&title, spoken_at(1, Layer::Without));
+        assert_eq!(without.runs[at_run.unwrap()].opacity, Some(0.0));
+        let _ = std::fs::remove_dir_all(dirs.data.parent().expect("a scratch root"));
+    }
+
+    /// The captions along a lane take a variety's colours in an order
+    /// that is the same every time, two in a row never the same.
+    #[test]
+    fn a_lane_s_captions_take_the_variety_s_colours_in_turn() {
+        use concat_doc::commands::Cue;
+        let pop = crate::caption_styles::builtins()
+            .iter()
+            .find(|package| package.id == "concat.pop")
+            .expect("pop");
+        let cues: Vec<Cue> = (0..12)
+            .map(|n| Cue {
+                start: at(f64::from(n)),
+                len: long(0.8),
+                words: "go now".into(),
+                times: vec![timed(0.0, 0, 2), timed(0.4, 3, 6)],
+            })
+            .collect();
+        let mut doc = Doc::new();
+        let command =
+            crate::captions::place_captions(cues, (0.35, 0.05), Some(&pop.title(0.05))).unwrap();
+        doc.apply(command);
+        let tints = |doc: &Doc| -> Vec<Color> {
+            let mut seen = Vec::new();
+            for placed in placed(doc.model()) {
+                if let Some(tint) = placed.word.and_then(|word| word.tint)
+                    && placed
+                        .word
+                        .is_some_and(|word| word.index == 0 && word.layer == Layer::Alone)
+                {
+                    seen.push(tint);
+                }
+            }
+            seen
+        };
+        let once = tints(&doc);
+        assert_eq!(once.len(), 12, "{once:?}");
+        assert_eq!(once, tints(&doc), "the same every time");
+        assert!(once.windows(2).all(|pair| pair[0] != pair[1]), "{once:?}");
+        let colours: HashSet<(u8, u8, u8)> = once.iter().map(|c| (c.r, c.g, c.b)).collect();
+        assert!(colours.len() > 2, "{colours:?}");
+    }
+
+    /// Every caption style has a card: its sample line painted on a dark
+    /// ground at the card's size, once.
+    #[test]
+    fn a_caption_style_s_card_is_painted_once() {
+        let dirs = scratch("previews");
+        let titles = Titles::new(&dirs);
+        let mut paths = HashSet::new();
+        for package in crate::caption_styles::builtins() {
+            let path = titles.caption_preview(package).expect("a card");
+            let decoder = png::Decoder::new(std::io::BufReader::new(
+                std::fs::File::open(&path).expect("on disk"),
+            ));
+            let reader = decoder.read_info().expect("a png");
+            let info = reader.info();
+            assert_eq!((info.width, info.height), PREVIEW);
+            assert_eq!(titles.caption_preview(package).unwrap(), path, "kept");
+            paths.insert(path);
+        }
+        assert_eq!(paths.len(), 6, "each its own");
         let _ = std::fs::remove_dir_all(dirs.data.parent().expect("a scratch root"));
     }
 
@@ -1697,6 +2315,7 @@ mod tests {
             offset: (0, 0),
             canvas: (4, 4),
             reveal: Arc::new(RevealMap::from_rects(1, 1, &[])),
+            focus: None,
         };
         let frame = || {
             Arc::new(SparseStill {

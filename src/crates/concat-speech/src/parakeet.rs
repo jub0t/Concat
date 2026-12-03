@@ -560,6 +560,7 @@ pub fn words_of(tokens: &[Token], vocab: &[String], offset: f64) -> Vec<Word> {
                 end: offset + last as f64 * FRAME_SECONDS,
                 text: word.text.trim().to_owned(),
                 confidence: (word.log_prob / word.count as f32).exp().clamp(0.0, 1.0),
+                keyword: false,
             }
         })
         .collect()

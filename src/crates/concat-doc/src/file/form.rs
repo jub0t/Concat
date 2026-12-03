@@ -36,8 +36,8 @@ use crate::model::{
     MediaCut, MediaId, MediaKind, MediaOrigin, Motion, Move, Nest, OrderKey, Param, Picture, Raw,
     Residual, Sequence, SequenceId, ShapeKind, ShapeShadow, ShapeStyle, Size, Sound, SoundStream,
     Speed, SpeedGraph, SpeedPoint, Stabilize, Stroke, StrokeAlign, StrokeDash, Subject, Take,
-    TextAlign, TextCase, TextRun, TimeCurve, TimeMap, TimePoint, TimedWord, Title, VoiceKind,
-    VoiceMix, WordHighlight,
+    TextAlign, TextCase, TextRun, TimeCurve, TimeMap, TimePoint, TimedWord, Title, VarietyOrder,
+    VoiceKind, VoiceMix, WordLook, WordLooks, WordMotion, WordMotionKind, WordVariety,
 };
 use crate::time::{Rate, Tick, TickDur, TickLen};
 
@@ -486,6 +486,8 @@ names!(MaskShape {
     Heart = "heart",
     Star = "star",
 });
+names!(WordMotionKind { Pop = "pop", Bounce = "bounce", Rise = "rise", Fade = "fade" });
+names!(VarietyOrder { Sequence = "sequence", Shuffle = "shuffle" });
 names!(TextAlign { Left = "left", Center = "center", Right = "right" });
 names!(TextCase { Upper = "upper", Lower = "lower", Sentence = "sentence", Original = "original" });
 names!(ShapeKind {
@@ -1117,12 +1119,30 @@ part!(TimedWord {
     start,
     end,
     from,
-    to
+    to,
+    keyword = false,
 });
-part!(WordHighlight {
+part!(WordLook {
     color = None,
     plate = None,
     scale = None,
+    opacity = None,
+    stroke_color = None,
+    font_weight = None,
+});
+part!(WordLooks {
+    upcoming = WordLook::default(),
+    spoken = WordLook::default(),
+    said = WordLook::default(),
+    keyword = WordLook::default(),
+    other_line = WordLook::default(),
+    motion = None,
+    variety = None,
+});
+part!(WordMotion { kind, seconds });
+part!(WordVariety {
+    colors,
+    order = VarietyOrder::Sequence,
 });
 part!(SoundStream {
     index,
@@ -1142,7 +1162,7 @@ over!(Title = Title::default();
     content, font_family, font_size, font_weight, italic, underline, strikethrough, color,
     opacity, align, case, line_height, tracking, max_width, max_height, stroke_color,
     stroke_width, shadow, plate, plate_padding_x, plate_padding_y, plate_radius, runs, words,
-    highlight);
+    word_looks);
 over!(ShapeStyle = ShapeStyle::default();
     kind, width, height, corner_radius, sides, points, inner_radius, fill, gradient, stroke,
     stroke_width, stroke_align, dash, trim_start, trim_end, start_head, end_head, shadow);

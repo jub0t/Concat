@@ -67,9 +67,10 @@ pub struct Title {
     /// When each word is said, for a caption heard from speech: in order,
     /// apart and inside the words. Empty for a title typed in.
     pub words: Vec<TimedWord>,
-    /// How the word being said stands out while it is said, or none: a
-    /// title with timed words and a highlight is drawn a word at a time.
-    pub highlight: Option<WordHighlight>,
+    /// How each word looks by where it stands against the word being
+    /// said, or none: a title with timed words and looks for them is
+    /// drawn a word at a time.
+    pub word_looks: Option<WordLooks>,
 }
 
 impl Default for Title {
@@ -100,7 +101,7 @@ impl Default for Title {
             plate_radius: 0.0135,
             runs: Vec::new(),
             words: Vec::new(),
-            highlight: None,
+            word_looks: None,
         }
     }
 }
@@ -115,8 +116,7 @@ impl Default for Title {
 /// all" puts back on every one.
 #[derive(Clone, PartialEq, Debug)]
 pub struct CaptionLook {
-    /// The look, as a title holds it, the spoken word's highlight
-    /// included. It has no words, no runs and no timed words of its own:
+    /// The look, as a title holds it, its words' looks included. It has no words, no runs and no timed words of its own:
     /// each caption's words, any of them styled apart and when each is
     /// said are the caption's.
     pub title: Title,
@@ -197,18 +197,189 @@ pub struct TimedWord {
     pub from: u32,
     /// One past its last.
     pub to: u32,
+    /// A word that matters more than the rest, drawn in its title's
+    /// keyword look.
+    pub keyword: bool,
 }
 
-/// How the word being said stands out from the rest of a caption. Each
-/// field left `None` is the title's own.
+/// Some of a word's look over its title's. Each field left `None` keeps
+/// what the word had.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub struct WordHighlight {
-    /// The spoken word's fill.
+pub struct WordLook {
+    /// The fill.
     pub color: Option<Color>,
-    /// A rounded box behind the spoken word alone.
+    /// A rounded box behind the word alone.
     pub plate: Option<Color>,
-    /// The spoken word's size as a multiple of the title's, 0.1 to 10.
+    /// The size as a multiple of the title's, 0.1 to 10.
     pub scale: Option<f64>,
+    /// How much of the word shows, 0 to 1.
+    pub opacity: Option<f64>,
+    /// The outline's colour.
+    pub stroke_color: Option<Color>,
+    /// The weight, 100 to 900.
+    pub font_weight: Option<f64>,
+}
+
+impl WordLook {
+    /// Whether it changes nothing.
+    pub fn is_empty(&self) -> bool {
+        *self == WordLook::default()
+    }
+
+    /// This look with `top` over it: each field `top` sets is `top`'s.
+    pub fn under(self, top: WordLook) -> WordLook {
+        WordLook {
+            color: top.color.or(self.color),
+            plate: top.plate.or(self.plate),
+            scale: top.scale.or(self.scale),
+            opacity: top.opacity.or(self.opacity),
+            stroke_color: top.stroke_color.or(self.stroke_color),
+            font_weight: top.font_weight.or(self.font_weight),
+        }
+    }
+}
+
+/// Where a word stands against the word being said.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum WordTime {
+    /// Not said yet.
+    Upcoming,
+    /// Being said.
+    Spoken,
+    /// Said already.
+    Said,
+}
+
+/// How a caption's words look by where each stands against the word
+/// being said: a look for each, laid over the title's in this order - the
+/// title's own; `other_line` for a word on a line of the screen other than
+/// the one being said; `keyword` for a keyword; then `upcoming`, `spoken`
+/// or `said` by its time, so the spoken look wins over the keyword's for
+/// what it sets.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct WordLooks {
+    /// A word not said yet.
+    pub upcoming: WordLook,
+    /// The word being said.
+    pub spoken: WordLook,
+    /// A word said already.
+    pub said: WordLook,
+    /// A keyword.
+    pub keyword: WordLook,
+    /// A word on another line of the screen than the word being said.
+    pub other_line: WordLook,
+    /// How the spoken word comes in, or none for at once.
+    pub motion: Option<WordMotion>,
+    /// Spoken colours the captions of a lane take in turn, or none for
+    /// the spoken look's own.
+    pub variety: Option<WordVariety>,
+}
+
+impl WordLooks {
+    /// A word's look over its title's: see [`WordLooks`] for the order.
+    pub fn resolve(&self, time: WordTime, keyword: bool, other_line: bool) -> WordLook {
+        let mut look = WordLook::default();
+        if other_line {
+            look = look.under(self.other_line);
+        }
+        if keyword {
+            look = look.under(self.keyword);
+        }
+        look.under(match time {
+            WordTime::Upcoming => self.upcoming,
+            WordTime::Spoken => self.spoken,
+            WordTime::Said => self.said,
+        })
+    }
+
+    /// Whether the looks change anything as the words are said.
+    pub fn is_plain(&self) -> bool {
+        self.upcoming.is_empty()
+            && self.spoken.is_empty()
+            && self.said.is_empty()
+            && self.keyword.is_empty()
+            && self.other_line.is_empty()
+            && self.motion.is_none()
+            && self
+                .variety
+                .as_ref()
+                .is_none_or(|variety| variety.colors.is_empty())
+    }
+}
+
+/// How the spoken word comes in.
+#[derive(Clone, PartialEq, Debug)]
+pub struct WordMotion {
+    /// The move.
+    pub kind: WordMotionKind,
+    /// How long it takes, from the word's start; not below zero.
+    pub seconds: f64,
+}
+
+/// The ways a spoken word comes in.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub enum WordMotionKind {
+    /// Grows past its size and settles, about its centre.
+    Pop,
+    /// Drops in and bounces.
+    Bounce,
+    /// Rises into place as it fades in.
+    Rise,
+    /// Fades in.
+    Fade,
+    /// A move this build does not know: drawn at once.
+    Unknown(Raw),
+}
+
+/// Spoken colours the captions of a lane take one after another, so two
+/// captions in a row are told apart.
+#[derive(Clone, PartialEq, Debug)]
+pub struct WordVariety {
+    /// The colours.
+    pub colors: Vec<Color>,
+    /// In which order.
+    pub order: VarietyOrder,
+}
+
+/// The order a lane's captions take [`WordVariety`]'s colours in.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub enum VarietyOrder {
+    /// One after the other, round again.
+    Sequence,
+    /// Mixed, the same way every time, never the same twice in a row.
+    Shuffle,
+    /// An order this build does not know: in sequence.
+    Unknown(Raw),
+}
+
+impl WordVariety {
+    /// Which colour the caption `index` along its lane takes, given the
+    /// one the caption before it took (none for the first): in sequence,
+    /// the index round the colours; shuffled, a pick made from the index
+    /// alone among the colours but the one before. None with no colours.
+    pub fn pick(&self, index: usize, before: Option<usize>) -> Option<usize> {
+        let count = self.colors.len();
+        if count == 0 {
+            return None;
+        }
+        Some(match (&self.order, before) {
+            (VarietyOrder::Shuffle, Some(before)) if count > 1 => {
+                let step = (mix(index as u64) % (count as u64 - 1)) as usize;
+                (before % count + 1 + step) % count
+            }
+            (VarietyOrder::Shuffle, _) => (mix(index as u64) % count as u64) as usize,
+            _ => index % count,
+        })
+    }
+}
+
+/// A number's bits stirred: the same number in, the same out, and
+/// neighbours far apart.
+fn mix(seed: u64) -> u64 {
+    let mut z = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
 }
 
 /// `words`, timed in `old`, moved onto `new`: a word whose text is still
@@ -641,6 +812,7 @@ mod tests {
                 end: index as f64 + 0.5,
                 from,
                 to,
+                keyword: false,
             })
             .collect()
     }
@@ -663,6 +835,84 @@ mod tests {
         assert_eq!(spans, [(0.0, "so"), (1.0, "we"), (2.0, "went")]);
         assert_eq!(realign_words(old, &words, old), words, "unchanged");
         assert!(realign_words(old, &words, "").is_empty());
+    }
+
+    #[test]
+    fn a_word_s_look_is_built_line_keyword_then_time() {
+        let red = Color::rgb(255, 0, 0);
+        let gold = Color::rgb(255, 214, 10);
+        let grey = Color::rgb(128, 128, 128);
+        let looks = WordLooks {
+            spoken: WordLook {
+                color: Some(gold),
+                scale: Some(1.2),
+                ..WordLook::default()
+            },
+            keyword: WordLook {
+                color: Some(red),
+                font_weight: Some(900.0),
+                ..WordLook::default()
+            },
+            other_line: WordLook {
+                color: Some(grey),
+                opacity: Some(0.5),
+                ..WordLook::default()
+            },
+            ..WordLooks::default()
+        };
+        let spoken_keyword = looks.resolve(WordTime::Spoken, true, false);
+        assert_eq!(spoken_keyword.color, Some(gold), "spoken wins over keyword");
+        assert_eq!(
+            spoken_keyword.font_weight,
+            Some(900.0),
+            "the keyword's rest stays"
+        );
+        let away = looks.resolve(WordTime::Said, true, true);
+        assert_eq!(away.color, Some(red), "the keyword over the other line");
+        assert_eq!(away.opacity, Some(0.5));
+        assert!(looks.resolve(WordTime::Upcoming, false, false).is_empty());
+        assert!(!looks.is_plain() && WordLooks::default().is_plain());
+    }
+
+    #[test]
+    fn a_variety_picks_the_same_colours_every_time_and_never_twice_in_a_row() {
+        let colors = vec![
+            Color::rgb(1, 0, 0),
+            Color::rgb(2, 0, 0),
+            Color::rgb(3, 0, 0),
+        ];
+        let sequence = WordVariety {
+            colors: colors.clone(),
+            order: VarietyOrder::Sequence,
+        };
+        let picks: Vec<usize> = (0..5).filter_map(|n| sequence.pick(n, None)).collect();
+        assert_eq!(picks, [0, 1, 2, 0, 1]);
+        let shuffle = WordVariety {
+            colors,
+            order: VarietyOrder::Shuffle,
+        };
+        let run = || {
+            let mut before = None;
+            (0..40)
+                .map(|n| {
+                    let pick = shuffle.pick(n, before).unwrap();
+                    before = Some(pick);
+                    pick
+                })
+                .collect::<Vec<usize>>()
+        };
+        let once = run();
+        assert_eq!(once, run(), "the same every time");
+        assert!(once.windows(2).all(|pair| pair[0] != pair[1]));
+        assert!((0..3).all(|colour| once.contains(&colour)));
+        assert!(
+            WordVariety {
+                colors: Vec::new(),
+                order: VarietyOrder::Shuffle
+            }
+            .pick(0, None)
+            .is_none()
+        );
     }
 
     #[test]

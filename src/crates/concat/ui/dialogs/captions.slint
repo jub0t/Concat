@@ -247,7 +247,7 @@ export component CaptionsForm inherits VerticalLayout {
             if root.from-voice: DialogRow {
                 label: I18n.t("captions.wordsOnScreen");
                 SegmentedControl {
-                    options: [I18n.t("captions.splitShort"), I18n.t("captions.splitTwoLines"), I18n.t("captions.splitOneWord")];
+                    options: [I18n.t("captions.asTheStyle"), I18n.t("captions.splitShort"), I18n.t("captions.splitTwoLines"), I18n.t("captions.splitOneWord")];
                     current: root.data.split;
                     changed(index) => { root.split-changed(index); }
                 }

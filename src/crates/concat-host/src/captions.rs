@@ -11,7 +11,7 @@
 //! all is one `SetCaptionLook` rather than an edit to every caption.
 
 use concat_doc::commands::{Command, Cue};
-use concat_doc::model::{CaptionLook, Color, TimedWord, Title, WordHighlight, realign_words};
+use concat_doc::model::{CaptionLook, TimedWord, Title, realign_words};
 use concat_doc::{Tick, TickLen};
 
 /// Where a caption sits, by the sheet's row: a frame-height fraction from
@@ -25,6 +25,97 @@ pub const CAPTION_SIZES: [f64; 3] = [0.04, 0.05, 0.065];
 /// The shortest a caption stays up, in seconds: a word on its own is not a
 /// flicker.
 const SHORTEST: f64 = 0.2;
+
+/// How heard words are laid into captions: a screen - one caption - is up
+/// to `lines` lines, each of up to `chars_per_line` characters and
+/// `words_per_line` words, up for `max_seconds` at the most. A word too
+/// long for a line has a line to itself.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Layout {
+    /// Characters a line holds, about.
+    pub chars_per_line: u32,
+    /// Lines a screen holds.
+    pub lines: u32,
+    /// Words a line holds, or as many as fit.
+    pub words_per_line: Option<u32>,
+    /// Seconds a screen stays up at the most, from its first word's start
+    /// to its last's end.
+    pub max_seconds: f64,
+}
+
+impl Layout {
+    /// One short line of a few words, read at a glance over the middle of
+    /// a phone's screen.
+    pub const SHORT: Layout = Layout {
+        chars_per_line: 32,
+        lines: 1,
+        words_per_line: None,
+        max_seconds: 3.0,
+    };
+    /// Two lines of about 42 characters each: what broadcast guidelines
+    /// set for a line read at speaking pace.
+    pub const TWO_LINES: Layout = Layout {
+        chars_per_line: 42,
+        lines: 2,
+        words_per_line: None,
+        max_seconds: 7.0,
+    };
+    /// A word at a time.
+    pub const ONE_WORD: Layout = Layout {
+        chars_per_line: 32,
+        lines: 1,
+        words_per_line: Some(1),
+        max_seconds: 3.0,
+    };
+
+    /// This layout with what `with` sets in place of its own: characters
+    /// a line, lines a screen and words a line, each kept within reason.
+    pub fn with(self, with: LayoutChange) -> Layout {
+        Layout {
+            chars_per_line: with
+                .chars_per_line
+                .unwrap_or(self.chars_per_line)
+                .clamp(1, 200),
+            lines: with.lines.unwrap_or(self.lines).clamp(1, 6),
+            words_per_line: match with.words_per_line {
+                Some(0) => None,
+                Some(words) => Some(words.min(50)),
+                None => self.words_per_line,
+            },
+            max_seconds: self.max_seconds,
+        }
+    }
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Layout::SHORT
+    }
+}
+
+/// Some of a [`Layout`] asked for over a style's own; each field left
+/// `None` is the style's. Words a line at zero is as many as fit.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct LayoutChange {
+    /// Characters a line.
+    pub chars_per_line: Option<u32>,
+    /// Lines a screen.
+    pub lines: Option<u32>,
+    /// Words a line.
+    pub words_per_line: Option<u32>,
+}
+
+impl LayoutChange {
+    /// All of `layout` but its seconds as a change, so a picked layout
+    /// lands the same over any style.
+    pub fn of(layout: Layout) -> LayoutChange {
+        LayoutChange {
+            chars_per_line: Some(layout.chars_per_line),
+            lines: Some(layout.lines),
+            words_per_line: Some(layout.words_per_line.unwrap_or(0)),
+        }
+    }
+}
 
 /// One stretch of speech: when it starts and ends in the clip's own
 /// source, in seconds, and its words.
@@ -50,6 +141,9 @@ pub struct HeardWord {
     pub end: f64,
     /// The word, with the punctuation that follows it.
     pub text: String,
+    /// A word that matters more than the rest, drawn in its caption's
+    /// keyword look.
+    pub keyword: bool,
 }
 
 /// The cues for what was heard in a clip that starts at `clip_start` on
@@ -103,167 +197,10 @@ fn timed(stretch: &Heard, text: &str, speed: f64) -> Vec<TimedWord> {
             end: ((word.end - stretch.start) / speed).max(start),
             from,
             to: count,
+            keyword: word.keyword,
         });
     }
     realign_words(&joined, &words, text)
-}
-
-/// One of the built-in caption styles: everything a caption lane's look
-/// is but where it sits and its size, which are the sheet's.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CaptionStyle {
-    /// What it is asked for by, in the API and in preferences.
-    pub id: &'static str,
-    /// The key its name is translated under.
-    pub name: &'static str,
-    /// The family.
-    pub font_family: &'static str,
-    /// The weight, 100 to 900.
-    pub font_weight: f64,
-    /// Its size as a multiple of the size the sheet picks.
-    pub size: f64,
-    /// The words' fill, `[r, g, b, a]`.
-    pub color: [u8; 4],
-    /// The outline's colour and thickness, a share of the frame's height;
-    /// none for none.
-    pub outline: Option<([u8; 4], f64)>,
-    /// A drop shadow.
-    pub shadow: bool,
-    /// A plate behind the whole caption, or none.
-    pub plate: Option<[u8; 4]>,
-    /// The spoken word's fill, or the caption's.
-    pub spoken_color: Option<[u8; 4]>,
-    /// A rounded box behind the spoken word, or none.
-    pub spoken_plate: Option<[u8; 4]>,
-    /// The spoken word's size as a multiple of the caption's, or its own.
-    pub spoken_scale: Option<f64>,
-}
-
-const WHITE: [u8; 4] = [0xff, 0xff, 0xff, 0xff];
-const INK: [u8; 4] = [0x00, 0x00, 0x00, 0xff];
-const YELLOW: [u8; 4] = [0xff, 0xd6, 0x0a, 0xff];
-
-/// The built-in caption styles, first the plain one: the one list the
-/// window, the phone and the API all offer.
-pub const STYLES: &[CaptionStyle] = &[
-    CaptionStyle {
-        id: "classic",
-        name: "captionStyle.classic",
-        font_family: "Hanken Grotesk",
-        font_weight: 700.0,
-        size: 1.0,
-        color: WHITE,
-        outline: Some((INK, 0.005)),
-        shadow: true,
-        plate: None,
-        spoken_color: None,
-        spoken_plate: None,
-        spoken_scale: None,
-    },
-    CaptionStyle {
-        id: "highlight",
-        name: "captionStyle.highlight",
-        font_family: "Hanken Grotesk",
-        font_weight: 800.0,
-        size: 1.0,
-        color: WHITE,
-        outline: Some((INK, 0.005)),
-        shadow: true,
-        plate: None,
-        spoken_color: Some(YELLOW),
-        spoken_plate: None,
-        spoken_scale: None,
-    },
-    CaptionStyle {
-        id: "box",
-        name: "captionStyle.box",
-        font_family: "Hanken Grotesk",
-        font_weight: 800.0,
-        size: 1.0,
-        color: WHITE,
-        outline: Some((INK, 0.003)),
-        shadow: false,
-        plate: None,
-        spoken_color: None,
-        spoken_plate: Some([0x8b, 0x5c, 0xf6, 0xff]),
-        spoken_scale: None,
-    },
-    CaptionStyle {
-        id: "pop",
-        name: "captionStyle.pop",
-        font_family: "Hanken Grotesk",
-        font_weight: 900.0,
-        size: 1.0,
-        color: WHITE,
-        outline: Some((INK, 0.006)),
-        shadow: true,
-        plate: None,
-        spoken_color: Some([0x36, 0xe2, 0x6b, 0xff]),
-        spoken_plate: None,
-        spoken_scale: Some(1.15),
-    },
-    CaptionStyle {
-        id: "subtle",
-        name: "captionStyle.subtle",
-        font_family: "Hanken Grotesk",
-        font_weight: 500.0,
-        size: 0.85,
-        color: WHITE,
-        outline: None,
-        shadow: false,
-        plate: Some([0x00, 0x00, 0x00, 0x99]),
-        spoken_color: None,
-        spoken_plate: None,
-        spoken_scale: None,
-    },
-    CaptionStyle {
-        id: "karaoke",
-        name: "captionStyle.karaoke",
-        font_family: "Hanken Grotesk",
-        font_weight: 800.0,
-        size: 1.0,
-        color: [0x9a, 0x9a, 0x9a, 0xff],
-        outline: Some((INK, 0.004)),
-        shadow: true,
-        plate: None,
-        spoken_color: Some(WHITE),
-        spoken_plate: None,
-        spoken_scale: None,
-    },
-];
-
-/// The built-in style `id` names, if one does.
-pub fn caption_style(id: &str) -> Option<&'static CaptionStyle> {
-    STYLES.iter().find(|style| style.id == id)
-}
-
-impl CaptionStyle {
-    /// The style as a caption's title with no words, at `font_size` (the
-    /// sheet's) times its own size.
-    pub fn title(&self, font_size: f64) -> Title {
-        let color = |[r, g, b, a]: [u8; 4]| Color { r, g, b, a };
-        let highlight = (self.spoken_color.is_some()
-            || self.spoken_plate.is_some()
-            || self.spoken_scale.is_some())
-        .then(|| WordHighlight {
-            color: self.spoken_color.map(color),
-            plate: self.spoken_plate.map(color),
-            scale: self.spoken_scale,
-        });
-        Title {
-            content: String::new(),
-            font_family: self.font_family.to_owned(),
-            font_size: font_size * self.size,
-            font_weight: self.font_weight,
-            color: color(self.color),
-            stroke_color: self.outline.map_or(Color::BLACK, |(c, _)| color(c)),
-            stroke_width: self.outline.map_or(0.0, |(_, width)| width),
-            shadow: self.shadow,
-            plate: self.plate.map(color),
-            highlight,
-            ..Title::default()
-        }
-    }
 }
 
 /// A caption lane's look: the kept look where there is one (family,
@@ -349,6 +286,7 @@ mod tests {
             start,
             end,
             text: text.to_owned(),
+            keyword: false,
         };
         let stretch = Heard {
             words: vec![
@@ -375,43 +313,6 @@ mod tests {
         let cues = heard_cues(&[corrected], 10.0, 2.0);
         let kept: Vec<(u32, u32)> = cues[0].times.iter().map(|w| (w.from, w.to)).collect();
         assert_eq!(kept, [(0, 2), (10, 15)]);
-    }
-
-    #[test]
-    fn the_styles_are_six_and_each_is_a_caption_look() {
-        assert_eq!(STYLES.len(), 6);
-        assert_eq!(STYLES[0].id, "classic");
-        let classic = caption_style("classic").expect("classic").title(0.05);
-        assert!(classic.highlight.is_none() && classic.stroke_width > 0.0);
-        let highlight = caption_style("highlight").expect("highlight").title(0.05);
-        assert_eq!(
-            highlight.highlight.and_then(|h| h.color),
-            Some(Color::rgb(0xff, 0xd6, 0x0a))
-        );
-        let subtle = caption_style("subtle").expect("subtle").title(0.05);
-        assert!(subtle.font_size < 0.05 && subtle.plate.is_some());
-        assert!(
-            caption_style("box")
-                .expect("box")
-                .title(0.05)
-                .highlight
-                .unwrap()
-                .plate
-                .is_some()
-        );
-        assert_eq!(
-            caption_style("pop")
-                .expect("pop")
-                .title(0.05)
-                .highlight
-                .unwrap()
-                .scale,
-            Some(1.15)
-        );
-        assert!(caption_style("nope").is_none());
-        for style in STYLES {
-            assert!(style.name.starts_with("captionStyle."), "{}", style.id);
-        }
     }
 
     #[test]

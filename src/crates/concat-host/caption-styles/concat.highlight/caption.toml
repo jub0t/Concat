@@ -1,0 +1,27 @@
+# The word being said in yellow; keywords in yellow too.
+format = 1
+
+[caption]
+id = "concat.highlight"
+name_key = "captionStyle.highlight"
+[caption.names]
+en = "Highlight"
+
+[layout]
+chars_per_line = 28
+lines = 1
+max_seconds = 3.0
+
+[look]
+font_family = "Hanken Grotesk"
+font_weight = 800
+color = "#ffffff"
+outline = "#000000"
+outline_width = 0.005
+shadow = true
+
+[words.spoken]
+color = "#ffd60a"
+
+[words.keyword]
+color = "#ffd60a"

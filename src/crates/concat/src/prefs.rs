@@ -243,7 +243,7 @@ impl TitleLook {
             plate_padding_y: finite(self.plate_padding_y, base.plate_padding_y).max(0.0),
             plate_radius: finite(self.plate_radius, base.plate_radius).max(0.0),
             words: Vec::new(),
-            highlight: None,
+            word_looks: None,
         }
     }
 }

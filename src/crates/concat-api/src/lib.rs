@@ -59,10 +59,11 @@ use concat_host::{ProjectInfo, Session, Titles, lock, media, projects};
 pub use wire::{Command, VideoSettings};
 
 pub use message::{
-    API_VERSION, ApiError, CaptionSegment, CaptionStyleInfo, CaptionWord, ClipBounds, Dirs, Done,
-    EditorView, ErrorCode, Event, ExportSpec, Fill, JobState, JobStatus, ModelInfo, ModelsInfo,
-    PackageInfo, ParamInfo, PeaksInfo, Picture, Reply, Request, Response, SettingsView, ShapeCard,
-    Started, VersionInfo, VoiceItem, Written,
+    API_VERSION, ApiError, CaptionLayoutChange, CaptionLayoutInfo, CaptionSegment,
+    CaptionStyleInfo, CaptionWord, ClipBounds, Dirs, Done, EditorView, ErrorCode, Event,
+    ExportSpec, Fill, JobState, JobStatus, ModelInfo, ModelsInfo, PackageInfo, ParamInfo,
+    PeaksInfo, Picture, Reply, Request, Response, SettingsView, ShapeCard, Started, VersionInfo,
+    VoiceItem, Written,
 };
 
 /// The export sheet's middle quality, and what an export gets when the
@@ -541,8 +542,8 @@ impl Api {
                 segments,
                 placement,
                 size,
-                split,
                 style,
+                layout,
             } => view(self.place_captions(
                 &path,
                 &clip_id,
@@ -550,11 +551,11 @@ impl Api {
                 CaptionLayout {
                     placement: placement.as_deref(),
                     size: size.as_deref(),
-                    split: split.as_deref(),
                     style: style.as_deref(),
+                    layout,
                 },
             )?),
-            Request::CaptionsStyles => Ok(Reply::CaptionStyles(caption_styles())),
+            Request::CaptionsStyles => Ok(Reply::CaptionStyles(self.caption_styles())),
             Request::CaptionsImport {
                 path,
                 file,
@@ -1262,6 +1263,7 @@ impl Api {
                                         start: word.start,
                                         end: word.end,
                                         text: word.text,
+                                        keyword: word.keyword,
                                     })
                                     .collect()
                             }),
@@ -1280,7 +1282,7 @@ impl Api {
     /// [`Request::CaptionsPlace`]: one title a caption, over the clip it
     /// was heard in, each with its words timed, in one undo step. The
     /// segments' words, where they have them, are laid into captions
-    /// afresh in the split asked for.
+    /// afresh in the style's layout, or the one asked for over it.
     fn place_captions(
         &mut self,
         path: &str,
@@ -1290,15 +1292,15 @@ impl Api {
     ) -> Result<EditorView, ApiError> {
         use concat_host::captions::{Heard, HeardWord, heard_cues, place_captions};
         let (offset, font_size) = caption_look(layout.placement, layout.size)?;
-        let split = caption_split(layout.split)?;
         let style = match layout.style {
-            None => &concat_host::captions::STYLES[0],
-            Some(id) => concat_host::captions::caption_style(id).ok_or_else(|| {
+            None => concat_host::caption_styles::classic().clone(),
+            Some(id) => concat_host::caption_styles::find(&self.dirs, id).ok_or_else(|| {
                 ApiError::invalid(format!(
                     "unknown caption style {id:?}: captions.styles lists them"
                 ))
             })?,
         };
+        let split = style.layout.with(caption_layout_change(layout.layout)?);
         let base = style.title(font_size);
         let (start, speed) = {
             let session = self.session(path)?;
@@ -1318,6 +1320,7 @@ impl Api {
                         start: word.start,
                         end: word.end,
                         text: word.text,
+                        keyword: word.keyword,
                     })
                     .collect(),
             })
@@ -2163,44 +2166,66 @@ struct Facts {
 struct CaptionLayout<'a> {
     placement: Option<&'a str>,
     size: Option<&'a str>,
-    split: Option<&'a str>,
     style: Option<&'a str>,
+    layout: Option<message::CaptionLayoutChange>,
 }
 
-/// [`Request::CaptionsPlace`]'s split, as the API names it.
-fn caption_split(split: Option<&str>) -> Result<concat_speech::words::Split, ApiError> {
-    use concat_speech::words::Split;
-    match split.unwrap_or("short") {
-        "short" => Ok(Split::Short),
-        "twoLines" => Ok(Split::TwoLines),
-        "oneWord" => Ok(Split::OneWord),
-        other => Err(ApiError::invalid(format!(
-            "unknown split {other:?}: short, twoLines or oneWord"
+/// [`Request::CaptionsPlace`]'s layout, as the engine takes it over a
+/// style's; a count out of reason is refused.
+fn caption_layout_change(
+    layout: Option<message::CaptionLayoutChange>,
+) -> Result<concat_host::captions::LayoutChange, ApiError> {
+    let layout = layout.unwrap_or_default();
+    let check = |name: &str, value: Option<u32>, low: u32, high: u32| match value {
+        Some(value) if !(low..=high).contains(&value) => Err(ApiError::invalid(format!(
+            "layout.{name} is {value}: from {low} to {high}"
         ))),
+        _ => Ok(value),
+    };
+    Ok(concat_host::captions::LayoutChange {
+        chars_per_line: check("charsPerLine", layout.chars_per_line, 1, 200)?,
+        lines: check("linesPerScreen", layout.lines_per_screen, 1, 6)?,
+        words_per_line: check("wordsPerLine", layout.words_per_line, 0, 50)?,
+    })
+}
+
+impl Api {
+    /// [`Request::CaptionsStyles`]: every caption style at the medium
+    /// size, built-in first, each with its card.
+    fn caption_styles(&self) -> Vec<CaptionStyleInfo> {
+        let size = concat_host::captions::CAPTION_SIZES[1];
+        concat_host::caption_styles::all(&self.dirs)
+            .iter()
+            .map(|style| CaptionStyleInfo {
+                id: style.id.clone(),
+                name: style.name("en").to_owned(),
+                name_key: style.name_key.clone(),
+                layout: message::CaptionLayoutInfo {
+                    chars_per_line: style.layout.chars_per_line,
+                    lines_per_screen: style.layout.lines,
+                    words_per_line: style.layout.words_per_line,
+                    max_seconds: style.layout.max_seconds,
+                },
+                look: wire::TextStyle::of(&style.title(size)),
+                // A card that cannot be painted is left out; the style
+                // is still there to place.
+                preview: self
+                    .titles
+                    .caption_preview(style)
+                    .ok()
+                    .map(|path| path.to_string_lossy().into_owned()),
+            })
+            .collect()
     }
 }
 
-/// [`Request::CaptionsStyles`]: the built-in caption styles at the medium
-/// size.
-fn caption_styles() -> Vec<CaptionStyleInfo> {
-    let size = concat_host::captions::CAPTION_SIZES[1];
-    concat_host::captions::STYLES
-        .iter()
-        .map(|style| CaptionStyleInfo {
-            id: style.id.to_owned(),
-            name: style.name.to_owned(),
-            look: wire::TextStyle::of(&style.title(size * style.size)),
-        })
-        .collect()
-}
-
-/// The segments as captions in `split`: each run of segments with words
+/// The segments as captions in `layout`: each run of segments with words
 /// laid out afresh from the words, each without placed as it is. A
 /// segment's words are its text's: a word corrected or added since it was
 /// heard is timed between the words either side of it.
 fn resplit(
     segments: &[CaptionSegment],
-    split: concat_speech::words::Split,
+    split: concat_speech::words::Layout,
 ) -> Vec<concat_speech::transcribe::Segment> {
     use concat_speech::transcribe::Segment;
     use concat_speech::words::captions;
@@ -2253,6 +2278,7 @@ fn segment_words(
             end: word.end.max(word.start),
             from,
             to: count,
+            keyword: word.keyword,
         });
     }
     let kept = realign_words(&joined, &timed, &segment.text);
@@ -2270,11 +2296,16 @@ fn segment_words(
     let mut at = 0;
     while at < tokens.len() {
         if let Some((start, end)) = times[at] {
+            let keyword = kept
+                .iter()
+                .find(|word| word.from == tokens[at].1)
+                .is_some_and(|word| word.keyword);
             out.push(concat_speech::words::Word {
                 start,
                 end,
                 text: tokens[at].0.clone(),
                 confidence: 1.0,
+                keyword,
             });
             at += 1;
             continue;
@@ -2303,6 +2334,7 @@ fn segment_words(
                 end,
                 text: token.0.clone(),
                 confidence: 0.0,
+                keyword: false,
             });
             start = end;
         }
@@ -2964,8 +2996,8 @@ mod tests {
             segments: Vec::new(),
             placement: None,
             size: None,
-            split: None,
             style: None,
+            layout: None,
         }));
         err(api.dispatch(Request::CaptionsPlace {
             path,
@@ -2978,17 +3010,18 @@ mod tests {
             }],
             placement: None,
             size: None,
-            split: None,
             style: None,
+            layout: None,
         }));
     }
 
-    /// Heard words are laid into captions afresh in the split asked for,
-    /// each caption holding its words timed from its own start and the
-    /// style's highlight; a word corrected since is timed between its
-    /// neighbours. An unknown split or style is refused.
+    /// Heard words are laid into captions afresh in the style's layout or
+    /// the one asked for over it, each caption holding its words timed
+    /// from its own start and the style's word looks; a word corrected
+    /// since is timed between its neighbours. An unknown style or a layout
+    /// out of reason is refused.
     #[test]
-    fn heard_words_are_split_and_styled_as_asked() {
+    fn heard_words_are_laid_out_and_styled_as_asked() {
         let (mut api, scratch, _) = api();
         let path = project(&mut api, &scratch, "Worded");
         let added = view(ok(api.dispatch(Request::EditApply {
@@ -3010,7 +3043,7 @@ mod tests {
                 "start": 0.0, "end": 2.5, "text": text,
                 "words": [
                     { "start": 0.0, "end": 0.5, "text": "one" },
-                    { "start": 0.625, "end": 1.125, "text": "two" },
+                    { "start": 0.625, "end": 1.125, "text": "two", "keyword": true },
                     { "start": 1.25, "end": 1.75, "text": "three" },
                     { "start": 1.875, "end": 2.375, "text": "four" }
                 ]
@@ -3027,10 +3060,12 @@ mod tests {
             titles.sort_by(|a, b| a.0.total_cmp(&b.0));
             titles
         };
+        // A word at a time, asked for over the style's own layout.
         let request: Request = serde_json::from_value(json!({
             "method": "captions.place", "path": path, "clipId": clip_id,
             "segments": [segment("one two three four")],
-            "split": "oneWord", "style": "highlight"
+            "style": "concat.highlight",
+            "layout": { "wordsPerLine": 1 }
         }))
         .expect("parses");
         ok(api.dispatch(request));
@@ -3044,13 +3079,27 @@ mod tests {
             (two.words[0].start, two.words[0].from, two.words[0].to),
             (0.0, 0, 3)
         );
+        assert!(two.words[0].keyword, "the keyword is kept");
         assert_eq!(
-            two.highlight.and_then(|h| h.color),
+            two.word_looks.as_ref().and_then(|looks| looks.spoken.color),
             Some(dm::Color::rgb(0xff, 0xd6, 0x0a))
         );
         ok(api.dispatch(Request::EditUndo { path: path.clone() }));
 
-        // Short, with a word corrected: one caption, its words timed.
+        // Two lines a screen of twelve characters each: one screen.
+        let request: Request = serde_json::from_value(json!({
+            "method": "captions.place", "path": path, "clipId": clip_id,
+            "segments": [segment("one two three four")],
+            "layout": { "charsPerLine": 12, "linesPerScreen": 2 }
+        }))
+        .expect("parses");
+        ok(api.dispatch(request));
+        let placed = titles(&api);
+        assert_eq!(placed.len(), 1);
+        assert_eq!(placed[0].1.content, "one two\nthree four");
+        ok(api.dispatch(Request::EditUndo { path: path.clone() }));
+
+        // Classic, with a word corrected: one caption, its words timed.
         let request: Request = serde_json::from_value(json!({
             "method": "captions.place", "path": path, "clipId": clip_id,
             "segments": [segment("one two tree four")]
@@ -3064,10 +3113,20 @@ mod tests {
         assert_eq!(caption.content, "one two tree four");
         let times: Vec<(f64, u32)> = caption.words.iter().map(|w| (w.start, w.from)).collect();
         assert_eq!(times, [(0.0, 0), (0.625, 4), (1.125, 8), (1.875, 13)]);
-        assert!(caption.highlight.is_none(), "classic has none");
+        assert!(caption.word_looks.is_none(), "classic has none");
         assert!(caption.stroke_width > 0.0, "classic is outlined");
 
-        for (split, style) in [(Some("wide"), None), (None, Some("neon"))] {
+        let layouts = [
+            (Some("neon"), None),
+            (
+                None,
+                Some(CaptionLayoutChange {
+                    lines_per_screen: Some(40),
+                    ..CaptionLayoutChange::default()
+                }),
+            ),
+        ];
+        for (style, layout) in layouts {
             err(api.dispatch(Request::CaptionsPlace {
                 path: path.clone(),
                 clip_id: clip_id.clone(),
@@ -3079,14 +3138,14 @@ mod tests {
                 }],
                 placement: None,
                 size: None,
-                split: split.map(str::to_owned),
                 style: style.map(str::to_owned),
+                layout,
             }));
         }
     }
 
-    /// The caption styles are data: an id, a name to translate and a look,
-    /// the spoken word's highlight in it.
+    /// The caption styles are data: an id, a name and its key, a layout,
+    /// a look with its words' looks in it, and a card.
     #[test]
     fn the_caption_styles_are_listed_with_their_looks() {
         let (mut api, _scratch, _) = api();
@@ -3097,14 +3156,27 @@ mod tests {
         let ids: Vec<&str> = styles.iter().filter_map(|s| s["id"].as_str()).collect();
         assert_eq!(
             ids,
-            ["classic", "highlight", "box", "pop", "subtle", "karaoke"]
+            [
+                "concat.classic",
+                "concat.highlight",
+                "concat.karaoke",
+                "concat.pop",
+                "concat.box",
+                "concat.subtle"
+            ]
         );
-        assert_eq!(styles[1]["name"], "captionStyle.highlight");
-        assert_eq!(styles[1]["look"]["highlight"]["color"], "#ffd60a");
-        assert!(styles[0]["look"].get("highlight").is_none());
-        assert_eq!(styles[3]["look"]["highlight"]["scale"], 1.15);
-        assert!(styles[2]["look"]["highlight"]["plate"].is_string());
+        assert_eq!(styles[1]["name"], "Highlight");
+        assert_eq!(styles[1]["nameKey"], "captionStyle.highlight");
+        assert_eq!(styles[1]["look"]["wordLooks"]["spoken"]["color"], "#ffd60a");
+        assert!(styles[0]["look"].get("wordLooks").is_none());
+        assert_eq!(styles[3]["look"]["wordLooks"]["motion"]["kind"], "pop");
+        assert_eq!(styles[3]["layout"]["wordsPerLine"], 3);
+        assert_eq!(styles[5]["layout"]["linesPerScreen"], 2);
         assert_eq!(styles[0]["look"]["content"], "");
+        for style in styles {
+            let preview = style["preview"].as_str().expect("a card");
+            assert!(std::path::Path::new(preview).is_file(), "{preview}");
+        }
     }
 
     /// Freeze splits a picture and holds it in one undo step; reverse and

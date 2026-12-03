@@ -159,7 +159,7 @@ pub fn english_only(id: &str) -> bool {
 
 #[cfg(feature = "parakeet")]
 use crate::words::Recogniser;
-use crate::words::{Split, Word, captions};
+use crate::words::{Layout, Word, captions};
 use crate::{DownloadProgress, JobStage};
 
 /// One downloadable Whisper model. Sizes are approximate, for progress bars
@@ -1397,7 +1397,7 @@ impl Transcriber {
         };
         // Laid out as every recogniser's words are.
         let words: Vec<Word> = lines.into_iter().flat_map(|line| line.words).collect();
-        Ok(captions(&words, Split::default()))
+        Ok(captions(&words, Layout::default()))
     }
 
     /// Asks the running transcription to stop at its next check.
@@ -1602,7 +1602,7 @@ fn run_fast(
             Word { start, end, ..word }
         })
         .collect();
-    Ok(captions(&words, Split::default()))
+    Ok(captions(&words, Layout::default()))
 }
 
 #[cfg(not(feature = "parakeet"))]
@@ -1669,6 +1669,7 @@ fn token_words(tokens: &[HeardToken]) -> Vec<Word> {
             end: t1 as f64 / 100.0,
             text,
             confidence: (p / count as f32).clamp(0.0, 1.0),
+            keyword: false,
         };
         match words.last_mut() {
             Some(last) if !word.text.chars().any(char::is_alphanumeric) => {
@@ -1715,6 +1716,7 @@ fn spread(start: f64, end: f64, line: &str) -> Vec<Word> {
                 end: at + share,
                 text: (*word).to_owned(),
                 confidence: 0.5,
+                keyword: false,
             };
             at += share;
             timed
@@ -2003,6 +2005,7 @@ mod tests {
                 end: 1.0,
                 text: "a".into(),
                 confidence: 1.0,
+                keyword: false,
             };
             2
         ];

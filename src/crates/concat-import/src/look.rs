@@ -178,7 +178,7 @@ pub(crate) fn title(
         plate_radius,
         runs,
         words: Vec::new(),
-        highlight: None,
+        word_looks: None,
     }
 }
 

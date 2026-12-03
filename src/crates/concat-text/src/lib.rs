@@ -161,6 +161,10 @@ pub struct TitleRun {
     /// to them in their own size: under every word of the title, over the
     /// title's own plate. On each line the characters reach, its own box.
     pub plate: Option<String>,
+    /// How much of these characters shows, 0 to 1: their fill, outline,
+    /// box and shadow alike. At 0 they are not drawn but keep their room,
+    /// so the rest of the title sits where it would with them.
+    pub opacity: Option<f64>,
 }
 
 /// One word's box in canvas pixels, top-left origin, in reading order
@@ -201,6 +205,8 @@ pub struct RenderedFrame {
     pub block_dy: i32,
     /// See [`Rendered::words`].
     pub words: Vec<WordRect>,
+    /// See [`Rendered::runs`].
+    pub runs: Vec<Option<WordRect>>,
 }
 
 /// The finished title.
@@ -237,6 +243,10 @@ pub struct Rendered {
     /// layout this crate already does, kept for a caller that wants to
     /// reveal a title one word at a time without knowing what a word is.
     pub words: Vec<WordRect>,
+    /// Per run of the style, in its order, the box on the canvas round all
+    /// of its characters, at their own size; none for a run with nothing
+    /// set. What a caller moving one word on its own moves it about.
+    pub runs: Vec<Option<WordRect>>,
 }
 
 /// What can go wrong. Fonts fall back rather than fail, so this is short.
@@ -913,6 +923,10 @@ struct Look {
     edge: Option<Color>,
     /// A box behind its characters alone; none for none.
     plate: Option<Color>,
+    /// How much of it shows; the colours above already carry it.
+    opacity: f32,
+    /// The run of the style it is, none for the title's own.
+    run: Option<usize>,
 }
 
 /// The looks a title is set in - its own first, then one per run - and,
@@ -928,6 +942,8 @@ fn looks_of(style: &TitleStyle) -> (Vec<Look>, Vec<usize>) {
         fill: colour(&style.color).unwrap_or(Color::WHITE),
         edge: colour(&style.stroke_color),
         plate: None,
+        opacity: 1.0,
+        run: None,
     };
     let mut look_of = vec![0; style.content.len()];
     let mut looks = vec![base.clone()];
@@ -942,11 +958,20 @@ fn looks_of(style: &TitleStyle) -> (Vec<Look>, Vec<usize>) {
         .chain(std::iter::once(style.content.len()))
         .collect();
     let count = bytes.len() - 1;
-    for run in &style.runs {
+    for (index, run) in style.runs.iter().enumerate() {
         let (start, end) = (run.start.min(count), run.end.min(count));
         if start >= end {
             continue;
         }
+        let opacity = run
+            .opacity
+            .filter(|opacity| opacity.is_finite())
+            .map_or(1.0, |opacity| opacity.clamp(0.0, 1.0) as f32);
+        let faded = |color: Color| {
+            let mut color = color;
+            color.apply_opacity(opacity);
+            color
+        };
         looks.push(Look {
             weight: run.font_weight.unwrap_or(base.weight),
             italic: run.italic.unwrap_or(base.italic),
@@ -956,9 +981,16 @@ fn looks_of(style: &TitleStyle) -> (Vec<Look>, Vec<usize>) {
                 .font_scale
                 .filter(|scale| scale.is_finite())
                 .map_or(1.0, |scale| scale.clamp(0.1, 10.0) as f32),
-            fill: run.color.as_deref().and_then(colour).unwrap_or(base.fill),
-            edge: run.stroke_color.as_deref().and_then(colour).or(base.edge),
-            plate: run.plate.as_deref().and_then(colour),
+            fill: faded(run.color.as_deref().and_then(colour).unwrap_or(base.fill)),
+            edge: run
+                .stroke_color
+                .as_deref()
+                .and_then(colour)
+                .or(base.edge)
+                .map(faded),
+            plate: run.plate.as_deref().and_then(colour).map(faded),
+            opacity,
+            run: Some(index),
         });
         look_of[bytes[start]..bytes[end]].fill(looks.len() - 1);
     }
@@ -1233,7 +1265,10 @@ impl Setter<'_> {
                         // any other - or one whose colours cannot be drawn
                         // - is an outline in its look's path.
                         if let Some(mark) = self.pictures.mark(&drawn) {
-                            marks.push(mark);
+                            // A look not shown keeps its room alone.
+                            if self.looks[look].opacity > 0.0 {
+                                marks.push(mark);
+                            }
                         } else {
                             let mut outliner = Outliner {
                                 builder: builders[look].get_or_insert_with(PathBuilder::new),
@@ -1434,7 +1469,7 @@ pub fn render(
     width: u32,
     height: u32,
 ) -> Result<Rendered, Error> {
-    let (canvas, block, words) = paint(fonts, style, width, height)?;
+    let (canvas, block, words, runs) = paint(fonts, style, width, height)?;
     let png = encode_png(&canvas)?;
     Ok(Rendered {
         png,
@@ -1446,7 +1481,33 @@ pub fn render(
         block_dx: block.2,
         block_dy: block.3,
         words,
+        runs,
     })
+}
+
+/// [`render`] over a solid `background` (`#rrggbb[aa]`, white for one
+/// that does not parse): the title as it would sit on a picture, as a PNG
+/// of the canvas. For a sample of a look, shown on a card.
+pub fn render_over(
+    fonts: &Fonts,
+    style: &TitleStyle,
+    width: u32,
+    height: u32,
+    background: &str,
+) -> Result<Vec<u8>, Error> {
+    let (title, ..) = paint(fonts, style, width, height)?;
+    let mut canvas =
+        Pixmap::new(title.width(), title.height()).ok_or(Error::Canvas(width, height))?;
+    canvas.fill(colour(background).unwrap_or(Color::WHITE));
+    canvas.draw_pixmap(
+        0,
+        0,
+        title.as_ref(),
+        &PixmapPaint::default(),
+        Transform::identity(),
+        None,
+    );
+    encode_png(&canvas)
 }
 
 /// [`render`], but the pixels rather than a PNG of them: no encoding, and
@@ -1459,7 +1520,7 @@ pub fn render_frame(
     width: u32,
     height: u32,
 ) -> Result<RenderedFrame, Error> {
-    let (canvas, block, words) = paint(fonts, style, width, height)?;
+    let (canvas, block, words, runs) = paint(fonts, style, width, height)?;
     Ok(RenderedFrame {
         rgba: straight_rgba(&canvas),
         width: canvas.width(),
@@ -1470,6 +1531,7 @@ pub fn render_frame(
         block_dx: block.2,
         block_dy: block.3,
         words,
+        runs,
     })
 }
 
@@ -1539,7 +1601,7 @@ fn paint(
     style: &TitleStyle,
     width: u32,
     height: u32,
-) -> Result<(Pixmap, Block, Vec<WordRect>), Error> {
+) -> Result<(Pixmap, Block, Vec<WordRect>, Vec<Option<WordRect>>), Error> {
     // The frame's canvas, for a title with nothing to paint; one with ink
     // gets a canvas as big as its ink needs, below.
     let empty = Pixmap::new(width, height).ok_or(Error::Canvas(width, height))?;
@@ -1654,7 +1716,12 @@ fn paint(
     let words_w = lines.iter().map(|line| line.width).fold(0.0, f32::max);
     if words_w <= 0.0 || lines.is_empty() {
         // Nothing to paint: an empty, valid canvas.
-        return Ok((empty, (0, 0, 0, 0), Vec::new()));
+        return Ok((
+            empty,
+            (0, 0, 0, 0),
+            Vec::new(),
+            vec![None; style.runs.len()],
+        ));
     }
     // Each baseline below the first by the pitch of the bigger of the two
     // lines it sits between, so a line with a big word in it pushes its
@@ -1781,6 +1848,36 @@ fn paint(
             });
         }
     }
+    // Each run's box: every stretch of it, on every line, at its own size.
+    let mut run_rects: Vec<Option<Rect>> = vec![None; style.runs.len()];
+    for (row, line) in lines.iter().enumerate() {
+        let (indent, baseline) = (indent_of(line), baseline_of(row));
+        for &(look, start_x, end_x) in &line.stretches {
+            let Some(run) = looks[look].run else {
+                continue;
+            };
+            let (ascent, descent) = metrics[look];
+            let Some(rect) = Rect::from_ltrb(
+                left + indent + start_x,
+                baseline - ascent,
+                (left + indent + end_x).max(left + indent + start_x + 1.0),
+                baseline + descent,
+            ) else {
+                continue;
+            };
+            let held = &mut run_rects[run];
+            *held = Some(match held.take() {
+                Some(was) => Rect::from_ltrb(
+                    was.left().min(rect.left()),
+                    was.top().min(rect.top()),
+                    was.right().max(rect.right()),
+                    was.bottom().max(rect.bottom()),
+                )
+                .unwrap_or(was),
+                None => rect,
+            });
+        }
+    }
     let words: Vec<(usize, Path)> = placed
         .into_iter()
         .enumerate()
@@ -1884,6 +1981,17 @@ fn paint(
         word.x += margin_x as i32;
         word.y += margin_y as i32;
     }
+    let run_rects: Vec<Option<WordRect>> = run_rects
+        .into_iter()
+        .map(|rect| {
+            rect.map(|rect| WordRect {
+                x: (rect.left() + shift_x).round() as i32,
+                y: (rect.top() + shift_y).round() as i32,
+                width: rect.width().round() as u32,
+                height: rect.height().round() as u32,
+            })
+        })
+        .collect();
 
     let mut paint = Paint {
         anti_alias: true,
@@ -1923,10 +2031,15 @@ fn paint(
             anti_alias: true,
             ..Paint::default()
         };
-        shade.set_color(Color::from_rgba8(0, 0, 0, 150));
         let offset =
             Transform::from_translate(shadow_offset.0 + shift_x, shadow_offset.1 + shift_y);
-        for (_, path) in &words {
+        // A look half shown casts half the shadow, one not shown none.
+        for (look, path) in &words {
+            let alpha = (150.0 * looks[*look].opacity).round() as u8;
+            if alpha == 0 {
+                continue;
+            }
+            shade.set_color(Color::from_rgba8(0, 0, 0, alpha));
             layer.fill_path(path, &shade, FillRule::Winding, offset, None);
         }
         // Only where the shadow can reach: the words' bounds, moved as the
@@ -2016,6 +2129,7 @@ fn paint(
         canvas,
         (outer_w.round() as u32, outer_h.round() as u32, block_dx, 0),
         word_rects,
+        run_rects,
     ))
 }
 
@@ -2352,6 +2466,32 @@ mod tests {
         );
         let plain = render_frame(&fonts, &style("Make this"), 640, 360).expect("renders");
         assert_eq!(plain.words, frame.words, "the words sit where they did");
+    }
+
+    /// A run at no opacity is not drawn and keeps its room; its box is
+    /// given, round its own characters.
+    #[test]
+    fn a_run_not_shown_keeps_its_room_and_its_box_is_given() {
+        let fonts = Fonts::new();
+        let mut styled = style("Make this");
+        styled.runs = vec![TitleRun {
+            start: 0,
+            end: 4,
+            opacity: Some(0.0),
+            ..TitleRun::default()
+        }];
+        let frame = render_frame(&fonts, &styled, 640, 360).expect("renders");
+        let (make, this) = (frame.words[0], frame.words[1]);
+        assert_eq!(pixels_in(&frame, make, |_, _, _| true), 0, "nothing drawn");
+        assert!(pixels_in(&frame, this, is_white) > 50, "the rest is");
+        let plain = render_frame(&fonts, &style("Make this"), 640, 360).expect("renders");
+        assert_eq!(plain.words, frame.words, "the words sit where they did");
+        let run = frame.runs[0].expect("the run's box");
+        assert!(run.x <= make.x + 1 && run.x + run.width as i32 >= make.x + make.width as i32 - 1);
+        assert!(
+            run.x + (run.width as i32) < this.x,
+            "round its own word alone"
+        );
     }
 
     /// "Make" in red, "this" in the title's white: each word is painted in

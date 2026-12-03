@@ -1,0 +1,24 @@
+# Two lines on a dark plate, quiet; the line not being said is dimmed so
+# the eye follows the speaker.
+format = 1
+
+[caption]
+id = "concat.subtle"
+name_key = "captionStyle.subtle"
+[caption.names]
+en = "Subtle"
+
+[layout]
+chars_per_line = 38
+lines = 2
+max_seconds = 6.0
+
+[look]
+font_family = "Hanken Grotesk"
+font_weight = 500
+size = 0.85
+color = "#ffffff"
+plate = "#00000099"
+
+[words.other_line]
+opacity = 0.55

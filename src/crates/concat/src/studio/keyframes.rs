@@ -1994,11 +1994,11 @@ impl Studio {
         // The captions' style picker: the presets its search lets through,
         // by name or by the writing they are for, and the one picked.
         let query = self.captions.style_query.trim().to_lowercase();
-        // The built-in caption styles first: the ones that light the
-        // spoken word, and the same list the phone offers.
-        let builtin = concat_host::captions::STYLES
-            .iter()
-            .map(caption_style_card)
+        // The caption styles first, built-in and installed: the ones that
+        // light the spoken word, and the same list the phone offers.
+        let builtin = concat_host::caption_styles::all(&self.host.dirs)
+            .into_iter()
+            .map(|style| caption_style_card(&style))
             .filter(|card| query.is_empty() || card.name.to_lowercase().contains(&query));
         sync(
             &models.caption_styles,
@@ -2016,8 +2016,8 @@ impl Studio {
                 .collect(),
         );
         let picked = crate::panes::captions::caption_style_id(self);
-        let card = crate::panes::captions::builtin_style(picked)
-            .map(caption_style_card)
+        let card = crate::panes::captions::style_package(self, picked)
+            .map(|style| caption_style_card(&style))
             .or_else(|| {
                 self.text_presets
                     .iter()
@@ -2948,26 +2948,35 @@ pub(crate) fn preset_card(preset: &TextPreset) -> TextPresetData {
     )
 }
 
-/// A built-in caption style's card, under the id the captions sheet picks
-/// it by: drawn in the spoken word's colour where the style lights one.
-pub(crate) fn caption_style_card(style: &concat_host::captions::CaptionStyle) -> TextPresetData {
+/// A caption style's card, under the id the captions sheet picks it by:
+/// drawn in the spoken word's colour and box where the style lights one.
+pub(crate) fn caption_style_card(
+    style: &concat_host::caption_styles::CaptionPackage,
+) -> TextPresetData {
     let mut look = style.title(concat_host::captions::CAPTION_SIZES[1]);
-    if let Some(color) = look
-        .highlight
+    let spoken = look
+        .word_looks
         .as_ref()
-        .and_then(|highlight| highlight.color)
-    {
+        .map(|looks| {
+            let color = looks
+                .variety
+                .as_ref()
+                .and_then(|variety| variety.colors.first().copied());
+            (color.or(looks.spoken.color), looks.spoken.plate)
+        })
+        .unwrap_or_default();
+    if let Some(color) = spoken.0 {
         look.color = color;
     }
-    if let Some(plate) = look
-        .highlight
-        .as_ref()
-        .and_then(|highlight| highlight.plate)
-    {
+    if let Some(plate) = spoken.1 {
         look.plate = Some(plate);
     }
-    let id = format!("{}{}", crate::panes::captions::BUILTIN_STYLE, style.id);
-    look_card(&id, &crate::i18n::t(style.name), "", "Aa", &look)
+    let id = format!("{}{}", crate::panes::captions::STYLE_PICK, style.id);
+    let name = match &style.name_key {
+        Some(key) => crate::i18n::t(key),
+        None => style.name(&crate::i18n::current()).to_owned(),
+    };
+    look_card(&id, &name, "", "Aa", &look)
 }
 
 fn look_card(id: &str, name: &str, language: &str, sample: &str, style: &Title) -> TextPresetData {

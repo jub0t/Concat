@@ -160,7 +160,8 @@ mod tests {
             "ShapeStyle",
             "Event",
             "CaptionStyleInfo",
-            "WordHighlight",
+            "WordLooks",
+            "CaptionLayoutChange",
         ] {
             assert!(defs.contains_key(name), "{name} is defined");
         }

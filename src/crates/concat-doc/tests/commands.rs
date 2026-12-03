@@ -740,13 +740,14 @@ fn captions_go_on_a_caption_lane_in_its_look() {
 /// text keeps the times of the words it left alone.
 #[test]
 fn a_caption_keeps_its_timed_words_through_an_edit_and_a_restyle() {
-    use concat_doc::model::{TimedWord, WordHighlight};
+    use concat_doc::model::{TimedWord, WordLook, WordLooks};
     let mut h = project();
     let word = |start: f64, from: u32, to: u32| TimedWord {
         start,
         end: start + 0.3,
         from,
         to,
+        keyword: false,
     };
     let lane: LaneId = created(&exec(
         &mut h,
@@ -792,9 +793,12 @@ fn a_caption_keeps_its_timed_words_through_an_edit_and_a_restyle() {
     assert_eq!(kept, [(0.0, 0, 2), (0.4, 7, 11), (0.8, 12, 16)]);
 
     let mut look = CaptionLook::default();
-    look.title.highlight = Some(WordHighlight {
-        color: Some(Color::rgb(255, 214, 10)),
-        ..WordHighlight::default()
+    look.title.word_looks = Some(WordLooks {
+        spoken: WordLook {
+            color: Some(Color::rgb(255, 214, 10)),
+            ..WordLook::default()
+        },
+        ..WordLooks::default()
     });
     exec(
         &mut h,
@@ -807,7 +811,7 @@ fn a_caption_keeps_its_timed_words_through_an_edit_and_a_restyle() {
         panic!()
     };
     assert_eq!(t.words.len(), 3, "a restyle keeps the words' times");
-    assert!(t.highlight.is_some(), "and gives the highlight");
+    assert!(t.word_looks.is_some(), "and gives the words' looks");
 }
 
 // ----- Moving and cutting -----

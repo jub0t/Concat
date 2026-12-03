@@ -1312,6 +1312,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "toml",
  "ureq 2.12.1",
  "webpki-roots 0.26.11",
  "windows-sys 0.61.2",

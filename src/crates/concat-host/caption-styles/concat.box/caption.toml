@@ -1,0 +1,28 @@
+# The word being said sits on a rounded box of its own.
+format = 1
+
+[caption]
+id = "concat.box"
+name_key = "captionStyle.box"
+[caption.names]
+en = "Box"
+
+[layout]
+chars_per_line = 28
+lines = 1
+words_per_line = 4
+max_seconds = 3.0
+
+[look]
+font_family = "Hanken Grotesk"
+font_weight = 800
+color = "#ffffff"
+outline = "#000000"
+outline_width = 0.003
+
+[words.spoken]
+plate = "#8b5cf6"
+
+[motion]
+kind = "rise"
+seconds = 0.12

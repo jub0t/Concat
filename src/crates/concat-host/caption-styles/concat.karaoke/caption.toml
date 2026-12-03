@@ -1,0 +1,25 @@
+# The line fills in as it is sung: what is still to come is dimmed, and
+# each word brightens as it is said and stays so.
+format = 1
+
+[caption]
+id = "concat.karaoke"
+name_key = "captionStyle.karaoke"
+[caption.names]
+en = "Karaoke"
+
+[layout]
+chars_per_line = 32
+lines = 1
+max_seconds = 4.0
+
+[look]
+font_family = "Hanken Grotesk"
+font_weight = 800
+color = "#ffffff"
+outline = "#000000"
+outline_width = 0.004
+shadow = true
+
+[words.upcoming]
+opacity = 0.45
