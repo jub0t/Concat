@@ -2297,6 +2297,10 @@ fn paint(
     // word's band never covers its neighbour's outline or letters. It
     // rounds every look, one with no outline of its own included, and
     // fades with its word.
+    // shortcut: the band is stroked at the full reach, so a see-through
+    // first outline or fill shows it through them, as the fill shows the
+    // first outline's inner half; clear the inner area from a layer of its
+    // own if a look needs both see-through and an outer outline.
     if let Some(colour) = outer {
         for (look, path) in &words {
             let mut faded = colour;

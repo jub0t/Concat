@@ -729,8 +729,8 @@ export component TextPanel inherits VerticalLayout {
 
     // ── outer stroke ─────────────────────────────────────────────────────
     // A second outline behind the first: how far it shows past it, and a
-    // colour once there is one to colour. In steps fine enough for a
-    // hairline, which the stroke's own are not.
+    // colour that is dulled while there is no outline to colour. In steps
+    // fine enough for a hairline, which the stroke's own are not.
     Section {
         outer-stroke := SectionHeader {
             title: I18n.t("textPanel.outerStroke");
@@ -753,7 +753,8 @@ export component TextPanel inherits VerticalLayout {
             changed(v) => { root.set(ClipField.outer-stroke-width, v); root.commit(); }
         }
 
-        if root.selected.outer-stroke-width > 0: ColourField {
+        ColourField {
+            enabled: root.outer-stroke-width > 0;
             label: I18n.t("common.color");
             value: root.selected.outer-stroke;
             alpha: true;
@@ -767,7 +768,8 @@ export component TextPanel inherits VerticalLayout {
 
     // ── 3D offset ────────────────────────────────────────────────────────
     // A solid copy of the letters behind them, outlines and all: how far
-    // right and down it sits, and a colour once it has moved.
+    // right and down it sits, and a colour that is dulled while it has
+    // not moved.
     Section {
         depth := SectionHeader {
             title: I18n.t("textPanel.depth");
@@ -804,7 +806,8 @@ export component TextPanel inherits VerticalLayout {
             changed(v) => { root.set(ClipField.depth-y, v); root.commit(); }
         }
 
-        if root.selected.depth-x != 0 || root.selected.depth-y != 0: ColourField {
+        ColourField {
+            enabled: root.depth-x != 0 || root.depth-y != 0;
             label: I18n.t("common.color");
             value: root.selected.depth;
             alpha: true;
