@@ -191,6 +191,13 @@ pub fn catalogue() -> Vec<Tool> {
             Summary,
         ),
         method(
+            "project_import_capcut",
+            "Import a CapCut draft",
+            "Makes a new project of a CapCut draft: `folder` is the draft's own folder (the one holding `draft_content.json`), `location` the existing directory the project folder is made in, named after the draft. Cuts, titles (words, colour, font, size, outline, the outer outline and offset copy of a text effect, place), captions (as a caption lane, without a spoken-word highlight: a draft does not say when each word is said), known entrances and exits, muting and sound clean-up come across; the draft is only read. Returns the new project's `path` - open it with project_open - and `notes`, one line for each kind of thing left out or only approximated.",
+            "project.importCapcut",
+            Raw,
+        ),
+        method(
             "project_open",
             "Open a project",
             "Opens a project folder so it can be read and edited. Opening one already open returns it as it stands, unsaved edits included. Refused when the Concat window has that project open. Returns the project summary.",
@@ -1013,6 +1020,10 @@ mod tests {
             (
                 "project_create",
                 json!({ "location": "/tmp", "name": "Cut", "video": { "width": 1080, "height": 1920, "rateNum": 30, "rateDen": 1 } }),
+            ),
+            (
+                "project_import_capcut",
+                json!({ "folder": "/tmp/drafts/0612", "location": "/tmp" }),
             ),
             ("project_open", json!({ "path": "/tmp/Cut" })),
             ("project_save", json!({ "path": "/tmp/Cut" })),
