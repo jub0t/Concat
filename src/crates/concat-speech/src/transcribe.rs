@@ -1821,17 +1821,25 @@ fn clip_words_to_speech(mut words: Vec<Word>, speech: &[(f64, f64)]) -> Vec<Word
 
     for word in &mut words {
         let mut best: Option<(f64, f64, f64)> = None;
+        let mut regions = 0usize;
         for &(from, to) in speech {
             let start = word.start.max(from);
             let end = word.end.min(to);
             let overlap = end - start;
-            if overlap > best.map_or(0.0, |(_, _, held)| held) {
-                best = Some((start, end, overlap));
+            if overlap > 0.0 {
+                regions += 1;
+                if overlap > best.map_or(0.0, |(_, _, held)| held) {
+                    best = Some((start, end, overlap));
+                }
             }
         }
-        if let Some((start, end, _)) = best {
-            word.start = start;
-            word.end = end;
+        // Keep normal word edges, including Silero's small misses, intact.
+        // Only clip a word when its timestamp really bridges separate regions.
+        if regions > 1 {
+            if let Some((start, end, _)) = best {
+                word.start = start;
+                word.end = end;
+            }
         }
     }
     words
@@ -2160,6 +2168,19 @@ mod tests {
             keyword: false,
         }];
         assert_eq!(clip_words_to_speech(words.clone(), &[]), words);
+    }
+
+    #[test]
+    fn words_near_one_speech_region_keep_their_original_edges() {
+        let words = vec![Word {
+            start: 0.8,
+            end: 1.5,
+            text: "hello".to_owned(),
+            confidence: 1.0,
+            keyword: false,
+        }];
+        let clipped = clip_words_to_speech(words.clone(), &[(1.0, 2.0), (22.0, 23.0)]);
+        assert_eq!(clipped, words);
     }
 
     #[test]
