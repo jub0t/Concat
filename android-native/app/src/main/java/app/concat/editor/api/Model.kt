@@ -400,6 +400,12 @@ data class CaptionSegment(val start: Double, val end: Double, val text: String, 
     }
 }
 
+/**
+ * A caption style (`captions.styles`): built-in ones carry [nameKey], a
+ * hub-made one its own [name]; [preview] is the engine's own picture of it.
+ */
+data class CaptionStyleCard(val id: String, val name: String, val nameKey: String?, val preview: String?)
+
 /** `version`: the build and the contract it speaks. */
 data class VersionInfo(val apiVersion: String, val concat: String, val capabilities: List<String>)
 

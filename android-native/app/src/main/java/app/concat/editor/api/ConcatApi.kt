@@ -201,14 +201,24 @@ class ConcatApi(val engine: EngineBridge) {
     }
 
     /** Puts [segments] over [clipId] as titles, one undo step. */
-    /** [split]: how lines are cut (`short`, `twoLines`, `oneWord`); [style]: one of `captions.styles`' ids. */
+    /** [style]: one of `captions.styles`' ids; [layout]: words on screen over the style's own, or null for the style's. */
     suspend fun captionsPlace(
-        path: String, clipId: String, segments: List<CaptionSegment>, placement: String, size: String, split: String, style: String,
+        path: String, clipId: String, segments: List<CaptionSegment>, placement: String, size: String, style: String, layout: JSONObject?,
     ) = view(
         method("captions.place").put("path", path).put("clipId", clipId)
             .put("segments", JSONArray().apply { segments.forEach { put(it.toJson()) } })
-            .put("placement", placement).put("size", size).put("split", split).put("style", style),
+            .put("placement", placement).put("size", size).put("style", style)
+            .apply { if (layout != null) put("layout", layout) },
     )
+
+    /** `captions.styles`: every caption style, the built-in ones first, each with the engine's picture of it. */
+    suspend fun captionStyles(): List<CaptionStyleCard> =
+        (request(method("captions.styles")) as? JSONArray)?.objects()?.map {
+            CaptionStyleCard(
+                it.getString("id"), it.optString("name"),
+                it.optString("nameKey").ifBlank { null }, it.optString("preview").ifBlank { null },
+            )
+        } ?: emptyList()
 
     /** A SubRip file's subtitles as captions where the file times them. */
     suspend fun captionsImport(path: String, file: String, placement: String, size: String) = view(

@@ -4,6 +4,19 @@
 package app.concat.editor.ui.editor
 
 import android.app.Application
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import android.graphics.BitmapFactory
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.annotation.StringRes
@@ -42,6 +55,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.concat.editor.api.CaptionSegment
+import app.concat.editor.api.CaptionStyleCard
 import app.concat.editor.api.Clip
 import app.concat.editor.api.JobTracker
 import app.concat.editor.api.errorMessage
@@ -68,16 +82,26 @@ val CAPTION_LANGUAGES: List<Pair<String?, Int>> = listOf(
 
 enum class CaptionsStep { Setup, Hearing, Review }
 
-/** The engine's caption styles (`captions.styles`), by id, with their names here. */
-val CAPTION_STYLES: List<Pair<String, Int>> = listOf(
-    "classic" to R.string.captionStyle_classic, "highlight" to R.string.captionStyle_highlight, "box" to R.string.captionStyle_box,
-    "pop" to R.string.captionStyle_pop, "subtle" to R.string.captionStyle_subtle, "karaoke" to R.string.captionStyle_karaoke,
+/** The built-in caption styles' names here, by the key the engine gives; a hub-made style brings its own. */
+private val CAPTION_STYLE_NAMES: Map<String, Int> = mapOf(
+    "captionStyle.classic" to R.string.captionStyle_classic, "captionStyle.highlight" to R.string.captionStyle_highlight,
+    "captionStyle.box" to R.string.captionStyle_box, "captionStyle.pop" to R.string.captionStyle_pop,
+    "captionStyle.subtle" to R.string.captionStyle_subtle, "captionStyle.karaoke" to R.string.captionStyle_karaoke,
 )
 
-/** How heard words are cut into captions, by the engine's names. */
-val CAPTION_SPLITS: List<Pair<String, Int>> = listOf(
-    "short" to R.string.captions_splitShort, "twoLines" to R.string.captions_splitTwoLines, "oneWord" to R.string.captions_splitOneWord,
+/** Words on screen: the style's own layout, or one of three laid over it, as `captions.place`'s `layout`. */
+val CAPTION_LAYOUTS: List<Pair<String, Int>> = listOf(
+    "style" to R.string.captions_asTheStyle, "short" to R.string.captions_splitShort,
+    "twoLines" to R.string.captions_splitTwoLines, "oneWord" to R.string.captions_splitOneWord,
 )
+
+/** The layout a words-on-screen choice lays over the style's; null keeps the style's. */
+fun captionLayout(choice: String): JSONObject? = when (choice) {
+    "short" -> JSONObject().put("charsPerLine", 32).put("linesPerScreen", 1).put("wordsPerLine", 0)
+    "twoLines" -> JSONObject().put("charsPerLine", 42).put("linesPerScreen", 2).put("wordsPerLine", 0)
+    "oneWord" -> JSONObject().put("charsPerLine", 32).put("linesPerScreen", 1).put("wordsPerLine", 1)
+    else -> null
+}
 
 data class CaptionsUi(
     val step: CaptionsStep = CaptionsStep.Setup,
@@ -86,8 +110,9 @@ data class CaptionsUi(
     val language: String? = null,
     val placement: String = "bottom",
     val size: String = "medium",
-    val split: String = "short",
-    val style: String = "classic",
+    val layout: String = "style",
+    val style: String = "concat.classic",
+    val styles: List<CaptionStyleCard> = emptyList(),
     val stage: String = "",
     val fraction: Float = 0f,
     val segments: List<CaptionSegment> = emptyList(),
@@ -108,6 +133,10 @@ class CaptionsViewModel(application: Application, private val path: String) : An
 
     init {
         viewModelScope.launch { api.rawEvents.collect { tracker.offer(it) } }
+        viewModelScope.launch {
+            val styles = runCatching { api.captionStyles() }.getOrDefault(emptyList())
+            _ui.update { it.copy(styles = styles) }
+        }
     }
 
     private fun handle(event: JSONObject) {
@@ -138,7 +167,7 @@ class CaptionsViewModel(application: Application, private val path: String) : An
     fun chooseLanguage(code: String?) = _ui.update { it.copy(language = code) }
     fun choosePlacement(value: String) = _ui.update { it.copy(placement = value) }
     fun chooseSize(value: String) = _ui.update { it.copy(size = value) }
-    fun chooseSplit(value: String) = _ui.update { it.copy(split = value) }
+    fun chooseLayout(value: String) = _ui.update { it.copy(layout = value) }
     fun chooseStyle(value: String) = _ui.update { it.copy(style = value) }
     fun dismissError() = _ui.update { it.copy(error = null) }
 
@@ -189,7 +218,7 @@ class CaptionsViewModel(application: Application, private val path: String) : An
         val clip = now.clipId ?: return
         val segments = now.segments.filter { it.text.isNotBlank() }
         if (segments.isEmpty()) return
-        editor.edit(t(R.string.captions_captions)) { api.captionsPlace(path, clip, segments, now.placement, now.size, now.split, now.style) }
+        editor.edit(t(R.string.captions_captions)) { api.captionsPlace(path, clip, segments, now.placement, now.size, now.style, captionLayout(now.layout)) }
         _ui.update { it.copy(step = CaptionsStep.Setup, segments = emptyList()) }
         done()
     }
@@ -253,9 +282,9 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                         }
                     }
                     SectionLabel(stringResource(R.string.textPanel_style))
-                    ChoiceChips(CAPTION_STYLES, CAPTION_STYLES.first { it.first == ui.style }, { stringResource(it.second) }) { captions.chooseStyle(it.first) }
+                    CaptionStyleCards(ui.styles, ui.style, captions::chooseStyle)
                     SectionLabel(stringResource(R.string.captions_wordsOnScreen))
-                    ChoiceChips(CAPTION_SPLITS, CAPTION_SPLITS.first { it.first == ui.split }, { stringResource(it.second) }) { captions.chooseSplit(it.first) }
+                    ChoiceChips(CAPTION_LAYOUTS, CAPTION_LAYOUTS.first { it.first == ui.layout }, { stringResource(it.second) }) { captions.chooseLayout(it.first) }
                     SectionLabel(stringResource(R.string.captions_placement))
                     ChoiceChips(listOf("top", "middle", "bottom"), ui.placement, { stringResource(when (it) { "top" -> R.string.common_top; "middle" -> R.string.phoneCaptions_middle; else -> R.string.common_bottom }) }, captions::choosePlacement)
                     SectionLabel(stringResource(R.string.common_size))
@@ -309,6 +338,44 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                 }
             }
             Spacer(Modifier.navigationBarsPadding().padding(bottom = 8.dp))
+        }
+    }
+}
+
+/**
+ * The caption styles as cards: each the engine's own picture of the style,
+ * so what is picked here is what the video shows.
+ */
+@Composable
+private fun CaptionStyleCards(styles: List<CaptionStyleCard>, picked: String, onPick: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for (style in styles) {
+            val chosen = style.id == picked
+            val picture = remember(style.preview) {
+                style.preview?.let { path -> BitmapFactory.decodeFile(path)?.asImageBitmap() }
+            }
+            Column(
+                Modifier.width(128.dp).clip(RoundedCornerShape(10.dp)).clickable { onPick(style.id) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                val frame = Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))
+                    .border(if (chosen) 2.dp else 1.dp, if (chosen) ConcatColors.accent else ConcatColors.line, RoundedCornerShape(10.dp))
+                if (picture != null) {
+                    Image(picture, contentDescription = null, modifier = frame, contentScale = ContentScale.Crop)
+                } else {
+                    Spacer(frame.background(ConcatColors.launchRaised))
+                }
+                Text(
+                    style.nameKey?.let(CAPTION_STYLE_NAMES::get)?.let { stringResource(it) } ?: style.name,
+                    color = if (chosen) ConcatColors.fg else ConcatColors.fgMuted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
         }
     }
 }

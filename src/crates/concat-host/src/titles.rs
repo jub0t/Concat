@@ -2208,6 +2208,9 @@ mod tests {
             let info = reader.info();
             assert_eq!((info.width, info.height), PREVIEW);
             assert_eq!(titles.caption_preview(package).unwrap(), path, "kept");
+            if let Ok(out) = std::env::var("CONCAT_PREVIEW_OUT") {
+                let _ = std::fs::copy(&path, std::path::Path::new(&out).join(format!("{}.png", package.id)));
+            }
             paths.insert(path);
         }
         assert_eq!(paths.len(), 6, "each its own");
