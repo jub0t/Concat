@@ -1224,7 +1224,7 @@ impl Transcriber {
 
         if fast_hears(dirs, fast_chosen, language) {
             drop(loaded);
-            return run_fast(dirs, &reel, language, &cancel, &mut progress);
+            return run_fast(dirs, &reel, &speech, language, &cancel, &mut progress);
         }
 
         let whisper_id = if fast_chosen {
@@ -1563,14 +1563,16 @@ fn fast_model_status(dirs: &AppDirs) -> Option<ModelStatus> {
     }
 }
 
-/// The fast model over `reel`: its words timed in the sound, laid into
-/// captions. Progress is the share of the speech heard - seconds of it
+/// The fast model over `reel`: its words timed in the sound, those heard
+/// in the quiet before a stretch of `speech` moved on to where it begins
+/// ([`settle`](crate::words::settle)), laid into captions. Progress is the share of the speech heard - seconds of it
 /// done over the seconds the voice detector found - and the step under way
 /// is the next window's worth.
 #[cfg(feature = "parakeet")]
 fn run_fast(
     dirs: &AppDirs,
     reel: &SpeechReel<'_>,
+    speech: &[(f64, f64)],
     language: Option<&str>,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(JobStage),
@@ -1594,7 +1596,7 @@ fn run_fast(
         words.len(),
         started.elapsed().as_secs_f64()
     );
-    let words: Vec<Word> = words
+    let mut words: Vec<Word> = words
         .into_iter()
         .map(|word| {
             let start = reel.to_source(word.start);
@@ -1602,6 +1604,7 @@ fn run_fast(
             Word { start, end, ..word }
         })
         .collect();
+    crate::words::settle(&mut words, speech);
     Ok(captions(&words, Layout::default()))
 }
 
@@ -1609,6 +1612,7 @@ fn run_fast(
 fn run_fast(
     _dirs: &AppDirs,
     _reel: &SpeechReel<'_>,
+    _speech: &[(f64, f64)],
     _language: Option<&str>,
     _cancel: &AtomicBool,
     _progress: &mut dyn FnMut(JobStage),

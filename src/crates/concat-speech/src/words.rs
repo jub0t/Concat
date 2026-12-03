@@ -367,9 +367,107 @@ fn segment_of(words: &[&Word], breaks: &[usize]) -> Segment {
     }
 }
 
+// ── Where words begin ────────────────────────────────────────────────────
+
+/// The furthest a word's start is moved on to where its speech begins:
+/// further than this, the voice detector missed a quiet word, and the
+/// recogniser's time stands.
+const MOST_LATER: f64 = 0.40;
+/// The least a word moved on is held before the next may start, and the
+/// most of its own heard length it keeps.
+const LEAST_HELD: f64 = 0.02;
+const KEEP_MOVED: f64 = 0.12;
+
+/// The words heard before a stretch of `speech` begins, in the quiet
+/// before it, moved on to where it does. A recogniser marks a word when it
+/// is sure of it, and after a pause it is sure early: measured on read
+/// speech, the fast model lit a word after a pause 200 to 300 ms before
+/// it was said - the caption ahead of the voice. The voice detector's
+/// edges hold within a few hundredths of a second of the sound, in a
+/// quiet room and under noise alike, where the loudness of the sound
+/// itself does not: under noise the hush inside a word reads as a pause.
+/// A word moved more than [`MOST_LATER`] keeps its time - the detector
+/// missed it. A word moved on keeps up to [`KEEP_MOVED`] of its heard
+/// length before the next starts; the one before never runs past it.
+/// `speech` is in order, in the words' seconds; with none, nothing moves.
+pub fn settle(words: &mut [Word], speech: &[(f64, f64)]) {
+    let mut gap_from = f64::NEG_INFINITY;
+    let mut index = 0;
+    for &(from, to) in speech {
+        while index < words.len() && words[index].start < gap_from {
+            index += 1;
+        }
+        let mut floor = from;
+        while index < words.len() && words[index].start < from {
+            let word = &mut words[index];
+            if from - word.start > MOST_LATER {
+                index += 1;
+                continue;
+            }
+            let held = (word.end - word.start).clamp(LEAST_HELD, KEEP_MOVED);
+            word.start = floor;
+            word.end = word.end.max(floor + held);
+            floor += held;
+            index += 1;
+        }
+        // A word heard early in the stretch is not pushed past one moved.
+        while index < words.len() && words[index].start < floor {
+            let word = &mut words[index];
+            word.start = floor;
+            word.end = word.end.max(floor + LEAST_HELD);
+            floor += LEAST_HELD;
+            index += 1;
+        }
+        gap_from = to;
+    }
+    for index in 1..words.len() {
+        let next = words[index].start;
+        let word = &mut words[index - 1];
+        word.end = word.end.min(next).max(word.start);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn heard(start: f64, end: f64) -> Word {
+        Word {
+            start,
+            end,
+            text: "word".into(),
+            confidence: 1.0,
+            keyword: false,
+        }
+    }
+
+    /// Heard 0.3 s before its speech begins, a word starts with it, keeps
+    /// some of its length, and the next early word starts after it; a word
+    /// a second before any speech was missed by the detector and stays.
+    #[test]
+    fn a_word_heard_in_the_quiet_starts_where_the_speech_does() {
+        let mut words = vec![
+            heard(1.0, 1.4),
+            heard(1.5, 1.9),
+            heard(4.0, 4.24),
+            heard(4.29, 4.5),
+            heard(4.6, 4.9),
+            heard(8.0, 8.3),
+        ];
+        settle(&mut words, &[(1.0, 2.0), (4.3, 5.0), (9.0, 10.0)]);
+        let times: Vec<(f64, f64)> = words.iter().map(|w| (w.start, w.end)).collect();
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        assert!(near(times[0].0, 1.0) && near(times[1].0, 1.5), "{times:?}");
+        assert!(near(times[2].0, 4.3), "moved on to the speech: {times:?}");
+        assert!(near(times[2].1, 4.42), "keeps its first 0.12 s: {times:?}");
+        assert!(near(times[3].0, 4.42), "the next waits for it: {times:?}");
+        assert!(near(times[4].0, 4.6), "{times:?}");
+        assert!(
+            near(times[5].0, 8.0),
+            "too far before the speech: {times:?}"
+        );
+        assert!(words.windows(2).all(|pair| pair[0].end <= pair[1].start));
+    }
 
     /// Words a third of a second apart, each a fifth long.
     fn said(text: &str) -> Vec<Word> {
