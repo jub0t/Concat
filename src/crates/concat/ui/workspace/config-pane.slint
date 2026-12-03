@@ -20,6 +20,7 @@ import {
 } from "../inspector/grading.slint";
 import { TextPanel } from "../inspector/text-panel.slint";
 import { ShapePanel } from "../inspector/shape-panel.slint";
+import { CaptionList, CaptionListSection } from "../dialogs/captions.slint";
 import {
     ClipField, ClipKind, ClipTextField, SelectedClipData, SelectedTransitionData,
 } from "../timeline/model.slint";
@@ -32,6 +33,9 @@ import {
 //   Text alone for a title, or the layer panel for a filter on the lanes.
 // - A transition selected on its own: its panel, and nothing of the clips
 //   either side of it.
+// - The Library on its Captions page, with nothing or a caption selected:
+//   the captions' own inspector, the caption list in it, and the caption's
+//   Text a tab beside it while one is selected.
 
 // One fact: muted label left, value right. The value wraps rather than
 // elides — a folder path you cannot read is a path you have to go find.
@@ -146,6 +150,13 @@ export component ConfigPane inherits Rectangle {
     in property <[AppliedParamData]> transition-knobs;
     in property <[TransitionChoiceData]> transition-choices;
     property <bool> on-transition: root.transition.present && !root.has-selection;
+    /// The captions' own inspector is up: the Library is on its Captions
+    /// page and what is selected, if anything, is a caption.
+    property <bool> caption-mode: CaptionList.inspecting && !root.on-transition
+        && (!root.has-selection || CaptionList.on-caption);
+    /// 0 the caption list, 1 the selected caption's text.
+    property <int> caption-tab: 0;
+    property <bool> caption-list-shown: root.caption-mode && (root.caption-tab == 0 || !root.has-selection);
     in property <string> project-name: I18n.t("common.untitledProject");
     in property <string> project-folder: "—";
     /// The active timeline, whose frame, rate and duration the rows below
@@ -507,7 +518,7 @@ export component ConfigPane inherits Rectangle {
 
     Pane {
         // ── details ──────────────────────────────────────────────────────
-        if !root.has-selection && !root.on-transition: Rectangle {
+        if !root.has-selection && !root.on-transition && !root.caption-mode: Rectangle {
             // The same 52px as the panes either side of it; see PaneHeader.
             height: 52px;
 
@@ -555,7 +566,7 @@ export component ConfigPane inherits Rectangle {
             }
         }
 
-        if !root.has-selection && !root.on-transition: PaneBody {
+        if !root.has-selection && !root.on-transition && !root.caption-mode: PaneBody {
             padding: 0px;
             spacing: 0px;
 
@@ -592,7 +603,7 @@ export component ConfigPane inherits Rectangle {
             }
         }
 
-        if !root.has-selection && !root.on-transition: Rectangle {
+        if !root.has-selection && !root.on-transition && !root.caption-mode: Rectangle {
             height: 49px;
 
             Rectangle {
@@ -691,8 +702,82 @@ export component ConfigPane inherits Rectangle {
             }
         }
 
+        // ── the captions' inspector ──────────────────────────────────────
+        if root.caption-mode: Rectangle {
+            height: 52px;
+
+            Rectangle {
+                x: 0;
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.line;
+            }
+
+            HorizontalLayout {
+                padding-left: root.has-selection ? 8px : Theme.pad;
+                padding-right: 8px;
+                spacing: 8px;
+
+                if !root.has-selection: Text {
+                    text: I18n.t("captions.captions");
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs-sm;
+                    font-weight: Theme.weight-title;
+                    letter-spacing: 1px;
+                    vertical-alignment: center;
+                }
+
+                if !root.has-selection: Rectangle { horizontal-stretch: 1; }
+
+                if root.has-selection: VerticalLayout {
+                    alignment: center;
+                    SegmentedControl {
+                        tabs: true;
+                        options: [I18n.t("captions.captionList"), I18n.t("common.text")];
+                        current <=> root.caption-tab;
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    PaneSwitcher {
+                        kind: PaneKind.inspector;
+                        seat: root.pane-seat;
+                        removable: root.pane-removable;
+                        picked(kind) => { root.pane-picked(kind); }
+                        removed => { root.pane-removed(); }
+                    }
+                }
+            }
+        }
+
+        if root.caption-list-shown: PaneBody {
+            padding: 0px;
+
+            PaneScroll {
+                if CaptionList.rows.length > 0: CaptionListSection { first: true; }
+                if CaptionList.rows.length == 0: VerticalLayout {
+                    padding: Theme.pad;
+                    spacing: 6px;
+                    Text {
+                        text: I18n.t("captions.listEmptyTitle");
+                        color: Theme.fg;
+                        font-size: Theme.fs-lg;
+                        font-weight: Theme.weight-title;
+                    }
+                    Text {
+                        text: I18n.t("captions.listEmpty");
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-prose;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+
         // ── the clip inspector ───────────────────────────────────────────
-        if root.has-selection: Rectangle {
+        if root.has-selection && !root.caption-mode: Rectangle {
             // Matched to the Details bar above, or the top of the column
             // would jump by four pixels every time a clip was selected.
             height: 52px;
@@ -747,7 +832,7 @@ export component ConfigPane inherits Rectangle {
         // tabs: on the panel itself, so it reads as a place inside the tab
         // and not a second row of tabs. One section needs no strip: the tab
         // already says where you are.
-        if root.has-selection && root.sections.length > 1: Rectangle {
+        if root.has-selection && !root.caption-list-shown && root.sections.length > 1: Rectangle {
             height: 40px;
             background: Theme.panel;
 
@@ -781,7 +866,7 @@ export component ConfigPane inherits Rectangle {
             }
         }
 
-        if root.has-selection: PaneBody {
+        if root.has-selection && !root.caption-list-shown: PaneBody {
             // No padding: the inspector rows carry their own 14px inset, and
             // sections run edge to edge so their hairlines reach both sides.
             padding: 0px;

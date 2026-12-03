@@ -407,7 +407,20 @@ data class CaptionSegment(val start: Double, val end: Double, val text: String, 
  * A caption style (`captions.styles`): built-in ones carry [nameKey], a
  * hub-made one its own [name]; [preview] is the engine's own picture of it.
  */
-data class CaptionStyleCard(val id: String, val name: String, val nameKey: String?, val preview: String?)
+data class CaptionStyleCard(
+    val id: String,
+    val name: String,
+    val nameKey: String?,
+    val preview: String?,
+    /** Its line said word by word, a frame per word. */
+    val frames: List<CaptionCardFrame> = emptyList(),
+    /** "pop", "bounce", "rise", "fade", or null for words that do not move. */
+    val motion: String? = null,
+    val motionSeconds: Double = 0.0,
+)
+
+/** One word said on a caption style's card: the caption, and for a style whose words move, the word alone with its box as fractions of the card. */
+data class CaptionCardFrame(val base: String, val word: String?, val focus: List<Float>?)
 
 /** One of a template's slots (`template.list`): the file a person's own replaces, and what kind it wants. */
 data class TemplateSlot(val mediaId: String, val name: String, val kind: String, val seconds: Double)

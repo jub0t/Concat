@@ -275,7 +275,13 @@ pub enum Request {
     /// installed, each with its layout, its look - its words' looks
     /// included - and a card picturing it, for `captions.place`'s `style`.
     #[serde(rename = "captions.styles")]
-    CaptionsStyles,
+    CaptionsStyles {
+        /// The language the names and the cards' lines are in, by code
+        /// ("fr", "pt-BR"); English when absent or when a style has none
+        /// in it.
+        #[serde(default)]
+        language: Option<String>,
+    },
     /// Puts a SubRip (`.srt`) file's subtitles on the timeline as captions
     /// where the file times them, as the window's Import subtitles does:
     /// one undo step. A file that is not UTF-8 is read as best it can be.
@@ -1034,7 +1040,7 @@ pub struct CaptionLayoutInfo {
 pub struct CaptionStyleInfo {
     /// What `captions.place` asks for it by, as "concat.classic".
     pub id: String,
-    /// Its name in English.
+    /// Its name in the language asked for.
     pub name: String,
     /// The key its name is translated under, for a style that ships with
     /// the app, as "captionStyle.classic".
@@ -1045,11 +1051,41 @@ pub struct CaptionStyleInfo {
     /// The look at the medium size: font, size, weight, colour, outline,
     /// shadow, plate and its words' looks. It has no words.
     pub look: TextStyle,
-    /// A card picturing it - a sample line, one word said, on a dark
-    /// ground - as the path of a PNG; absent where it could not be
-    /// painted.
+    /// The line its card shows, saying what the style does, in the
+    /// language asked for.
+    pub sample: String,
+    /// A card picturing it - its line, one word said, on a dark ground -
+    /// as the path of a PNG; absent where it could not be painted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview: Option<String>,
+    /// The card playing the line word by word, a frame per word said, for
+    /// a card that moves while it is pointed at or pressed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub frames: Vec<CaptionCardFrame>,
+    /// How a word comes in as it is said, for a style whose words move:
+    /// "pop", "bounce", "rise" or "fade".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<String>,
+    /// How long that move takes, in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion_seconds: Option<f64>,
+}
+
+/// One word said on a caption style's card.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptionCardFrame {
+    /// The caption as the word is said, as the path of a PNG: all of it,
+    /// or for a style whose words move, all of it but that word.
+    pub base: String,
+    /// For a style whose words move, the word alone on a clear card, as
+    /// the path of a PNG, to move over `base` as the style's motion does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub word: Option<String>,
+    /// The word's box on the card as fractions of it: x, y, width, height.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<[f64; 4]>,
 }
 
 /// Where a job is in its life.

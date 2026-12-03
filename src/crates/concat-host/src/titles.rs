@@ -379,41 +379,22 @@ impl Titles {
     /// The titles as image clips, and whether every one is there: `paint`
     /// paints those that are not, and without it they are left out. None
     /// once `cancel` is set.
-    /// A card showing caption style `package`: a sample line, one word
-    /// said, on a dark neutral ground, as the PNG's path. Painted once,
-    /// then kept under the data directory by everything that is drawn.
+    /// A card showing caption style `package` with `line` on it: the line
+    /// as two lines, one word said, on a dark neutral ground, as the PNG's
+    /// path. Painted once, then kept under the data directory by
+    /// everything that is drawn.
     pub fn caption_preview(
         &self,
         package: &crate::caption_styles::CaptionPackage,
+        line: &str,
     ) -> Result<PathBuf, String> {
         // Two lines, whatever the style's layout: the card shows the
         // look, not the timing.
-        let content = PREVIEW_LINE.to_owned();
-        let words = concat_doc::model::word_spans(&content)
-            .into_iter()
-            .enumerate()
-            .map(|(index, (_, from, to))| concat_doc::model::TimedWord {
-                start: index as f64,
-                end: index as f64 + 0.5,
-                from,
-                to,
-                keyword: false,
-            })
-            .collect();
-        let title = Title {
-            content,
-            words,
-            ..package.title(PREVIEW_SIZE)
-        };
-        let tint = title
-            .word_looks
-            .as_ref()
-            .and_then(|looks| looks.variety.as_ref())
-            .and_then(|variety| variety.colors.first().copied());
+        let title = card_title(package, line);
         let moment = Moment {
-            word: 1,
+            word: 1.min(title.words.len().saturating_sub(1)),
             layer: Layer::Whole,
-            tint,
+            tint: card_tint(&title, 0),
         };
         let (mut style, _) = spoken_style(&title, moment);
         let mut bytes = format!("preview:{style:?}").into_bytes();
@@ -430,28 +411,136 @@ impl Titles {
         let png = {
             let mut fonts = self.fonts.lock().unwrap_or_else(|e| e.into_inner());
             let fonts = fonts.get_or_insert_with(Fonts::new);
-            // Measured small, where it surely sits on its own two lines,
-            // then grown as large as the card holds with a margin - most
-            // of its width and of its height - air and outline with it.
-            let measured = concat_text::render_frame(fonts, &style, PREVIEW.0, PREVIEW.1)
-                .map_err(|error| error.to_string())?;
-            let (wide, tall) = (
-                f64::from(measured.block_width.max(1)),
-                f64::from(measured.block_height.max(1)),
-            );
-            let grow = (PREVIEW_FILL.0 * f64::from(PREVIEW.0) / wide)
-                .min(PREVIEW_FILL.1 * f64::from(PREVIEW.1) / tall);
-            style.font_size *= grow;
-            style.stroke_width *= grow;
-            style.background_padding_x *= grow;
-            style.background_padding_y *= grow;
-            style.background_radius *= grow;
+            let grow = card_grow(fonts, &style)?;
+            grown(&mut style, grow);
             concat_text::render_over(fonts, &style, PREVIEW.0, PREVIEW.1, PREVIEW_GROUND)
                 .map_err(|error| error.to_string())?
         };
         std::fs::create_dir_all(&self.previews).map_err(|error| error.to_string())?;
         std::fs::write(&path, png).map_err(|error| error.to_string())?;
         Ok(path)
+    }
+
+    /// Caption style `package` playing `line` on its card, word by word:
+    /// the line cut into captions as the style cuts them, and a frame for
+    /// each word as it is said - the whole caption, or for a style whose
+    /// words move, the caption without the word and the word alone, for
+    /// whoever plays the card to move. Painted once and kept, as the
+    /// still is.
+    pub fn caption_card(
+        &self,
+        package: &crate::caption_styles::CaptionPackage,
+        line: &str,
+    ) -> Result<CaptionCard, String> {
+        let still = self.caption_preview(package, line)?;
+        let moves = package
+            .look
+            .word_looks
+            .as_ref()
+            .and_then(|looks| looks.motion.as_ref())
+            .is_some_and(|motion| !matches!(motion.kind, WordMotionKind::Unknown(_)));
+        let pages = card_pages(line, package.layout);
+        let mut bytes = format!(
+            "card:{:?}:{:?}:{pages:?}:{moves}",
+            package.title(PREVIEW_SIZE),
+            package.layout
+        )
+        .into_bytes();
+        bytes.extend_from_slice(&PREVIEW.0.to_le_bytes());
+        bytes.extend_from_slice(&PREVIEW.1.to_le_bytes());
+        // 1: the first frames.
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        let folder = self
+            .previews
+            .join(format!("card-{:016x}", crate::media::fnv1a(&bytes)));
+        let index = folder.join("card.json");
+        if let Some(frames) = std::fs::read(&index)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Vec<CardIndex>>(&bytes).ok())
+        {
+            let frames: Vec<CardFrame> = frames
+                .into_iter()
+                .map(|frame| frame.frame(&folder))
+                .collect();
+            if frames.iter().all(|frame| frame.base.is_file()) {
+                return Ok(CaptionCard { still, frames });
+            }
+        }
+        let titles: Vec<Title> = pages.iter().map(|page| card_title(package, page)).collect();
+        let mut fonts = self.fonts.lock().unwrap_or_else(|e| e.into_inner());
+        let fonts = fonts.get_or_insert_with(Fonts::new);
+        // One size for every caption the line makes, the largest at which
+        // each fits, so a word does not change size between them.
+        let mut grow = f64::INFINITY;
+        for (at, title) in titles.iter().enumerate() {
+            let moment = Moment {
+                word: 0,
+                layer: Layer::Whole,
+                tint: card_tint(title, at),
+            };
+            grow = grow.min(card_grow(fonts, &spoken_style(title, moment).0)?);
+        }
+        std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+        let mut written = Vec::new();
+        for (at, title) in titles.iter().enumerate() {
+            let tint = card_tint(title, at);
+            for word in 0..title.words.len() {
+                let name = format!("{:02}", written.len());
+                let layer = if moves { Layer::Without } else { Layer::Whole };
+                let (mut style, _) = spoken_style(title, Moment { word, layer, tint });
+                grown(&mut style, grow);
+                let base =
+                    concat_text::render_over(fonts, &style, PREVIEW.0, PREVIEW.1, PREVIEW_GROUND)
+                        .map_err(|error| error.to_string())?;
+                std::fs::write(folder.join(format!("{name}-base.png")), base)
+                    .map_err(|error| error.to_string())?;
+                let mut entry = CardIndex {
+                    base: format!("{name}-base.png"),
+                    word: None,
+                    focus: None,
+                };
+                if moves {
+                    let (mut alone, spoken) = spoken_style(
+                        title,
+                        Moment {
+                            word,
+                            layer: Layer::Alone,
+                            tint,
+                        },
+                    );
+                    grown(&mut alone, grow);
+                    let painted = concat_text::render(fonts, &alone, PREVIEW.0, PREVIEW.1)
+                        .map_err(|error| error.to_string())?;
+                    let (wide, tall) = (
+                        f64::from(painted.width.max(1)),
+                        f64::from(painted.height.max(1)),
+                    );
+                    entry.focus = spoken
+                        .and_then(|run| painted.runs.get(run).copied().flatten())
+                        .map(|rect| {
+                            [
+                                f64::from(rect.x) / wide,
+                                f64::from(rect.y) / tall,
+                                f64::from(rect.width) / wide,
+                                f64::from(rect.height) / tall,
+                            ]
+                        });
+                    std::fs::write(folder.join(format!("{name}-word.png")), painted.png)
+                        .map_err(|error| error.to_string())?;
+                    entry.word = Some(format!("{name}-word.png"));
+                }
+                written.push(entry);
+            }
+        }
+        let json = serde_json::to_vec(&written).map_err(|error| error.to_string())?;
+        std::fs::write(&index, json).map_err(|error| error.to_string())?;
+        Ok(CaptionCard {
+            still,
+            frames: written
+                .into_iter()
+                .map(|frame| frame.frame(&folder))
+                .collect(),
+        })
     }
 
     fn clips_with(
@@ -1186,10 +1275,11 @@ fn key_of(project: &Model, painting: Painting<'_>, width: u32, height: u32) -> u
     crate::media::fnv1a(&bytes)
 }
 
-/// A caption style's card: its size, its line, the line's size and the
-/// ground under it.
+/// A caption style's card: its size, the line of a style that gave none,
+/// the line's size and the ground under it.
 const PREVIEW: (u32, u32) = (320, 180);
-const PREVIEW_LINE: &str = "Make every\nword count";
+/// The line on the card of a caption style that wrote none of its own.
+pub const CARD_LINE: &str = "Make every\nword count";
 const PREVIEW_SIZE: f64 = 0.05;
 /// How much of the card's width and height the sample fills at most.
 const PREVIEW_FILL: (f64, f64) = (0.8, 0.7);
@@ -2223,31 +2313,72 @@ mod tests {
         assert!(colours.len() > 2, "{colours:?}");
     }
 
-    /// Every caption style has a card: its sample line painted on a dark
-    /// ground at the card's size, once.
+    /// Every caption style has a card: its own line painted on a dark
+    /// ground at the card's size, once, and a frame for each word said -
+    /// the word apart from its caption for a style whose words move.
     #[test]
     fn a_caption_style_s_card_is_painted_once() {
         let dirs = scratch("previews");
         let titles = Titles::new(&dirs);
-        let mut paths = HashSet::new();
-        for package in crate::caption_styles::builtins() {
-            let path = titles.caption_preview(package).expect("a card");
+        let size = |path: &Path| {
             let decoder = png::Decoder::new(std::io::BufReader::new(
-                std::fs::File::open(&path).expect("on disk"),
+                std::fs::File::open(path).expect("on disk"),
             ));
             let reader = decoder.read_info().expect("a png");
             let info = reader.info();
-            assert_eq!((info.width, info.height), PREVIEW);
-            assert_eq!(titles.caption_preview(package).unwrap(), path, "kept");
+            (info.width, info.height)
+        };
+        let mut paths = HashSet::new();
+        for package in crate::caption_styles::builtins() {
+            let line = package.sample("en").expect("a built-in says what it does");
+            assert_ne!(line, CARD_LINE, "{}", package.id);
+            for code in ["fr", "ja", "ur", "zh-Hans"] {
+                assert_ne!(package.sample(code), Some(line), "{} in {code}", package.id);
+            }
+            let card = titles.caption_card(package, line).expect("a card");
+            assert_eq!(size(&card.still), PREVIEW);
+            assert_eq!(titles.caption_card(package, line).unwrap(), card, "kept");
+            let words = line.split_whitespace().count();
+            assert_eq!(card.frames.len(), words, "{}: a frame a word", package.id);
+            let moves = package
+                .look
+                .word_looks
+                .as_ref()
+                .and_then(|looks| looks.motion.as_ref())
+                .is_some();
+            for frame in &card.frames {
+                assert_eq!(size(&frame.base), PREVIEW);
+                assert_eq!(frame.word.is_some(), moves, "{}", package.id);
+                if let (Some(word), Some(focus)) = (&frame.word, frame.focus) {
+                    assert_eq!(size(word), PREVIEW);
+                    assert!(focus.iter().all(|f| (0.0..=1.0).contains(f)), "{focus:?}");
+                    assert!(focus[2] > 0.0 && focus[3] > 0.0, "{focus:?}");
+                }
+            }
             // Written out to be looked at, where asked.
             if let Some(out) = std::env::var_os("CONCAT_FRAMES_OUT") {
                 let out = PathBuf::from(out);
                 std::fs::create_dir_all(&out).expect("the folder");
-                std::fs::copy(&path, out.join(format!("card-{}.png", package.id))).expect("copied");
+                std::fs::copy(&card.still, out.join(format!("card-{}.png", package.id)))
+                    .expect("copied");
+                for (at, frame) in card.frames.iter().enumerate() {
+                    std::fs::copy(
+                        &frame.base,
+                        out.join(format!("card-{}-{at:02}.png", package.id)),
+                    )
+                    .expect("copied");
+                    if let Some(word) = &frame.word {
+                        std::fs::copy(
+                            word,
+                            out.join(format!("card-{}-{at:02}-word.png", package.id)),
+                        )
+                        .expect("copied");
+                    }
+                }
             }
-            paths.insert(path);
+            paths.insert(card.still);
         }
-        assert_eq!(paths.len(), 6, "each its own");
+        assert_eq!(paths.len(), 7, "each its own");
         let _ = std::fs::remove_dir_all(dirs.data.parent().expect("a scratch root"));
     }
 
@@ -2395,4 +2526,134 @@ mod tests {
         assert!(out[0].clip.reveal_map.is_none());
         let _ = std::fs::remove_dir_all(dirs.data.parent().expect("a scratch root"));
     }
+}
+
+/// A caption style's card as painted: the still that shows its look, and
+/// the frames that play it, one per word said.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CaptionCard {
+    /// The look at a glance: the line as two lines, one word said.
+    pub still: PathBuf,
+    /// The line played, a frame per word said, in order.
+    pub frames: Vec<CardFrame>,
+}
+
+/// One word said on a caption style's card.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CardFrame {
+    /// The caption as the word is said: all of it, or for a style whose
+    /// words move, all of it but that word.
+    pub base: PathBuf,
+    /// For a style whose words move, the word alone on a clear card, to
+    /// be moved over `base` as the style moves it.
+    pub word: Option<PathBuf>,
+    /// The word's box on the card, as fractions of it: x, y, width and
+    /// height. What it moves about.
+    pub focus: Option<[f64; 4]>,
+}
+
+/// A card's frame as its folder lists it.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct CardIndex {
+    base: String,
+    word: Option<String>,
+    focus: Option<[f64; 4]>,
+}
+
+impl CardIndex {
+    fn frame(self, folder: &Path) -> CardFrame {
+        CardFrame {
+            base: folder.join(self.base),
+            word: self.word.map(|word| folder.join(word)),
+            focus: self.focus,
+        }
+    }
+}
+
+/// `line` as caption style `package` sets it on a card, the `at`th
+/// each word timed half a second apart.
+fn card_title(package: &crate::caption_styles::CaptionPackage, line: &str) -> Title {
+    let content = line.to_owned();
+    let words = concat_doc::model::word_spans(&content)
+        .into_iter()
+        .enumerate()
+        .map(|(index, (_, from, to))| concat_doc::model::TimedWord {
+            start: index as f64 * 0.5,
+            end: index as f64 * 0.5 + 0.4,
+            from,
+            to,
+            keyword: false,
+        })
+        .collect();
+    Title {
+        content,
+        words,
+        ..package.title(PREVIEW_SIZE)
+    }
+}
+
+/// The spoken colour the `at`th caption takes from the style's variety,
+/// one after another as a lane's captions take them.
+fn card_tint(title: &Title, at: usize) -> Option<Color> {
+    let colors = &title.word_looks.as_ref()?.variety.as_ref()?.colors;
+    (!colors.is_empty()).then(|| colors[at % colors.len()])
+}
+
+/// `line`'s words cut into captions as `layout` cuts heard words: lines
+/// of as many words as its characters and words per line hold, as many
+/// lines to a caption as it holds, the lines joined by a line break. The
+/// line's own break starts a line, as a pause does.
+fn card_pages(line: &str, layout: crate::captions::Layout) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut count = 0u32;
+    for (index, phrase) in line.split('\n').enumerate() {
+        if index > 0 && !current.is_empty() {
+            lines.push(std::mem::take(&mut current));
+            count = 0;
+        }
+        for word in phrase.split_whitespace() {
+            let longer = current.chars().count() + 1 + word.chars().count();
+            let full = layout.words_per_line.is_some_and(|most| count >= most);
+            if !current.is_empty() && (full || longer > layout.chars_per_line as usize) {
+                lines.push(std::mem::take(&mut current));
+                count = 0;
+            }
+            if !current.is_empty() {
+                current.push(' ');
+            }
+            current.push_str(word);
+            count += 1;
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    lines
+        .chunks(layout.lines.max(1) as usize)
+        .map(|chunk| chunk.join("\n"))
+        .collect()
+}
+
+/// How much `style`, measured small where it surely sits as it breaks
+/// itself, grows to fill a card with a margin - most of its width and of
+/// its height.
+fn card_grow(fonts: &Fonts, style: &TitleStyle) -> Result<f64, String> {
+    let measured = concat_text::render_frame(fonts, style, PREVIEW.0, PREVIEW.1)
+        .map_err(|error| error.to_string())?;
+    let (wide, tall) = (
+        f64::from(measured.block_width.max(1)),
+        f64::from(measured.block_height.max(1)),
+    );
+    Ok((PREVIEW_FILL.0 * f64::from(PREVIEW.0) / wide)
+        .min(PREVIEW_FILL.1 * f64::from(PREVIEW.1) / tall))
+}
+
+/// `style` grown `by`, its air and outline with it.
+fn grown(style: &mut TitleStyle, by: f64) {
+    style.font_size *= by;
+    style.stroke_width *= by;
+    style.background_padding_x *= by;
+    style.background_padding_y *= by;
+    style.background_radius *= by;
 }

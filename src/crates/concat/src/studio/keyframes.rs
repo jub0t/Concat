@@ -1995,30 +1995,39 @@ impl Studio {
         if self.captions.shown || self.captions.open {
             sync(&models.caption_rows, self.captions.list_data(self));
         }
+        // The inspector is the captions' own while the Library's Captions
+        // page is up, with nothing selected or a caption.
+        {
+            let list = app.global::<crate::ui::CaptionList>();
+            if list.get_inspecting() != self.captions.shown {
+                list.set_inspecting(self.captions.shown);
+            }
+            let doc = self.doc();
+            let on_caption = self
+                .sole_selection()
+                .and_then(|id| {
+                    doc.items
+                        .get(crate::doc_view::parse::<concat_doc::model::ItemId>(&id)?)
+                })
+                .and_then(|item| doc.lanes.get(item.lane))
+                .is_some_and(|lane| lane.captions.is_some());
+            if list.get_on_caption() != on_caption {
+                list.set_on_caption(on_caption);
+            }
+        }
         // The captions' look: the caption styles as cards, built-in and
         // installed, the same list the phone offers.
         let styles = concat_host::caption_styles::all(&self.host.dirs);
+        let language = crate::i18n::current();
         let cards: Vec<crate::ui::CaptionStyleCard> = {
             let mut painted = self.captions.cards.borrow_mut();
             styles
                 .iter()
                 .map(|style| {
-                    let preview = painted
-                        .entry(style.id.clone())
-                        .or_insert_with(|| {
-                            self.host
-                                .titles
-                                .caption_preview(style)
-                                .ok()
-                                .and_then(|path| slint::Image::load_from_path(&path).ok())
-                                .unwrap_or_default()
-                        })
-                        .clone();
-                    crate::ui::CaptionStyleCard {
-                        id: style.id.as_str().into(),
-                        name: caption_style_name(style).into(),
-                        preview,
-                    }
+                    painted
+                        .entry(format!("{}|{language}", style.id))
+                        .or_insert_with(|| caption_style_card(self, style, &language))
+                        .clone()
                 })
                 .collect()
         };
@@ -2944,6 +2953,63 @@ pub(crate) fn preset_card(preset: &TextPreset) -> TextPresetData {
         &preset.sample,
         &preset.style,
     )
+}
+
+/// A caption style's card: its still, and the frames that play its line
+/// word by word while it is pointed at, painted in `language`.
+fn caption_style_card(
+    studio: &Studio,
+    style: &concat_host::caption_styles::CaptionPackage,
+    language: &str,
+) -> crate::ui::CaptionStyleCard {
+    let load = |path: &std::path::Path| slint::Image::load_from_path(path).unwrap_or_default();
+    let line = style
+        .sample(language)
+        .unwrap_or(concat_host::titles::CARD_LINE);
+    let card = studio.host.titles.caption_card(style, line).ok();
+    let motion = style
+        .look
+        .word_looks
+        .as_ref()
+        .and_then(|looks| looks.motion.as_ref());
+    let frames: Vec<crate::ui::CaptionCardFrame> = card
+        .as_ref()
+        .map(|card| {
+            card.frames
+                .iter()
+                .map(|frame| {
+                    let focus = frame.focus.unwrap_or([0.0, 0.0, 0.0, 0.0]);
+                    crate::ui::CaptionCardFrame {
+                        base: load(&frame.base),
+                        word: frame.word.as_deref().map(load).unwrap_or_default(),
+                        moving: frame.word.is_some(),
+                        fx: focus[0] as f32,
+                        fy: focus[1] as f32,
+                        fw: focus[2] as f32,
+                        fh: focus[3] as f32,
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    crate::ui::CaptionStyleCard {
+        id: style.id.as_str().into(),
+        name: caption_style_name(style).into(),
+        preview: card
+            .as_ref()
+            .map(|card| load(&card.still))
+            .unwrap_or_default(),
+        frames: slint::ModelRc::new(slint::VecModel::from(frames)),
+        motion: match motion.map(|motion| &motion.kind) {
+            Some(concat_doc::model::WordMotionKind::Pop) => "pop",
+            Some(concat_doc::model::WordMotionKind::Bounce) => "bounce",
+            Some(concat_doc::model::WordMotionKind::Rise) => "rise",
+            Some(concat_doc::model::WordMotionKind::Fade) => "fade",
+            _ => "",
+        }
+        .into(),
+        motion_seconds: motion.map_or(0.0, |motion| motion.seconds as f32),
+    }
 }
 
 /// A caption style's name in the window's language.

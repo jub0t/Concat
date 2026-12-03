@@ -231,12 +231,21 @@ class ConcatApi(val engine: EngineBridge) {
             .apply { if (layout != null) put("layout", layout) },
     )
 
-    /** `captions.styles`: every caption style, the built-in ones first, each with the engine's picture of it. */
-    suspend fun captionStyles(): List<CaptionStyleCard> =
-        (request(method("captions.styles")) as? JSONArray)?.objects()?.map {
+    /** `captions.styles`: every caption style, the built-in ones first, each with the engine's picture of it in [language] (a tag such as "pt-BR"). */
+    suspend fun captionStyles(language: String): List<CaptionStyleCard> =
+        (request(method("captions.styles").put("language", language)) as? JSONArray)?.objects()?.map {
             CaptionStyleCard(
                 it.getString("id"), it.optString("name"),
                 it.optString("nameKey").ifBlank { null }, it.optString("preview").ifBlank { null },
+                frames = it.optJSONArray("frames")?.objects()?.map { frame ->
+                    CaptionCardFrame(
+                        frame.getString("base"),
+                        frame.optString("word").ifBlank { null },
+                        frame.optJSONArray("focus")?.let { box -> List(box.length()) { at -> box.getDouble(at).toFloat() } },
+                    )
+                } ?: emptyList(),
+                motion = it.optString("motion").ifBlank { null },
+                motionSeconds = it.optDouble("motionSeconds", 0.0),
             )
         } ?: emptyList()
 

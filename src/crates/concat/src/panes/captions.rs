@@ -207,10 +207,10 @@ pub struct CaptionsPane {
     subject: Option<Subject>,
     /// How long each model took this session, for the next run's bar.
     timings: Timings,
-    /// The caption styles' cards as painted, by style id: painted once,
-    /// and the same picture handed to every publish after, so the grid is
-    /// not rebuilt each time.
-    pub cards: std::cell::RefCell<std::collections::HashMap<String, slint::Image>>,
+    /// The caption styles' cards as painted, by style id and language:
+    /// painted once, and the same card handed to every publish after, so
+    /// the grid is not rebuilt each time.
+    pub cards: std::cell::RefCell<std::collections::HashMap<String, crate::ui::CaptionStyleCard>>,
     /// The captions selected in the caption list.
     list_selected: Vec<ItemId>,
     /// The row last clicked in it, which a Shift-click selects from.
@@ -350,9 +350,7 @@ impl CaptionsPane {
                                 subject.start
                             );
                             let _told = crate::studio::Asked::told();
-                            studio.apply(Command::Batch {
-                                commands,
-                            });
+                            studio.apply(Command::Batch { commands });
                             studio.notify(&tf("captions.addedCaptions", &[&count]), false);
                         }
                     }
@@ -582,9 +580,7 @@ impl CaptionsPane {
             crate::studio::file_name_of(&path.to_string_lossy())
         );
         let _told = crate::studio::Asked::told();
-        studio.apply(Command::Batch {
-            commands,
-        });
+        studio.apply(Command::Batch { commands });
         studio.notify(&tf("captions.addedCaptions", &[&count]), false);
     }
 
@@ -772,9 +768,7 @@ impl CaptionsPane {
             studio.playhead
         );
         let _told = crate::studio::Asked::told();
-        studio.apply(Command::Batch {
-            commands,
-        });
+        studio.apply(Command::Batch { commands });
         studio.notify(&tf("captions.addedCaptions", &[&count]), false);
     }
 

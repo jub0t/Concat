@@ -555,7 +555,9 @@ impl Api {
                     layout,
                 },
             )?),
-            Request::CaptionsStyles => Ok(Reply::CaptionStyles(self.caption_styles())),
+            Request::CaptionsStyles { language } => Ok(Reply::CaptionStyles(
+                self.caption_styles(language.as_deref().unwrap_or("en")),
+            )),
             Request::CaptionsImport {
                 path,
                 file,
@@ -2315,29 +2317,58 @@ fn caption_layout_change(
 
 impl Api {
     /// [`Request::CaptionsStyles`]: every caption style at the medium
-    /// size, built-in first, each with its card.
-    fn caption_styles(&self) -> Vec<CaptionStyleInfo> {
+    /// size, built-in first, each with its card, in `language`.
+    fn caption_styles(&self, language: &str) -> Vec<CaptionStyleInfo> {
         let size = concat_host::captions::CAPTION_SIZES[1];
+        let path = |path: &std::path::Path| path.to_string_lossy().into_owned();
         concat_host::caption_styles::all(&self.dirs)
             .iter()
-            .map(|style| CaptionStyleInfo {
-                id: style.id.clone(),
-                name: style.name("en").to_owned(),
-                name_key: style.name_key.clone(),
-                layout: message::CaptionLayoutInfo {
-                    chars_per_line: style.layout.chars_per_line,
-                    lines_per_screen: style.layout.lines,
-                    words_per_line: style.layout.words_per_line,
-                    max_seconds: style.layout.max_seconds,
-                },
-                look: wire::TextStyle::of(&style.title(size)),
+            .map(|style| {
+                let sample = style
+                    .sample(language)
+                    .unwrap_or(concat_host::titles::CARD_LINE);
                 // A card that cannot be painted is left out; the style
                 // is still there to place.
-                preview: self
-                    .titles
-                    .caption_preview(style)
-                    .ok()
-                    .map(|path| path.to_string_lossy().into_owned()),
+                let card = self.titles.caption_card(style, sample).ok();
+                let motion = style
+                    .look
+                    .word_looks
+                    .as_ref()
+                    .and_then(|looks| looks.motion.as_ref());
+                CaptionStyleInfo {
+                    id: style.id.clone(),
+                    name: style.name(language).to_owned(),
+                    name_key: style.name_key.clone(),
+                    layout: message::CaptionLayoutInfo {
+                        chars_per_line: style.layout.chars_per_line,
+                        lines_per_screen: style.layout.lines,
+                        words_per_line: style.layout.words_per_line,
+                        max_seconds: style.layout.max_seconds,
+                    },
+                    look: wire::TextStyle::of(&style.title(size)),
+                    sample: sample.to_owned(),
+                    preview: card.as_ref().map(|card| path(&card.still)),
+                    frames: card
+                        .map(|card| {
+                            card.frames
+                                .iter()
+                                .map(|frame| message::CaptionCardFrame {
+                                    base: path(&frame.base),
+                                    word: frame.word.as_deref().map(path),
+                                    focus: frame.focus,
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                    motion: motion.and_then(|motion| match motion.kind {
+                        concat_doc::model::WordMotionKind::Pop => Some("pop".to_owned()),
+                        concat_doc::model::WordMotionKind::Bounce => Some("bounce".to_owned()),
+                        concat_doc::model::WordMotionKind::Rise => Some("rise".to_owned()),
+                        concat_doc::model::WordMotionKind::Fade => Some("fade".to_owned()),
+                        concat_doc::model::WordMotionKind::Unknown(_) => None,
+                    }),
+                    motion_seconds: motion.map(|motion| motion.seconds),
+                }
             })
             .collect()
     }
@@ -3418,6 +3449,7 @@ mod tests {
                 "concat.highlight",
                 "concat.karaoke",
                 "concat.pop",
+                "concat.flash",
                 "concat.box",
                 "concat.subtle"
             ]
@@ -3428,12 +3460,35 @@ mod tests {
         assert!(styles[0]["look"].get("wordLooks").is_none());
         assert_eq!(styles[3]["look"]["wordLooks"]["motion"]["kind"], "pop");
         assert_eq!(styles[3]["layout"]["wordsPerLine"], 3);
-        assert_eq!(styles[5]["layout"]["linesPerScreen"], 2);
+        assert_eq!(styles[3]["motion"], "pop");
+        assert_eq!(styles[4]["layout"]["wordsPerLine"], 1);
+        assert_eq!(styles[6]["layout"]["linesPerScreen"], 2);
         assert_eq!(styles[0]["look"]["content"], "");
+        assert_eq!(styles[3]["sample"], "Every word\npops in");
         for style in styles {
             let preview = style["preview"].as_str().expect("a card");
             assert!(std::path::Path::new(preview).is_file(), "{preview}");
+            let frames = style["frames"].as_array().expect("its line played");
+            assert!(!frames.is_empty(), "{}", style["id"]);
+            let moves = style.get("motion").is_some();
+            for frame in frames {
+                assert!(std::path::Path::new(frame["base"].as_str().unwrap()).is_file());
+                assert_eq!(frame.get("word").is_some(), moves, "{}", style["id"]);
+            }
         }
+        // In the language asked for, a region or script after it or not.
+        let request: Request = serde_json::from_value(
+            json!({ "method": "captions.styles", "language": "fr-CA" }),
+        )
+        .expect("parses");
+        let french = serde_json::to_value(ok(api.dispatch(request))).expect("serialises");
+        assert_eq!(french[3]["sample"], "Chaque mot\njaillit");
+        let request: Request = serde_json::from_value(
+            json!({ "method": "captions.styles", "language": "zh-Hant-TW" }),
+        )
+        .expect("parses");
+        let chinese = serde_json::to_value(ok(api.dispatch(request))).expect("serialises");
+        assert_eq!(chinese[3]["sample"], "每個詞\n跳出來");
     }
 
     /// Freeze splits a picture and holds it in one undo step; reverse and

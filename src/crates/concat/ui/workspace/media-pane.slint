@@ -2512,6 +2512,8 @@ export component MediaPane inherits Rectangle {
                 if root.tab == 9: HorizontalLayout {
                     padding-top: 4px;
                     CaptionsForm {
+                        // The list is the inspector's while this page is up.
+                        with-list: false;
                         horizontal-stretch: 1;
                         data: root.captions;
                         models: root.caption-models;

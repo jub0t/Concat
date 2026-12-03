@@ -71,6 +71,7 @@ const BUILTIN_SOURCES: &[&str] = &[
     include_str!("../caption-styles/concat.highlight/caption.toml"),
     include_str!("../caption-styles/concat.karaoke/caption.toml"),
     include_str!("../caption-styles/concat.pop/caption.toml"),
+    include_str!("../caption-styles/concat.flash/caption.toml"),
     include_str!("../caption-styles/concat.box/caption.toml"),
     include_str!("../caption-styles/concat.subtle/caption.toml"),
 ];
@@ -84,6 +85,9 @@ pub struct CaptionPackage {
     pub name_key: Option<String>,
     /// Its name by language code; English is always there.
     pub names: BTreeMap<String, String>,
+    /// The line its card shows, saying what the style does, by language
+    /// code; none for a style that wrote none.
+    pub samples: BTreeMap<String, String>,
     /// How its words are laid on screen.
     pub layout: Layout,
     /// Its size as a multiple of the size picked for captions.
@@ -96,14 +100,43 @@ pub struct CaptionPackage {
     pub folder: Option<PathBuf>,
 }
 
+/// What `texts` holds for `language`: for its tag as given ("pt-BR"),
+/// then for it with less after it ("fr-CA" as "fr"), Chinese as "zh-TW"
+/// where it is written traditionally and "zh-Hans" elsewhere; else in
+/// English.
+fn in_language<'a>(texts: &'a BTreeMap<String, String>, language: &str) -> Option<&'a String> {
+    let traditional = ["Hant", "TW", "HK", "MO"]
+        .iter()
+        .any(|part| language.split(['-', '_']).any(|piece| piece == *part));
+    if language == "zh" || language.starts_with("zh-") {
+        if let Some(text) = texts.get(if traditional { "zh-TW" } else { "zh-Hans" }) {
+            return Some(text);
+        }
+    }
+    let mut tag = language.replace('_', "-");
+    loop {
+        if let Some(text) = texts.get(&tag) {
+            return Some(text);
+        }
+        match tag.rfind('-') {
+            Some(cut) => tag.truncate(cut),
+            None => break,
+        }
+    }
+    texts.get("en")
+}
+
 impl CaptionPackage {
     /// Its name in `language` (a code such as "fr"), or in English where
     /// it has none in that language.
     pub fn name(&self, language: &str) -> &str {
-        self.names
-            .get(language)
-            .or_else(|| self.names.get("en"))
-            .map_or(self.id.as_str(), String::as_str)
+        in_language(&self.names, language).map_or(self.id.as_str(), String::as_str)
+    }
+
+    /// The line its card shows in `language`, or in English where it has
+    /// none in that language; none where it wrote none at all.
+    pub fn sample(&self, language: &str) -> Option<&str> {
+        in_language(&self.samples, language).map(String::as_str)
     }
 
     /// The style as a caption's title with no words, at `font_size` (the
@@ -201,6 +234,7 @@ impl CaptionPackage {
             id: id.clone(),
             name_key: file.caption.name_key,
             names: file.caption.names,
+            samples: file.caption.samples,
             layout,
             size,
             look: Title {
@@ -360,6 +394,8 @@ struct Meta {
     name_key: Option<String>,
     #[serde(default)]
     names: BTreeMap<String, String>,
+    #[serde(default)]
+    samples: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -597,7 +633,7 @@ mod tests {
     #[test]
     fn every_built_in_loads_and_classic_is_first_and_plain() {
         let builtins = builtins();
-        assert_eq!(builtins.len(), 6);
+        assert_eq!(builtins.len(), 7);
         assert_eq!(builtins[0].id, CLASSIC);
         assert!(builtins[0].look.word_looks.is_none(), "classic is plain");
         for package in builtins {
@@ -745,9 +781,9 @@ order = "shuffle"
         );
         assert_eq!(errors.len(), 1, "{errors:?}");
         let every = all(&dirs);
-        assert_eq!(every.len(), 7);
+        assert_eq!(every.len(), 8);
         assert_eq!(every[0].id, CLASSIC);
-        assert_eq!(every[6].id, "someone.bold");
+        assert_eq!(every[7].id, "someone.bold");
         assert!(find(&dirs, "someone.bold").is_some());
         assert!(find(&dirs, "concat.pop").is_some());
         assert!(find(&dirs, "nobody.none").is_none());
