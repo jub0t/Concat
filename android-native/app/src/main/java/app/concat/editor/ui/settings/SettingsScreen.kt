@@ -126,10 +126,22 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     About(stringResource(R.string.phoneSettings_app), "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-                    About(stringResource(R.string.phoneSettings_engine), version?.concat ?: "...")
-                    About(stringResource(R.string.phoneSettings_api), version?.apiVersion ?: "...")
-                    About(stringResource(R.string.phoneSettings_runsOn), stringResource(if (model.fake) R.string.phoneSettings_inMemory else R.string.phoneSettings_nativeEngine))
-                    if (!version?.capabilities.isNullOrEmpty()) About(stringResource(R.string.phoneSettings_serves), version?.capabilities.orEmpty().joinToString(", "))
+                    // What a bug report needs, kept off the screen: copied whole.
+                    val context = LocalContext.current
+                    var copied by remember { mutableStateOf(false) }
+                    TextButton(onClick = {
+                        val details = listOf(
+                            "Concat ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                            "Engine ${version?.concat ?: "?"}, API ${version?.apiVersion ?: "?"}" + if (model.fake) ", in memory" else "",
+                            "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
+                            "ABI ${android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "?"}",
+                        ).joinToString("\n")
+                        context.getSystemService(android.content.ClipboardManager::class.java)
+                            .setPrimaryClip(ClipData.newPlainText("Concat", details))
+                        copied = true
+                    }) {
+                        Text(stringResource(if (copied) R.string.phoneSettings_copied else R.string.phoneSettings_copyDetails))
+                    }
                 }
             }
             item {
