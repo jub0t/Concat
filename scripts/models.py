@@ -44,6 +44,8 @@ TABLES = {
     "cutout": CRATES / "concat-vision" / "src" / "models.rs",
     "chatterbox": CRATES / "concat-speech" / "src" / "chatterbox.rs",
     "whisper": CRATES / "concat-speech" / "src" / "transcribe.rs",
+    "parakeet": CRATES / "concat-speech" / "src" / "parakeet.rs",
+    "kokoro": CRATES / "concat-speech" / "src" / "kokoro" / "mod.rs",
 }
 
 # The bundles a release publishes, as build-app.yml and mobile.yml name

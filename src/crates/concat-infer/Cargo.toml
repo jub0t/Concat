@@ -1,0 +1,35 @@
+[package]
+name = "concat-infer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "One place a model is opened for inference: the machine's accelerator ahead of its CPU, threads sized to the machine, a fallback that is taken and said, and a loaded model kept."
+
+[dependencies]
+log = "0.4"
+# Where ONNX Runtime is made ready (an Intel Mac loads it at first use),
+# and the per-target choice of runtime API ort asks for: both live in
+# concat-vision's manifest and runtime.rs for now, and features unify, so
+# this crate's ort is the same build as the cutout's.
+concat-vision = { workspace = true, features = ["infer"] }
+ort = { workspace = true }
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+ort = { workspace = true, features = ["coreml"] }
+
+# DirectML is asked for only where the runtime the app runs with says it
+# has it: the Windows bundle links Microsoft's CPU build, which has not,
+# and registering it there crashed a second session (#399). See lib.rs.
+[target.'cfg(target_os = "windows")'.dependencies]
+ort = { workspace = true, features = ["directml"] }
+
+# NNAPI, not XNNPACK: pyke's Android runtime is the NNAPI build, and ort
+# offers no download with XNNPACK for Android, so asking for the feature
+# would leave the build without a runtime. The CPU provider runs the rest.
+[target.'cfg(target_os = "android")'.dependencies]
+ort = { workspace = true, features = ["nnapi"] }
+
+[lints]
+workspace = true

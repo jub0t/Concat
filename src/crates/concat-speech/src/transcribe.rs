@@ -157,6 +157,9 @@ pub fn english_only(id: &str) -> bool {
     known(id).is_some_and(|model| model.english_only)
 }
 
+use crate::words::Word;
+#[cfg(feature = "parakeet")]
+use crate::words::{Recogniser, captions};
 use crate::{DownloadProgress, JobStage};
 
 /// One downloadable Whisper model. Sizes are approximate, for progress bars
@@ -852,8 +855,12 @@ pub struct Segment {
     pub start: f64,
     /// Seconds from the window's start.
     pub end: f64,
-    /// What was said.
+    /// What was said: a line, or two joined by a line break.
     pub text: String,
+    /// Its words, each timed, in seconds from the window's start. Empty
+    /// where the recogniser times only whole lines (whisper, for now).
+    #[serde(default)]
+    pub words: Vec<Word>,
 }
 
 /// What to transcribe.
@@ -982,6 +989,7 @@ impl Transcriber {
                     size_bytes: model.approx_bytes,
                     downloaded: dir.join(format!("ggml-{}.bin", model.id)).is_file(),
                 })
+                .chain(fast_model_status(dirs))
                 .collect(),
         })
     }
@@ -999,6 +1007,10 @@ impl Transcriber {
         mut progress: impl FnMut(DownloadProgress),
     ) -> Result<(), Halt> {
         let job = self.downloads.begin("model download")?;
+        #[cfg(feature = "parakeet")]
+        if id == crate::parakeet::ID {
+            return crate::parakeet::download(dirs, job.cancel_flag(), &mut progress);
+        }
         let destination = model_file(dirs, id)?;
         if destination.is_file() {
             return Ok(());
@@ -1033,6 +1045,10 @@ impl Transcriber {
     /// browser and hand the file to [`concat_host::models::supply`] under
     /// that name. `None` for a model Concat does not know.
     pub fn model_sources(id: &str) -> Option<(String, Vec<String>)> {
+        #[cfg(feature = "parakeet")]
+        if id == crate::parakeet::ID {
+            return Some(crate::parakeet::sources());
+        }
         known(id)?;
         let file = model_archive(id);
         let sources = concat_host::models::sources(&file, &model_upstream(id));
@@ -1046,6 +1062,13 @@ impl Transcriber {
 
     /// Removes a downloaded model file, unless a transcription is using it.
     pub fn delete_model(&self, dirs: &AppDirs, id: &str) -> Result<(), String> {
+        #[cfg(feature = "parakeet")]
+        if id == crate::parakeet::ID {
+            if self.gate.is_busy() {
+                return Err("a transcription is running - wait for it or cancel it first".into());
+            }
+            return crate::parakeet::delete(dirs);
+        }
         let file = model_file(dirs, id)?;
         let mut loaded = self.model.try_lock().map_err(|_| {
             "a transcription is running - wait for it or cancel it first".to_owned()
@@ -1091,8 +1114,16 @@ impl Transcriber {
         let job = self.gate.begin("transcription")?;
         let cancel = job.cancel_handle();
 
-        let model_path = model_file(dirs, &request.model_id)?;
-        if !model_path.is_file() {
+        // The fast model chosen hears its own languages and hands the rest
+        // to whisper; see `fast_hears`.
+        let fast_chosen = is_fast(&request.model_id);
+        if fast_chosen {
+            if !fast_installed(dirs) {
+                return Err(
+                    "the fast captions model is not downloaded - see Settings > Transcriber".into(),
+                );
+            }
+        } else if !model_file(dirs, &request.model_id)?.is_file() {
             return Err(format!(
                 "model {} is not downloaded - see Settings > Transcriber",
                 request.model_id
@@ -1112,21 +1143,12 @@ impl Transcriber {
 
         // The window, as whisper wants it: 16 kHz mono floats.
         progress(JobStage::Reading);
-        let mut decoder = AudioDecoder::open(
+        let samples = read_16k(
             &request.path,
-            &AudioOptions {
-                start: Some(request.source_start),
-                duration: Some(request.window),
-                filters: Vec::new(),
-                rate: SAMPLE_RATE,
-                channels: 1,
-                format: SampleFormat::F32,
-                stream: request.audio_stream.map(|index| index as usize),
-                stretch: None,
-            },
-        )
-        .map_err(|error| error.to_string())?;
-        let samples = decoder.collect_f32().map_err(|error| error.to_string())?;
+            request.source_start,
+            Some(request.window),
+            request.audio_stream,
+        )?;
         if samples.is_empty() {
             return Err("nothing to transcribe: the clip has no audio".into());
         }
@@ -1160,24 +1182,61 @@ impl Transcriber {
             .model
             .lock()
             .map_err(|_| "transcriber state poisoned".to_owned())?;
-        if loaded
-            .as_ref()
-            .is_none_or(|model| model.id != request.model_id || model.gpu != gpu)
+
+        // The language. An English-only model asked for "auto" still runs
+        // the detection, over a vocabulary it was never trained on, and
+        // "hears" Thai at one percent - so it is simply told English. A
+        // multilingual one is told the language asked for, or hears it
+        // over the speech here; left to itself, whisper hears it once from
+        // the first thirty seconds of whatever it is given, which in a
+        // video is as often the intro music as anyone talking. With the
+        // fast model chosen, the smallest multilingual whisper model on
+        // disk listens for it; with none, the fast model hears it itself.
+        let mut language: Option<&'static str> = if !fast_chosen && english_only(&request.model_id)
         {
-            // Load before overwriting: a failed load keeps the old model.
-            progress(JobStage::Loading);
-            cpu_backend()?;
-            let mut context_params = WhisperContextParameters::default();
-            context_params.use_gpu(gpu);
-            let context = WhisperContext::new_with_params(&model_path, context_params)
-                .map_err(|error| format!("could not load the model: {error}"))?;
-            *loaded = Some(LoadedModel {
-                id: request.model_id.clone(),
-                gpu,
-                context,
-            });
+            Some("en")
+        } else {
+            asked
+        };
+        if language.is_none() && recipe.detect_over_speech {
+            let listener = if fast_chosen {
+                smallest_multilingual(dirs)
+            } else {
+                Some(request.model_id.clone())
+            };
+            if let Some(id) = listener {
+                let context = load_whisper(&mut loaded, dirs, &id, gpu, &mut progress)?;
+                language = Some(if context.is_multilingual() {
+                    let mut state = context
+                        .create_state()
+                        .map_err(|error| format!("could not start transcribing: {error}"))?;
+                    let code = detect_language(&mut state, &reel.samples, threads)?;
+                    if cancel.load(Ordering::Relaxed) {
+                        return Err(Halt::Cancelled);
+                    }
+                    code
+                } else {
+                    "en"
+                });
+            }
         }
-        let context = &loaded.as_ref().expect("model loaded above").context;
+
+        if fast_hears(dirs, fast_chosen, language) {
+            drop(loaded);
+            return run_fast(dirs, &reel, language, &cancel, &mut progress);
+        }
+
+        let whisper_id = if fast_chosen {
+            best_whisper_for(dirs, language).ok_or_else(|| {
+                format!(
+                    "captions in {} need a model that hears it - download one in Settings > Transcriber",
+                    language_name(language)
+                )
+            })?
+        } else {
+            request.model_id.clone()
+        };
+        let context = load_whisper(&mut loaded, dirs, &whisper_id, gpu, &mut progress)?;
         let mut state = context
             .create_state()
             .map_err(|error| format!("could not start transcribing: {error}"))?;
@@ -1190,25 +1249,10 @@ impl Transcriber {
             next: window,
         });
 
-        // The language. An English-only model asked for "auto" still runs
-        // the detection, over a vocabulary it was never trained on, and
-        // "hears" Thai at one percent - so it is simply told English. A
-        // multilingual one is told the language asked for, or hears it
-        // over the speech here; left to itself, whisper hears it once from
-        // the first thirty seconds of whatever it is given, which in a
-        // video is as often the intro music as anyone talking.
         let language: &'static str = if !context.is_multilingual() {
             "en"
-        } else if let Some(code) = asked {
-            code
-        } else if recipe.detect_over_speech {
-            let code = detect_language(&mut state, &reel.samples, threads)?;
-            if cancel.load(Ordering::Relaxed) {
-                return Err(Halt::Cancelled);
-            }
-            code
         } else {
-            "auto"
+            language.unwrap_or("auto")
         };
 
         let strategy = if recipe.beam > 1 {
@@ -1311,6 +1355,7 @@ impl Transcriber {
             lines
         })
     }
+
     /// Asks the running transcription to stop at its next check.
     pub fn cancel(&self) {
         self.gate.cancel();
@@ -1324,6 +1369,209 @@ impl Transcriber {
     }
 }
 
+/// `path`'s sound from `start` for `window` seconds (to its end with
+/// none), from audio stream `stream` (`None`, the first), as 16 kHz mono
+/// floats: what every recogniser hears.
+pub(crate) fn read_16k(
+    path: &str,
+    start: f64,
+    window: Option<f64>,
+    stream: Option<u32>,
+) -> Result<Vec<f32>, String> {
+    let mut decoder = AudioDecoder::open(
+        path,
+        &AudioOptions {
+            start: Some(start),
+            duration: window,
+            filters: Vec::new(),
+            rate: SAMPLE_RATE,
+            channels: 1,
+            format: SampleFormat::F32,
+            stream: stream.map(|index| index as usize),
+            stretch: None,
+        },
+    )
+    .map_err(|error| error.to_string())?;
+    decoder.collect_f32().map_err(|error| error.to_string())
+}
+
+/// Loads whisper model `id` into `loaded` unless it is there already, on
+/// the GPU or not as `gpu` says, and hands back its context. A failed load
+/// keeps the model that was there.
+fn load_whisper<'a>(
+    loaded: &'a mut Option<LoadedModel>,
+    dirs: &AppDirs,
+    id: &str,
+    gpu: bool,
+    progress: &mut dyn FnMut(JobStage),
+) -> Result<&'a WhisperContext, Halt> {
+    if loaded
+        .as_ref()
+        .is_none_or(|model| model.id != id || model.gpu != gpu)
+    {
+        progress(JobStage::Loading);
+        cpu_backend()?;
+        let path = model_file(dirs, id)?;
+        let mut context_params = WhisperContextParameters::default();
+        context_params.use_gpu(gpu);
+        let context = WhisperContext::new_with_params(&path, context_params)
+            .map_err(|error| format!("could not load the model: {error}"))?;
+        *loaded = Some(LoadedModel {
+            id: id.to_owned(),
+            gpu,
+            context,
+        });
+    }
+    Ok(&loaded.as_ref().expect("model loaded above").context)
+}
+
+/// Whether whisper model `id` is on disk.
+fn whisper_installed(dirs: &AppDirs, id: &str) -> bool {
+    model_file(dirs, id).is_ok_and(|path| path.is_file())
+}
+
+/// The smallest multilingual whisper model on disk: the cheapest ear for
+/// which language is spoken.
+fn smallest_multilingual(dirs: &AppDirs) -> Option<String> {
+    KNOWN_MODELS
+        .iter()
+        .find(|model| !model.english_only && whisper_installed(dirs, model.id))
+        .map(|model| model.id.to_owned())
+}
+
+/// The best whisper model on disk for `language`: the largest that hears
+/// it, an English-only one only for English.
+fn best_whisper_for(dirs: &AppDirs, language: Option<&str>) -> Option<String> {
+    KNOWN_MODELS
+        .iter()
+        .rev()
+        .filter(|model| !model.english_only || language == Some("en"))
+        .find(|model| whisper_installed(dirs, model.id))
+        .map(|model| model.id.to_owned())
+}
+
+/// A language's own name, for a message; "this language" for none.
+fn language_name(code: Option<&str>) -> &'static str {
+    code.and_then(|code| LANGUAGES.iter().find(|(known, _)| *known == code))
+        .map_or("this language", |(_, name)| name)
+}
+
+/// Whether model `id` is the fast model.
+fn is_fast(id: &str) -> bool {
+    #[cfg(feature = "parakeet")]
+    {
+        id == crate::parakeet::ID
+    }
+    #[cfg(not(feature = "parakeet"))]
+    {
+        let _ = id;
+        false
+    }
+}
+
+/// Whether the fast model is on disk.
+fn fast_installed(dirs: &AppDirs) -> bool {
+    #[cfg(feature = "parakeet")]
+    {
+        crate::parakeet::installed(dirs)
+    }
+    #[cfg(not(feature = "parakeet"))]
+    {
+        let _ = dirs;
+        false
+    }
+}
+
+/// Whether the fast model hears this run: it is on disk, and the language
+/// is one it hears - or, with none known, it was the model chosen. It is
+/// many times faster than whisper and times every word, so it hears every
+/// language it can, whichever model was chosen; whisper hears the rest.
+fn fast_hears(dirs: &AppDirs, fast_chosen: bool, language: Option<&str>) -> bool {
+    #[cfg(feature = "parakeet")]
+    {
+        fast_installed(dirs) && language.map_or(fast_chosen, crate::parakeet::covers)
+    }
+    #[cfg(not(feature = "parakeet"))]
+    {
+        let _ = (dirs, fast_chosen, language);
+        false
+    }
+}
+
+/// The fast model's row in Settings, where the build has it.
+fn fast_model_status(dirs: &AppDirs) -> Option<ModelStatus> {
+    #[cfg(feature = "parakeet")]
+    {
+        Some(ModelStatus {
+            id: crate::parakeet::ID.to_owned(),
+            label: "Fast, 25 languages".to_owned(),
+            blurb: "Quick captions with punctuation, every word timed: English and 24 European languages."
+                .to_owned(),
+            english_only: false,
+            size_bytes: crate::parakeet::BYTES,
+            downloaded: crate::parakeet::installed(dirs),
+        })
+    }
+    #[cfg(not(feature = "parakeet"))]
+    {
+        let _ = dirs;
+        None
+    }
+}
+
+/// The fast model over `reel`: its words timed in the sound, laid into
+/// captions. Progress is the share of the speech heard - seconds of it
+/// done over the seconds the voice detector found - and the step under way
+/// is the next window's worth.
+#[cfg(feature = "parakeet")]
+fn run_fast(
+    dirs: &AppDirs,
+    reel: &SpeechReel<'_>,
+    language: Option<&str>,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(JobStage),
+) -> Result<Vec<Segment>, Halt> {
+    let mut model = crate::parakeet::Parakeet::open(dirs, &mut || progress(JobStage::Loading))?;
+    let total = reel.seconds().max(1e-6);
+    let share = |seconds: f64| (seconds / total).clamp(0.0, 1.0) as f32;
+    progress(JobStage::Working {
+        done: 0.0,
+        next: share(crate::parakeet::WINDOW),
+    });
+    let started = std::time::Instant::now();
+    let words = model.recognise(&reel.samples, language, cancel, &mut |heard| {
+        progress(JobStage::Working {
+            done: share(heard),
+            next: share(heard + crate::parakeet::WINDOW),
+        })
+    })?;
+    log::info!(
+        "transcribe: the fast model heard {} word(s) in {total:.1} s of speech in {:.1} s",
+        words.len(),
+        started.elapsed().as_secs_f64()
+    );
+    let words: Vec<Word> = words
+        .into_iter()
+        .map(|word| {
+            let start = reel.to_source(word.start);
+            let end = reel.to_source(word.end).max(start);
+            Word { start, end, ..word }
+        })
+        .collect();
+    Ok(captions(&words))
+}
+
+#[cfg(not(feature = "parakeet"))]
+fn run_fast(
+    _dirs: &AppDirs,
+    _reel: &SpeechReel<'_>,
+    _language: Option<&str>,
+    _cancel: &AtomicBool,
+    _progress: &mut dyn FnMut(JobStage),
+) -> Result<Vec<Segment>, Halt> {
+    Err("this build has no fast captions model".into())
+}
+
 /// Whisper marks silence and music with bracketed stage directions
 /// ("[BLANK_AUDIO]", "(upbeat music)") or with notes ("♪"). Those are not
 /// captions, and neither is a line with no letter or digit in it, nor an
@@ -1334,7 +1582,12 @@ fn keep_segment(start: f64, end: f64, text: String) -> Option<Segment> {
     if direction || !text.chars().any(char::is_alphanumeric) {
         return None;
     }
-    (end > start).then_some(Segment { start, end, text })
+    (end > start).then_some(Segment {
+        start,
+        end,
+        text,
+        words: Vec::new(),
+    })
 }
 
 /// Whisper's own lines for what is not speech: a window it gives better
@@ -1628,7 +1881,10 @@ mod tests {
             std::env::temp_dir().join(format!("concat-whisper-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&scratch);
         let status = Transcriber::status(&AppDirs::under(&scratch)).expect("status");
-        assert_eq!(status.models.len(), KNOWN_MODELS.len());
+        assert_eq!(
+            status.models.len(),
+            KNOWN_MODELS.len() + usize::from(cfg!(feature = "parakeet"))
+        );
         assert!(status.models.iter().all(|model| !model.downloaded));
         let _ = std::fs::remove_dir_all(&scratch);
     }
@@ -1945,6 +2201,7 @@ mod tests {
             start,
             end: start + 1.0,
             text: text.to_owned(),
+            words: Vec::new(),
         };
         let kept = drop_repeats(vec![
             line(0.0, "Yes."),
@@ -2188,14 +2445,17 @@ mod accuracy {
 mod real_audio {
     use super::*;
 
-    /// The whole path through whisper on a real file with a downloaded
-    /// model - the thing the unit tests cannot cover, and what the abort
-    /// hook broke. Ignored: it wants the app's model directory and a file
-    /// named in CONCAT_TRANSCRIBE_AUDIO.
+    /// The whole path through a recogniser on a real file with a
+    /// downloaded model - the thing the unit tests cannot cover, and what
+    /// the abort hook broke. Ignored: it wants the app's model directory
+    /// and a file named in CONCAT_TRANSCRIBE_AUDIO. CONCAT_TRANSCRIBE_MODEL
+    /// picks the model (tiny.en by default, `parakeet-tdt-0.6b-v3` for the
+    /// fast one), CONCAT_TRANSCRIBE_WINDOW the seconds heard (30), and
+    /// CONCAT_TRANSCRIBE_CPU keeps whisper on the CPU.
     ///
     ///   CONCAT_TRANSCRIBE_AUDIO=speech.wav cargo test -p concat-speech -- --ignored real_audio
     #[test]
-    #[ignore = "needs a downloaded tiny.en and CONCAT_TRANSCRIBE_AUDIO"]
+    #[ignore = "needs a downloaded model and CONCAT_TRANSCRIBE_AUDIO"]
     fn transcribes_a_file_with_the_installed_model() {
         let Ok(audio) = std::env::var("CONCAT_TRANSCRIBE_AUDIO") else {
             eprintln!("CONCAT_TRANSCRIBE_AUDIO not set; nothing to transcribe");
@@ -2207,15 +2467,40 @@ mod real_audio {
             path: audio,
             audio_stream: None,
             source_start: 0.0,
-            window: 30.0,
-            model_id: "tiny.en".to_owned(),
+            window: std::env::var("CONCAT_TRANSCRIBE_WINDOW")
+                .ok()
+                .and_then(|seconds| seconds.parse().ok())
+                .unwrap_or(30.0),
+            model_id: std::env::var("CONCAT_TRANSCRIBE_MODEL")
+                .unwrap_or_else(|_| "tiny.en".to_owned()),
             language: None,
         };
+        let started = std::time::Instant::now();
+        // CONCAT_TRANSCRIBE_CPU keeps whisper off the GPU, as it runs on
+        // most machines.
+        let recipe = Recipe {
+            gpu: std::env::var_os("CONCAT_TRANSCRIBE_CPU").is_none(),
+            ..Recipe::SHIPPED
+        };
         let segments = transcriber
-            .transcribe(&dirs, &request, |stage| eprintln!("{stage:?}"))
+            .run(&dirs, &request, recipe, move |stage| {
+                eprintln!("{:6.2} s {stage:?}", started.elapsed().as_secs_f64())
+            })
             .expect("transcription");
+        eprintln!(
+            "{} heard {} s in {:.2} s",
+            request.model_id,
+            request.window,
+            started.elapsed().as_secs_f64()
+        );
         for segment in &segments {
-            eprintln!("{:.2}-{:.2} {}", segment.start, segment.end, segment.text);
+            eprintln!(
+                "{:.2}-{:.2} ({} words) {:?}",
+                segment.start,
+                segment.end,
+                segment.words.len(),
+                segment.text
+            );
         }
         assert!(!segments.is_empty(), "no words heard");
     }

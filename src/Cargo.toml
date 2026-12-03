@@ -22,6 +22,7 @@ concat-speech = { path = "crates/concat-speech" }
 concat-effects = { path = "crates/concat-effects" }
 concat-text = { path = "crates/concat-text" }
 concat-vision = { path = "crates/concat-vision" }
+concat-infer = { path = "crates/concat-infer" }
 concat-log = { path = "crates/concat-log" }
 concat-sched = { path = "crates/concat-sched" }
 concat-worker = { path = "crates/concat-worker" }
@@ -84,11 +85,17 @@ codegen-units = 16
 
 # For trying a change in the window: `cargo dev` (an alias for
 # `cargo run --bin concat --profile quick`, see .cargo/config.toml).
-# Optimised enough that video plays as it would in release, without the
-# thin LTO and single codegen unit that make a release rebuild a
-# minutes-long relink. Incremental, so a change in one crate is seconds.
+# A test build, not a shipping one: every crate at level 1, which is what
+# makes a full rebuild (a new toolchain, a fresh checkout, a bumped
+# dependency) take half the time it took at release's level 3, while
+# decoding stays in FFmpeg's own optimised code and compositing on the
+# GPU, so video still plays. No LTO, many codegen units, incremental: a
+# change in one crate is seconds. Build scripts and proc macros, Slint's
+# compiler among them, stay at 3 (build-override). Speed is judged on the
+# shipping build, `--profile app`, never on this one.
 [profile.quick]
 inherits = "release"
+opt-level = 1
 lto = false
 codegen-units = 16
 incremental = true
@@ -101,8 +108,7 @@ incremental = true
 # At 0 that is ten seconds. With the profile's incremental honoured (see
 # .cargo/config.toml) a Rust edit rebuilds in twenty seconds and a .slint
 # edit in twenty-five, from three minutes twenty. The engine crates keep
-# the profile's level 3: decoding and compositing are theirs, and they
-# only rebuild when they change. What this crate does itself - publish the
+# the profile's level 1 and only rebuild when they change. What this crate does itself - publish the
 # lanes, run the panes, format a waveform - is light enough that nothing
 # on screen tells the difference; if something ever does, the shipping
 # build is `--profile app`.

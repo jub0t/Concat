@@ -47,6 +47,13 @@ appimagetool-aarch64         https://github.com/AppImage/appimagetool/releases/d
 appimage-runtime-x86_64      https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64                    2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 appimage-runtime-aarch64     https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-aarch64                   00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444
 
+# LunarG's Vulkan SDK for Windows: the headers, vulkan-1.lib and glslc
+# that whisper.cpp's Vulkan backend (ggml-vulkan.dll) is built with.
+# Build-time only: the program uses the Vulkan loader the GPU driver
+# installs, and nothing of the SDK is shipped. The Windows job installs
+# it (build-app.yml, "Vulkan SDK (Windows)").
+vulkan-sdk-win64            https://sdk.lunarg.com/sdk/download/1.4.309.0/windows/VulkanSDK-1.4.309.0-Installer.exe   48b132169b64fe65cdb0f20970195335a65354e73f1ea5373032c2a8bbad4297
+
 # LLVM for Windows: libclang for bindgen, clang-cl on arm64, and
 # llvm-objdump for scripts/ci/isa-scan.sh.
 llvm-win64                   https://github.com/llvm/llvm-project/releases/download/llvmorg-21.1.0/LLVM-21.1.0-win64.exe            e751be8019b7500b100456c915b4b3c339d8d88b81b3aad49796d39f700e7ef3

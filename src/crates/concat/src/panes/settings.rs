@@ -1074,10 +1074,22 @@ impl SettingsPane {
                 .map(|model| {
                     let (fetched, unpacking) =
                         downloading.get(&model.id).copied().unwrap_or((None, false));
+                    // The fast model is named for what it does, in the
+                    // reader's language; whisper's sizes by the engine's
+                    // table.
+                    let fast = model.id == concat_speech::parakeet::ID;
                     ModelState {
                         id: model.id.clone(),
-                        name: model.label.clone(),
-                        note: model.blurb.clone(),
+                        name: if fast {
+                            t("settings.fastCaptionsModel")
+                        } else {
+                            model.label.clone()
+                        },
+                        note: if fast {
+                            t("settings.fastCaptionsModelNote")
+                        } else {
+                            model.blurb.clone()
+                        },
                         megabytes: model.size_bytes as f32 / 1_000_000.0,
                         accuracy: if model.id.starts_with("tiny") {
                             2
@@ -1117,6 +1129,32 @@ impl SettingsPane {
                     }
                 })
                 .collect();
+        }
+        // With no voice model chosen, someone whose interface is in a
+        // language other than English that the many-voices model reads
+        // starts on it: the other models read English best.
+        if !self
+            .voices
+            .iter()
+            .any(|model| model.active && model.installed)
+        {
+            use concat_speech::tts::{Family, family_of};
+            let codes: Vec<&str> = studio
+                .speech
+                .speakers
+                .iter()
+                .filter(|speaker| speaker.family == Family::Kokoro)
+                .filter_map(|speaker| speaker.language.as_deref())
+                .collect();
+            let theirs = crate::panes::speech::language_for_locale(&crate::i18n::current(), &codes);
+            if theirs.is_some_and(|code| !code.starts_with("en"))
+                && let Some(kokoro) = self
+                    .voices
+                    .iter_mut()
+                    .find(|model| model.installed && family_of(&model.id) == Family::Kokoro)
+            {
+                kokoro.active = true;
+            }
         }
         // An engine with nothing chosen falls back to whatever is installed,
         // rather than silently having no model at all.
@@ -1439,6 +1477,7 @@ mod tests {
     fn a_failed_download_says_why_and_offers_the_way_round() {
         use concat_host::models::Failure;
         use concat_host::net::Cause;
+        let _english = crate::i18n::language_lock();
 
         let failed = |id: &str, failure| ModelState {
             id: id.into(),

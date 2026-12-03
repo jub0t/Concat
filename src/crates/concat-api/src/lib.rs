@@ -1306,6 +1306,7 @@ impl Api {
         let read = concat_speech::Speech::status(&self.dirs).map_err(ApiError::failed)?;
         let family = |family: concat_speech::tts::Family| match family {
             concat_speech::tts::Family::Chatterbox => "chatterbox".to_owned(),
+            concat_speech::tts::Family::Kokoro => "kokoro".to_owned(),
             concat_speech::tts::Family::System => "system".to_owned(),
         };
         Ok(ModelsInfo {

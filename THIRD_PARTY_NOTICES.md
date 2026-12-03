@@ -39,7 +39,11 @@ FFmpeg source code: https://ffmpeg.org/download.html
 ## whisper.cpp
 
 Transcription compiles whisper.cpp (https://github.com/ggml-org/whisper.cpp,
-MIT) and ggml into the app through the `whisper-rs` crate. Whisper models
+MIT) and ggml into the app through the `whisper-rs` crate. On Windows its
+GPU module (`ggml-vulkan.dll`) is compiled against the Khronos Group's
+Vulkan headers (https://github.com/KhronosGroup/Vulkan-Headers, Apache-2.0
+or MIT) and uses the Vulkan loader the graphics driver installs; neither is
+bundled as a file. Whisper models
 originate at https://huggingface.co/ggerganov/whisper.cpp (MIT); Concat
 mirrors them and downloads them on demand from that mirror, and never
 bundles them. See "The model mirror" below.
@@ -61,6 +65,20 @@ Concat bundles two models:
   Austria; code and weights MIT), exported to ONNX by Concat. It finds a
   song's beats and downbeats. The licence text is in
   `src/crates/concat-speech/assets/beat-this/`.
+
+## Parakeet TDT 0.6B v3
+
+The fast captions model, for English and 24 other European languages, is
+NVIDIA's Parakeet TDT 0.6B v3 (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3,
+Copyright (c) NVIDIA Corporation), licensed under the Creative Commons
+Attribution 4.0 International licence (CC-BY-4.0,
+https://creativecommons.org/licenses/by/4.0/legalcode). Concat downloads the
+int8 ONNX export of it that the k2-fsa project publishes
+(https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8,
+CC-BY-4.0): the encoder, decoder and joiner networks and their token list,
+unmodified. The model is downloaded on demand and never bundled. Concat's
+own code computes its input features and decodes its output; no sherpa-onnx
+code is part of the app.
 
 ## Slint (GPL-3.0-only, or Royalty-free for commercial builds)
 
@@ -192,7 +210,35 @@ voice should be cloned without their consent.
 Releases up to 0.2.8 also used the sherpa-onnx runtime (Apache-2.0), which
 carried espeak-ng (GPL-3.0-or-later), with the Kokoro (Apache-2.0) and Pocket
 TTS (CC-BY-4.0) voices; those releases' own notices describe them. No current
-build contains any of them.
+build contains sherpa-onnx, espeak-ng or Pocket TTS.
+
+### Many voices: Kokoro-82M
+
+The many-voices model on the desktop is Kokoro-82M v1.0 by hexgrad
+(https://huggingface.co/hexgrad/Kokoro-82M, Apache-2.0), downloaded on
+demand as the full-precision ONNX export onnx-community publishes
+(https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX, Apache-2.0,
+pinned to commit 1939ad2a8e416c0acfeecc08a694d14ef25f2231): the network and
+its 54 voice files, unmodified. The model card names CC BY audio among its
+training data, credited here as it asks: Koniwa `tnc`
+(https://github.com/koniwa/koniwa, CC BY 3.0), behind the Japanese voices
+gongitsune, nezumi, tebukuro and kumo, and SIWIS
+(https://datashare.ed.ac.uk/handle/10283/2353, CC BY 4.0), behind the
+French voice siwis.
+
+English is read with the US and British pronouncing dictionaries of
+hexgrad's misaki (https://github.com/hexgrad/misaki, Apache-2.0, pinned to
+commit fba1236595f2d2bf21d414ba6e57d25256afada3): `us_gold.json`,
+`us_silver.json`, `gb_gold.json` and `gb_silver.json`, downloaded with the
+model and unmodified. How Concat reads them - the weak forms of `the`, `to`
+and `a`, the plural, past and `-ing` endings built on a known stem, the
+stress a capital adds - follows misaki's English lexicon code (Apache-2.0,
+Copyright hexgrad), re-written in Rust in
+`src/crates/concat-speech/src/kokoro/en.rs`. Everything else that turns
+text into the model's phonemes - numbers, dates and money in words, the
+spelling rules for words no dictionary has, and the rules for every other
+language - is Concat's own. No espeak-ng, phonemizer or sherpa-onnx code is
+part of the app.
 
 ## Bungee, Eigen and PFFFT
 
@@ -279,9 +325,11 @@ mirror.
 
 Mirroring is redistribution, and each model keeps the licence it arrived
 under - Apache-2.0 for SlimSAM and IS-Net, BSD-3-Clause for Real-ESRGAN,
-MIT for Chatterbox Turbo and the whisper conversions, GPL-3.0 for Robust
-Video Matting. The Kokoro (Apache-2.0) and Pocket TTS (CC-BY-4.0) bundles
-stay on the mirror for releases up to 0.2.8, which download them. Those terms are met
+MIT for Chatterbox Turbo and the whisper conversions, CC-BY-4.0 for
+Parakeet TDT 0.6B v3, Apache-2.0 for Kokoro-82M and the misaki
+dictionaries, GPL-3.0 for Robust Video Matting. The sherpa-onnx Kokoro
+(Apache-2.0) and Pocket TTS (CC-BY-4.0) bundles stay on the mirror for
+releases up to 0.2.8, which download them. Those terms are met
 by the attributions above and by the licence files each mirrored archive
 carries; a mirrored file is a verbatim copy, never a modification. Nothing
 in the mirror is bundled with the app, and Concat claims no rights over any

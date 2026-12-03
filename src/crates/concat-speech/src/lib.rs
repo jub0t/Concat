@@ -3,8 +3,10 @@
 
 //! Speech in and out, entirely on this machine.
 //!
-//! - [`transcribe`] - whisper.cpp, in-process, turns a clip's audio into
-//!   timed caption segments.
+//! - [`transcribe`] - turns a clip's audio into timed captions: the fast
+//!   model (`parakeet`, on ONNX Runtime) for English and 24 European
+//!   languages where it is installed, whisper.cpp in-process for the rest.
+//!   [`words`] lays the words either hears into caption lines.
 //! - [`tts`] - Chatterbox on the desktop, and the phone's own voice on
 //!   Android, turn typed narration into a WAV in the project folder.
 //!
@@ -24,10 +26,15 @@ pub mod beats;
 pub mod chatterbox;
 #[cfg(feature = "isolate")]
 pub mod isolate;
+#[cfg(feature = "kokoro")]
+pub mod kokoro;
+#[cfg(feature = "parakeet")]
+pub mod parakeet;
 pub mod transcribe;
 pub mod tts;
 #[cfg(feature = "isolate")]
 pub mod vocals;
+pub mod words;
 
 use concat_core::Halt;
 pub use transcribe::Transcriber;

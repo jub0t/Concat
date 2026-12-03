@@ -527,10 +527,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // was, while Settings > General remembers the layout. A size too big
     // for this screen is maximised by `platform::fit_to_screen`.
     if let Some(layout) = studio
-            .prefs
-            .layout
-            .as_ref()
-            .filter(|_| studio.prefs.remembers_layout())
+        .prefs
+        .layout
+        .as_ref()
+        .filter(|_| studio.prefs.remembers_layout())
     {
         if let (Some(width), Some(height)) = (layout.width, layout.height)
             && width.is_finite()
@@ -645,6 +645,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             .set_voices(ModelRc::from(models.speakers.clone()));
         app.global::<Speech>()
             .set_voice_details(ModelRc::from(models.speaker_details.clone()));
+        app.global::<Speech>()
+            .set_languages(ModelRc::from(models.speech_languages.clone()));
         app.global::<Speech>()
             .set_voice_avatars(ModelRc::from(models.speaker_avatars.clone()));
         app.global::<Speech>()
@@ -1201,6 +1203,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     editor.on_library_save_template(on_window!(|state| {
         state.save_template();
+    }));
+    editor.on_library_use_template(on_window!(|state, path: SharedString| {
+        state.use_template(path.as_str());
     }));
     // Nothing borrowed: the dialog is asked on a turn of its own, and the
     // files it answers with are imported there; see `host::after_dialog`.
@@ -2620,6 +2625,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             state.handle(Msg::Speech(SpeechMsg::ModelChanged(index)));
         }));
     app.global::<Speech>()
+        .on_language_changed(on_window!(|state, index: i32| {
+            state.handle(Msg::Speech(SpeechMsg::LanguageChanged(index)));
+        }));
+    app.global::<Speech>()
         .on_speed_changed(on_window!(|state, value: f32| {
             state.handle(Msg::Speech(SpeechMsg::SpeedChanged(value)));
         }));
@@ -2707,14 +2716,12 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                         // back; the window follows below, once the studio
                         // is let go. Nothing on the launch screen, which
                         // has no monitor.
-                        "preview-full" => {
-                            if !state.on_start {
-                                state.preview_full = !state.preview_full;
-                                log::info!(
-                                    "preview: full screen {}",
-                                    if state.preview_full { "on" } else { "off" }
-                                );
-                            }
+                        "preview-full" if !state.on_start => {
+                            state.preview_full = !state.preview_full;
+                            log::info!(
+                                "preview: full screen {}",
+                                if state.preview_full { "on" } else { "off" }
+                            );
                         }
                         "magnetic" => state.handle(Msg::Timeline(TimelineMsg::MagneticToggled)),
                         "linkage" => {

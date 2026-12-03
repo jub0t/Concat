@@ -319,6 +319,26 @@ fn main() {
         }
     }
 
+    // Concat: the optimiser on for MSVC. With no CMAKE_GENERATOR the cmake
+    // crate builds with Visual Studio's generator, and for that generator
+    // it writes CMAKE_<LANG>_FLAGS_RELEASE itself, from the cc crate's
+    // flags at opt-level 0 - "-nologo -MD -Brepro -W0", no /O2 - so MSVC
+    // compiled whisper and ggml at /Od. The Windows bundles shipped that
+    // way: 0.2.12's whisper took 129 s over 65 s of speech with base.en on
+    // an i5-6400, the same code at /O2 16.8 s. Ninja builds kept CMake's
+    // own flags and were never slow. The crate leaves a variable alone once
+    // it is defined, so CMake's Release flags are named here, unless the
+    // environment names its own (forwarded above).
+    println!("cargo:rerun-if-env-changed=CMAKE_C_FLAGS_RELEASE");
+    println!("cargo:rerun-if-env-changed=CMAKE_CXX_FLAGS_RELEASE");
+    if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        for flags in ["CMAKE_C_FLAGS_RELEASE", "CMAKE_CXX_FLAGS_RELEASE"] {
+            if env::var_os(flags).is_none() {
+                config.define(flags, "/MD /O2 /Ob2 /DNDEBUG");
+            }
+        }
+    }
+
     if cfg!(not(feature = "openmp")) {
         config.define("GGML_OPENMP", "OFF");
     }
@@ -336,7 +356,10 @@ fn main() {
     add_link_search_path(&out.join("build")).unwrap();
 
     println!("cargo:rustc-link-search=native={}", destination.display());
+    // Concat: lib.rs defines ggml_cpu_has_* for the shared build; see there.
+    println!("cargo::rustc-check-cfg=cfg(ggml_backend_dl)");
     if backend_dl {
+        println!("cargo:rustc-cfg=ggml_backend_dl");
         link_shared(&destination, &out);
     } else {
         link_static();
@@ -474,11 +497,33 @@ fn get_cpp_link_stdlib(target: &str) -> Option<&'static str> {
     }
 }
 
+// Concat: a folder of the build tree is a search path only when a library
+// is in it. Every folder was named before, and Visual Studio's generator
+// makes hundreds - CMakeFiles, a .tlog per target, the Vulkan backend's
+// shader tool as a build of its own - which put 335 paths and 42,740
+// characters on every dependent crate's rustc command line, past Windows'
+// 32,767, and concat-speech failed to find its own dependencies (E0463).
 fn add_link_search_path(dir: &std::path::Path) -> std::io::Result<()> {
     if dir.is_dir() {
-        println!("cargo:rustc-link-search={}", dir.display());
+        let mut libraries = false;
+        let mut folders = Vec::new();
         for entry in std::fs::read_dir(dir)? {
-            add_link_search_path(&entry?.path())?;
+            let path = entry?.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|extension| {
+                ["lib", "a", "so", "dylib", "dll"]
+                    .iter()
+                    .any(|kind| extension.eq_ignore_ascii_case(kind))
+            }) {
+                libraries = true;
+            }
+        }
+        if libraries {
+            println!("cargo:rustc-link-search={}", dir.display());
+        }
+        for folder in folders {
+            add_link_search_path(&folder)?;
         }
     }
     Ok(())

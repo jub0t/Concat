@@ -63,13 +63,16 @@ concrt140.dll                  any
 # vpcmpeqb, vpmovmskb, vpmaskmovd and, in whisper, vpminud and vpermd.
 # 0.2.8 counted 6 in each module, 17 in ggml and 30 in whisper, and no
 # FMA or BMI at all, which a module compiled for Haswell would be full
-# of. So AVX2 is allowed a margin over those counts, and the rest none.
+# of. With whisper on Vulkan, ggml-base and ggml-vulkan came in the same
+# way: 6 and 21, and no FMA or BMI either. So AVX2 is allowed a margin over those counts, and the rest none.
 # The .so files on Linux, built with GCC, still may hold nothing.
 ggml-cpu-x64.dll               16    0     0      0          0
 ggml-cpu-sse42.dll             16    0     0      0          0
 ggml-cpu-sandybridge.dll       16    0     0      0          0
 ggml-cpu-ivybridge.dll         16    0     0      0          0
 ggml.dll                       32    0     0      0          0
+ggml-base.dll                  16    0     0      0          0
+ggml-vulkan.dll                48    0     0      0          0
 whisper.dll                    48    0     0      0          0
 
 # Concat itself. It holds dispatched code of its own - memchr, aho-corasick
