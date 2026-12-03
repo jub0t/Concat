@@ -31,6 +31,9 @@
 #[cfg(feature = "schema")]
 mod contract;
 mod job;
+mod live;
+#[cfg(test)]
+mod live_tests;
 pub mod message;
 #[cfg(test)]
 mod project_close_tests;
@@ -56,6 +59,7 @@ use concat_host::preview::{FrameSpec, Monitor};
 use concat_host::stabilize::{StabilizeRequest, Stabilizers};
 use concat_host::templates::{self, SlotFill};
 use concat_host::{ProjectInfo, Session, Titles, lock, media, projects};
+pub use live::{Lent, WindowLink};
 pub use wire::{Command, VideoSettings};
 
 pub use message::{
@@ -262,6 +266,27 @@ pub struct Api {
     speech: Arc<concat_speech::Speech>,
     /// The one-at-a-time slot reversed copies are written through.
     reversers: Arc<concat_host::Reversers>,
+    /// The window this API is embedded in, when it lends the project it
+    /// has open ("live mode", #337), and who is editing that project.
+    live: live::Live,
+}
+
+/// A session to read from: one of the API's own, or a copy of the
+/// window's project as it stood when asked.
+enum Held<'a> {
+    Here(&'a Session),
+    Window(Box<Session>),
+}
+
+impl std::ops::Deref for Held<'_> {
+    type Target = Session;
+
+    fn deref(&self) -> &Session {
+        match self {
+            Held::Here(session) => session,
+            Held::Window(session) => session,
+        }
+    }
 }
 
 /// A way to stop the jobs of one [`Api`] from any thread, without waiting
@@ -330,6 +355,7 @@ impl Api {
             transcriber: Arc::new(concat_speech::Transcriber::new()),
             speech: Arc::new(concat_speech::Speech::new()),
             reversers: Arc::new(concat_host::Reversers::new()),
+            live: live::Live::default(),
         }
     }
 
@@ -383,6 +409,32 @@ impl Api {
     /// round.
     pub fn share_open_projects(&mut self, open: OpenProjects) {
         self.open = open;
+    }
+
+    /// Takes the way to the window's open project: a request naming it is
+    /// run there while [`WindowLink::live`] says so, and refused as before
+    /// while it does not. Pairs with [`Api::share_open_projects`], whose
+    /// register says which project that is.
+    pub fn share_window(&mut self, window: Arc<dyn WindowLink>) {
+        self.live.set_window(window);
+        self.add_capability("project.live");
+    }
+
+    /// The window, when `path` is the project it has open and lets scripts
+    /// edit. A project of the API's own is never the window's.
+    fn live_window(&self, path: &str) -> Option<Arc<dyn WindowLink>> {
+        if self.sessions.contains_key(&key_of(path))
+            || self.open.holder(path) != Some(Holder::Window)
+        {
+            return None;
+        }
+        self.live.window()
+    }
+
+    /// The window's project as a call left it, with the script attached.
+    fn lent_view(&mut self, window: &dyn WindowLink, path: &str, lent: Lent) -> EditorView {
+        self.live.attach(window, path);
+        view_parts(&lent.session, lent.can_undo, lent.can_redo, lent.created)
     }
 
     /// Confines every write to `roots`: from here on a created project, an
@@ -472,7 +524,7 @@ impl Api {
                 Ok(Reply::Done(Done {}))
             }
             Request::ProjectList => Ok(Reply::Projects(self.recents())),
-            Request::ProjectGet { path } => view(view_of(self.session(&path)?, None)),
+            Request::ProjectGet { path } => view(self.view(&path)?),
             Request::ProjectDocument { path } => Ok(Reply::Document(document_json(
                 &self.session(&path)?.document(),
             ))),
@@ -489,16 +541,8 @@ impl Api {
                 view(self.apply_doc(&path, DocCommand::SetTimelineVideo { sequence, frame })?)
             }
             Request::EditApply { path, command } => view(self.apply(&path, *command)?),
-            Request::EditUndo { path } => {
-                let session = self.session_mut(&path)?;
-                session.undo();
-                view(view_of(session, None))
-            }
-            Request::EditRedo { path } => {
-                let session = self.session_mut(&path)?;
-                session.redo();
-                view(view_of(session, None))
-            }
+            Request::EditUndo { path } => view(self.step(&path, true)?),
+            Request::EditRedo { path } => view(self.step(&path, false)?),
             Request::MediaProbe { path } => {
                 Ok(Reply::Media(media::probe(&path).map_err(ApiError::failed)?))
             }
@@ -710,6 +754,11 @@ impl Api {
         if let Some(session) = self.sessions.get(&key) {
             return Ok(view_of(session, None));
         }
+        // The window's, lent: nothing to claim, since the window keeps it.
+        if let Some(window) = self.live_window(path) {
+            let lent = window.read(path)?;
+            return Ok(self.lent_view(window.as_ref(), path, lent));
+        }
         let info = projects::open(path).map_err(ApiError::failed)?;
         self.adopt(info)
     }
@@ -722,7 +771,10 @@ impl Api {
             // go through that window instead of around it.
             let how = match &refusal {
                 Refusal::Elsewhere(owner) if owner.role == "window" => {
-                    ". To work on it from an agent, turn on Settings > Automation in that window and run the agent with `concat --mcp window`; the project on screen stays the window's until live mode lands"
+                    ". To work on it from an agent, turn on Settings > Automation in that window, with \"Let scripts edit the project that's open\", and run the agent with `concat --mcp window`"
+                }
+                Refusal::Here(Holder::Window) if self.live.has_window() => {
+                    ". To let a script edit it, turn on \"Let scripts edit the project that's open\" in Settings > Automation"
                 }
                 Refusal::Elsewhere(_) => ". Close it there first",
                 Refusal::Here(_) => "",
@@ -749,6 +801,15 @@ impl Api {
 
     /// [`Request::ProjectClose`].
     pub fn close(&mut self, path: &str, save: bool) -> Result<(), ApiError> {
+        // The window's project stays open there: closing it here is the
+        // script saying it is done.
+        if let Some(window) = self.live_window(path) {
+            if save {
+                window.save(path)?;
+            }
+            self.live.detach(path);
+            return Ok(());
+        }
         if save {
             self.save(path, None)?;
         }
@@ -776,7 +837,43 @@ impl Api {
 
     /// [`Request::ProjectSave`].
     pub fn save(&mut self, path: &str, name: Option<&str>) -> Result<(), ApiError> {
+        if let Some(window) = self.live_window(path) {
+            // A rename moves the window's title and its recents: the
+            // window's to do.
+            if name.is_some_and(|name| !name.trim().is_empty()) {
+                return Err(ApiError::new(
+                    ErrorCode::Refused,
+                    format!("{path} is open in the window: rename it there"),
+                ));
+            }
+            return window.save(path);
+        }
         self.session_mut(path)?.save(name).map_err(ApiError::failed)
+    }
+
+    /// [`Request::EditUndo`] when `back`, [`Request::EditRedo`] otherwise.
+    /// On the window's project, only the script's own steps.
+    fn step(&mut self, path: &str, back: bool) -> Result<EditorView, ApiError> {
+        if let Some(window) = self.live_window(path) {
+            let lent = window.step(path, back)?;
+            return Ok(self.lent_view(window.as_ref(), path, lent));
+        }
+        let session = self.session_mut(path)?;
+        if back {
+            session.undo();
+        } else {
+            session.redo();
+        }
+        Ok(view_of(session, None))
+    }
+
+    /// [`Request::ProjectGet`].
+    fn view(&mut self, path: &str) -> Result<EditorView, ApiError> {
+        if let Some(window) = self.live_window(path) {
+            let lent = window.read(path)?;
+            return Ok(self.lent_view(window.as_ref(), path, lent));
+        }
+        Ok(view_of(&*self.session(path)?, None))
     }
 
     /// [`Request::EditApply`].
@@ -805,6 +902,10 @@ impl Api {
 
     /// Applies one of the document's own commands.
     pub fn apply_doc(&mut self, path: &str, command: DocCommand) -> Result<EditorView, ApiError> {
+        if let Some(window) = self.live_window(path) {
+            let lent = window.apply(path, command)?;
+            return Ok(self.lent_view(window.as_ref(), path, lent));
+        }
         let session = self.session_mut(path)?;
         let change = session.apply(&command).map_err(refused)?;
         Ok(view_of(session, change.applied.created))
@@ -951,8 +1052,8 @@ impl Api {
                 rate_den,
             ))),
             None => {
-                let titles = self.title_clips(session, width, height);
-                let mut request = export::request(session, &host_spec, titles);
+                let titles = self.title_clips(&session, width, height);
+                let mut request = export::request(&session, &host_spec, titles);
                 request.width = width;
                 request.height = height;
                 request.rate_num = rate_num;
@@ -1182,9 +1283,15 @@ impl Api {
         Ok((width, height, pixels))
     }
 
-    fn session(&self, path: &str) -> Result<&Session, ApiError> {
+    /// The session to read `path` from: the API's own, or a copy of the
+    /// window's when it lends it.
+    fn session(&self, path: &str) -> Result<Held<'_>, ApiError> {
+        if let Some(window) = self.live_window(path) {
+            return Ok(Held::Window(Box::new(window.read(path)?.session)));
+        }
         self.sessions
             .get(&key_of(path))
+            .map(Held::Here)
             .ok_or_else(|| not_open(path))
     }
 
@@ -1796,7 +1903,9 @@ impl Api {
     /// which draws and plays the edit this API holds, so the two never open
     /// the folder twice. An error when it is not open here.
     pub fn open_session(&self, path: &str) -> Result<&Session, ApiError> {
-        self.session(path)
+        self.sessions
+            .get(&key_of(path))
+            .ok_or_else(|| not_open(path))
     }
 
     /// The open project's titles, captions and shapes as the pictures the
@@ -2118,11 +2227,22 @@ fn shape_cards() -> Vec<ShapeCard> {
 /// The view a reply carries: the document as its file writes it, the
 /// history's state, the settings, and the id an edit made.
 fn view_of(session: &Session, created: Option<AnyId>) -> EditorView {
+    view_parts(session, session.can_undo(), session.can_redo(), created)
+}
+
+/// [`view_of`] with what undo and redo would do said by the caller: for
+/// the window's project, whether the script has a step of its own there.
+fn view_parts(
+    session: &Session,
+    can_undo: bool,
+    can_redo: bool,
+    created: Option<AnyId>,
+) -> EditorView {
     let frame = session.frame();
     EditorView {
         project: document_json(&session.document()),
-        can_undo: session.can_undo(),
-        can_redo: session.can_redo(),
+        can_undo,
+        can_redo,
         settings: SettingsView {
             name: session.name().to_owned(),
             width: frame.width.get(),
