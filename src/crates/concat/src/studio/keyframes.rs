@@ -4,7 +4,7 @@
 
 use concat_core::Halt;
 use concat_doc::commands::MaskNumber;
-use concat_doc::model::{Ease, Key};
+use concat_doc::model::{Ease, Key, Title};
 
 use super::*;
 
@@ -1994,23 +1994,40 @@ impl Studio {
         // The captions' style picker: the presets its search lets through,
         // by name or by the writing they are for, and the one picked.
         let query = self.captions.style_query.trim().to_lowercase();
+        // The built-in caption styles first: the ones that light the
+        // spoken word, and the same list the phone offers.
+        let builtin = concat_host::captions::STYLES
+            .iter()
+            .map(caption_style_card)
+            .filter(|card| query.is_empty() || card.name.to_lowercase().contains(&query));
         sync(
             &models.caption_styles,
-            self.text_presets
-                .iter()
-                .filter(|preset| {
-                    query.is_empty()
-                        || preset.name.to_lowercase().contains(&query)
-                        || preset.language.to_lowercase().contains(&query)
-                })
-                .map(preset_card)
+            builtin
+                .chain(
+                    self.text_presets
+                        .iter()
+                        .filter(|preset| {
+                            query.is_empty()
+                                || preset.name.to_lowercase().contains(&query)
+                                || preset.language.to_lowercase().contains(&query)
+                        })
+                        .map(preset_card),
+                )
                 .collect(),
         );
         let picked = crate::panes::captions::caption_style_id(self);
-        if let Some(preset) = self.text_presets.iter().find(|preset| preset.id == picked) {
+        let card = crate::panes::captions::builtin_style(picked)
+            .map(caption_style_card)
+            .or_else(|| {
+                self.text_presets
+                    .iter()
+                    .find(|preset| preset.id == picked)
+                    .map(preset_card)
+            });
+        if let Some(card) = card {
             let styles = app.global::<crate::ui::CaptionStyles>();
-            if styles.get_current().id != preset.id.as_str() {
-                styles.set_current(preset_card(preset));
+            if styles.get_current().id != card.id {
+                styles.set_current(card);
             }
         }
         let editor = app.global::<Editor>();
@@ -2922,24 +2939,55 @@ impl Studio {
 /// A text preset as its card draws it: enough of the look to set its
 /// sample in. The Text page's shelves and the captions' style picker.
 pub(crate) fn preset_card(preset: &TextPreset) -> TextPresetData {
-    let plate = preset
-        .style
+    look_card(
+        &preset.id,
+        &preset.name,
+        &preset.language,
+        &preset.sample,
+        &preset.style,
+    )
+}
+
+/// A built-in caption style's card, under the id the captions sheet picks
+/// it by: drawn in the spoken word's colour where the style lights one.
+pub(crate) fn caption_style_card(style: &concat_host::captions::CaptionStyle) -> TextPresetData {
+    let mut look = style.title(concat_host::captions::CAPTION_SIZES[1]);
+    if let Some(color) = look
+        .highlight
+        .as_ref()
+        .and_then(|highlight| highlight.color)
+    {
+        look.color = color;
+    }
+    if let Some(plate) = look
+        .highlight
+        .as_ref()
+        .and_then(|highlight| highlight.plate)
+    {
+        look.plate = Some(plate);
+    }
+    let id = format!("{}{}", crate::panes::captions::BUILTIN_STYLE, style.id);
+    look_card(&id, &crate::i18n::t(style.name), "", "Aa", &look)
+}
+
+fn look_card(id: &str, name: &str, language: &str, sample: &str, style: &Title) -> TextPresetData {
+    let plate = style
         .plate
         .map_or(slint::Color::from_argb_u8(0, 0, 0, 0), doc_view::to_slint);
     TextPresetData {
-        id: preset.id.as_str().into(),
-        name: preset.name.as_str().into(),
-        language: preset.language.as_str().into(),
-        sample: preset.sample.as_str().into(),
-        family: preset.style.font_family.trim_matches('"').into(),
-        weight: preset.style.font_weight.round() as i32,
-        italic: preset.style.italic,
-        fill: doc_view::to_slint(preset.style.color),
+        id: id.into(),
+        name: name.into(),
+        language: language.into(),
+        sample: sample.into(),
+        family: style.font_family.trim_matches('"').into(),
+        weight: style.font_weight.round() as i32,
+        italic: style.italic,
+        fill: doc_view::to_slint(style.color),
         plate,
         plated: plate.alpha() > 0,
-        stroke: doc_view::to_slint(preset.style.stroke_color),
-        stroke_width: preset.style.stroke_width as f32,
-        align: align_of(&preset.style.align),
+        stroke: doc_view::to_slint(style.stroke_color),
+        stroke_width: style.stroke_width as f32,
+        align: align_of(&style.align),
     }
 }
 

@@ -30,6 +30,7 @@ use crate::doc_view::{self, Kind};
 use crate::srt;
 use concat_speech::JobStage;
 use concat_speech::transcribe::Segment;
+use concat_speech::words::{Split, captions};
 
 use crate::host::{on_ui_in_project, spawn_long_in_project};
 use crate::i18n::{t, tf};
@@ -66,6 +67,8 @@ pub enum CaptionsMsg {
     LanguageChanged(i32),
     PlacementChanged(i32),
     SizeChanged(i32),
+    /// Row in the words-on-screen choice: see [`CaptionsPane::split`].
+    SplitChanged(i32),
     /// Run the pass the sheet describes.
     Begin,
     Cancel,
@@ -138,6 +141,9 @@ pub struct CaptionsPane {
     pub placement: usize,
     /// 0 small, 1 medium, 2 large.
     pub size: usize,
+    /// How heard words are cut into captions: 0 a short line, 1 two
+    /// lines, 2 one word.
+    pub split: usize,
     pub running: bool,
     /// How far the running transcription looks.
     pub pace: Pace,
@@ -223,6 +229,7 @@ impl CaptionsPane {
                 self.placement = (index.max(0) as usize).min(2);
             }
             CaptionsMsg::SizeChanged(index) => self.size = (index.max(0) as usize).min(2),
+            CaptionsMsg::SplitChanged(index) => self.split = (index.max(0) as usize).min(2),
             CaptionsMsg::Begin => {
                 if self.from_voice {
                     self.run_sound(studio);
@@ -248,11 +255,11 @@ impl CaptionsPane {
                         let Some(subject) = subject else {
                             return;
                         };
-                        let look = subject.look;
-                        let (base, font) = caption_base(studio);
+                        let (base, font, scale) = caption_base(studio);
+                        let look = (subject.look.0, subject.look.1 * scale);
                         // Each caption with its words timed, where they
                         // were heard.
-                        let heard: Vec<Heard> = segments
+                        let heard: Vec<Heard> = in_split(segments, split_of(self.split))
                             .into_iter()
                             .map(|segment| Heard {
                                 start: segment.start,
@@ -337,8 +344,8 @@ impl CaptionsPane {
                 return;
             }
         };
-        let look = self.look();
-        let (base, font) = caption_base(studio);
+        let (base, font, scale) = caption_base(studio);
+        let look = (self.look().0, self.look().1 * scale);
         let count = cues
             .iter()
             .filter(|cue| !cue.text.trim().is_empty())
@@ -521,9 +528,9 @@ impl CaptionsPane {
             self.message = t("captions.nothingToCaptionYet");
             return;
         }
-        let look = self.look();
+        let (base, font, scale) = caption_base(studio);
+        let look = (self.look().0, self.look().1 * scale);
         let mut at = f64::from(studio.playhead);
-        let (base, font) = caption_base(studio);
         let cues: Vec<Cue> = lines
             .into_iter()
             .map(|(text, seconds)| {
@@ -715,6 +722,7 @@ impl CaptionsPane {
             language_fixed: english_only,
             placement: self.placement as i32,
             size: self.size as i32,
+            split: self.split as i32,
             running: self.running,
             progress: self.pace.floor,
             ceiling: self.pace.ceiling,
@@ -881,15 +889,18 @@ fn source_label(name: &str, start: f64) -> String {
     }
 }
 
-/// The look captions are set in, before their own size and place: the
-/// text preset picked on the sheet (`Preferences::caption_style`), with
-/// the font it brings registered on the project in the same undo step;
-/// or, for the plain preset or none, the look a title was kept as.
-fn caption_base(studio: &Studio) -> (Option<Title>, Option<Command>) {
-    let picked = studio
-        .prefs
-        .caption_style
-        .as_deref()
+/// The look captions are set in, before their own size and place: one
+/// of the built-in caption styles, which also light the spoken word; or
+/// the text preset picked on the sheet (`Preferences::caption_style`),
+/// with the font it brings registered on the project in the same undo
+/// step; or, for the plain preset or none, the look a title was kept as.
+/// And the style's own size, as a multiple of the sheet's.
+fn caption_base(studio: &Studio) -> (Option<Title>, Option<Command>, f64) {
+    let picked = studio.prefs.caption_style.as_deref();
+    if let Some(style) = picked.and_then(builtin_style) {
+        return (Some(style.title(CAPTION_SIZES[1])), None, style.size);
+    }
+    let picked = picked
         .filter(|id| *id != "default")
         .and_then(|id| studio.text_presets.iter().find(|preset| preset.id == id));
     match picked {
@@ -897,6 +908,7 @@ fn caption_base(studio: &Studio) -> (Option<Title>, Option<Command>) {
             Some(preset.style.clone()),
             crate::presets::install_font(&studio.host.dirs, preset)
                 .map(|(family, path)| Command::AddFont { family, path }),
+            1.0,
         ),
         None => (
             studio
@@ -905,8 +917,46 @@ fn caption_base(studio: &Studio) -> (Option<Title>, Option<Command>) {
                 .as_ref()
                 .map(crate::prefs::TitleLook::to_title),
             None,
+            1.0,
         ),
     }
+}
+
+/// What a built-in caption style is picked by on the sheet, apart from the
+/// text presets' ids.
+pub const BUILTIN_STYLE: &str = "caption-style:";
+
+/// The built-in caption style a picked id names, if it names one.
+pub fn builtin_style(id: &str) -> Option<&'static concat_host::captions::CaptionStyle> {
+    id.strip_prefix(BUILTIN_STYLE)
+        .and_then(concat_host::captions::caption_style)
+}
+
+/// The sheet's words-on-screen row as the cut it asks for.
+fn split_of(row: usize) -> Split {
+    match row {
+        1 => Split::TwoLines,
+        2 => Split::OneWord,
+        _ => Split::Short,
+    }
+}
+
+/// The lines heard laid out afresh in `split`: each run of lines that
+/// carry their words cut again from the words, any line without kept as
+/// it is.
+fn in_split(segments: Vec<Segment>, split: Split) -> Vec<Segment> {
+    let mut out = Vec::new();
+    let mut words = Vec::new();
+    for segment in segments {
+        if segment.words.is_empty() {
+            out.extend(captions(&std::mem::take(&mut words), split));
+            out.push(segment);
+        } else {
+            words.extend(segment.words);
+        }
+    }
+    out.extend(captions(&words, split));
+    out
 }
 
 /// The preset the sheet shows as picked: the one remembered, while it is
@@ -916,7 +966,9 @@ pub fn caption_style_id(studio: &Studio) -> &str {
         .prefs
         .caption_style
         .as_deref()
-        .filter(|id| studio.text_presets.iter().any(|preset| preset.id == *id))
+        .filter(|id| {
+            builtin_style(id).is_some() || studio.text_presets.iter().any(|preset| preset.id == *id)
+        })
         .unwrap_or("default")
 }
 

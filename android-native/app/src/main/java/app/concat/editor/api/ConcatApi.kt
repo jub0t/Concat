@@ -201,10 +201,13 @@ class ConcatApi(val engine: EngineBridge) {
     }
 
     /** Puts [segments] over [clipId] as titles, one undo step. */
-    suspend fun captionsPlace(path: String, clipId: String, segments: List<CaptionSegment>, placement: String, size: String) = view(
+    /** [split]: how lines are cut (`short`, `twoLines`, `oneWord`); [style]: one of `captions.styles`' ids. */
+    suspend fun captionsPlace(
+        path: String, clipId: String, segments: List<CaptionSegment>, placement: String, size: String, split: String, style: String,
+    ) = view(
         method("captions.place").put("path", path).put("clipId", clipId)
             .put("segments", JSONArray().apply { segments.forEach { put(it.toJson()) } })
-            .put("placement", placement).put("size", size),
+            .put("placement", placement).put("size", size).put("split", split).put("style", style),
     )
 
     /** A SubRip file's subtitles as captions where the file times them. */

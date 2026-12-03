@@ -64,6 +64,8 @@ export struct CaptionsSheetData {
     language-fixed: bool,
     /// 0 Bottom, 1 Centre, 2 Top
     placement: int,
+    /// How heard words are cut: 0 a short line, 1 two lines, 2 one word.
+    split: int,
     /// 0 Small, 1 Medium, 2 Large
     size: int,
     running: bool,
@@ -102,6 +104,7 @@ export component CaptionsForm inherits VerticalLayout {
     callback language-changed(index: int);
     callback placement-changed(index: int);
     callback size-changed(index: int);
+    callback split-changed(index: int);
     callback begin();
     callback cancel();
     callback import-srt();
@@ -236,6 +239,17 @@ export component CaptionsForm inherits VerticalLayout {
                     matches: CaptionStyles.matches;
                     query-changed(text) => { CaptionStyles.query-changed(text); }
                     picked(id) => { CaptionStyles.picked(id); }
+                }
+            }
+
+            // How the words heard are cut into captions; a script is
+            // cut by its sentences.
+            if root.from-voice: DialogRow {
+                label: I18n.t("captions.wordsOnScreen");
+                SegmentedControl {
+                    options: [I18n.t("captions.splitShort"), I18n.t("captions.splitTwoLines"), I18n.t("captions.splitOneWord")];
+                    current: root.data.split;
+                    changed(index) => { root.split-changed(index); }
                 }
             }
 
@@ -406,6 +420,7 @@ export component CaptionsDialog inherits Modal {
     callback language-changed(index: int);
     callback placement-changed(index: int);
     callback size-changed(index: int);
+    callback split-changed(index: int);
     callback begin();
     callback cancel();
     callback import-srt();
@@ -428,6 +443,7 @@ export component CaptionsDialog inherits Modal {
         language-changed(index) => { root.language-changed(index); }
         placement-changed(index) => { root.placement-changed(index); }
         size-changed(index) => { root.size-changed(index); }
+        split-changed(index) => { root.split-changed(index); }
         begin => { root.begin(); }
         cancel => { root.cancel(); }
         import-srt => { root.import-srt(); }

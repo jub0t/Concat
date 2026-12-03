@@ -2044,6 +2044,12 @@ mod tests {
                 "{:7.2} {:7.2}  {}",
                 segment.start, segment.end, segment.text
             );
+            for word in &segment.words {
+                println!(
+                    "            {:7.2} {:7.2}  {}",
+                    word.start, word.end, word.text
+                );
+            }
         }
     }
 

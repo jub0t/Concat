@@ -388,12 +388,14 @@ data class PackageInfo(
 }
 
 /** One stretch of speech heard in a clip, seconds into the clip's sound. */
-data class CaptionSegment(val start: Double, val end: Double, val text: String) {
+data class CaptionSegment(val start: Double, val end: Double, val text: String, val words: JSONArray? = null) {
+    /** The line for `captions.place`: its words' own times go back with it, so the engine can split and highlight by them. */
     fun toJson(): JSONObject = JSONObject().put("start", start).put("end", end).put("text", text)
+        .apply { if (words != null && words.length() > 0) put("words", words) }
 
     companion object {
         fun list(array: JSONArray?): List<CaptionSegment> = array?.objects()?.map {
-            CaptionSegment(it.optDouble("start"), it.optDouble("end"), it.optString("text"))
+            CaptionSegment(it.optDouble("start"), it.optDouble("end"), it.optString("text"), it.optJSONArray("words"))
         } ?: emptyList()
     }
 }

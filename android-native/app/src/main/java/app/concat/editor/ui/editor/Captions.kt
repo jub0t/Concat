@@ -68,6 +68,17 @@ val CAPTION_LANGUAGES: List<Pair<String?, Int>> = listOf(
 
 enum class CaptionsStep { Setup, Hearing, Review }
 
+/** The engine's caption styles (`captions.styles`), by id, with their names here. */
+val CAPTION_STYLES: List<Pair<String, Int>> = listOf(
+    "classic" to R.string.captionStyle_classic, "highlight" to R.string.captionStyle_highlight, "box" to R.string.captionStyle_box,
+    "pop" to R.string.captionStyle_pop, "subtle" to R.string.captionStyle_subtle, "karaoke" to R.string.captionStyle_karaoke,
+)
+
+/** How heard words are cut into captions, by the engine's names. */
+val CAPTION_SPLITS: List<Pair<String, Int>> = listOf(
+    "short" to R.string.captions_splitShort, "twoLines" to R.string.captions_splitTwoLines, "oneWord" to R.string.captions_splitOneWord,
+)
+
 data class CaptionsUi(
     val step: CaptionsStep = CaptionsStep.Setup,
     val clipId: String? = null,
@@ -75,6 +86,8 @@ data class CaptionsUi(
     val language: String? = null,
     val placement: String = "bottom",
     val size: String = "medium",
+    val split: String = "short",
+    val style: String = "classic",
     val stage: String = "",
     val fraction: Float = 0f,
     val segments: List<CaptionSegment> = emptyList(),
@@ -125,6 +138,8 @@ class CaptionsViewModel(application: Application, private val path: String) : An
     fun chooseLanguage(code: String?) = _ui.update { it.copy(language = code) }
     fun choosePlacement(value: String) = _ui.update { it.copy(placement = value) }
     fun chooseSize(value: String) = _ui.update { it.copy(size = value) }
+    fun chooseSplit(value: String) = _ui.update { it.copy(split = value) }
+    fun chooseStyle(value: String) = _ui.update { it.copy(style = value) }
     fun dismissError() = _ui.update { it.copy(error = null) }
 
     fun transcribe() {
@@ -174,7 +189,7 @@ class CaptionsViewModel(application: Application, private val path: String) : An
         val clip = now.clipId ?: return
         val segments = now.segments.filter { it.text.isNotBlank() }
         if (segments.isEmpty()) return
-        editor.edit(t(R.string.captions_captions)) { api.captionsPlace(path, clip, segments, now.placement, now.size) }
+        editor.edit(t(R.string.captions_captions)) { api.captionsPlace(path, clip, segments, now.placement, now.size, now.split, now.style) }
         _ui.update { it.copy(step = CaptionsStep.Setup, segments = emptyList()) }
         done()
     }
@@ -237,6 +252,10 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                             captions.chooseLanguage(it.first)
                         }
                     }
+                    SectionLabel(stringResource(R.string.textPanel_style))
+                    ChoiceChips(CAPTION_STYLES, CAPTION_STYLES.first { it.first == ui.style }, { stringResource(it.second) }) { captions.chooseStyle(it.first) }
+                    SectionLabel(stringResource(R.string.captions_wordsOnScreen))
+                    ChoiceChips(CAPTION_SPLITS, CAPTION_SPLITS.first { it.first == ui.split }, { stringResource(it.second) }) { captions.chooseSplit(it.first) }
                     SectionLabel(stringResource(R.string.captions_placement))
                     ChoiceChips(listOf("top", "middle", "bottom"), ui.placement, { stringResource(when (it) { "top" -> R.string.common_top; "middle" -> R.string.phoneCaptions_middle; else -> R.string.common_bottom }) }, captions::choosePlacement)
                     SectionLabel(stringResource(R.string.common_size))
