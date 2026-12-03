@@ -829,6 +829,27 @@ pub struct TextStyle {
     /// height; zero, and left out of what is written, for none.
     #[serde(skip_serializing_if = "no_glow")]
     pub glow_size: f64,
+    /// A second outline's colour. Left out of what is written when it is
+    /// the default's.
+    #[serde(skip_serializing_if = "plain_outer_stroke")]
+    pub outer_stroke_color: String,
+    /// How far a second outline shows past the first, behind it, as a
+    /// share of the frame's height; zero, and left out of what is
+    /// written, for none.
+    #[serde(skip_serializing_if = "zero")]
+    pub outer_stroke_width: f64,
+    /// The colour of a solid copy of the letters, outlines and all, laid
+    /// behind them. Left out of what is written when it is the default's.
+    #[serde(skip_serializing_if = "plain_depth")]
+    pub depth_color: String,
+    /// How far right that copy sits from the letters, as a share of the
+    /// frame's height; left below zero. No copy with both offsets zero,
+    /// and a zero is left out of what is written.
+    #[serde(skip_serializing_if = "zero")]
+    pub depth_x: f64,
+    /// The same downwards; up below zero.
+    #[serde(skip_serializing_if = "zero")]
+    pub depth_y: f64,
     /// A plate behind the words, `#rrggbb[aa]`; empty for none.
     pub background: String,
     /// The plate's air either side.
@@ -1065,6 +1086,22 @@ fn plain_glow(color: &str) -> bool {
     color == hex(m::Title::default().glow_color)
 }
 
+/// Whether a width or an offset is none: what a title said before it had
+/// a second outline or a copy behind it.
+fn zero(value: &f64) -> bool {
+    *value == 0.0
+}
+
+/// Whether a second outline's colour is the default's.
+fn plain_outer_stroke(color: &str) -> bool {
+    color == hex(m::Title::default().outer_stroke_color)
+}
+
+/// Whether a copy's colour is the default's.
+fn plain_depth(color: &str) -> bool {
+    color == hex(m::Title::default().depth_color)
+}
+
 impl Default for TextStyle {
     fn default() -> TextStyle {
         TextStyle::of(&m::Title::default())
@@ -1122,6 +1159,11 @@ impl TextStyle {
             shadow: title.shadow,
             glow_color: hex(title.glow_color),
             glow_size: title.glow_size,
+            outer_stroke_color: hex(title.outer_stroke_color),
+            outer_stroke_width: title.outer_stroke_width,
+            depth_color: hex(title.depth_color),
+            depth_x: title.depth_x,
+            depth_y: title.depth_y,
             background: title.plate.map(hex).unwrap_or_default(),
             background_padding_x: title.plate_padding_x,
             background_padding_y: title.plate_padding_y,
@@ -1204,6 +1246,11 @@ impl TextStyle {
             shadow: self.shadow,
             glow_color: colour(&self.glow_color)?,
             glow_size: self.glow_size,
+            outer_stroke_color: colour(&self.outer_stroke_color)?,
+            outer_stroke_width: self.outer_stroke_width,
+            depth_color: colour(&self.depth_color)?,
+            depth_x: self.depth_x,
+            depth_y: self.depth_y,
             plate: colour_or_none(&self.background)?,
             plate_padding_x: self.background_padding_x,
             plate_padding_y: self.background_padding_y,
@@ -3303,6 +3350,41 @@ mod tests {
         let word = look.doc().expect("translates");
         assert_eq!(word.glow_color, Some(m::Color::rgb(0xff, 0xe6, 0x00)));
         assert_eq!(WordLook::of(&word), look);
+    }
+
+    /// A title with no second outline and no copy behind it is written as
+    /// it was before titles could have either; one with both reads and
+    /// writes whole.
+    #[test]
+    fn an_outer_outline_and_an_offset_copy_are_written_only_where_set() {
+        let plain = serde_json::to_value(TextStyle::default()).expect("writes");
+        for field in [
+            "outerStrokeColor",
+            "outerStrokeWidth",
+            "depthColor",
+            "depthX",
+            "depthY",
+        ] {
+            assert!(plain.get(field).is_none(), "{field} in {plain}");
+        }
+
+        let set = serde_json::json!({
+            "content": "x", "outerStrokeWidth": 0.0135, "outerStrokeColor": "#ffb400",
+            "depthX": 0.0045, "depthY": -0.0032, "depthColor": "#14143c"
+        });
+        let style: TextStyle = serde_json::from_value(set).expect("reads");
+        let title = style.doc().expect("translates");
+        assert_eq!(title.outer_stroke_width, 0.0135);
+        assert_eq!(title.outer_stroke_color, m::Color::rgb(0xff, 0xb4, 0x00));
+        assert_eq!((title.depth_x, title.depth_y), (0.0045, -0.0032));
+        assert_eq!(title.depth_color, m::Color::rgb(0x14, 0x14, 0x3c));
+        let back = serde_json::to_value(TextStyle::of(&title)).expect("writes");
+        assert_eq!(back["outerStrokeWidth"], 0.0135);
+        assert_eq!(back["outerStrokeColor"], "#ffb400");
+        assert_eq!(back["depthX"], 0.0045);
+        assert_eq!(back["depthY"], -0.0032);
+        assert_eq!(back["depthColor"], "#14143c");
+        assert_eq!(TextStyle::of(&title), style);
     }
 
     #[test]

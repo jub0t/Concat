@@ -1457,6 +1457,11 @@ fn title_style(style: &Title) -> TitleStyle {
         shadow: style.shadow,
         glow_color: hex(style.glow_color),
         glow_size: style.glow_size,
+        outer_stroke_color: hex(style.outer_stroke_color),
+        outer_stroke_width: style.outer_stroke_width,
+        depth_color: hex(style.depth_color),
+        depth_x: style.depth_x,
+        depth_y: style.depth_y,
         background: style.plate.map(hex).unwrap_or_default(),
         background_radius: style.plate_radius,
         background_padding_x: style.plate_padding_x,
@@ -2043,6 +2048,21 @@ mod tests {
             (painted.glow_size, painted.glow_color.as_str()),
             (0.01, "#00ff00")
         );
+        // A second outline is another picture, and a copy behind the
+        // letters another again.
+        text.outer_stroke_width = 0.0135;
+        let outlined = key_of(doc.model(), Painting::Title(&text), 640, 360);
+        assert_ne!(outlined, after, "an outer outline is keyed");
+        text.depth_x = 0.0045;
+        text.depth_color = Color::rgb(0, 0, 255);
+        let deep = key_of(doc.model(), Painting::Title(&text), 640, 360);
+        assert_ne!(deep, outlined, "and so is a copy's offset");
+        let painted = title_style(&text);
+        assert_eq!(
+            (painted.outer_stroke_width, painted.depth_x, painted.depth_y),
+            (0.0135, 0.0045, 0.0)
+        );
+        assert_eq!(painted.depth_color, "#0000ff");
         let _ = std::fs::remove_dir_all(dirs.data.parent().expect("a scratch root"));
     }
 

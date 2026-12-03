@@ -1710,6 +1710,10 @@ fn numbers_outside_their_field_are_refused() {
             }),
         ),
         (
+            "title.outer_stroke_width",
+            Box::new(|i| title_of(i).outer_stroke_width = -0.1),
+        ),
+        (
             "title.runs.font_scale",
             Box::new(|i| {
                 title_of(i).runs = vec![TextRun {

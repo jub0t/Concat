@@ -189,6 +189,9 @@ fn text_style_field(field: ClipField) -> bool {
             | ClipField::StrokeWidth
             | ClipField::Shadow
             | ClipField::GlowSize
+            | ClipField::OuterStrokeWidth
+            | ClipField::DepthX
+            | ClipField::DepthY
             | ClipField::LineHeight
             | ClipField::Tracking
             | ClipField::TextWidth
@@ -506,6 +509,9 @@ fn set_title(text: &mut Title, field: ClipField, value: f64) {
         ClipField::StrokeWidth => text.stroke_width = value.clamp(0.0, 0.15),
         ClipField::Shadow => text.shadow = value != 0.0,
         ClipField::GlowSize => text.glow_size = value.clamp(0.0, 0.15),
+        ClipField::OuterStrokeWidth => text.outer_stroke_width = value.clamp(0.0, 0.15),
+        ClipField::DepthX => text.depth_x = value.clamp(-0.15, 0.15),
+        ClipField::DepthY => text.depth_y = value.clamp(-0.15, 0.15),
         ClipField::LineHeight => text.line_height = value.clamp(0.7, 2.5),
         ClipField::Tracking => text.tracking = value.clamp(-0.05, 0.3),
         ClipField::TextWidth => text.max_width = value.clamp(0.0, 2.0),

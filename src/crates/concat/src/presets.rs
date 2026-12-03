@@ -240,6 +240,11 @@ impl PresetStyle {
             shadow: self.shadow.unwrap_or(true),
             glow_color: base.glow_color,
             glow_size: base.glow_size,
+            outer_stroke_color: base.outer_stroke_color,
+            outer_stroke_width: base.outer_stroke_width,
+            depth_color: base.depth_color,
+            depth_x: base.depth_x,
+            depth_y: base.depth_y,
             plate: self.background.as_deref().and_then(doc_view::parse_hex),
             plate_radius: self.background_radius.unwrap_or(base.plate_radius).max(0.0),
             plate_padding_x: self

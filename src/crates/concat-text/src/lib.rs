@@ -109,6 +109,19 @@ pub struct TitleStyle {
     /// How far a halo of that colour spreads past the letters, as a
     /// fraction of frame height; zero for none.
     pub glow_size: f64,
+    /// A second outline's colour, `#rrggbb[aa]`.
+    pub outer_stroke_color: String,
+    /// How far a second outline of that colour shows past the first,
+    /// behind it, as a fraction of frame height; zero for none.
+    pub outer_stroke_width: f64,
+    /// The colour of a solid copy of the letters, outlines and all, laid
+    /// behind them, `#rrggbb[aa]`.
+    pub depth_color: String,
+    /// How far right that copy sits from the letters, as a fraction of
+    /// frame height; left below zero. No copy with both offsets zero.
+    pub depth_x: f64,
+    /// The same downwards; up below zero.
+    pub depth_y: f64,
     /// A plate behind the block, `#rrggbb[aa]`; empty for none.
     pub background: String,
     /// The plate's corner radius as a fraction of frame height; zero is
@@ -1991,14 +2004,46 @@ fn paint(
         .collect();
 
     // Everything about to be painted, in the frame's pixels: the plate,
-    // the words with the outer half of their outline, their shadow and
-    // halo with their blur, and the glyphs that paint their own colours.
-    // The words' advances are not their ink - a letter's outline, an italic's lean, a
+    // the words with the outer half of their outlines, their copy set
+    // off behind them, their shadow and halo with their blur, and the
+    // glyphs that paint their own colours. The words' advances are not
+    // their ink - a letter's outline, an italic's lean, a
     // side bearing below zero all reach past them - so the outlines are
     // measured, not the line. Whatever reaches past the frame's edge
     // grows the canvas by that much on both sides, so it is painted
     // rather than cut, and the canvas's centre stays the frame's.
-    let stroke_w = style.stroke_width.max(0.0) as f32 * frame_h;
+    // No outline is wider than the frame is high, and no copy further off,
+    // whatever a file or a caller asks: the canvas grows to hold both.
+    let stroke_w = style.stroke_width.clamp(0.0, 1.0) as f32 * frame_h;
+    // A colour wholly see-through is no outline and no copy: it paints
+    // nothing, so it widens nothing either.
+    let outer = (style.outer_stroke_width > 0.0)
+        .then(|| colour(&style.outer_stroke_color))
+        .flatten()
+        .filter(|colour| colour.alpha() > 0.0);
+    let outer_stroke_w = if outer.is_some() {
+        style.outer_stroke_width.min(1.0) as f32 * frame_h
+    } else {
+        0.0
+    };
+    let depth_by = (
+        style.depth_x.clamp(-1.0, 1.0) as f32 * frame_h,
+        style.depth_y.clamp(-1.0, 1.0) as f32 * frame_h,
+    );
+    let depth = (style.depth_x.is_finite() && style.depth_y.is_finite() && depth_by != (0.0, 0.0))
+        .then(|| colour(&style.depth_color))
+        .flatten()
+        .filter(|colour| colour.alpha() > 0.0);
+    // How far a look's own outline reaches past its letters, and how far
+    // its outlines do together.
+    let edge_of = |look: usize| {
+        if stroke_w > 0.0 && looks[look].edge.is_some() {
+            stroke_w
+        } else {
+            0.0
+        }
+    };
+    let reach_of = |look: usize| edge_of(look) + outer_stroke_w;
     let shadow_offset = (em * 0.05, em * 0.07);
     let shadow_blur = (em * 0.04).round().max(1.0) as usize;
     // A halo spreads as far as the title says, or - round a run of a title
@@ -2022,12 +2067,11 @@ fn paint(
         ink.add(*rect, (0.0, 0.0), 1.0);
     }
     for (look, path) in &words {
-        let edge = if stroke_w > 0.0 && looks[*look].edge.is_some() {
-            stroke_w
-        } else {
-            0.0
-        };
+        let edge = reach_of(*look);
         ink.add(path.bounds(), (0.0, 0.0), edge + 1.0);
+        if depth.is_some() && looks[*look].opacity > 0.0 {
+            ink.add(path.bounds(), depth_by, edge + 1.0);
+        }
         if style.shadow {
             // The blur is a box run twice, so it spreads twice its radius.
             ink.add(path.bounds(), shadow_offset, 2.0 * shadow_blur as f32 + 1.0);
@@ -2160,18 +2204,58 @@ fn paint(
         line_cap: LineCap::Round,
         ..Stroke::default()
     };
-    let edge_of = |look: usize| {
-        if stroke_w > 0.0 && looks[look].edge.is_some() {
-            stroke_w
-        } else {
-            0.0
-        }
+    // Both outlines of a look as one stroke: what its copy and its halo
+    // are the shape of.
+    let reach_stroke = |look: usize| Stroke {
+        width: reach_of(look) * 2.0,
+        ..stroke.clone()
     };
 
-    // The halo: the words that glow, outline and all, in the halo's colour,
+    // The copy: the words again, outlines and all, in one colour, moved
+    // and not blurred. On a layer of its own and laid once, because the
+    // letters and their outlines overlap: a see-through colour painted
+    // straight on the canvas would count twice there. A word not shown has
+    // no copy.
+    // shortcut: a word half shown has a whole copy; give each look a layer
+    // of its own if a title fades words over a copy.
+    if let Some(colour) = depth
+        && !words.is_empty()
+        && let Some(mut layer) = Pixmap::new(canvas.width(), canvas.height())
+    {
+        let mut solid = Paint {
+            anti_alias: true,
+            ..Paint::default()
+        };
+        let mut opaque = colour;
+        opaque.set_alpha(1.0);
+        solid.set_color(opaque);
+        let moved = shift.post_translate(depth_by.0, depth_by.1);
+        for (look, path) in &words {
+            if looks[*look].opacity == 0.0 {
+                continue;
+            }
+            layer.fill_path(path, &solid, FillRule::Winding, moved, None);
+            if reach_of(*look) > 0.0 {
+                layer.stroke_path(path, &solid, &reach_stroke(*look), moved, None);
+            }
+        }
+        canvas.draw_pixmap(
+            0,
+            0,
+            layer.as_ref(),
+            &PixmapPaint {
+                opacity: colour.alpha(),
+                ..PixmapPaint::default()
+            },
+            Transform::identity(),
+            None,
+        );
+    }
+
+    // The halo: the words that glow, outlines and all, in the halo's colour,
     // blurred on a layer of their own and laid under every word - over the
-    // shadow, so the light is not dimmed by it. Laid twice: once is a faint
-    // coloured shadow, twice reads as light.
+    // shadow and the copy, so the light is not dimmed by them. Laid twice:
+    // once is a faint coloured shadow, twice reads as light.
     let glowing = || {
         words
             .iter()
@@ -2187,8 +2271,8 @@ fn paint(
         for (look, path, glow) in glowing() {
             light.set_color(glow);
             layer.fill_path(path, &light, FillRule::Winding, shift, None);
-            if edge_of(look) > 0.0 {
-                layer.stroke_path(path, &light, &stroke, shift, None);
+            if reach_of(look) > 0.0 {
+                layer.stroke_path(path, &light, &reach_stroke(look), shift, None);
             }
         }
         // Only the words that glow: a line's other words stay out of the
@@ -2199,12 +2283,26 @@ fn paint(
             (shift_x, shift_y),
             glow_blur,
             glowing()
-                .map(|(look, ..)| edge_of(look))
+                .map(|(look, ..)| reach_of(look))
                 .fold(0.0, f32::max),
             false,
         );
         for _ in 0..2 {
             lay_part(&mut canvas, &layer, part);
+        }
+    }
+
+    // The outer outline, under the first so only what reaches past it
+    // shows. Every word's goes down before any first outline, so one
+    // word's band never covers its neighbour's outline or letters. It
+    // rounds every look, one with no outline of its own included, and
+    // fades with its word.
+    if let Some(colour) = outer {
+        for (look, path) in &words {
+            let mut faded = colour;
+            faded.apply_opacity(looks[*look].opacity);
+            paint.set_color(faded);
+            canvas.stroke_path(path, &paint, &reach_stroke(*look), shift, None);
         }
     }
 
@@ -2227,9 +2325,11 @@ fn paint(
         canvas.fill_path(path, &paint, FillRule::Winding, shift, None);
     }
 
-    // Last, over everything - plate, shadow, halo, outlines, fills and rules -
-    // the glyphs in their own colours, line by line: nothing of the
-    // title's look is painted over them.
+    // Last, over everything - plate, shadow, copy, halo, outlines, fills
+    // and rules - the glyphs in their own colours, line by line: nothing
+    // of the title's look is painted over them.
+    // shortcut: these glyphs get no outer outline and no copy, as they get
+    // no outline or halo; give them a silhouette if a title needs it.
     for (row, line) in lines.iter().enumerate() {
         let origin = (left + indent_of(line) + shift_x, baseline_of(row) + shift_y);
         colour_glyphs::lay(&mut canvas, &line.marks, origin);
@@ -2485,6 +2585,11 @@ mod tests {
             shadow: true,
             glow_color: "#ffffff".to_owned(),
             glow_size: 0.0,
+            outer_stroke_color: "#000000".to_owned(),
+            outer_stroke_width: 0.0,
+            depth_color: "#000000".to_owned(),
+            depth_x: 0.0,
+            depth_y: 0.0,
             background: String::new(),
             background_radius: 0.0135,
             background_padding_x: 0.0315,
@@ -2737,6 +2842,179 @@ mod tests {
         let held = render(&fonts, &wide, 64, 36).expect("renders");
         wide.glow_size = 1.0;
         assert_eq!(held.width, render(&fonts, &wide, 64, 36).unwrap().width);
+    }
+
+    /// A second outline shows past the first in its own colour and no
+    /// further than the two are wide; the words, the block and the
+    /// letters' own colour are where they were.
+    #[test]
+    fn an_outer_outline_paints_past_the_inner_one_in_its_own_colour() {
+        let fonts = Fonts::new();
+        let mut plain = style("Edge");
+        plain.shadow = false;
+        plain.stroke_width = 0.01;
+        plain.outer_stroke_color = "#ff0000".to_owned();
+        let mut outlined = plain.clone();
+        outlined.outer_stroke_width = 0.03;
+        let off = render_frame(&fonts, &plain, 640, 360).expect("renders");
+        let on = render_frame(&fonts, &outlined, 640, 360).expect("renders");
+        assert_eq!(on.words, off.words);
+        assert_eq!(
+            (on.block_width, on.block_height, on.block_dx),
+            (off.block_width, off.block_height, off.block_dx)
+        );
+        let word = on.words[0];
+        let (inner, both) = (
+            (0.01 * 360.0_f32).ceil() as i32,
+            (0.04 * 360.0_f32).ceil() as i32,
+        );
+        assert!(
+            halo_pixels(&on, |x, y| outside(word, x, y) > inner + 1) > 50,
+            "its colour past the first outline"
+        );
+        assert_eq!(
+            halo_pixels(&on, |x, y| outside(word, x, y) > both + 2),
+            0,
+            "and no further than the two reach"
+        );
+        assert_eq!(halo_pixels(&off, |_, _| true), 0, "none without a width");
+        assert!(pixels_in(&on, word, is_white) > 50);
+    }
+
+    /// A copy of the letters is painted where its offsets put it, right
+    /// of and below the words here, and nowhere on the other side; the
+    /// words and the block do not move for it.
+    #[test]
+    fn an_offset_copy_paints_the_letters_again_moved() {
+        let fonts = Fonts::new();
+        let mut plain = style("Deep");
+        plain.shadow = false;
+        plain.depth_color = "#ff0000".to_owned();
+        let mut deep = plain.clone();
+        (deep.depth_x, deep.depth_y) = (0.05, 0.03);
+        let off = render_frame(&fonts, &plain, 640, 360).expect("renders");
+        let on = render_frame(&fonts, &deep, 640, 360).expect("renders");
+        assert_eq!(on.words, off.words);
+        assert_eq!(
+            (on.block_width, on.block_height, on.block_dx),
+            (off.block_width, off.block_height, off.block_dx)
+        );
+        let word = on.words[0];
+        let (right, bottom) = (word.x + word.width as i32, word.y + word.height as i32);
+        assert!(
+            halo_pixels(&on, |x, _| x > right + 2) > 20,
+            "right of the word"
+        );
+        assert!(halo_pixels(&on, |x, y| y > word.y + 4 && x > word.x + 4) > 50);
+        assert_eq!(
+            halo_pixels(&on, |x, y| x < word.x - 2
+                || y < word.y - 2
+                || y > bottom + 13),
+            0,
+            "and not left of it, above it, or further down than it was moved"
+        );
+        assert_eq!(halo_pixels(&off, |_, _| true), 0, "none with no offset");
+        assert!(pixels_in(&on, word, is_white) > 50);
+
+        // A wide line's copy past the frame grows the canvas rather than
+        // being cut at the edge.
+        let mut wide = style("a line about as wide as it goes");
+        wide.shadow = false;
+        wide.font_size = 0.11;
+        wide.depth_x = 0.3;
+        let out = render(&fonts, &wide, 640, 360).expect("renders");
+        assert!(out.width > 640 && out.overscan > 1.0, "{}", out.width);
+        assert!(!touches_an_edge(&out.png));
+        // An offset or a width no title means is held to the frame's
+        // height, and paints.
+        wide.depth_x = 1e9;
+        let held = render(&fonts, &wide, 64, 36).expect("renders");
+        wide.depth_x = 1.0;
+        assert_eq!(held.width, render(&fonts, &wide, 64, 36).unwrap().width);
+        wide.depth_x = 0.0;
+        wide.outer_stroke_width = 1e9;
+        let held = render(&fonts, &wide, 64, 36).expect("renders");
+        wide.outer_stroke_width = 1.0;
+        assert_eq!(held.width, render(&fonts, &wide, 64, 36).unwrap().width);
+    }
+
+    /// The colours alone ask for nothing: with no width and no offset a
+    /// title paints exactly as it did before it could have either.
+    #[test]
+    fn an_outline_of_no_width_and_a_copy_not_moved_paint_nothing() {
+        let fonts = Fonts::new();
+        let mut plain = style("Same");
+        for dressed in [false, true] {
+            if dressed {
+                plain.stroke_width = 0.01;
+                plain.glow_size = 0.04;
+            }
+            let mut coloured = plain.clone();
+            coloured.outer_stroke_color = "#ff0000".to_owned();
+            coloured.depth_color = "#ff0000".to_owned();
+            let was = render_frame(&fonts, &plain, 640, 360).expect("renders");
+            let is = render_frame(&fonts, &coloured, 640, 360).expect("renders");
+            assert_eq!((is.width, is.height), (was.width, was.height));
+            assert!(is.rgba == was.rgba, "dressed: {dressed}");
+        }
+    }
+
+    /// An outline in a colour wholly see-through is no outline: the copy
+    /// and the halo are the shape of the letters without it, and the canvas
+    /// does not grow for it. Nor does it grow for a copy that cannot be seen.
+    #[test]
+    fn a_see_through_outline_or_copy_widens_nothing() {
+        let fonts = Fonts::new();
+        let mut plain = style("Same");
+        plain.stroke_width = 0.01;
+        plain.glow_size = 0.04;
+        plain.depth_color = "#ff0000".to_owned();
+        (plain.depth_x, plain.depth_y) = (0.05, 0.03);
+        let mut unseen = plain.clone();
+        unseen.outer_stroke_color = "#ff000000".to_owned();
+        unseen.outer_stroke_width = 0.03;
+        let was = render_frame(&fonts, &plain, 640, 360).expect("renders");
+        let is = render_frame(&fonts, &unseen, 640, 360).expect("renders");
+        assert_eq!((is.width, is.height), (was.width, was.height));
+        assert!(is.rgba == was.rgba, "the outline");
+
+        let mut wide = style("a line about as wide as it goes");
+        wide.shadow = false;
+        wide.font_size = 0.11;
+        let was = render_frame(&fonts, &wide, 640, 360).expect("renders");
+        wide.depth_color = "#ff000000".to_owned();
+        wide.depth_x = 0.3;
+        let is = render_frame(&fonts, &wide, 640, 360).expect("renders");
+        assert_eq!((is.width, is.height), (was.width, was.height));
+        assert!(is.rgba == was.rgba, "the copy");
+    }
+
+    /// A word not shown has no outer outline and no copy behind it: nothing
+    /// of it is painted, while the word beside it keeps both.
+    #[test]
+    fn a_word_not_shown_has_no_outer_outline_and_no_copy() {
+        let fonts = Fonts::new();
+        let mut styled = style("Make this");
+        styled.shadow = false;
+        styled.outer_stroke_color = "#ff0000".to_owned();
+        styled.outer_stroke_width = 0.01;
+        styled.depth_color = "#ff0000".to_owned();
+        (styled.depth_x, styled.depth_y) = (0.01, 0.01);
+        styled.runs = vec![TitleRun {
+            start: 0,
+            end: 4,
+            opacity: Some(0.0),
+            ..TitleRun::default()
+        }];
+        let frame = render_frame(&fonts, &styled, 640, 360).expect("renders");
+        let (make, this) = (frame.words[0], frame.words[1]);
+        assert_eq!(pixels_in(&frame, make, |_, _, _| true), 0, "nothing drawn");
+        assert_eq!(
+            halo_pixels(&frame, |x, _| x < make.x + make.width as i32),
+            0,
+            "nor round it"
+        );
+        assert!(halo_pixels(&frame, |x, _| x >= this.x - 8) > 50);
     }
 
     /// "Make" in red, "this" in the title's white: each word is painted in

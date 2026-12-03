@@ -654,6 +654,49 @@ fn a_titles_glow_is_written_and_read_back_and_none_is_not_written() {
     assert_eq!(file::write(&back), text);
 }
 
+/// A second outline and a copy set off behind the letters are written only
+/// where a title has them: a title without is the text it was before, and
+/// one with reads back whole.
+#[test]
+fn a_titles_outer_outline_and_offset_copy_are_written_only_where_set() {
+    let mut fx = fixture();
+    let clip = place(
+        &mut fx.doc,
+        Item::new(fx.high, at(0.0), len(2.0), Content::Title(Title::default())),
+    );
+    let plain = file::write(&fx.doc);
+    assert!(!plain.contains("outer_stroke") && !plain.contains("depth_"));
+
+    let doc = apply(&fx.doc, |draft| {
+        draft
+            .items
+            .update(clip, |item| {
+                let Content::Title(title) = &mut item.content else {
+                    panic!()
+                };
+                title.outer_stroke_width = 0.0135;
+                title.outer_stroke_color = Color::rgb(255, 180, 0);
+                title.depth_x = 0.0045;
+                title.depth_y = -0.0032;
+                title.depth_color = Color::rgb(20, 20, 60);
+            })
+            .unwrap();
+    });
+    let text = file::write(&doc);
+    for field in [
+        "\"outer_stroke_width\":0.0135",
+        "\"outer_stroke_color\":",
+        "\"depth_x\":0.0045",
+        "\"depth_y\":-0.0032",
+        "\"depth_color\":",
+    ] {
+        assert!(text.contains(field), "no {field} in\n{text}");
+    }
+    let back = open(&text);
+    assert_eq!(back.tables(), doc.tables());
+    assert_eq!(file::write(&back), text);
+}
+
 #[test]
 fn an_id_named_by_what_is_set_aside_is_never_made_again() {
     let fx = fixture();

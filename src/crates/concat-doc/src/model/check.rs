@@ -1207,6 +1207,14 @@ fn title(cx: &mut Check<'_>, id: AnyId, title: &Title) {
     cx.number(id, "title.glow_size", title.glow_size, Domain::NonNegative);
     cx.number(
         id,
+        "title.outer_stroke_width",
+        title.outer_stroke_width,
+        Domain::NonNegative,
+    );
+    cx.number(id, "title.depth_x", title.depth_x, Domain::Any);
+    cx.number(id, "title.depth_y", title.depth_y, Domain::Any);
+    cx.number(
+        id,
         "title.plate_padding_x",
         title.plate_padding_x,
         Domain::NonNegative,

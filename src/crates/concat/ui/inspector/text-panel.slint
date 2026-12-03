@@ -68,6 +68,9 @@ export component TextPanel inherits VerticalLayout {
     property <float> stroke-width;
     property <float> stroke-alpha;
     property <float> glow-size;
+    property <float> outer-stroke-width;
+    property <float> depth-x;
+    property <float> depth-y;
     property <float> plate-alpha;
     property <float> plate-radius;
     /// The background's air, in pixels of the frame like the box's sides.
@@ -104,6 +107,9 @@ export component TextPanel inherits VerticalLayout {
         root.stroke-width = root.selected.stroke-width;
         root.stroke-alpha = root.selected.stroke-opacity;
         root.glow-size = root.selected.glow-size;
+        root.outer-stroke-width = root.selected.outer-stroke-width;
+        root.depth-x = root.selected.depth-x;
+        root.depth-y = root.selected.depth-y;
         root.plate-alpha = root.selected.plate-opacity;
         root.plate-radius = root.selected.plate-radius;
         root.plate-pad-x = root.selected.plate-padding-x * root.frame-h;
@@ -715,6 +721,95 @@ export component TextPanel inherits VerticalLayout {
             alpha: true;
             changed(shade) => {
                 root.set-colour(ClipTextField.glow-color, shade);
+                root.commit();
+            }
+        }
+        }
+    }
+
+    // ── outer stroke ─────────────────────────────────────────────────────
+    // A second outline behind the first: how far it shows past it, and a
+    // colour once there is one to colour. In steps fine enough for a
+    // hairline, which the stroke's own are not.
+    Section {
+        outer-stroke := SectionHeader {
+            title: I18n.t("textPanel.outerStroke");
+            collapsible: true;
+            open: false;
+            summary: InspectorFmt.format(ParamFormat.outline, root.outer-stroke-width);
+        }
+
+        if outer-stroke.open: SectionBody {
+        Param {
+            label: I18n.t("common.width");
+            value <=> root.outer-stroke-width;
+            minimum: 0;
+            maximum: 0.15;
+            step: 0.001;
+            default-value: 0;
+            fmt: ParamFormat.outline;
+            unit: "%";
+            unit-scale: 100;
+            changed(v) => { root.set(ClipField.outer-stroke-width, v); root.commit(); }
+        }
+
+        if root.selected.outer-stroke-width > 0: ColourField {
+            label: I18n.t("common.color");
+            value: root.selected.outer-stroke;
+            alpha: true;
+            changed(shade) => {
+                root.set-colour(ClipTextField.outer-stroke-color, shade);
+                root.commit();
+            }
+        }
+        }
+    }
+
+    // ── 3D offset ────────────────────────────────────────────────────────
+    // A solid copy of the letters behind them, outlines and all: how far
+    // right and down it sits, and a colour once it has moved.
+    Section {
+        depth := SectionHeader {
+            title: I18n.t("textPanel.depth");
+            collapsible: true;
+            open: false;
+            summary: InspectorFmt.format(ParamFormat.outline,
+                Math.max(Math.abs(root.depth-x), Math.abs(root.depth-y)));
+        }
+
+        if depth.open: SectionBody {
+        Param {
+            label: I18n.t("textPanel.horizontal");
+            value <=> root.depth-x;
+            minimum: -0.15;
+            maximum: 0.15;
+            step: 0.001;
+            default-value: 0;
+            fmt: ParamFormat.outline;
+            unit: "%";
+            unit-scale: 100;
+            changed(v) => { root.set(ClipField.depth-x, v); root.commit(); }
+        }
+
+        Param {
+            label: I18n.t("textPanel.vertical");
+            value <=> root.depth-y;
+            minimum: -0.15;
+            maximum: 0.15;
+            step: 0.001;
+            default-value: 0;
+            fmt: ParamFormat.outline;
+            unit: "%";
+            unit-scale: 100;
+            changed(v) => { root.set(ClipField.depth-y, v); root.commit(); }
+        }
+
+        if root.selected.depth-x != 0 || root.selected.depth-y != 0: ColourField {
+            label: I18n.t("common.color");
+            value: root.selected.depth;
+            alpha: true;
+            changed(shade) => {
+                root.set-colour(ClipTextField.depth-color, shade);
                 root.commit();
             }
         }
