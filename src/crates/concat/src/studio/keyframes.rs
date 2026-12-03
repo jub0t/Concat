@@ -1995,44 +1995,69 @@ impl Studio {
         if self.captions.shown || self.captions.open {
             sync(&models.caption_rows, self.captions.list_data(self));
         }
-        // The captions' style picker: the presets its search lets through,
-        // by name or by the writing they are for, and the one picked.
+        // The captions' look: the caption styles as cards, built-in and
+        // installed, the same list the phone offers; and the text presets
+        // the picker's search lets through, by name or by the writing
+        // they are for.
+        let styles = concat_host::caption_styles::all(&self.host.dirs);
+        let cards: Vec<crate::ui::CaptionStyleCard> = {
+            let mut painted = self.captions.cards.borrow_mut();
+            styles
+                .iter()
+                .map(|style| {
+                    let preview = painted
+                        .entry(style.id.clone())
+                        .or_insert_with(|| {
+                            self.host
+                                .titles
+                                .caption_preview(style)
+                                .ok()
+                                .and_then(|path| slint::Image::load_from_path(&path).ok())
+                                .unwrap_or_default()
+                        })
+                        .clone();
+                    crate::ui::CaptionStyleCard {
+                        id: format!("{}{}", crate::panes::captions::STYLE_PICK, style.id).into(),
+                        name: caption_style_name(style).into(),
+                        preview,
+                    }
+                })
+                .collect()
+        };
+        sync(&models.caption_cards, cards);
         let query = self.captions.style_query.trim().to_lowercase();
-        // The caption styles first, built-in and installed: the ones that
-        // light the spoken word, and the same list the phone offers.
-        let builtin = concat_host::caption_styles::all(&self.host.dirs)
-            .into_iter()
-            .map(|style| caption_style_card(&style))
-            .filter(|card| query.is_empty() || card.name.to_lowercase().contains(&query));
         sync(
             &models.caption_styles,
-            builtin
-                .chain(
-                    self.text_presets
-                        .iter()
-                        .filter(|preset| {
-                            query.is_empty()
-                                || preset.name.to_lowercase().contains(&query)
-                                || preset.language.to_lowercase().contains(&query)
-                        })
-                        .map(preset_card),
-                )
+            self.text_presets
+                .iter()
+                .filter(|preset| {
+                    query.is_empty()
+                        || preset.name.to_lowercase().contains(&query)
+                        || preset.language.to_lowercase().contains(&query)
+                })
+                .map(preset_card)
                 .collect(),
         );
         let picked = crate::panes::captions::caption_style_id(self);
-        let card = crate::panes::captions::style_package(self, picked)
-            .map(|style| caption_style_card(&style))
-            .or_else(|| {
-                self.text_presets
-                    .iter()
-                    .find(|preset| preset.id == picked)
-                    .map(preset_card)
+        // While a caption style is picked, the picker names no preset.
+        let current = self
+            .text_presets
+            .iter()
+            .find(|preset| preset.id == picked)
+            .map(preset_card)
+            .unwrap_or_else(|| TextPresetData {
+                name: crate::i18n::t("captions.noTextLook").into(),
+                sample: "Aa".into(),
+                fill: slint::Color::from_argb_u8(160, 255, 255, 255),
+                weight: 500,
+                ..TextPresetData::default()
             });
-        if let Some(card) = card {
-            let styles = app.global::<crate::ui::CaptionStyles>();
-            if styles.get_current().id != card.id {
-                styles.set_current(card);
-            }
+        let styles_global = app.global::<crate::ui::CaptionStyles>();
+        if styles_global.get_current() != current {
+            styles_global.set_current(current);
+        }
+        if styles_global.get_picked_id().as_str() != picked {
+            styles_global.set_picked_id(picked.into());
         }
         let editor = app.global::<Editor>();
         set_changed(
@@ -2952,35 +2977,12 @@ pub(crate) fn preset_card(preset: &TextPreset) -> TextPresetData {
     )
 }
 
-/// A caption style's card, under the id the captions sheet picks it by:
-/// drawn in the spoken word's colour and box where the style lights one.
-pub(crate) fn caption_style_card(
-    style: &concat_host::caption_styles::CaptionPackage,
-) -> TextPresetData {
-    let mut look = style.title(concat_host::captions::CAPTION_SIZES[1]);
-    let spoken = look
-        .word_looks
-        .as_ref()
-        .map(|looks| {
-            let color = looks
-                .variety
-                .as_ref()
-                .and_then(|variety| variety.colors.first().copied());
-            (color.or(looks.spoken.color), looks.spoken.plate)
-        })
-        .unwrap_or_default();
-    if let Some(color) = spoken.0 {
-        look.color = color;
-    }
-    if let Some(plate) = spoken.1 {
-        look.plate = Some(plate);
-    }
-    let id = format!("{}{}", crate::panes::captions::STYLE_PICK, style.id);
-    let name = match &style.name_key {
+/// A caption style's name in the window's language.
+fn caption_style_name(style: &concat_host::caption_styles::CaptionPackage) -> String {
+    match &style.name_key {
         Some(key) => crate::i18n::t(key),
         None => style.name(&crate::i18n::current()).to_owned(),
-    };
-    look_card(&id, &name, "", "Aa", &look)
+    }
 }
 
 fn look_card(id: &str, name: &str, language: &str, sample: &str, style: &Title) -> TextPresetData {

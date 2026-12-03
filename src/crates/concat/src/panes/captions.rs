@@ -215,6 +215,10 @@ pub struct CaptionsPane {
     timings: Timings,
     /// What the style picker's search holds.
     pub style_query: String,
+    /// The caption styles' cards as painted, by style id: painted once,
+    /// and the same picture handed to every publish after, so the grid is
+    /// not rebuilt each time.
+    pub cards: std::cell::RefCell<std::collections::HashMap<String, slint::Image>>,
     /// The captions selected in the caption list.
     list_selected: Vec<ItemId>,
     /// The row last clicked in it, which a Shift-click selects from.

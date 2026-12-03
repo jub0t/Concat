@@ -10,17 +10,104 @@ import { SegmentedControl } from "../primitives/segmented-control.slint";
 import { Select } from "../primitives/select.slint";
 import { StylePicker, TextPresetData } from "../inspector/style-picker.slint";
 
-/// The captions' look: a text preset, searched for in the list the Text
-/// page's Styles and Languages draw from. A global, as the font picker's
-/// search is, so the phone's sheet and the desk's Library page read one
-/// list without it being handed down through either.
+/// One caption style as its card shows it: the style drawn by the engine
+/// on a frame, the way the captions will look.
+export struct CaptionStyleCard {
+    id: string,
+    name: string,
+    preview: image,
+}
+
+/// The captions' look: a caption style, picked from its card, or a text
+/// preset, searched for in the list the Text page's Styles and Languages
+/// draw from. A global, as the font picker's search is, so the phone's
+/// sheet and the desk's Library page read one list without it being
+/// handed down through either.
 export global CaptionStyles {
-    /// The presets the search lets through.
+    /// The caption styles, built-in and installed.
+    in property <[CaptionStyleCard]> cards;
+    /// The text presets the search lets through.
     in property <[TextPresetData]> matches;
-    /// The one the captions are set in.
+    /// The text preset the captions are set in, or a stand-in naming none
+    /// while a caption style is picked.
     in property <TextPresetData> current;
+    /// The id of the look picked, a caption style's or a preset's.
+    in property <string> picked-id;
     callback query-changed(text: string);
     callback picked(id: string);
+}
+
+/// A caption style's card: its picture, its name under it, and an accent
+/// ring while it is the one picked.
+component CaptionStyleTile inherits Rectangle {
+    in property <CaptionStyleCard> card;
+    in property <bool> picked;
+    callback clicked();
+
+    property <length> frame-h: self.width * 9 / 16;
+    height: self.frame-h + 24px;
+
+    frame := Rectangle {
+        y: 0;
+        height: root.frame-h;
+        border-radius: Theme.r;
+        clip: true;
+        background: #0c0c0e;
+
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.card.preview;
+            image-fit: cover;
+        }
+    }
+
+    // The ring sits over the picture so the picture is never shrunk.
+    Rectangle {
+        y: 0;
+        height: root.frame-h;
+        border-radius: Theme.r;
+        border-width: root.picked ? 2px : 1px;
+        border-color: root.picked ? Theme.accent : touch.has-hover ? Theme.fg-dim : Theme.line;
+        animate border-color { duration: 100ms; }
+    }
+
+    Text {
+        y: root.frame-h + 6px;
+        width: parent.width;
+        text: root.card.name;
+        color: root.picked ? Theme.fg : Theme.fg-muted;
+        font-size: Theme.fs-sm;
+        font-weight: root.picked ? 600 : 400;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// The caption styles as a grid of their cards, as many to a row as fit
+/// at a readable size.
+export component CaptionStyleGrid inherits Rectangle {
+    property <length> gap: 10px;
+    property <int> columns: Math.max(2, Math.floor((self.width + self.gap) / (104px + self.gap)));
+    property <length> tile-w: (self.width - (self.columns - 1) * self.gap) / self.columns;
+    property <length> tile-h: self.tile-w * 9 / 16 + 24px;
+    property <int> rows: Math.ceil(CaptionStyles.cards.length / self.columns);
+
+    horizontal-stretch: 1;
+    height: self.rows * (self.tile-h + self.gap) - self.gap;
+
+    for card[index] in CaptionStyles.cards: CaptionStyleTile {
+        x: Math.mod(index, root.columns) * (root.tile-w + root.gap);
+        y: Math.floor(index / root.columns) * (root.tile-h + root.gap);
+        width: root.tile-w;
+        card: card;
+        picked: card.id == CaptionStyles.picked-id;
+        clicked => { CaptionStyles.picked(card.id); }
+    }
 }
 
 /// One caption in the caption list.
@@ -458,14 +545,16 @@ export component CaptionsForm inherits VerticalLayout {
             }
         }
 
+        // The look first, by sight: every caption style drawn as it will
+        // be, the spoken word lit.
         if !root.data.running: DialogSection {
-            title: I18n.t("captions.captions");
+            title: I18n.t("textPanel.style");
 
-            // The look, from the Text page's presets; where it sits and
-            // how big stay the captions' own, since a style's own size
-            // and place are a title's, not a subtitle's.
+            CaptionStyleGrid {}
+
+            // Any of the Text page's presets, for captions set as a title is.
             DialogRow {
-                label: I18n.t("textPanel.style");
+                label: I18n.t("captions.textLook");
                 StylePicker {
                     current: CaptionStyles.current;
                     matches: CaptionStyles.matches;
@@ -473,6 +562,10 @@ export component CaptionsForm inherits VerticalLayout {
                     picked(id) => { CaptionStyles.picked(id); }
                 }
             }
+        }
+
+        if !root.data.running: DialogSection {
+            title: I18n.t("captions.captions");
 
             // How the words heard are cut into captions; a script is
             // cut by its sentences.

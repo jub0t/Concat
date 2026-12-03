@@ -679,8 +679,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         editor.set_font_families(ModelRc::from(models.font_families.clone()));
         app.global::<FontSearch>()
             .set_matches(ModelRc::from(models.font_matches.clone()));
-        app.global::<crate::ui::CaptionStyles>()
-            .set_matches(ModelRc::from(models.caption_styles.clone()));
+        let styles = app.global::<crate::ui::CaptionStyles>();
+        styles.set_matches(ModelRc::from(models.caption_styles.clone()));
+        styles.set_cards(ModelRc::from(models.caption_cards.clone()));
         app.global::<crate::ui::CaptionList>()
             .set_rows(ModelRc::from(models.caption_rows.clone()));
     }

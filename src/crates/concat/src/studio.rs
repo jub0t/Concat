@@ -863,6 +863,8 @@ pub struct Models {
     pub font_matches: Rc<VecModel<SharedString>>,
     /// The text presets the captions' style search lets through.
     pub caption_styles: Rc<VecModel<TextPresetData>>,
+    /// The caption styles' cards.
+    pub caption_cards: Rc<VecModel<crate::ui::CaptionStyleCard>>,
     /// The caption list's rows.
     pub caption_rows: Rc<VecModel<crate::ui::CaptionRowData>>,
 }
@@ -943,6 +945,7 @@ impl Models {
             font_families: Rc::new(VecModel::default()),
             font_matches: Rc::new(VecModel::default()),
             caption_styles: Rc::new(VecModel::default()),
+            caption_cards: Rc::new(VecModel::default()),
             caption_rows: Rc::new(VecModel::default()),
         }
     }
