@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Jareer Abdullah
+
+format = 2
+
+[effect]
+id = "concat.rgb-split-out"
+name = "RGB Split Out"
+kind = "effect"
+category = "Text"
+order = 2
+intensity = "progress"
+description = "A title's way out: its words smear sideways and down while their red, green and blue slide apart into rainbow fringes, and fade. Key Progress from 0 to 100 over the end of the clip."
+
+[[param]]
+key = "progress"
+label = "Progress"
+min = 0
+max = 100
+default = 0
+step = 1
+unit = "%"
+animate = true
+
+[wgsl]
+entry = "effect.wgsl"
+
+# The layer's three colours each smeared along its rows from their own
+# place, which `effect` then smears down the columns.
+[[wgsl.pass]]
+target = "across"
+
+# Part of the way out: at its default the card would show the title alone.
+[card]
+params = { progress = 45 }
