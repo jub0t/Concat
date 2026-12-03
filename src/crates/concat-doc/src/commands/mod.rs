@@ -470,7 +470,8 @@ pub enum Command {
         lane: Option<LaneId>,
     },
     /// `placeCaptions`: captions as titles on a caption lane. With no
-    /// lane a caption lane is made on top in `look`; a lane named keeps
+    /// lane the top lane becomes one in `look` when it is empty and shown,
+    /// and a caption lane is made on top otherwise; a lane named keeps
     /// its look, or takes `look` when it has none. Cues go in time
     /// order; one that runs into the next ends where it begins; one that
     /// would cover a clip moves to the nearest gap; one with no words is

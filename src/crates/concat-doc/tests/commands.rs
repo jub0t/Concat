@@ -664,6 +664,44 @@ fn shapes_layers_and_transitions() {
     assert_eq!(h.current().revision(), rev);
 }
 
+/// Captions take the top lane while nothing is on it, and a lane of their
+/// own above it once something is.
+#[test]
+fn captions_take_an_empty_top_lane_before_making_one() {
+    let mut h = project();
+    let cue = |words: &str| Cue {
+        start: secs(0.0),
+        len: len(1.0),
+        words: words.into(),
+        times: Vec::new(),
+        heard: None,
+    };
+    let place = |h: &mut Hist, words: &str| -> LaneId {
+        created(&exec(
+            h,
+            Command::PlaceCaptions {
+                cues: vec![cue(words)],
+                look: CaptionLook::default(),
+                lane: None,
+            },
+        ))
+    };
+    let before = lanes(&h);
+    let top = *before.last().expect("a new project has lanes");
+    assert!(m(&h).items.index().on_lane(top).next().is_none(), "empty");
+    let first = place(&mut h, "first");
+    assert_eq!(first, top, "the empty top lane is used");
+    assert_eq!(lanes(&h), before, "and none is made");
+    let second = place(&mut h, "second");
+    assert_ne!(second, first);
+    assert_eq!(
+        lanes(&h).len(),
+        before.len() + 1,
+        "a lane on top once it is not empty"
+    );
+    assert_eq!(lanes(&h).last(), Some(&second));
+}
+
 #[test]
 fn captions_go_on_a_caption_lane_in_its_look() {
     let mut h = project();

@@ -151,9 +151,18 @@ impl Ed<'_> {
                     }
                 }
             }
+            // The top lane when nothing is on it and it is shown, so a
+            // timeline with an empty lane up there does not grow another.
             None => {
                 let sequence = self.showing()?;
-                let lane = self.new_lane(sequence, Stack::Top)?;
+                let empty_top = lanes(self.d, sequence).last().copied().filter(|lane| {
+                    self.d.lanes.get(*lane).is_some_and(|l| l.visible)
+                        && self.d.items.index().on_lane(*lane).next().is_none()
+                });
+                let lane = match empty_top {
+                    Some(lane) => lane,
+                    None => self.new_lane(sequence, Stack::Top)?,
+                };
                 let look = tidy_look(look);
                 let set = look.clone();
                 self.d.lanes.update(lane, |l| l.captions = Some(set))?;
