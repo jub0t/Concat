@@ -196,7 +196,7 @@ pub fn catalogue() -> Vec<Tool> {
         method(
             "project_open",
             "Open a project",
-            "Opens a project folder so it can be read and edited. Opening one already open returns it as it stands, unsaved edits included. Refused when the Concat window has that project open. Returns the project summary.",
+            "Opens a project folder so it can be read and edited. Opening one already open returns it as it stands, unsaved edits included. When the Concat window has that project open, it is refused unless Settings > Automation > Let scripts edit the project that's open is on; then every edit runs in the window, as an undoable step the person sees, and `edit_undo` takes back only your own steps. Returns the project summary.",
             "project.open",
             Summary,
         )
@@ -204,7 +204,7 @@ pub fn catalogue() -> Vec<Tool> {
         method(
             "project_save",
             "Save a project",
-            "Writes an open project's document to its folder; edits are only in memory until this is called. `name` renames the project as it saves.",
+            "Writes an open project's document to its folder; edits are only in memory until this is called. `name` renames the project as it saves (refused for the project open in the window).",
             "project.save",
             Raw,
         )
@@ -212,7 +212,7 @@ pub fn catalogue() -> Vec<Tool> {
         method(
             "project_close",
             "Close a project",
-            "Closes an open project. With `save: true` it is saved first; otherwise unsaved edits are dropped.",
+            "Closes an open project. With `save: true` it is saved first; otherwise unsaved edits are dropped. The project open in the window stays open there; closing only says you are done with it.",
             "project.close",
             Raw,
         )

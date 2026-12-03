@@ -93,6 +93,7 @@ import {
 import { ParamFormat } from "inspector/controls.slint";
 import { SpeedRamp } from "inspector/speed-ramp.slint";
 import { ToastData, ToastLayer } from "primitives/toast.slint";
+import { ScriptBarData, ScriptBar } from "primitives/script-bar.slint";
 import { TooltipLayer } from "primitives/tooltip.slint";
 import { FontSearch } from "inspector/font-picker.slint";
 import { Transcript, TranscriptKind, TranscriptLineData, TranscriptShortData, TranscriptStage, TranscriptWordData } from "workspace/transcript-page.slint";
@@ -224,6 +225,7 @@ export {
     StartData,
     SystemFactData,
     ToastData,
+    ScriptBarData,
     ProjectSheetData,
     CaptionsSheetData,
     SpeechSheetData,
@@ -455,6 +457,7 @@ export component App inherits Window {
     callback settings-server-port-edited(port: int);
     callback settings-server-token-edited(text: string);
     callback settings-server-token-generated();
+    callback settings-server-live-changed(on: bool);
     callback settings-server-apply();
     callback settings-server-revert();
     callback settings-check-updates();
@@ -558,6 +561,10 @@ export component App inherits Window {
     /// The bottom-right notice: what just happened, said once. Set from Rust
     /// and watched by its token — see ToastLayer, which owns the timing.
     in property <ToastData> toast;
+    /// A script is editing the project on screen ("live mode", #337).
+    in property <ScriptBarData> script-bar;
+    /// Its Stop: the Automation page's live switch, turned off.
+    callback script-bar-stop();
     /// The notice with this token has gone from the screen.
     callback toast-gone(int);
 
@@ -1082,6 +1089,7 @@ export component App inherits Window {
         server-port-edited(port) => { root.settings-server-port-edited(port); }
         server-token-edited(text) => { root.settings-server-token-edited(text); }
         server-token-generated => { root.settings-server-token-generated(); }
+        server-live-changed(on) => { root.settings-server-live-changed(on); }
         server-apply => { root.settings-server-apply(); }
         server-revert => { root.settings-server-revert(); }
         check-updates => { root.settings-check-updates(); }
@@ -1238,6 +1246,13 @@ export component App inherits Window {
     // for. Only its card takes events, so covering the window costs the
     // window nothing; and it is under the tooltip layer so the card's own
     // close button can be named over it.
+    ScriptBar {
+        x: (root.width - self.width) / 2;
+        y: root.height - root.safe-area-insets.bottom - 16px - self.height;
+        data: root.script-bar;
+        stop => { root.script-bar-stop(); }
+    }
+
     ToastLayer {
         x: 0;
         y: 0;
