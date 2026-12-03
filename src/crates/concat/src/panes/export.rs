@@ -15,7 +15,7 @@
 
 use concat_core::Halt;
 use concat_doc::model::{ColorSpace, Frame};
-use concat_host::export::{self, ExportSpec};
+use concat_host::export::{self, ExportPreset, ExportSpec};
 use concat_media::ColorRange;
 
 use crate::doc_view;
@@ -50,6 +50,9 @@ pub enum ExportMsg {
     NameEdited(String),
     RateChanged(i32),
     CodecChanged(i32),
+    /// A social-media preset was picked: it overrides resolution, rate,
+    /// codec and bitrate.
+    PresetChanged(i32),
     TenBitChanged(bool),
     /// For an HDR timeline: written HDR (true), or tone-mapped to SDR.
     HdrChanged(bool),
@@ -90,6 +93,8 @@ pub struct ExportPane {
     pub custom: bool,
     /// Index into `VideoCodec::ALL`.
     pub codec: usize,
+    /// Which social-media preset is active, or none.
+    pub preset: usize,
     pub ten_bit: bool,
     /// An HDR timeline written tone-mapped to SDR rather than as it is.
     pub sdr: bool,
@@ -115,6 +120,7 @@ impl Default for ExportPane {
             rate: 0,
             custom: false,
             codec: 0,
+            preset: 0,
             ten_bit: false,
             sdr: false,
             bitrate: 8000,
@@ -151,6 +157,7 @@ impl ExportPane {
             ExportMsg::NameEdited(name) => self.name = name,
             ExportMsg::RateChanged(index) => {
                 self.rate = (index.max(0) as usize).min(Self::rates(studio).len() - 1);
+                self.preset = ExportPreset::ALL.len();
             }
             // A codec this device cannot encode is not taken: the picker
             // says so under it, and the choice before stands.
@@ -159,6 +166,21 @@ impl ExportPane {
                 if writable(concat_media::VideoCodec::ALL[index]) {
                     self.codec = index;
                 }
+                self.preset = ExportPreset::ALL.len();
+            }
+            /// A social-media preset was picked: it overrides resolution,
+            /// rate, codec and bitrate. Picking "None" leaves the sheet's
+            /// own choices alone.
+            ExportMsg::PresetChanged(index) => {
+                let presets = ExportPreset::ALL;
+                let index = (index.max(0) as usize).min(presets.len());
+                self.preset = index;
+                if index < presets.len() {
+                    let preset = presets[index];
+                    if preset != ExportPreset::None {
+                        self.apply_preset(studio, preset);
+                    }
+                }
             }
             ExportMsg::TenBitChanged(on) => self.ten_bit = on,
             ExportMsg::HdrChanged(on) => self.sdr = !on,
@@ -166,6 +188,7 @@ impl ExportPane {
                 if mbps.is_finite() {
                     self.bitrate = ((mbps * 1000.0).round() as u32).clamp(500, 400_000);
                     self.custom = true;
+                    self.preset = ExportPreset::ALL.len();
                 }
             }
             ExportMsg::Again => {
@@ -414,6 +437,37 @@ impl ExportPane {
         }
     }
 
+    /// Applies a social-media preset to the sheet's own fields: resolution
+    /// rung, rate, codec and bitrate. Leaves `custom` false so the bitrate
+    /// estimate still follows the frame and rate.
+    fn apply_preset(&mut self, studio: &Studio, preset: ExportPreset) {
+        // Resolution: find the ladder rung closest to the preset's short side.
+        let (width, height) = preset.size();
+        let short = width.min(height);
+        let ladder = Self::ladder(studio);
+        self.resolution = ladder
+            .iter()
+            .position(|rung| *rung == short)
+            .unwrap_or(0);
+        // Rate: find the rate matching the preset's num/den.
+        let (num, den) = preset.rate();
+        self.rate = Self::rates(studio)
+            .iter()
+            .position(|&(n, d)| n == num && d == den)
+            .unwrap_or(0);
+        // Codec: H.264.
+        self.codec = concat_media::VideoCodec::ALL
+            .iter()
+            .position(|c| *c == preset.codec())
+            .unwrap_or(0);
+        // Bitrate: the preset's recommendation, as a custom bitrate.
+        let kbps = preset.bitrate_kbps();
+        if kbps > 0 {
+            self.bitrate = kbps;
+            self.custom = true;
+        }
+    }
+
     /// Whether the file is written HDR: the timeline is, the sheet was
     /// not told to tone-map it to SDR, and the codec an HDR file would be
     /// written in can be written at ten bits here - on a phone it cannot,
@@ -465,6 +519,14 @@ impl ExportPane {
             self.message = t("export.nameNeedsToBeAFileName");
             return;
         };
+        // A social-media preset overrides the sheet's own resolution, rate,
+        // codec and bitrate before the spec is built.
+        if self.preset < ExportPreset::ALL.len() {
+            let preset = ExportPreset::ALL[self.preset];
+            if preset != ExportPreset::None {
+                self.apply_preset(studio, preset);
+            }
+        }
         let output = format!(
             "{}/{name}.{}",
             self.folder.trim_end_matches('/'),
@@ -686,6 +748,15 @@ impl ExportPane {
                 .iter()
                 .position(|codec| *codec == self.codec(studio))
                 .unwrap_or(0) as i32,
+            /// Index into `ExportPreset::ALL`, or `ALL.len()` for none.
+            preset: self.preset as i32,
+            presets: {
+                let names: Vec<SharedString> = ExportPreset::ALL
+                    .iter()
+                    .map(|p| p.name().into())
+                    .collect();
+                ModelRc::new(VecModel::from(names))
+            },
             h264_encodable: writable(concat_media::VideoCodec::H264),
             hevc_encodable: writable(concat_media::VideoCodec::Hevc),
             av1_encodable: writable(concat_media::VideoCodec::Av1),

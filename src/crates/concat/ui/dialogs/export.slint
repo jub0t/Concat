@@ -48,6 +48,10 @@ export struct ExportData {
     rate-details: [string],
     /// index into the codec list: H.264, HEVC, AV1, ProRes 4444, VP9 alpha
     codec: int,
+    /// Index into the preset list: TikTok, Reels, Shorts, YouTube. `presets.len()` means none.
+    preset: int,
+    /// The preset names the picker offers.
+    presets: [string],
     /// Which of them this device can encode. A phone's chip may lack
     /// HEVC or AV1; the picker says so rather than failing on Export.
     h264-encodable: bool,
@@ -299,6 +303,7 @@ component OutputSection inherits DialogSection {
     callback codec-changed(index: int);
     callback ten-bit-changed(on: bool);
     callback hdr-changed(on: bool);
+    callback preset-changed(index: int);
 
     title: I18n.t("export.output");
 
@@ -326,6 +331,17 @@ component OutputSection inherits DialogSection {
             options: root.data.rates;
             details: root.data.rate-details;
             changed(index) => { root.rate-changed(index); }
+        }
+    }
+
+    // A social-media preset overrides the sheet's own resolution, rate,
+    // codec and bitrate. Picking "None" leaves them alone.
+    DialogRow {
+        label: I18n.t("export.preset");
+        Select {
+            current: root.data.preset;
+            options: root.data.presets;
+            changed(index) => { root.preset-changed(index); }
         }
     }
 
@@ -596,6 +612,7 @@ export component ExportDialog inherits Rectangle {
     callback name-edited(name: string);
     callback browse();
     callback rate-changed(index: int);
+    callback preset-changed(index: int);
     callback codec-changed(index: int);
     callback ten-bit-changed(on: bool);
     callback hdr-changed(on: bool);
@@ -731,6 +748,7 @@ export component ExportDialog inherits Rectangle {
                             data: root.data;
                             bitrate-changed(mbps) => { root.bitrate-changed(mbps); }
                             rate-changed(index) => { root.rate-changed(index); }
+                            preset-changed(index) => { root.preset-changed(index); }
                             codec-changed(index) => { root.codec-changed(index); }
                             ten-bit-changed(on) => { root.ten-bit-changed(on); }
                             hdr-changed(on) => { root.hdr-changed(on); }
@@ -770,6 +788,7 @@ export component ExportDialog inherits Rectangle {
                                 data: root.data;
                                 bitrate-changed(mbps) => { root.bitrate-changed(mbps); }
                                 rate-changed(index) => { root.rate-changed(index); }
+                            preset-changed(index) => { root.preset-changed(index); }
                                 codec-changed(index) => { root.codec-changed(index); }
                                 ten-bit-changed(on) => { root.ten-bit-changed(on); }
                                 hdr-changed(on) => { root.hdr-changed(on); }
@@ -805,6 +824,7 @@ export component ExportDialog inherits Rectangle {
                                 data: root.data;
                                 bitrate-changed(mbps) => { root.bitrate-changed(mbps); }
                                 rate-changed(index) => { root.rate-changed(index); }
+                            preset-changed(index) => { root.preset-changed(index); }
                                 codec-changed(index) => { root.codec-changed(index); }
                                 ten-bit-changed(on) => { root.ten-bit-changed(on); }
                                 hdr-changed(on) => { root.hdr-changed(on); }

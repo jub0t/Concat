@@ -588,6 +588,11 @@ pub struct ExportRequest {
     /// say.
     #[serde(default)]
     pub hdr: bool,
+    /// A social-media preset name: "TikTok", "Reels", "Shorts", "YouTube".
+    /// When set, it overrides the request's resolution, rate, codec and
+    /// bitrate. None when no preset is active.
+    #[serde(default)]
+    pub export_preset: Option<String>,
     /// Original timeline origin when rendering a selection moved to zero.
     /// Preserves the global video frame grid and shader clock; audio, clip
     /// clocks and keyframe fractions keep their local timing.
