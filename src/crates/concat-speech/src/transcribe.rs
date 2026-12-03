@@ -1373,6 +1373,7 @@ impl Transcriber {
                     }
                 })
                 .collect();
+            let heard = clip_words_to_speech(heard, &speech);
             let unlooped = if recipe.prune {
                 unloop(&text)
             } else {
@@ -1738,12 +1739,7 @@ fn spread(start: f64, end: f64, line: &str) -> Vec<Word> {
 /// can be assigned times inside a long silence. Give each region at least one
 /// word, then share the rest by speech duration; the caption layout will see
 /// the gap between the resulting words and keep it off screen.
-fn spread_across_speech(
-    start: f64,
-    end: f64,
-    line: &str,
-    speech: &[(f64, f64)],
-) -> Vec<Word> {
+fn spread_across_speech(start: f64, end: f64, line: &str, speech: &[(f64, f64)]) -> Vec<Word> {
     let covered: Vec<(f64, f64)> = speech
         .iter()
         .filter_map(|&(from, to)| {
@@ -1812,6 +1808,33 @@ fn spread_across_speech(
         result.extend(spread(from, to, &phrase));
     }
     result
+}
+
+/// A word whose mapped Whisper time crosses a long silence belongs to the
+/// speech region containing most of that time. The speech reel joins its
+/// pieces together, so a token at a piece boundary can otherwise map from
+/// one region to another and keep the silence between them on screen.
+fn clip_words_to_speech(mut words: Vec<Word>, speech: &[(f64, f64)]) -> Vec<Word> {
+    if speech.len() < 2 {
+        return words;
+    }
+
+    for word in &mut words {
+        let mut best: Option<(f64, f64, f64)> = None;
+        for &(from, to) in speech {
+            let start = word.start.max(from);
+            let end = word.end.min(to);
+            let overlap = end - start;
+            if overlap > best.map_or(0.0, |(_, _, held)| held) {
+                best = Some((start, end, overlap));
+            }
+        }
+        if let Some((start, end, _)) = best {
+            word.start = start;
+            word.end = end;
+        }
+    }
+    words
 }
 
 /// Whisper marks silence and music with bracketed stage directions
@@ -2095,6 +2118,48 @@ mod tests {
             2
         ];
         assert!(!timed_well(&stuck, "a a"), "all at one moment");
+    }
+
+    #[test]
+    fn timed_whisper_words_crossing_a_silence_are_clipped_to_one_speech_region() {
+        let words = vec![
+            Word {
+                start: 1.5,
+                end: 22.5,
+                text: "before".to_owned(),
+                confidence: 1.0,
+                keyword: false,
+            },
+            Word {
+                start: 22.2,
+                end: 22.8,
+                text: "after".to_owned(),
+                confidence: 1.0,
+                keyword: false,
+            },
+        ];
+
+        let clipped = clip_words_to_speech(words, &[(1.0, 2.0), (22.0, 23.0)]);
+        assert_eq!((clipped[0].start, clipped[0].end), (1.5, 2.0));
+        assert_eq!((clipped[1].start, clipped[1].end), (22.2, 22.8));
+
+        let cues = captions(&clipped, Layout::default());
+        assert_eq!(cues.len(), 2);
+        assert_eq!((cues[0].start, cues[0].end), (1.5, 2.0));
+        assert_eq!((cues[1].start, cues[1].end), (22.2, 22.8));
+        assert_eq!(cues[1].start - cues[0].end, 20.2);
+    }
+
+    #[test]
+    fn word_times_are_unchanged_when_no_speech_detector_is_available() {
+        let words = vec![Word {
+            start: 1.0,
+            end: 1.5,
+            text: "hello".to_owned(),
+            confidence: 1.0,
+            keyword: false,
+        }];
+        assert_eq!(clip_words_to_speech(words.clone(), &[]), words);
     }
 
     #[test]
