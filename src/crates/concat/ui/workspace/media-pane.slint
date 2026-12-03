@@ -1605,8 +1605,6 @@ export component MediaPane inherits Rectangle {
     callback captions-text-edited(text: string);
     callback captions-model-changed(index: int);
     callback captions-language-changed(index: int);
-    callback captions-placement-changed(index: int);
-    callback captions-size-changed(index: int);
     callback captions-split-changed(index: int);
     callback captions-begin();
     callback captions-cancel();
@@ -2523,8 +2521,6 @@ export component MediaPane inherits Rectangle {
                         text-edited(text) => { root.captions-text-edited(text); }
                         model-changed(index) => { root.captions-model-changed(index); }
                         language-changed(index) => { root.captions-language-changed(index); }
-                        placement-changed(index) => { root.captions-placement-changed(index); }
-                        size-changed(index) => { root.captions-size-changed(index); }
                         split-changed(index) => { root.captions-split-changed(index); }
                         begin => { root.captions-begin(); }
                         cancel => { root.captions-cancel(); }

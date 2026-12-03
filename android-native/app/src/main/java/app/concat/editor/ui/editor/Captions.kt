@@ -108,8 +108,6 @@ data class CaptionsUi(
     val clipId: String? = null,
     val model: String? = null,
     val language: String? = null,
-    val placement: String = "bottom",
-    val size: String = "medium",
     val layout: String = "style",
     val style: String = "concat.classic",
     val styles: List<CaptionStyleCard> = emptyList(),
@@ -165,8 +163,6 @@ class CaptionsViewModel(application: Application, private val path: String) : An
     fun chooseClip(id: String) = _ui.update { if (it.step == CaptionsStep.Setup) it.copy(clipId = id) else it }
     fun chooseModel(id: String) = _ui.update { it.copy(model = id) }
     fun chooseLanguage(code: String?) = _ui.update { it.copy(language = code) }
-    fun choosePlacement(value: String) = _ui.update { it.copy(placement = value) }
-    fun chooseSize(value: String) = _ui.update { it.copy(size = value) }
     fun chooseLayout(value: String) = _ui.update { it.copy(layout = value) }
     fun chooseStyle(value: String) = _ui.update { it.copy(style = value) }
     fun dismissError() = _ui.update { it.copy(error = null) }
@@ -218,7 +214,7 @@ class CaptionsViewModel(application: Application, private val path: String) : An
         val clip = now.clipId ?: return
         val segments = now.segments.filter { it.text.isNotBlank() }
         if (segments.isEmpty()) return
-        editor.edit(t(R.string.captions_captions)) { api.captionsPlace(path, clip, segments, now.placement, now.size, now.style, captionLayout(now.layout)) }
+        editor.edit(t(R.string.captions_captions)) { api.captionsPlace(path, clip, segments, "bottom", "medium", now.style, captionLayout(now.layout)) }
         _ui.update { it.copy(step = CaptionsStep.Setup, segments = emptyList()) }
         done()
     }
@@ -234,10 +230,10 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
     val view = editorUi.view
     val sound: List<Clip> = view?.clips?.filter { it.kind.hasSound } ?: emptyList()
 
-    // A SubRip file, placed with the placement and size chosen here.
+    // A SubRip file, placed low on the frame at the middle size.
     val pickSubtitles = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            editor.importSubtitles(uri, ui.placement, ui.size)
+            editor.importSubtitles(uri)
             onDismiss()
         }
     }
@@ -285,10 +281,6 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                     CaptionStyleCards(ui.styles, ui.style, captions::chooseStyle)
                     SectionLabel(stringResource(R.string.captions_wordsOnScreen))
                     ChoiceChips(CAPTION_LAYOUTS, CAPTION_LAYOUTS.first { it.first == ui.layout }, { stringResource(it.second) }) { captions.chooseLayout(it.first) }
-                    SectionLabel(stringResource(R.string.captions_placement))
-                    ChoiceChips(listOf("top", "middle", "bottom"), ui.placement, { stringResource(when (it) { "top" -> R.string.common_top; "middle" -> R.string.phoneCaptions_middle; else -> R.string.common_bottom }) }, captions::choosePlacement)
-                    SectionLabel(stringResource(R.string.common_size))
-                    ChoiceChips(listOf("small", "medium", "large"), ui.size, { stringResource(when (it) { "small" -> R.string.common_small; "medium" -> R.string.common_medium; else -> R.string.common_large }) }, captions::chooseSize)
                     Button(
                         onClick = captions::transcribe,
                         enabled = ui.clipId != null && models.info.transcribers.any { it.id == ui.model && it.downloaded },

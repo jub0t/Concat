@@ -8,7 +8,6 @@ import { Glyph, Icon } from "../icons.slint";
 import { Button, CopyChip, DialogRow, DialogSection, Field, Modal, Progress } from "../primitives/modal.slint";
 import { SegmentedControl } from "../primitives/segmented-control.slint";
 import { Select } from "../primitives/select.slint";
-import { StylePicker, TextPresetData } from "../inspector/style-picker.slint";
 
 /// One caption style as its card shows it: the style drawn by the engine
 /// on a frame, the way the captions will look.
@@ -18,22 +17,14 @@ export struct CaptionStyleCard {
     preview: image,
 }
 
-/// The captions' look: a caption style, picked from its card, or a text
-/// preset, searched for in the list the Text page's Styles and Languages
-/// draw from. A global, as the font picker's search is, so the phone's
-/// sheet and the desk's Library page read one list without it being
-/// handed down through either.
+/// The captions' look: a caption style, picked from its card. A global, so
+/// the phone's sheet and the desk's Library page read one list without it
+/// being handed down through either.
 export global CaptionStyles {
     /// The caption styles, built-in and installed.
     in property <[CaptionStyleCard]> cards;
-    /// The text presets the search lets through.
-    in property <[TextPresetData]> matches;
-    /// The text preset the captions are set in, or a stand-in naming none
-    /// while a caption style is picked.
-    in property <TextPresetData> current;
-    /// The id of the look picked, a caption style's or a preset's.
+    /// The id of the style picked.
     in property <string> picked-id;
-    callback query-changed(text: string);
     callback picked(id: string);
 }
 
@@ -381,12 +372,8 @@ export struct CaptionsSheetData {
     language: int,
     /// The model hears only English: the list is that, and not a choice.
     language-fixed: bool,
-    /// 0 Bottom, 1 Centre, 2 Top
-    placement: int,
     /// How heard words are cut: 0 a short line, 1 two lines, 2 one word.
     split: int,
-    /// 0 Small, 1 Medium, 2 Large
-    size: int,
     running: bool,
     /// 0..1: where the transcription surely is.
     progress: float,
@@ -421,8 +408,6 @@ export component CaptionsForm inherits VerticalLayout {
     callback text-edited(text: string);
     callback model-changed(index: int);
     callback language-changed(index: int);
-    callback placement-changed(index: int);
-    callback size-changed(index: int);
     callback split-changed(index: int);
     callback begin();
     callback cancel();
@@ -497,8 +482,11 @@ export component CaptionsForm inherits VerticalLayout {
             }
         }
 
+        // Under the switch with no rule between: the script is what the
+        // words come from while the switch is off.
         if !root.data.running && !root.from-voice: DialogSection {
             title: I18n.t("common.script");
+            ruled: false;
 
             // Scrolls past its bottom and is drawn taller by its corner.
             script-box := ResizeBox {
@@ -552,21 +540,6 @@ export component CaptionsForm inherits VerticalLayout {
 
             CaptionStyleGrid {}
 
-            // Any of the Text page's presets, for captions set as a title is.
-            DialogRow {
-                label: I18n.t("captions.textLook");
-                StylePicker {
-                    current: CaptionStyles.current;
-                    matches: CaptionStyles.matches;
-                    query-changed(text) => { CaptionStyles.query-changed(text); }
-                    picked(id) => { CaptionStyles.picked(id); }
-                }
-            }
-        }
-
-        if !root.data.running: DialogSection {
-            title: I18n.t("captions.captions");
-
             // How the words heard are cut into captions; a script is
             // cut by its sentences.
             if root.from-voice: DialogRow {
@@ -576,33 +549,6 @@ export component CaptionsForm inherits VerticalLayout {
                     current: root.data.split;
                     changed(index) => { root.split-changed(index); }
                 }
-            }
-
-            DialogRow {
-                label: I18n.t("captions.placement");
-                SegmentedControl {
-                    options: [I18n.t("common.bottom"), I18n.t("captions.centre"), I18n.t("common.top")];
-                    current: root.data.placement;
-                    changed(index) => { root.placement-changed(index); }
-                }
-            }
-
-            DialogRow {
-                label: I18n.t("common.size");
-                SegmentedControl {
-                    options: [I18n.t("common.small"), I18n.t("common.medium"), I18n.t("common.large")];
-                    current: root.data.size;
-                    changed(index) => { root.size-changed(index); }
-                }
-            }
-
-            Text {
-                text: root.from-voice
-                    ? I18n.t("captions.oneTitlePerPhrase")
-                    : I18n.t("captions.oneTitlePerSentence");
-                color: Theme.fg-muted;
-                font-size: Theme.fs-prose;
-                wrap: word-wrap;
             }
         }
 
@@ -745,8 +691,6 @@ export component CaptionsDialog inherits Modal {
     callback text-edited(text: string);
     callback model-changed(index: int);
     callback language-changed(index: int);
-    callback placement-changed(index: int);
-    callback size-changed(index: int);
     callback split-changed(index: int);
     callback begin();
     callback cancel();
@@ -768,8 +712,6 @@ export component CaptionsDialog inherits Modal {
         text-edited(text) => { root.text-edited(text); }
         model-changed(index) => { root.model-changed(index); }
         language-changed(index) => { root.language-changed(index); }
-        placement-changed(index) => { root.placement-changed(index); }
-        size-changed(index) => { root.size-changed(index); }
         split-changed(index) => { root.split-changed(index); }
         begin => { root.begin(); }
         cancel => { root.cancel(); }

@@ -680,7 +680,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         app.global::<FontSearch>()
             .set_matches(ModelRc::from(models.font_matches.clone()));
         let styles = app.global::<crate::ui::CaptionStyles>();
-        styles.set_matches(ModelRc::from(models.caption_styles.clone()));
         styles.set_cards(ModelRc::from(models.caption_cards.clone()));
         app.global::<crate::ui::CaptionList>()
             .set_rows(ModelRc::from(models.caption_rows.clone()));
@@ -1711,10 +1710,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         .on_query_changed(on_window!(|state, text: SharedString| {
             state.font_query = text.to_string();
         }));
-    app.global::<crate::ui::CaptionStyles>()
-        .on_query_changed(on_window!(|state, text: SharedString| {
-            state.captions.style_query = text.to_string();
-        }));
     {
         use crate::panes::captions::CaptionsMsg as M;
         let list = app.global::<crate::ui::CaptionList>();
@@ -2615,12 +2610,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_captions_language_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Captions(CaptionsMsg::LanguageChanged(index)));
     }));
-    app.on_captions_placement_changed(on_window!(|state, index: i32| {
-        state.handle(Msg::Captions(CaptionsMsg::PlacementChanged(index)));
-    }));
-    app.on_captions_size_changed(on_window!(|state, index: i32| {
-        state.handle(Msg::Captions(CaptionsMsg::SizeChanged(index)));
-    }));
     app.on_captions_split_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Captions(CaptionsMsg::SplitChanged(index)));
     }));
@@ -2654,12 +2643,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     editor.on_captions_language_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Captions(CaptionsMsg::LanguageChanged(index)));
-    }));
-    editor.on_captions_placement_changed(on_window!(|state, index: i32| {
-        state.handle(Msg::Captions(CaptionsMsg::PlacementChanged(index)));
-    }));
-    editor.on_captions_size_changed(on_window!(|state, index: i32| {
-        state.handle(Msg::Captions(CaptionsMsg::SizeChanged(index)));
     }));
     editor.on_captions_split_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Captions(CaptionsMsg::SplitChanged(index)));

@@ -1996,9 +1996,7 @@ impl Studio {
             sync(&models.caption_rows, self.captions.list_data(self));
         }
         // The captions' look: the caption styles as cards, built-in and
-        // installed, the same list the phone offers; and the text presets
-        // the picker's search lets through, by name or by the writing
-        // they are for.
+        // installed, the same list the phone offers.
         let styles = concat_host::caption_styles::all(&self.host.dirs);
         let cards: Vec<crate::ui::CaptionStyleCard> = {
             let mut painted = self.captions.cards.borrow_mut();
@@ -2017,7 +2015,7 @@ impl Studio {
                         })
                         .clone();
                     crate::ui::CaptionStyleCard {
-                        id: format!("{}{}", crate::panes::captions::STYLE_PICK, style.id).into(),
+                        id: style.id.as_str().into(),
                         name: caption_style_name(style).into(),
                         preview,
                     }
@@ -2025,37 +2023,8 @@ impl Studio {
                 .collect()
         };
         sync(&models.caption_cards, cards);
-        let query = self.captions.style_query.trim().to_lowercase();
-        sync(
-            &models.caption_styles,
-            self.text_presets
-                .iter()
-                .filter(|preset| {
-                    query.is_empty()
-                        || preset.name.to_lowercase().contains(&query)
-                        || preset.language.to_lowercase().contains(&query)
-                })
-                .map(preset_card)
-                .collect(),
-        );
         let picked = crate::panes::captions::caption_style_id(self);
-        // While a caption style is picked, the picker names no preset.
-        let current = self
-            .text_presets
-            .iter()
-            .find(|preset| preset.id == picked)
-            .map(preset_card)
-            .unwrap_or_else(|| TextPresetData {
-                name: crate::i18n::t("captions.noTextLook").into(),
-                sample: "Aa".into(),
-                fill: slint::Color::from_argb_u8(160, 255, 255, 255),
-                weight: 500,
-                ..TextPresetData::default()
-            });
         let styles_global = app.global::<crate::ui::CaptionStyles>();
-        if styles_global.get_current() != current {
-            styles_global.set_current(current);
-        }
         if styles_global.get_picked_id().as_str() != picked {
             styles_global.set_picked_id(picked.into());
         }

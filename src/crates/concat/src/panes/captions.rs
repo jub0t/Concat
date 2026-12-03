@@ -68,8 +68,6 @@ pub enum CaptionsMsg {
     /// Row in the language list: 0 is "Auto-detect", then
     /// [`concat_speech::transcribe::LANGUAGES`] in its order.
     LanguageChanged(i32),
-    PlacementChanged(i32),
-    SizeChanged(i32),
     /// Row in the words-on-screen choice: see [`CaptionsPane::split`].
     SplitChanged(i32),
     /// Run the pass the sheet describes.
@@ -197,10 +195,6 @@ pub struct CaptionsPane {
     /// `Preferences::caption_language`, so a person who captions in
     /// Indonesian says so once. An English-only model ignores it.
     pub language: Option<String>,
-    /// 0 bottom, 1 centre, 2 top.
-    pub placement: usize,
-    /// 0 small, 1 medium, 2 large.
-    pub size: usize,
     /// How heard words are laid on screen: 0 as the style lays them, 1 a
     /// short line, 2 two lines, 3 one word.
     pub split: usize,
@@ -213,8 +207,6 @@ pub struct CaptionsPane {
     subject: Option<Subject>,
     /// How long each model took this session, for the next run's bar.
     timings: Timings,
-    /// What the style picker's search holds.
-    pub style_query: String,
     /// The caption styles' cards as painted, by style id: painted once,
     /// and the same picture handed to every publish after, so the grid is
     /// not rebuilt each time.
@@ -293,10 +285,6 @@ impl CaptionsPane {
                 studio.prefs.caption_language = self.language.clone();
                 studio.prefs.save(&studio.host.dirs);
             }
-            CaptionsMsg::PlacementChanged(index) => {
-                self.placement = (index.max(0) as usize).min(2);
-            }
-            CaptionsMsg::SizeChanged(index) => self.size = (index.max(0) as usize).min(2),
             CaptionsMsg::SplitChanged(index) => self.split = (index.max(0) as usize).min(3),
             CaptionsMsg::Begin => {
                 if self.from_voice {
@@ -323,7 +311,7 @@ impl CaptionsPane {
                         let Some(subject) = subject else {
                             return;
                         };
-                        let (base, font, scale) = caption_base(studio);
+                        let (base, scale) = caption_base(studio);
                         let look = (subject.look.0, subject.look.1 * scale);
                         // Each caption with its words timed, where they
                         // were heard.
@@ -363,7 +351,7 @@ impl CaptionsPane {
                             );
                             let _told = crate::studio::Asked::told();
                             studio.apply(Command::Batch {
-                                commands: font.into_iter().chain(commands).collect(),
+                                commands,
                             });
                             studio.notify(&tf("captions.addedCaptions", &[&count]), false);
                         }
@@ -577,7 +565,7 @@ impl CaptionsPane {
                 return;
             }
         };
-        let (base, font, scale) = caption_base(studio);
+        let (base, scale) = caption_base(studio);
         let look = (self.look().0, self.look().1 * scale);
         let count = cues
             .iter()
@@ -595,7 +583,7 @@ impl CaptionsPane {
         );
         let _told = crate::studio::Asked::told();
         studio.apply(Command::Batch {
-            commands: font.into_iter().chain(commands).collect(),
+            commands,
         });
         studio.notify(&tf("captions.addedCaptions", &[&count]), false);
     }
@@ -723,8 +711,6 @@ impl CaptionsPane {
                 .caption_language
                 .clone()
                 .filter(|code| language_row(Some(code)) > 0),
-            placement: 0,
-            size: 1,
             timings: std::mem::take(&mut self.timings),
             shown: self.shown,
             ..CaptionsPane::default()
@@ -746,12 +732,10 @@ impl CaptionsPane {
         )
     }
 
-    /// A caption's look, by the sheet's rows: where it sits and its size.
+    /// Where a caption sits and its size, before its style's own: low on
+    /// the frame, at the middle size. Moved and sized after on the canvas.
     fn look(&self) -> (f64, f64) {
-        (
-            CAPTION_OFFSETS[self.placement.min(2)],
-            CAPTION_SIZES[self.size.min(2)],
-        )
+        (CAPTION_OFFSETS[0], CAPTION_SIZES[1])
     }
 
     /// The script as titles, one after another from the playhead.
@@ -761,7 +745,7 @@ impl CaptionsPane {
             self.message = t("captions.nothingToCaptionYet");
             return;
         }
-        let (base, font, scale) = caption_base(studio);
+        let (base, scale) = caption_base(studio);
         let look = (self.look().0, self.look().1 * scale);
         let mut at = f64::from(studio.playhead);
         let cues: Vec<Cue> = lines
@@ -789,7 +773,7 @@ impl CaptionsPane {
         );
         let _told = crate::studio::Asked::told();
         studio.apply(Command::Batch {
-            commands: font.into_iter().chain(commands).collect(),
+            commands,
         });
         studio.notify(&tf("captions.addedCaptions", &[&count]), false);
     }
@@ -952,8 +936,6 @@ impl CaptionsPane {
                 language_row(self.language.as_deref()) as i32
             },
             language_fixed: english_only,
-            placement: self.placement as i32,
-            size: self.size as i32,
             split: self.split as i32,
             running: self.running,
             progress: self.pace.floor,
@@ -1121,53 +1103,21 @@ fn source_label(name: &str, start: f64) -> String {
     }
 }
 
-/// The look captions are set in, before their own size and place: one
-/// of the caption styles, with its words' looks; or
-/// the text preset picked on the sheet (`Preferences::caption_look`),
-/// with the font it brings registered on the project in the same undo
-/// step; or, for the plain preset or none, the look a title was kept as.
-/// And the style's own size, as a multiple of the sheet's.
-fn caption_base(studio: &Studio) -> (Option<Title>, Option<Command>, f64) {
-    let picked = caption_style_id(studio);
-    if let Some(style) = style_package(studio, picked) {
-        return (Some(style.title(CAPTION_SIZES[1])), None, style.size);
+/// The look captions are set in, before their own size and place: the
+/// picked caption style's, with its words' looks, and the style's own
+/// size as a multiple of the middle one.
+fn caption_base(studio: &Studio) -> (Option<Title>, f64) {
+    match picked_style(studio) {
+        Some(style) => (Some(style.title(CAPTION_SIZES[1])), style.size),
+        None => (None, 1.0),
     }
-    let picked = studio.text_presets.iter().find(|preset| preset.id == picked);
-    match picked {
-        Some(preset) => (
-            Some(preset.style.clone()),
-            crate::presets::install_font(&studio.host.dirs, preset)
-                .map(|(family, path)| Command::AddFont { family, path }),
-            1.0,
-        ),
-        None => (
-            studio
-                .prefs
-                .title_look
-                .as_ref()
-                .map(crate::prefs::TitleLook::to_title),
-            None,
-            1.0,
-        ),
-    }
-}
-
-/// What a caption style is picked by on the sheet, apart from the text
-/// presets' ids, which are spelled as a style's are.
-pub const STYLE_PICK: &str = "caption-style:";
-
-/// The caption style a picked id names, if it names one.
-pub fn style_package(studio: &Studio, id: &str) -> Option<CaptionPackage> {
-    id.strip_prefix(STYLE_PICK)
-        .and_then(|id| concat_host::caption_styles::find(&studio.host.dirs, id))
 }
 
 /// How heard words are laid on screen: the picked style's layout - a
 /// short line for a text preset - or the one the sheet's words-on-screen
 /// row picks over it.
 fn caption_layout(studio: &Studio, row: usize) -> Layout {
-    let base = style_package(studio, caption_style_id(studio))
-        .map_or(Layout::SHORT, |style| style.layout);
+    let base = picked_style(studio).map_or(Layout::SHORT, |style| style.layout);
     let over = match row {
         1 => Layout::SHORT,
         2 => Layout::TWO_LINES,
@@ -1196,22 +1146,22 @@ fn in_split(segments: Vec<Segment>, split: Layout) -> Vec<Segment> {
 }
 
 /// The style captions are first set in, before one is picked.
-const FIRST_STYLE: &str = "caption-style:concat.classic";
+const FIRST_STYLE: &str = "concat.classic";
 
-/// The look the sheet shows as picked and captions are set in: the one
-/// remembered, while it is still on the list or is the plain look, else
-/// the Classic caption style.
+/// The caption style the sheet shows as picked and captions are set in:
+/// the one remembered, while it is still installed, else Classic.
 pub fn caption_style_id(studio: &Studio) -> &str {
     studio
         .prefs
         .caption_look
         .as_deref()
-        .filter(|id| {
-            *id == "default"
-                || style_package(studio, id).is_some()
-                || studio.text_presets.iter().any(|preset| preset.id == *id)
-        })
+        .filter(|id| concat_host::caption_styles::find(&studio.host.dirs, id).is_some())
         .unwrap_or(FIRST_STYLE)
+}
+
+/// The picked caption style itself.
+fn picked_style(studio: &Studio) -> Option<CaptionPackage> {
+    concat_host::caption_styles::find(&studio.host.dirs, caption_style_id(studio))
 }
 
 /// Longest a caption line gets before it is wrapped: about what two lines
