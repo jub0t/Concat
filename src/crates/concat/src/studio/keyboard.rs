@@ -70,6 +70,16 @@ impl Studio {
                 self.menu_target = None;
                 self.freeze_at_playhead();
             }
+            "add-transition" => {
+                self.flush_commit();
+                if let Some(id) = self.sole_selection() {
+                    self.clip_action(&id, "add-transition");
+                } else {
+                    // No selection: apply default dissolve at the playhead,
+                    // centred on the nearest cut if one is near.
+                    self.apply_transition("concat.dissolve");
+                }
+            }
             // After the selected clip, on its lane, as the menu does; with
             // nothing selected, at the playhead on the rows copied from.
             "paste" => {
@@ -192,6 +202,12 @@ impl Studio {
                 self.delete_clips_to_playhead(&ids, side);
             }
             "merge" => self.merge(),
+            "add-transition" => {
+                self.flush_commit();
+                self.selection = vec![id.to_owned()];
+                self.transition_selected = None;
+                self.apply_transition("concat.dissolve");
+            }
             // On the clip that was right-clicked, which becomes the
             // selection, as Enhance's row makes it.
             "fit" | "fill" => {

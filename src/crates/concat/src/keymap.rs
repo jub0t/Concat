@@ -187,6 +187,12 @@ pub const ACTIONS: &[Action] = &[
         id: "next-edit",
         defaults: &["down"],
     },
+    // Add the default cross-dissolve transition at the playhead or on the
+    // nearest cut, to carry one shot into the next like CapCut's default.
+    Action {
+        id: "add-transition",
+        defaults: &["t"],
+    },
 ];
 
 /// The action a row and a dispatch speak, by its id.
@@ -234,6 +240,7 @@ pub fn name(id: &str) -> String {
         "step-forward" => i18n::t("shortcuts.stepForward"),
         "prev-edit" => i18n::t("shortcuts.prevEdit"),
         "next-edit" => i18n::t("shortcuts.nextEdit"),
+        "add-transition" => i18n::t("studio.addTransition"),
         _ => String::new(),
     }
 }
