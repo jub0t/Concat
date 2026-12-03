@@ -84,6 +84,8 @@ data class MediaItem(
     /** The picture's size, when the probe found one. */
     val width: Int = 0,
     val height: Int = 0,
+    /** A template's slot: the file a person's own replaces when the template is used. */
+    val placeholder: Boolean = false,
 )
 
 /** One lane; [captions] is a caption lane's shared look (`{style, offsetY}`), none for any other. */
@@ -197,6 +199,7 @@ data class ProjectView(
                         duration = if (it.isNull("duration")) null else it.optDouble("duration"),
                         width = it.optInt("width"),
                         height = it.optInt("height"),
+                        placeholder = it.optBoolean("placeholder"),
                     )
                 },
                 tracks = (timeline.optJSONArray("tracks") ?: JSONArray()).objects().map {
@@ -405,6 +408,25 @@ data class CaptionSegment(val start: Double, val end: Double, val text: String, 
  * hub-made one its own [name]; [preview] is the engine's own picture of it.
  */
 data class CaptionStyleCard(val id: String, val name: String, val nameKey: String?, val preview: String?)
+
+/** One of a template's slots (`template.list`): the file a person's own replaces, and what kind it wants. */
+data class TemplateSlot(val mediaId: String, val name: String, val kind: String, val seconds: Double)
+
+/** A template in the library (`template.list`); [poster] is its picture, when it has one. */
+data class TemplateCard(val path: String, val name: String, val width: Int, val height: Int, val slots: List<TemplateSlot>, val poster: String?) {
+    companion object {
+        fun from(json: JSONObject) = TemplateCard(
+            path = json.optString("path"),
+            name = json.optString("name"),
+            width = json.optInt("width"),
+            height = json.optInt("height"),
+            slots = (json.optJSONArray("slots") ?: JSONArray()).objects().map {
+                TemplateSlot(it.optString("mediaId"), it.optString("name"), it.optString("kind"), it.optDouble("seconds", 0.0))
+            },
+            poster = if (json.optBoolean("hasPoster")) java.io.File(json.optString("path"), "poster.jpg").absolutePath else null,
+        )
+    }
+}
 
 /** `version`: the build and the contract it speaks. */
 data class VersionInfo(val apiVersion: String, val concat: String, val capabilities: List<String>)

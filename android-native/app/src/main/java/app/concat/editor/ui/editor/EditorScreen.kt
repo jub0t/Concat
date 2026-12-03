@@ -214,6 +214,22 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     fun addMedia() = pickVisual.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
 
     val view = ui.view
+    // Opened for captions on a project with nothing in it to caption (the
+    // home's Auto captions): the video is asked for first, then the
+    // captions open on it. Cancelling the pick still opens the captions.
+    var askedForVideo by remember { mutableStateOf(startTool != "captions") }
+    val pickForCaptions = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) model.import(listOf(uri), audio = false)
+        panel = Panel.Captions
+    }
+    LaunchedEffect(view != null) {
+        if (askedForVideo || view == null) return@LaunchedEffect
+        askedForVideo = true
+        if (view.clips.none { it.kind.hasSound }) {
+            panel = null
+            pickForCaptions.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+        }
+    }
     val coverImage = remember(ui.cover) { ui.cover?.asImageBitmap() }
     val selected = view?.clip(ui.selected)
     val mainTrackId = view?.let { v -> v.tracks.getOrNull(mainTrackIndex(v))?.id }
@@ -406,6 +422,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 else pickReplacement.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                             },
                             reversing = ui.reversing,
+                            view = view,
                             selectMain = { model.selectAtPlayhead(mainTrackId) },
                             split = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -590,6 +607,8 @@ private class ToolActions(
     val replace: (Boolean) -> Unit,
     /** The clip a reverse is being written for, and how far it is. */
     val reversing: Pair<String, Float>?,
+    /** The project as it stands: which files are a template's slots. */
+    val view: ProjectView?,
     val selectMain: () -> Unit,
     val split: () -> Unit,
     val catalogue: (Shelf, Boolean) -> Unit,
@@ -683,6 +702,11 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
             }
         }
         if (picture || selected.kind == ClipKind.Audio) add(Tool(ConcatIcons.Import, stringResource(R.string.export_replace)) { a.replace(selected.kind == ClipKind.Audio) })
+        // A file the template asks a person for, when this project is saved as one.
+        if (picture || selected.kind == ClipKind.Audio) {
+            val slot = a.view?.media?.firstOrNull { it.id == selected.mediaId }?.placeholder == true
+            add(Tool(ConcatIcons.Slot, stringResource(R.string.phoneTemplates_slot), active = slot, onClick = m::toggleSlot))
+        }
         if (selected.kind == ClipKind.Video) add(Tool(if (selected.muted) ConcatIcons.VolumeOff else ConcatIcons.Volume, stringResource(if (selected.muted) R.string.phoneEditor_unmute else R.string.studio_mute), onClick = m::toggleMute))
         if (selected.placeable) add(Tool(ConcatIcons.Reset, stringResource(R.string.phoneCommon_reset), enabled = moved, onClick = m::resetTransform))
         if (selected.kind.hasSound) add(Tool(ConcatIcons.Rows, stringResource(R.string.captions_captions), active = panel == Panel.Captions, onClick = open(Panel.Captions)))

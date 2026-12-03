@@ -198,6 +198,29 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /** The project packed into a template, as the window's Save as template does: open, `template.save`, close. */
+    fun saveTemplate(project: ProjectInfo) {
+        viewModelScope.launch {
+            val context = getApplication<Application>()
+            try {
+                app.api.open(project.path)
+                val saved = try {
+                    app.api.saveTemplate(project.path, project.name)
+                } finally {
+                    app.api.close(project.path, save = false)
+                }
+                _ui.update {
+                    it.copy(
+                        message = if (saved.slots.isEmpty()) context.getString(R.string.phoneTemplates_savedNoSlots, saved.name)
+                        else context.getString(R.string.studio_savedTemplate, saved.name),
+                    )
+                }
+            } catch (error: Exception) {
+                _ui.update { it.copy(message = error.message) }
+            }
+        }
+    }
+
     private fun uniqueName(base: String): String {
         val taken = _ui.value.projects.map { it.info.name }.toSet()
         if (base !in taken) return base
@@ -239,6 +262,7 @@ fun ProjectsScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     var creating by remember { mutableStateOf<String?>(null) }
+    var templates by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<ProjectInfo?>(null) }
     var deleting by remember { mutableStateOf<ProjectInfo?>(null) }
     LaunchedEffect(Unit) { model.reload() }
@@ -267,7 +291,7 @@ fun ProjectsScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 QuickAction(ConcatIcons.Rows, stringResource(R.string.mediaPane_autoCaptions), Modifier.weight(1f)) { creating = "captions" }
                 QuickAction(ConcatIcons.Waveform, stringResource(R.string.speech_textToSpeech), Modifier.weight(1f)) { creating = "speech" }
-                QuickAction(ConcatIcons.Slot, stringResource(R.string.mediaPane_templates), Modifier.weight(1f), note = stringResource(R.string.mediaPane_soon), enabled = false) {}
+                QuickAction(ConcatIcons.Slot, stringResource(R.string.mediaPane_templates), Modifier.weight(1f)) { templates = true }
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -302,6 +326,7 @@ fun ProjectsScreen(
                 onOpen = { onOpen(card.info.path, null) },
                 onRename = { renaming = card.info },
                 onDuplicate = { model.duplicate(card.info) },
+                onSaveTemplate = { model.saveTemplate(card.info) },
                 onDelete = { deleting = card.info },
             )
         }
@@ -336,6 +361,13 @@ fun ProjectsScreen(
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.common_cancel)) } },
         )
+    }
+    if (templates) {
+        TemplatesSheet(onDismiss = { templates = false }, onOpen = { path ->
+            templates = false
+            model.reload()
+            onOpen(path, null)
+        })
     }
     ui.message?.let { message ->
         AlertDialog(
@@ -417,7 +449,7 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ProjectTile(card: ProjectCard, onOpen: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit) {
+private fun ProjectTile(card: ProjectCard, onOpen: () -> Unit, onRename: () -> Unit, onDuplicate: () -> Unit, onSaveTemplate: () -> Unit, onDelete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
     val project = card.info
@@ -466,6 +498,10 @@ private fun ProjectTile(card: ProjectCard, onOpen: () -> Unit, onRename: () -> U
                     DropdownMenuItem(text = { Text(stringResource(R.string.studio_duplicate)) }, leadingIcon = { ConcatIcon(ConcatIcons.Copy, size = 18.dp) }, onClick = {
                         menu = false
                         onDuplicate()
+                    })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.phoneTemplates_saveAs)) }, leadingIcon = { ConcatIcon(ConcatIcons.Slot, size = 18.dp) }, onClick = {
+                        menu = false
+                        onSaveTemplate()
                     })
                     DropdownMenuItem(text = { Text(stringResource(R.string.common_delete), color = ConcatColors.danger) }, leadingIcon = { ConcatIcon(ConcatIcons.Trash, tint = ConcatColors.danger, size = 18.dp) }, onClick = {
                         menu = false

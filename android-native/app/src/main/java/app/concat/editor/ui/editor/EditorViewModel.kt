@@ -530,6 +530,13 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
+    /** The selected clip's file made a template's slot, or back: the file a person's own replaces when the template is used. */
+    fun toggleSlot() {
+        val clip = selectedClip() ?: return
+        val media = _ui.value.view?.media?.firstOrNull { it.id == clip.mediaId } ?: return
+        change(t(R.string.phoneTemplates_slot)) { apply(Commands.setMediaPlaceholder(media.id, !media.placeholder)) }
+    }
+
     fun flip() {
         val clip = selectedClip() ?: return
         change(t(R.string.motion_flip)) { apply(Commands.updateClip(clip.id, JSONObject().put("flipH", !clip.flipH))) }

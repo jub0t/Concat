@@ -67,6 +67,26 @@ class ConcatApi(val engine: EngineBridge) {
     }
 
     suspend fun open(path: String) = view(method("project.open").put("path", path))
+
+    // -- templates --
+
+    /** `template.list`: the template library, the same one the window's Templates tab shows. */
+    suspend fun templates(): List<TemplateCard> =
+        (request(method("template.list")) as? JSONArray)?.objects()?.map(TemplateCard::from) ?: emptyList()
+
+    /** A new project under [location] from [template], each slot filled by its file ([fills]: slot media id to path); where it is. */
+    suspend fun useTemplate(template: String, location: String, name: String, fills: List<Pair<String, String>>): String {
+        request(
+            method("template.instantiate").put("template", template).put("location", location).put("name", name)
+                .put("fills", JSONArray().apply { fills.forEach { (id, file) -> put(JSONObject().put("mediaId", id).put("file", file)) } }),
+        )
+        // The reply is the new project's view, which names no folder; recents put it first.
+        return listProjects().firstOrNull()?.path ?: throw ApiException("failed", "the new project is not in recents")
+    }
+
+    /** `template.save`: an open project packed into a new template. */
+    suspend fun saveTemplate(path: String, name: String) =
+        TemplateCard.from(request(method("template.save").put("path", path).put("name", name)) as JSONObject)
     suspend fun get(path: String) = view(method("project.get").put("path", path))
     suspend fun save(path: String) = request(method("project.save").put("path", path))
 
@@ -356,6 +376,10 @@ object Commands {
 
     /** A new lane, on top of the others unless [bottom]. */
     fun addTrack(bottom: Boolean) = op("addTrack").put("bottom", bottom)
+
+    /** A file made a template's slot, or back. */
+    fun setMediaPlaceholder(mediaId: String, placeholder: Boolean) =
+        op("setMediaPlaceholder").put("mediaId", mediaId).put("placeholder", placeholder)
 
     /** A transition as a clip of its own over the lanes beneath it. */
     fun addTransitionClip(transitionId: String, name: String, start: Double, duration: Double? = null, trackId: String? = null) =
