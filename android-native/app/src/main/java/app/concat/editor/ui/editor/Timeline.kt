@@ -4,6 +4,8 @@
 package app.concat.editor.ui.editor
 
 import androidx.compose.animation.core.Animatable
+import app.concat.editor.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.core.FloatExponentialDecaySpec
 import androidx.compose.animation.core.animateDecay
 import androidx.compose.foundation.Canvas
@@ -180,6 +182,12 @@ fun Timeline(
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val measurer = rememberTextMeasurer()
+    val words = MainWords(
+        cover = stringResource(R.string.phoneCover_title),
+        muted = stringResource(R.string.phoneTimeline_muted),
+        sound = stringResource(R.string.voice_sound),
+        addMedia = stringResource(R.string.phoneTimeline_addMedia),
+    )
     val currentView by rememberUpdatedState(view)
     val currentPosition by rememberUpdatedState(position)
     val currentSelected by rememberUpdatedState(selected)
@@ -475,7 +483,7 @@ fun Timeline(
                     )
                 }
             }
-            if (main != null) drawMainExtras(measurer, glyphs, media, view, main, selected, cover, ::x)
+            if (main != null) drawMainExtras(measurer, words, glyphs, media, view, main, selected, cover, ::x)
 
             // The selection: a thick lime frame and chunky white handles.
             val chosen = view.clip(selected)
@@ -894,8 +902,12 @@ private fun DrawScope.drawSelection(measurer: TextMeasurer, clip: Clip, left: Fl
 }
 
 /** Before the main track, its cover and its sound switch; after it, "+"; on each cut, a transition button. */
+/** The words the main track draws on the canvas, looked up in composition. */
+private class MainWords(val cover: String, val muted: String, val sound: String, val addMedia: String)
+
 private fun DrawScope.drawMainExtras(
     measurer: TextMeasurer,
+    words: MainWords,
     glyphs: TimelineGlyphs,
     media: MediaCache,
     view: ProjectView,
@@ -929,7 +941,7 @@ private fun DrawScope.drawMainExtras(
             drawRect(Color.Black.copy(alpha = 0.72f), Offset(rect.left, rect.bottom - 16.dp.toPx()), Size(rect.width, 16.dp.toPx()))
         }
         drawRoundRect(ConcatColors.lineStrong, rect.topLeft, rect.size, CornerRadius(6.dp.toPx()), style = Stroke(1.dp.toPx()))
-        val laid = measurer.measure("Cover", TextStyle(color = Color.White, fontSize = 9.sp, fontFamily = Inter))
+        val laid = measurer.measure(words.cover, TextStyle(color = Color.White, fontSize = 9.sp, fontFamily = Inter))
         drawText(laid, topLeft = Offset(rect.center.x - laid.size.width / 2f, rect.bottom - 8.dp.toPx() - laid.size.height / 2f))
 
         // The main track's own sound: on or off.
@@ -942,7 +954,7 @@ private fun DrawScope.drawMainExtras(
                 drawCircle(ConcatColors.raised, r, Offset(cx, main.centre - 6.dp.toPx()))
                 val g = 16.dp.toPx()
                 glyph(if (muted) glyphs.volumeOff else glyphs.volume, Offset(cx - g / 2, main.centre - 6.dp.toPx() - g / 2), g, if (muted) ConcatColors.fgMuted else ConcatColors.fg)
-                val label = measurer.measure(if (muted) "Muted" else "Sound", TextStyle(color = ConcatColors.fgMuted, fontSize = 8.sp, fontFamily = Inter))
+                val label = measurer.measure(if (muted) words.muted else words.sound, TextStyle(color = ConcatColors.fgMuted, fontSize = 8.sp, fontFamily = Inter))
                 drawText(label, topLeft = Offset(cx - label.size.width / 2f, main.centre + r - 4.dp.toPx()))
             }
         }
@@ -979,7 +991,7 @@ private fun DrawScope.drawMainExtras(
         val g = 22.dp.toPx()
         glyph(glyphs.plus, Offset(plusLeft + (s - g) / 2, main.centre - g / 2), g, ConcatColors.page)
         if (clips.isEmpty()) {
-            val hint = measurer.measure("Add media", TextStyle(color = ConcatColors.fgMuted, fontSize = 13.sp, fontFamily = Inter))
+            val hint = measurer.measure(words.addMedia, TextStyle(color = ConcatColors.fgMuted, fontSize = 13.sp, fontFamily = Inter))
             val hx = plusLeft + s + 10.dp.toPx()
             if (hx + hint.size.width <= size.width) drawText(hint, topLeft = Offset(hx, main.centre - hint.size.height / 2f))
         }

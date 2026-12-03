@@ -130,17 +130,18 @@ class ConcatApi(val engine: EngineBridge) {
         view(method("edit.apply").put("path", path).put("command", command))
 
     /** Starts an export; the job's name. */
-    suspend fun exportRun(path: String, output: String, width: Int, height: Int, crf: Int, preset: String): String {
-        val started = request(
-            method("export.run")
-                .put("path", path)
-                .put("output", output)
-                .put("width", width)
-                .put("height", height)
-                .put("crf", crf)
-                .put("preset", preset)
-                .put("codec", "h264"),
-        ) as JSONObject
+    /** [fps] null renders at the timeline's own rate. */
+    suspend fun exportRun(path: String, output: String, width: Int, height: Int, crf: Int, preset: String, fps: Int? = null): String {
+        val run = method("export.run")
+            .put("path", path)
+            .put("output", output)
+            .put("width", width)
+            .put("height", height)
+            .put("crf", crf)
+            .put("preset", preset)
+            .put("codec", "h264")
+        if (fps != null) run.put("rateNum", fps).put("rateDen", 1)
+        val started = request(run) as JSONObject
         return started.getString("job")
     }
 
@@ -204,6 +205,11 @@ class ConcatApi(val engine: EngineBridge) {
         method("captions.place").put("path", path).put("clipId", clipId)
             .put("segments", JSONArray().apply { segments.forEach { put(it.toJson()) } })
             .put("placement", placement).put("size", size),
+    )
+
+    /** A SubRip file's subtitles as captions where the file times them. */
+    suspend fun captionsImport(path: String, file: String, placement: String, size: String) = view(
+        method("captions.import").put("path", path).put("file", file).put("placement", placement).put("size", size),
     )
 
     suspend fun captionsCancel(job: String) = request(method("captions.cancel").put("job", job))

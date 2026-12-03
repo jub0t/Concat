@@ -4,6 +4,8 @@
 package app.concat.editor.ui.projects
 
 import android.app.Application
+import app.concat.editor.R
+import androidx.compose.ui.res.stringResource
 import android.graphics.BitmapFactory
 import android.text.format.DateUtils
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -183,14 +185,14 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 val source = File(project.path)
-                val name = uniqueName("${project.name} copy")
+                val name = uniqueName(getApplication<Application>().getString(R.string.phoneProjects_copyName, project.name))
                 val target = File(source.parentFile, name.replace(Regex("[^A-Za-z0-9 _.-]"), "_"))
                 withContext(Dispatchers.IO) { source.copyRecursively(target, overwrite = false) }
                 app.api.open(target.absolutePath)
                 app.api.rename(target.absolutePath, name)
                 app.api.close(target.absolutePath, save = false)
             } catch (error: Exception) {
-                _ui.update { it.copy(message = error.message ?: "The copy did not work.") }
+                _ui.update { it.copy(message = error.message ?: getApplication<Application>().getString(R.string.phoneProjects_copyFailed)) }
             }
             reload()
         }
@@ -253,29 +255,29 @@ fun ProjectsScreen(
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Concat", style = ConcatType.display, color = ConcatColors.fg, modifier = Modifier.weight(1f))
-                    IconAction(ConcatIcons.Settings, "Settings", onSettings)
+                    IconAction(ConcatIcons.Settings, stringResource(R.string.common_settings), onSettings)
                 }
                 if (ui.fake) {
-                    Text("In-memory engine: built without the native library", style = ConcatType.caption, color = ConcatColors.fgDim)
+                    Text(stringResource(R.string.phoneProjects_inMemory), style = ConcatType.caption, color = ConcatColors.fgDim)
                 }
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) { NewProjectCard { creating = "" } }
         item(span = { GridItemSpan(maxLineSpan) }) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                QuickAction(ConcatIcons.Rows, "Auto captions", Modifier.weight(1f)) { creating = "captions" }
-                QuickAction(ConcatIcons.Waveform, "Text to speech", Modifier.weight(1f)) { creating = "speech" }
-                QuickAction(ConcatIcons.Slot, "Templates", Modifier.weight(1f), note = "Soon", enabled = false) {}
+                QuickAction(ConcatIcons.Rows, stringResource(R.string.mediaPane_autoCaptions), Modifier.weight(1f)) { creating = "captions" }
+                QuickAction(ConcatIcons.Waveform, stringResource(R.string.speech_textToSpeech), Modifier.weight(1f)) { creating = "speech" }
+                QuickAction(ConcatIcons.Slot, stringResource(R.string.mediaPane_templates), Modifier.weight(1f), note = stringResource(R.string.mediaPane_soon), enabled = false) {}
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
             Row(Modifier.padding(top = Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                Text("Projects", style = ConcatType.title, color = ConcatColors.fg)
+                Text(stringResource(R.string.phoneProjects_projects), style = ConcatType.title, color = ConcatColors.fg)
                 if (ui.projects.isNotEmpty()) {
                     Text("  ${ui.projects.size}", style = ConcatType.label, color = ConcatColors.fgDim)
                 }
                 Spacer(Modifier.weight(1f))
-                IconAction(if (searching) ConcatIcons.Close else ConcatIcons.Search, if (searching) "Stop searching" else "Search", {
+                IconAction(if (searching) ConcatIcons.Close else ConcatIcons.Search, stringResource(if (searching) R.string.phoneProjects_stopSearching else R.string.phoneCommon_search), {
                     searching = !searching
                     if (!searching) query = ""
                 }, size = 20.dp)
@@ -287,7 +289,7 @@ fun ProjectsScreen(
         if (!ui.loading && shown.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
-                    if (ui.projects.isEmpty()) "No projects yet. Start one above." else "Nothing matches \"$query\".",
+                    if (ui.projects.isEmpty()) stringResource(R.string.phoneProjects_none) else stringResource(R.string.phoneProjects_noMatch, query),
                     style = ConcatType.body,
                     color = ConcatColors.fgMuted,
                     modifier = Modifier.padding(vertical = Spacing.xl),
@@ -315,7 +317,7 @@ fun ProjectsScreen(
         )
     }
     renaming?.let { project ->
-        NameDialog("Rename project", project.name, "Rename", onDismiss = { renaming = null }) {
+        NameDialog(stringResource(R.string.phoneProjects_renameProject), project.name, stringResource(R.string.phoneCommon_rename), onDismiss = { renaming = null }) {
             model.rename(project, it)
             renaming = null
         }
@@ -324,22 +326,22 @@ fun ProjectsScreen(
         AlertDialog(
             onDismissRequest = { deleting = null },
             containerColor = ConcatColors.launchRaised,
-            title = { Text("Delete \"${project.name}\"?", style = ConcatType.title) },
-            text = { Text("The project and its folder go for good. Media picked from the phone stays on the phone.", style = ConcatType.body, color = ConcatColors.fgMuted) },
+            title = { Text(stringResource(R.string.phoneProjects_deleteTitle, project.name), style = ConcatType.title) },
+            text = { Text(stringResource(R.string.phoneProjects_deleteBody), style = ConcatType.body, color = ConcatColors.fgMuted) },
             confirmButton = {
                 TextButton(onClick = {
                     model.delete(project)
                     deleting = null
-                }) { Text("Delete", color = ConcatColors.danger) }
+                }) { Text(stringResource(R.string.common_delete), color = ConcatColors.danger) }
             },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
     ui.message?.let { message ->
         AlertDialog(
             onDismissRequest = model::dismissMessage,
             containerColor = ConcatColors.launchRaised,
-            confirmButton = { TextButton(onClick = model::dismissMessage) { Text("OK") } },
+            confirmButton = { TextButton(onClick = model::dismissMessage) { Text(stringResource(R.string.phoneCommon_ok)) } },
             text = { Text(message) },
         )
     }
@@ -349,9 +351,9 @@ fun ProjectsScreen(
 private fun NewProjectCard(onClick: () -> Unit) {
     Box(
         Modifier.fillMaxWidth().height(128.dp).clip(RoundedCornerShape(Radii.xl))
-            .background(Brush.linearGradient(listOf(Color(0xFF2A3A10), ConcatColors.launchRaised, ConcatColors.launchPanel)))
+            .background(ConcatColors.launchRaised)
             .border(1.dp, ConcatColors.line, RoundedCornerShape(Radii.xl))
-            .clickable(onClickLabel = "New project", onClick = onClick),
+            .clickable(onClickLabel = stringResource(R.string.start_newProject), onClick = onClick),
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(Modifier.padding(horizontal = Spacing.xl), verticalAlignment = Alignment.CenterVertically) {
@@ -360,9 +362,9 @@ private fun NewProjectCard(onClick: () -> Unit) {
             }
             Spacer(Modifier.width(Spacing.lg))
             Column {
-                Text("New project", style = ConcatType.title.copy(fontSize = ConcatType.title.fontSize * 1.15f), color = ConcatColors.fg)
+                Text(stringResource(R.string.start_newProject), style = ConcatType.title.copy(fontSize = ConcatType.title.fontSize * 1.15f), color = ConcatColors.fg)
                 Spacer(Modifier.height(2.dp))
-                Text("Video, photos and sound, cut on the phone", style = ConcatType.label, color = ConcatColors.fgMuted)
+                Text(stringResource(R.string.phoneProjects_newTagline), style = ConcatType.label, color = ConcatColors.fgMuted)
             }
         }
     }
@@ -405,7 +407,7 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
                 ConcatIcon(ConcatIcons.Search, tint = ConcatColors.fgDim, size = 18.dp)
                 Spacer(Modifier.width(Spacing.sm))
                 Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text("Search projects", style = ConcatType.body, color = ConcatColors.fgDim)
+                    if (query.isEmpty()) Text(stringResource(R.string.start_searchProjects), style = ConcatType.body, color = ConcatColors.fgDim)
                     field()
                 }
             }
@@ -426,16 +428,15 @@ private fun ProjectTile(card: ProjectCard, onOpen: () -> Unit, onRename: () -> U
                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 menu = true
             },
-            onLongClickLabel = "More",
+            onLongClickLabel = stringResource(R.string.trackHeader_more),
         ),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(0.92f).clip(RoundedCornerShape(Radii.lg)).background(ConcatColors.launchPanel)) {
             if (card.thumbnail != null) {
                 Image(card.thumbnail, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
-                val hue = (project.name.hashCode() and 0xff) * 360f / 256f
                 Box(
-                    Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color.hsv(hue, 0.35f, 0.32f), Color.hsv((hue + 40) % 360f, 0.4f, 0.14f)))),
+                    Modifier.fillMaxSize().background(ConcatColors.launchRaised),
                     contentAlignment = Alignment.Center,
                 ) { ConcatIcon(ConcatIcons.Film, tint = Color.White.copy(alpha = 0.5f), size = 28.dp) }
             }
@@ -456,17 +457,17 @@ private fun ProjectTile(card: ProjectCard, onOpen: () -> Unit, onRename: () -> U
                     .clip(RoundedCornerShape(Radii.xs)).background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 5.dp, vertical = 2.dp),
             )
             Box(Modifier.align(Alignment.TopEnd)) {
-                IconAction(ConcatIcons.More, "More", { menu = true }, tint = Color.White, size = 18.dp, box = 36.dp)
+                IconAction(ConcatIcons.More, stringResource(R.string.trackHeader_more), { menu = true }, tint = Color.White, size = 18.dp, box = 36.dp)
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = ConcatColors.launchRaised) {
-                    DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { ConcatIcon(ConcatIcons.TextMark, size = 18.dp) }, onClick = {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.phoneCommon_rename)) }, leadingIcon = { ConcatIcon(ConcatIcons.TextMark, size = 18.dp) }, onClick = {
                         menu = false
                         onRename()
                     })
-                    DropdownMenuItem(text = { Text("Duplicate") }, leadingIcon = { ConcatIcon(ConcatIcons.Copy, size = 18.dp) }, onClick = {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.studio_duplicate)) }, leadingIcon = { ConcatIcon(ConcatIcons.Copy, size = 18.dp) }, onClick = {
                         menu = false
                         onDuplicate()
                     })
-                    DropdownMenuItem(text = { Text("Delete", color = ConcatColors.danger) }, leadingIcon = { ConcatIcon(ConcatIcons.Trash, tint = ConcatColors.danger, size = 18.dp) }, onClick = {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.common_delete), color = ConcatColors.danger) }, leadingIcon = { ConcatIcon(ConcatIcons.Trash, tint = ConcatColors.danger, size = 18.dp) }, onClick = {
                         menu = false
                         onDelete()
                     })
@@ -490,15 +491,17 @@ private fun openedLabel(openedAt: Long): String {
 @Composable
 private fun NewProjectDialog(onDismiss: () -> Unit, onCreate: (String, Aspect) -> Unit) {
     // A name of its own by default: a second "Untitled" would be refused as a folder that exists.
-    var name by remember { mutableStateOf("Project " + SimpleDateFormat("MMM d HH.mm", Locale.getDefault()).format(Date())) }
+    val initial = stringResource(R.string.phoneProjects_defaultName, SimpleDateFormat("MMM d HH.mm", Locale.getDefault()).format(Date()))
+    val untitled = stringResource(R.string.phoneProjects_untitled)
+    var name by remember { mutableStateOf(initial) }
     var aspect by remember { mutableStateOf(Aspect.Portrait) }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = ConcatColors.launchRaised,
-        title = { Text("New project", style = ConcatType.title) },
+        title = { Text(stringResource(R.string.start_newProject), style = ConcatType.title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("Name") })
+                OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text(stringResource(R.string.common_name)) })
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     for (option in Aspect.entries) {
                         ChoiceChip(option.label, selected = aspect == option, onClick = { aspect = option })
@@ -507,8 +510,8 @@ private fun NewProjectDialog(onDismiss: () -> Unit, onCreate: (String, Aspect) -
                 Text("30 fps", style = ConcatType.caption, color = ConcatColors.fgDim)
             }
         },
-        confirmButton = { TextButton(onClick = { onCreate(name.ifBlank { "Untitled" }, aspect) }) { Text("Create") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = { onCreate(name.ifBlank { untitled }, aspect) }) { Text(stringResource(R.string.start_create)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
     )
 }
 
@@ -521,6 +524,6 @@ private fun NameDialog(title: String, current: String, action: String, onDismiss
         title = { Text(title, style = ConcatType.title) },
         text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true) },
         confirmButton = { TextButton(onClick = { onDone(name) }, enabled = name.isNotBlank()) { Text(action) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
     )
 }

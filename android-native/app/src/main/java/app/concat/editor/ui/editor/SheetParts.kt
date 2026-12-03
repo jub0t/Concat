@@ -4,6 +4,8 @@
 package app.concat.editor.ui.editor
 
 import androidx.compose.foundation.background
+import app.concat.editor.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -41,7 +43,7 @@ fun SectionLabel(text: String) = Text(text, color = Palette.muted, fontSize = 12
 
 /** One choice of a few, as chips in a row that scrolls when it must. */
 @Composable
-fun <T> ChoiceChips(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+fun <T> ChoiceChips(options: List<T>, selected: T, label: @Composable (T) -> String, onSelect: (T) -> Unit) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (option in options) {
             FilterChip(selected = option == selected, onClick = { onSelect(option) }, label = { Text(label(option)) })
@@ -61,7 +63,7 @@ fun <T> ChoiceChips(options: List<T>, selected: T, label: (T) -> String, onSelec
 fun ModelFacts(model: ModelInfo) {
     model.blurb.ifBlank { null }?.let { Text(it, color = Palette.muted, fontSize = 11.sp) }
     Text(sizeLabel(model.sizeBytes).replaceFirstChar { it.uppercase() }, color = Palette.muted, fontSize = 11.sp)
-    if (model.englishOnly) Text("English only", color = Palette.muted, fontSize = 11.sp)
+    if (model.englishOnly) Text(stringResource(R.string.phoneSheetParts_englishOnly), color = Palette.muted, fontSize = 11.sp)
 }
 
 @Composable
@@ -73,7 +75,7 @@ fun ModelPicker(
     onDownload: (ModelInfo) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (models.isEmpty()) SectionLabel("No models on offer.")
+        if (models.isEmpty()) SectionLabel(stringResource(R.string.phoneSheetParts_noModels))
         for (model in models) {
             val picked = model.id == selected
             val downloading = downloads[model.id]
@@ -92,11 +94,11 @@ fun ModelPicker(
                     Spacer(Modifier.width(8.dp))
                     when {
                         downloading != null -> Text(
-                            if (downloading.unpacking) "Unpacking" else "${(downloading.fraction * 100).toInt()}%",
+                            if (downloading.unpacking) stringResource(R.string.phoneSheetParts_unpacking) else "${(downloading.fraction * 100).toInt()}%",
                             color = Palette.accent,
                             fontSize = 12.sp,
                         )
-                        !model.downloaded -> OutlinedButton(onClick = { onDownload(model) }) { Text("Download") }
+                        !model.downloaded -> OutlinedButton(onClick = { onDownload(model) }) { Text(stringResource(R.string.settings_download)) }
                         picked -> app.concat.editor.ui.components.ConcatIcon(app.concat.editor.ui.icons.ConcatIcons.Check, tint = Palette.accent, size = 20.dp)
                     }
                 }

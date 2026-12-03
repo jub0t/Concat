@@ -5,9 +5,14 @@ package app.concat.editor.ui.settings
 
 import android.app.Application
 import android.content.ClipData
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import app.concat.editor.R
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.stringArrayResource
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -95,43 +100,45 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
     Column(Modifier.fillMaxSize().background(Palette.background).safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
-                Icon(ConcatIcons.ChevronLeft, contentDescription = "Back", tint = Palette.text)
+                Icon(ConcatIcons.ChevronLeft, contentDescription = stringResource(R.string.phoneCommon_back), tint = Palette.text)
             }
-            Text("Settings", color = Palette.text, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+            Text(stringResource(R.string.common_settings), color = Palette.text, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
         }
         LazyColumn(
             Modifier.fillMaxSize().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item { Heading("Captions models") }
+            item { Heading(stringResource(R.string.settings_language)) }
+            item { LanguageRow() }
+            item { Heading(stringResource(R.string.phoneSettings_captionsModels)) }
             items(models.info.transcribers, key = { "t-${it.id}" }) { info ->
                 ModelRow(info, models.downloads[info.id]?.fraction, onDownload = { model.models.download(info) }, onDelete = { deleting = info })
             }
-            item { Heading("Read-aloud models") }
+            item { Heading(stringResource(R.string.phoneSettings_readAloudModels)) }
             items(models.info.speech, key = { "s-${it.id}" }) { info ->
                 ModelRow(info, models.downloads[info.id]?.fraction, onDownload = { model.models.download(info) }, onDelete = { deleting = info })
             }
-            if (!models.loaded) item { Text("Loading...", color = Palette.muted, fontSize = 12.sp) }
-            item { Heading("About") }
+            if (!models.loaded) item { Text(stringResource(R.string.phoneCommon_loading), color = Palette.muted, fontSize = 12.sp) }
+            item { Heading(stringResource(R.string.settings_about)) }
             item {
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface).padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    About("App", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
-                    About("Engine", version?.concat ?: "...")
-                    About("API", version?.apiVersion ?: "...")
-                    About("Runs on", if (model.fake) "In-memory stand-in" else "Native engine")
-                    if (!version?.capabilities.isNullOrEmpty()) About("Serves", version?.capabilities.orEmpty().joinToString(", "))
+                    About(stringResource(R.string.phoneSettings_app), "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                    About(stringResource(R.string.phoneSettings_engine), version?.concat ?: "...")
+                    About(stringResource(R.string.phoneSettings_api), version?.apiVersion ?: "...")
+                    About(stringResource(R.string.phoneSettings_runsOn), stringResource(if (model.fake) R.string.phoneSettings_inMemory else R.string.phoneSettings_nativeEngine))
+                    if (!version?.capabilities.isNullOrEmpty()) About(stringResource(R.string.phoneSettings_serves), version?.capabilities.orEmpty().joinToString(", "))
                 }
             }
             item {
                 val context = LocalContext.current
                 var noLog by remember { mutableStateOf(false) }
                 OutlinedButton(onClick = { noLog = !shareLatestLog(context) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Share the log")
+                    Text(stringResource(R.string.phoneSettings_shareLog))
                 }
-                if (noLog) Text("There is no log yet.", color = Palette.muted, fontSize = 12.sp)
+                if (noLog) Text(stringResource(R.string.phoneSettings_noLog), color = Palette.muted, fontSize = 12.sp)
             }
             item { Spacer(Modifier.height(24.dp)) }
         }
@@ -144,20 +151,69 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
                 TextButton(onClick = {
                     model.models.delete(info)
                     deleting = null
-                }) { Text("Delete") }
+                }) { Text(stringResource(R.string.common_delete)) }
             },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } },
-            text = { Text("Delete ${info.label}? It frees ${sizeLabel(info.sizeBytes)}; it can be downloaded again.") },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.phoneSettings_keep)) } },
+            text = { Text(stringResource(R.string.phoneSettings_deleteModel, info.label, sizeLabel(info.sizeBytes))) },
         )
     }
     models.error?.let { message ->
         AlertDialog(
             onDismissRequest = model.models::dismissError,
-            confirmButton = { TextButton(onClick = model.models::dismissError) { Text("OK") } },
+            confirmButton = { TextButton(onClick = model.models::dismissError) { Text(stringResource(R.string.phoneCommon_ok)) } },
             text = { Text(message) },
         )
     }
 }
+
+/** The app's language: the phone's own, or one of the 27 Concat speaks. */
+@Composable
+private fun LanguageRow() {
+    val context = LocalContext.current
+    val activity = context as? Activity ?: return
+    val tags = stringArrayResource(R.array.concat_language_tags)
+    val names = stringArrayResource(R.array.concat_language_names)
+    val phone = stringResource(R.string.settings_phoneLanguage)
+    var choosing by remember { mutableStateOf(false) }
+    val picked = AppLanguage.picked(context)
+    val shown = picked?.let { tag -> tags.indexOfFirst { it.equals(tag, ignoreCase = true) }.takeIf { it >= 0 }?.let { names[it] } } ?: phone
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface)
+            .clickable { choosing = true }.padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(shown, color = Palette.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Icon(ConcatIcons.ChevronRight, contentDescription = null, tint = Palette.muted)
+    }
+    if (choosing) {
+        AlertDialog(
+            onDismissRequest = { choosing = false },
+            confirmButton = {},
+            title = { Text(stringResource(R.string.settings_language)) },
+            text = {
+                LazyColumn {
+                    item { LanguageChoice(phone, picked == null) { choosing = false; AppLanguage.pick(activity, null) } }
+                    items(tags.indices.toList()) { i ->
+                        LanguageChoice(names[i], picked.equals(tags[i], ignoreCase = true)) {
+                            choosing = false
+                            AppLanguage.pick(activity, tags[i])
+                        }
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun LanguageChoice(name: String, chosen: Boolean, onClick: () -> Unit) =
+    Text(
+        name,
+        color = if (chosen) Palette.accent else Palette.text,
+        fontSize = 15.sp,
+        fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp),
+    )
 
 @Composable
 private fun Heading(text: String) =
@@ -181,9 +237,9 @@ private fun ModelRow(info: ModelInfo, progress: Float?, onDownload: () -> Unit, 
             }
             when {
                 progress != null -> Text("${(progress * 100).toInt()}%", color = Palette.accent, fontSize = 12.sp)
-                info.downloaded && info.sizeBytes > 0 -> OutlinedButton(onClick = onDelete) { Text("Delete") }
-                info.downloaded -> Text("Ready", color = Palette.muted, fontSize = 12.sp)
-                else -> OutlinedButton(onClick = onDownload) { Text("Download") }
+                info.downloaded && info.sizeBytes > 0 -> OutlinedButton(onClick = onDelete) { Text(stringResource(R.string.common_delete)) }
+                info.downloaded -> Text(stringResource(R.string.phoneSettings_ready), color = Palette.muted, fontSize = 12.sp)
+                else -> OutlinedButton(onClick = onDownload) { Text(stringResource(R.string.settings_download)) }
             }
         }
         if (progress != null) {
@@ -206,11 +262,11 @@ private fun shareLatestLog(context: Context): Boolean {
     val send = Intent(Intent.ACTION_SEND)
         .setType("text/plain")
         .putExtra(Intent.EXTRA_STREAM, uri)
-        .putExtra(Intent.EXTRA_SUBJECT, "Concat log ${newest.name}")
+        .putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.phoneSettings_logSubject, newest.name))
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     // The chooser reads the file too, for its preview; the grant reaches
     // it through the clip.
     send.clipData = ClipData.newRawUri(newest.name, uri)
-    context.startActivity(Intent.createChooser(send, "Share the log").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    context.startActivity(Intent.createChooser(send, context.getString(R.string.phoneSettings_shareLog)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     return true
 }

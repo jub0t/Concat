@@ -4,6 +4,11 @@
 package app.concat.editor.ui.editor
 
 import android.app.Application
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.annotation.StringRes
+import app.concat.editor.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -54,10 +59,11 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** The languages offered; null is "find it by ear". */
-val CAPTION_LANGUAGES: List<Pair<String?, String>> = listOf(
-    null to "Auto", "en" to "English", "es" to "Spanish", "fr" to "French", "de" to "German",
-    "pt" to "Portuguese", "it" to "Italian", "nl" to "Dutch", "ar" to "Arabic", "hi" to "Hindi",
-    "ur" to "Urdu", "tr" to "Turkish", "ru" to "Russian", "ja" to "Japanese", "ko" to "Korean", "zh" to "Chinese",
+val CAPTION_LANGUAGES: List<Pair<String?, Int>> = listOf(
+    null to R.string.common_auto, "en" to R.string.phoneCaptions_english, "es" to R.string.speech_spanish, "fr" to R.string.speech_french,
+    "de" to R.string.phoneCaptions_german, "pt" to R.string.speech_portuguese, "it" to R.string.speech_italian, "nl" to R.string.phoneCaptions_dutch,
+    "ar" to R.string.phoneCaptions_arabic, "hi" to R.string.speech_hindi, "ur" to R.string.phoneCaptions_urdu, "tr" to R.string.phoneCaptions_turkish,
+    "ru" to R.string.phoneCaptions_russian, "ja" to R.string.speech_japanese, "ko" to R.string.phoneCaptions_korean, "zh" to R.string.speech_chinese,
 )
 
 enum class CaptionsStep { Setup, Hearing, Review }
@@ -101,16 +107,18 @@ class CaptionsViewModel(application: Application, private val path: String) : An
                     it.copy(
                         step = if (segments.isEmpty()) CaptionsStep.Setup else CaptionsStep.Review,
                         segments = segments,
-                        error = if (segments.isEmpty()) "Nothing was said in that clip." else null,
+                        error = if (segments.isEmpty()) t(R.string.phoneCaptions_nothingSaid) else null,
                     )
                 }
             }
             "captions.failed" -> {
                 tracker.stop()
-                _ui.update { it.copy(step = CaptionsStep.Setup, error = if (event.wasCancelled()) null else event.errorMessage()) }
+                _ui.update { it.copy(step = CaptionsStep.Setup, error = if (event.wasCancelled()) null else event.errorMessage(t(R.string.phoneJobs_didNotWork))) }
             }
         }
     }
+
+    private fun t(@StringRes id: Int): String = getApplication<Application>().getString(id)
 
     fun chooseClip(id: String) = _ui.update { if (it.step == CaptionsStep.Setup) it.copy(clipId = id) else it }
     fun chooseModel(id: String) = _ui.update { it.copy(model = id) }
@@ -132,7 +140,7 @@ class CaptionsViewModel(application: Application, private val path: String) : An
                 throw error
             } catch (error: Exception) {
                 tracker.stop()
-                _ui.update { it.copy(step = CaptionsStep.Setup, error = error.message ?: "Captions did not start.") }
+                _ui.update { it.copy(step = CaptionsStep.Setup, error = error.message ?: t(R.string.phoneCaptions_didNotStart)) }
             }
         }
     }
@@ -166,7 +174,7 @@ class CaptionsViewModel(application: Application, private val path: String) : An
         val clip = now.clipId ?: return
         val segments = now.segments.filter { it.text.isNotBlank() }
         if (segments.isEmpty()) return
-        editor.edit("Captions") { api.captionsPlace(path, clip, segments, now.placement, now.size) }
+        editor.edit(t(R.string.captions_captions)) { api.captionsPlace(path, clip, segments, now.placement, now.size) }
         _ui.update { it.copy(step = CaptionsStep.Setup, segments = emptyList()) }
         done()
     }
@@ -182,6 +190,13 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
     val view = editorUi.view
     val sound: List<Clip> = view?.clips?.filter { it.kind.hasSound } ?: emptyList()
 
+    // A SubRip file, placed with the placement and size chosen here.
+    val pickSubtitles = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            editor.importSubtitles(uri, ui.placement, ui.size)
+            onDismiss()
+        }
+    }
     LaunchedEffect(Unit) { store.refresh() }
     LaunchedEffect(preferClip, sound.size) {
         val wanted = preferClip?.takeIf { id -> sound.any { it.id == id } } ?: ui.clipId?.takeIf { id -> sound.any { it.id == id } }
@@ -193,7 +208,7 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
         }
     }
 
-    ToolPanel("Auto captions", onClose = onDismiss, scroll = false, padding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+    ToolPanel(stringResource(R.string.mediaPane_autoCaptions), onClose = onDismiss, scroll = false, padding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).imePadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -205,41 +220,47 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (sound.isEmpty()) {
-                        SectionLabel("Add a video or a sound with speech in it first.")
+                        SectionLabel(stringResource(R.string.phoneCaptions_noSound))
                     } else {
-                        SectionLabel("Clip")
+                        SectionLabel(stringResource(R.string.phoneCaptions_clip))
                         ChoiceChips(sound.map { it.id }, ui.clipId ?: "", { id ->
                             val clip = sound.first { it.id == id }
-                            "${clip.name.ifBlank { clip.kind.name }.take(18)} at ${timecode(clip.start, view?.fps ?: 30.0)}"
+                            stringResource(R.string.phoneCaptions_clipAt, clip.name.ifBlank { clip.kind.name }.take(18), timecode(clip.start, view?.fps ?: 30.0))
                         }, captions::chooseClip)
                     }
-                    SectionLabel("Speech model")
+                    SectionLabel(stringResource(R.string.phoneCaptions_speechModel))
                     ModelPicker(models.info.transcribers, ui.model, models.downloads, { captions.chooseModel(it.id) }, store::download)
                     val englishOnly = models.info.transcribers.firstOrNull { it.id == ui.model }?.englishOnly == true
                     if (!englishOnly) {
-                        SectionLabel("Language")
-                        ChoiceChips(CAPTION_LANGUAGES, CAPTION_LANGUAGES.first { it.first == ui.language }, { it.second }) {
+                        SectionLabel(stringResource(R.string.common_language))
+                        ChoiceChips(CAPTION_LANGUAGES, CAPTION_LANGUAGES.first { it.first == ui.language }, { stringResource(it.second) }) {
                             captions.chooseLanguage(it.first)
                         }
                     }
-                    SectionLabel("Placement")
-                    ChoiceChips(listOf("top", "middle", "bottom"), ui.placement, { it.replaceFirstChar(Char::uppercase) }, captions::choosePlacement)
-                    SectionLabel("Size")
-                    ChoiceChips(listOf("small", "medium", "large"), ui.size, { it.replaceFirstChar(Char::uppercase) }, captions::chooseSize)
+                    SectionLabel(stringResource(R.string.captions_placement))
+                    ChoiceChips(listOf("top", "middle", "bottom"), ui.placement, { stringResource(when (it) { "top" -> R.string.common_top; "middle" -> R.string.phoneCaptions_middle; else -> R.string.common_bottom }) }, captions::choosePlacement)
+                    SectionLabel(stringResource(R.string.common_size))
+                    ChoiceChips(listOf("small", "medium", "large"), ui.size, { stringResource(when (it) { "small" -> R.string.common_small; "medium" -> R.string.common_medium; else -> R.string.common_large }) }, captions::chooseSize)
                     Button(
                         onClick = captions::transcribe,
                         enabled = ui.clipId != null && models.info.transcribers.any { it.id == ui.model && it.downloaded },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Transcribe") }
+                    ) { Text(stringResource(R.string.phoneCaptions_transcribe)) }
+                    OutlinedButton(
+                        onClick = { pickSubtitles.launch(arrayOf("application/x-subrip", "text/*", "application/octet-stream")) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.captions_importSrt)) }
                 }
                 CaptionsStep.Hearing -> {
                     JobProgress(ui.stage, ui.fraction)
-                    SectionLabel("It carries on if you close this panel.")
-                    OutlinedButton(onClick = captions::cancel, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
+                    SectionLabel(stringResource(R.string.phoneCaptions_carriesOn))
+                    OutlinedButton(onClick = captions::cancel, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.common_cancel)) }
                 }
                 CaptionsStep.Review -> {
-                    SectionLabel("${ui.segments.size} lines heard. Correct any before placing them.")
-                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionLabel(if (ui.segments.size == 1) stringResource(R.string.phoneCaptions_oneLineHeard) else stringResource(R.string.phoneCaptions_linesHeard, ui.segments.size))
+                    // Weighted: the list takes the room the panel has left, so Place
+                    // and Discard below it are always on screen (#949).
+                    LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         itemsIndexed(ui.segments) { index, segment ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
@@ -259,12 +280,12 @@ fun CaptionsSheet(captions: CaptionsViewModel, editor: EditorViewModel, preferCl
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = captions::discard, modifier = Modifier.weight(1f)) { Text("Discard") }
+                        OutlinedButton(onClick = captions::discard, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.phoneCaptions_discard)) }
                         Button(
                             onClick = { captions.place(editor, onDismiss) },
                             enabled = ui.segments.any { it.text.isNotBlank() },
                             modifier = Modifier.weight(1f),
-                        ) { Text("Place") }
+                        ) { Text(stringResource(R.string.phoneCaptions_place)) }
                     }
                 }
             }
