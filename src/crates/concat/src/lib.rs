@@ -1913,6 +1913,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_stage_pressed(on_window!(|state, x: f32, y: f32, additive: bool| {
         state.stage_pressed(x, y, additive);
     }));
+    editor.on_stage_double_pressed(on_window!(|state, x: f32, y: f32| {
+        state.stage_double_pressed(x, y);
+    }));
     editor.on_stage_grip_pressed(on_window!(
         |state, id: SharedString, grip: i32, x: f32, y: f32| {
             state.stage_grip_pressed(id.as_str(), grip, x, y);

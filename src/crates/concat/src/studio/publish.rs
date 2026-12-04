@@ -475,6 +475,7 @@ impl Studio {
             );
         }
         editor.set_inspector_jump_token(self.inspector_jump.0);
+        editor.set_words_edit_token(self.words_edit);
         editor.set_library_audition(self.audition_of().unwrap_or("").into());
         editor.set_inspector_jump_tab(self.inspector_jump.1.into());
         editor.set_inspector_jump_section(self.inspector_jump.2.into());
