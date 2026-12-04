@@ -709,7 +709,10 @@ mod tests {
         let first = lines(&captions[0]);
         assert_eq!(first.len(), 2, "a full screen is two lines");
         assert!(first[0].len().abs_diff(first[1].len()) <= 8, "{first:?}");
-        assert!(!leans(first[0].split(' ').last().unwrap()), "{first:?}");
+        assert!(
+            !leans(first[0].split(' ').next_back().unwrap()),
+            "{first:?}"
+        );
     }
 
     #[test]

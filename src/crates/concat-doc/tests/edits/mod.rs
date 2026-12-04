@@ -310,7 +310,7 @@ pub fn run(draft: &mut Draft<Model>, op: &Op) {
                             keyword: true,
                         },
                     ],
-                    word_looks: Some(concat_doc::model::WordLooks {
+                    word_looks: Some(Box::new(concat_doc::model::WordLooks {
                         spoken: concat_doc::model::WordLook {
                             color: Some(concat_doc::model::Color::rgb(255, 214, 10)),
                             scale: Some(1.15),
@@ -334,7 +334,7 @@ pub fn run(draft: &mut Draft<Model>, op: &Op) {
                             order: concat_doc::model::VarietyOrder::Shuffle,
                         }),
                         ..concat_doc::model::WordLooks::default()
-                    }),
+                    })),
                     ..Title::default()
                 }),
             );

@@ -1594,14 +1594,12 @@ impl Ink {
     }
 }
 
+/// What [`paint`] hands back.
+type Painted = (Pixmap, Block, Vec<WordRect>, Vec<Option<WordRect>>);
+
 /// The canvas with the title on it, the block, and every word's box on the
 /// canvas in reading order.
-fn paint(
-    fonts: &Fonts,
-    style: &TitleStyle,
-    width: u32,
-    height: u32,
-) -> Result<(Pixmap, Block, Vec<WordRect>, Vec<Option<WordRect>>), Error> {
+fn paint(fonts: &Fonts, style: &TitleStyle, width: u32, height: u32) -> Result<Painted, Error> {
     // The frame's canvas, for a title with nothing to paint; one with ink
     // gets a canvas as big as its ink needs, below.
     let empty = Pixmap::new(width, height).ok_or(Error::Canvas(width, height))?;

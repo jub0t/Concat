@@ -359,6 +359,18 @@ impl<T: Form> Form for Option<T> {
     }
 }
 
+impl<T: Form> Form for Box<T> {
+    fn put<'d>(&'d self, out: &mut Out<'d>) {
+        (**self).put(out);
+    }
+    fn get(node: &Node<'_>, cx: &mut Cx) -> R<Self> {
+        T::get(node, cx).map(Box::new)
+    }
+    fn step(&self, index: usize) -> String {
+        (**self).step(index)
+    }
+}
+
 /// A list: each element named by its step, then text set aside from it.
 pub(crate) fn put_items<'d, T: Form>(out: &mut Out<'d>, items: &'d [T], after: &[&Raw]) {
     out.text.push('[');

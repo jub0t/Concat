@@ -69,8 +69,9 @@ pub struct Title {
     pub words: Vec<TimedWord>,
     /// How each word looks by where it stands against the word being
     /// said, or none: a title with timed words and looks for them is
-    /// drawn a word at a time.
-    pub word_looks: Option<WordLooks>,
+    /// drawn a word at a time. Boxed: few titles have them, and every
+    /// item is as large as the largest thing it can show.
+    pub word_looks: Option<Box<WordLooks>>,
 }
 
 impl Default for Title {

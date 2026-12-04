@@ -445,7 +445,7 @@ impl Ed<'_> {
         };
         let mut count = 0;
         for lane in lanes {
-            if !self.d.lanes.get(lane).is_some_and(|l| l.captions.is_some()) {
+            if self.d.lanes.get(lane).is_none_or(|l| l.captions.is_none()) {
                 return refuse("That is not a caption lane.");
             }
             let on: Vec<ItemId> = self

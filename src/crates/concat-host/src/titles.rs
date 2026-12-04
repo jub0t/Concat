@@ -728,7 +728,7 @@ impl Titles {
                                 (width, height),
                             );
                             share.animation.extend(keys);
-                            share.track = lanes + share.track;
+                            share.track += lanes;
                         }
                         share
                     }
@@ -2041,7 +2041,7 @@ mod tests {
         let spoken = Title {
             content: "one two three".into(),
             words: vec![timed(0.2, 0, 3), timed(0.8, 4, 7), timed(1.5, 8, 13)],
-            word_looks: Some(WordLooks {
+            word_looks: Some(Box::new(WordLooks {
                 spoken: WordLook {
                     color: Some(Color::rgb(0xff, 0xd6, 0x0a)),
                     plate: Some(Color::rgb(0x20, 0x40, 0xa0)),
@@ -2049,7 +2049,7 @@ mod tests {
                     ..WordLook::default()
                 },
                 ..WordLooks::default()
-            }),
+            })),
             ..Title::default()
         };
         let id = doc.item(Command::AddTextClip {
@@ -2128,7 +2128,7 @@ mod tests {
         let title = Title {
             content: "one two\nthree".into(),
             words,
-            word_looks: Some(WordLooks {
+            word_looks: Some(Box::new(WordLooks {
                 upcoming: look(0.4),
                 said: look(0.9),
                 other_line: look(0.2),
@@ -2141,7 +2141,7 @@ mod tests {
                     ..WordLook::default()
                 },
                 ..WordLooks::default()
-            }),
+            })),
             ..Title::default()
         };
         let runs = |word: usize| -> Vec<(u32, Option<String>, Option<f64>)> {
@@ -2202,13 +2202,13 @@ mod tests {
         let title = Title {
             content: "one two three".into(),
             words: vec![timed(0.2, 0, 3), timed(0.8, 4, 7), timed(1.5, 8, 13)],
-            word_looks: Some(WordLooks {
+            word_looks: Some(Box::new(WordLooks {
                 motion: Some(WordMotion {
                     kind: WordMotionKind::Pop,
                     seconds: 0.2,
                 }),
                 ..WordLooks::default()
-            }),
+            })),
             ..Title::default()
         };
         doc.item(Command::AddTextClip {
