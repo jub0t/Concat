@@ -652,6 +652,9 @@ pub struct ServerPrefs {
     /// server makes one up each time it starts. Only ever a token that
     /// passed the check, since Apply refuses one that does not.
     pub token: String,
+    /// Let a caller edit the project on screen, through the window (#337).
+    /// Off, it edits projects of its own only.
+    pub live: bool,
 }
 
 impl Default for ServerPrefs {
@@ -660,6 +663,7 @@ impl Default for ServerPrefs {
             enabled: false,
             listen: DEFAULT_LISTEN.to_owned(),
             token: String::new(),
+            live: false,
         }
     }
 }
