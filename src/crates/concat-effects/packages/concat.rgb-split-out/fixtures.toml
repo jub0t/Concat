@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Jareer Abdullah
+
+# At a progress of nothing the layer comes back as it went in. Past it a
+# flat picture has no edge to fringe or smear: its colour holds, and what
+# these pin is the fade - a fifth gone at the half, all of it at the end.
+
+[[probe]]
+name = "default, a grey"
+input = [0.18, 0.18, 0.18, 1]
+expect = [0.18, 0.18, 0.18, 1]
+
+[[probe]]
+name = "default, a highlight past white"
+input = [4, 1, 0.05, 1]
+expect = [4, 1, 0.05, 1]
+
+[[probe]]
+name = "default, half transparent"
+input = [0.5, 0.2, 0.1, 0.5]
+expect = [0.5, 0.2, 0.1, 0.5]
+
+[[probe]]
+name = "minimum, half transparent"
+at = "min"
+input = [0.5, 0.2, 0.1, 0.5]
+expect = [0.5, 0.2, 0.1, 0.5]
+
+[[probe]]
+name = "half way, a flat colour holds and fades"
+params = { progress = 50 }
+input = [0.8, 0.5, 0.3, 1]
+expect = [0.8, 0.5, 0.3, 0.80175]
+
+[[probe]]
+name = "half way, half transparent"
+params = { progress = 50 }
+input = [0.5, 0.2, 0.1, 0.5]
+expect = [0.5, 0.2, 0.1, 0.40087]
+
+[[probe]]
+name = "maximum, nothing left"
+at = "max"
+input = [4, 1, 0.05, 1]
+expect = [4, 1, 0.05, 0]
