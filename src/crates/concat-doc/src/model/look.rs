@@ -62,8 +62,8 @@ pub struct Title {
     /// How far a second outline shows past the first, behind it; zero is
     /// none.
     pub outer_stroke_width: f64,
-    /// The colour of a solid copy of the letters, outlines and all, laid
-    /// behind them.
+    /// The colour of a solid copy of the letters and their first outline,
+    /// laid over the second outline and under the first.
     pub depth_color: Color,
     /// How far right the copy sits from the letters, in shares of the
     /// frame's height; left below zero. No copy with both offsets zero.
