@@ -20,6 +20,7 @@ pub mod error;
 mod feed;
 mod ffi;
 pub mod hardware;
+mod iphone_sdr;
 pub mod join;
 pub mod peaks;
 pub mod pool;
