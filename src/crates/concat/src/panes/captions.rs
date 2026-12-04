@@ -33,7 +33,7 @@ use concat_host::caption_styles::CaptionPackage;
 use concat_host::captions::{Layout, LayoutChange};
 use concat_speech::JobStage;
 use concat_speech::transcribe::Segment;
-use concat_speech::words::captions;
+use concat_speech::words::captions_with_limits;
 
 use crate::host::{on_ui_in_project, spawn_long_in_project};
 use crate::i18n::{t, tf};
@@ -70,6 +70,10 @@ pub enum CaptionsMsg {
     LanguageChanged(i32),
     /// Row in the words-on-screen choice: see [`CaptionsPane::split`].
     SplitChanged(i32),
+    /// The caption's soft lower word-count target.
+    MinimumWordsChanged(i32),
+    /// The caption's hard upper word-count limit.
+    MaximumWordsChanged(i32),
     /// Run the pass the sheet describes.
     Begin,
     Cancel,
@@ -198,6 +202,10 @@ pub struct CaptionsPane {
     /// How heard words are laid on screen: 0 as the style lays them, 1 a
     /// short line, 2 two lines, 3 one word.
     pub split: usize,
+    /// The preferred minimum words in each generated caption.
+    pub minimum_words: usize,
+    /// The maximum words allowed in each generated caption.
+    pub maximum_words: usize,
     pub running: bool,
     /// How far the running transcription looks.
     pub pace: Pace,
@@ -218,6 +226,18 @@ pub struct CaptionsPane {
 }
 
 impl CaptionsPane {
+    /// The effective word-count limits shown by the sheet and used for a run.
+    /// Zero is the pane's unset value: it means the defaults, 1 and 3.
+    fn word_limits(&self) -> (usize, usize) {
+        let minimum = self.minimum_words.clamp(1, 50);
+        let maximum = if self.maximum_words == 0 {
+            3
+        } else {
+            self.maximum_words.clamp(minimum, 50)
+        };
+        (minimum, maximum.max(minimum))
+    }
+
     /// Applies one message. The studio is the rest of the window; while
     /// this runs the studio's copy of the pane is a blank it must not read.
     pub fn update(&mut self, msg: CaptionsMsg, studio: &mut Studio) {
@@ -286,6 +306,15 @@ impl CaptionsPane {
                 studio.prefs.save(&studio.host.dirs);
             }
             CaptionsMsg::SplitChanged(index) => self.split = (index.max(0) as usize).min(3),
+            CaptionsMsg::MinimumWordsChanged(value) => {
+                let (_, maximum) = self.word_limits();
+                self.minimum_words = usize::try_from(value).unwrap_or(1).clamp(1, 50);
+                self.maximum_words = maximum.max(self.minimum_words);
+            }
+            CaptionsMsg::MaximumWordsChanged(value) => {
+                let (minimum, _) = self.word_limits();
+                self.maximum_words = usize::try_from(value).unwrap_or(3).clamp(minimum, 50);
+            }
             CaptionsMsg::Begin => {
                 if self.from_voice {
                     self.run_sound(studio);
@@ -316,24 +345,26 @@ impl CaptionsPane {
                         // Each caption with its words timed, where they
                         // were heard.
                         let layout = caption_layout(studio, self.split);
-                        let heard: Vec<Heard> = in_split(segments, layout)
-                            .into_iter()
-                            .map(|segment| Heard {
-                                start: segment.start,
-                                end: segment.end,
-                                text: segment.text,
-                                words: segment
-                                    .words
-                                    .into_iter()
-                                    .map(|word| HeardWord {
-                                        start: word.start,
-                                        end: word.end,
-                                        text: word.text,
-                                        keyword: word.keyword,
-                                    })
-                                    .collect(),
-                            })
-                            .collect();
+                        let (minimum_words, maximum_words) = self.word_limits();
+                        let heard: Vec<Heard> =
+                            in_split(segments, layout, minimum_words, maximum_words)
+                                .into_iter()
+                                .map(|segment| Heard {
+                                    start: segment.start,
+                                    end: segment.end,
+                                    text: segment.text,
+                                    words: segment
+                                        .words
+                                        .into_iter()
+                                        .map(|word| HeardWord {
+                                            start: word.start,
+                                            end: word.end,
+                                            text: word.text,
+                                            keyword: word.keyword,
+                                        })
+                                        .collect(),
+                                })
+                                .collect();
                         let cues: Vec<Cue> =
                             heard_cues(&heard, subject.clip, subject.start, subject.speed);
                         let count = cues.len();
@@ -690,6 +721,16 @@ impl CaptionsPane {
         let sources = sources(studio);
         let sounding = clip.filter(|id| sources.iter().any(|source| &source.id == id));
         let from_voice = voice || sounding.is_some();
+        let minimum_words = if self.minimum_words == 0 {
+            1
+        } else {
+            self.minimum_words.clamp(1, 50)
+        };
+        let maximum_words = if self.maximum_words == 0 {
+            3
+        } else {
+            self.maximum_words.clamp(minimum_words, 50)
+        };
         let clip = sounding.or_else(|| {
             from_voice
                 .then(|| sources.first().map(|source| source.id.clone()))
@@ -699,6 +740,8 @@ impl CaptionsPane {
             open: true,
             from_voice,
             clip,
+            minimum_words,
+            maximum_words,
             chosen_with: studio.sole_selection(),
             model,
             // A code the list no longer has is heard instead.
@@ -917,6 +960,7 @@ impl CaptionsPane {
             .map(|source| source.label.into())
             .collect();
         let english_only = self.english_only(studio);
+        let (minimum_words, maximum_words) = self.word_limits();
         CaptionsSheetData {
             open: self.open,
             from_voice: self.from_voice,
@@ -931,6 +975,8 @@ impl CaptionsPane {
             },
             language_fixed: english_only,
             split: self.split as i32,
+            minimum_words: minimum_words as f32,
+            maximum_words: maximum_words as f32,
             running: self.running,
             progress: self.pace.floor,
             ceiling: self.pace.ceiling,
@@ -1124,18 +1170,28 @@ fn caption_layout(studio: &Studio, row: usize) -> Layout {
 /// The lines heard laid out afresh in `layout`: each run of lines that
 /// carry their words cut again from the words, any line without kept as
 /// it is.
-fn in_split(segments: Vec<Segment>, split: Layout) -> Vec<Segment> {
+fn in_split(
+    segments: Vec<Segment>,
+    split: Layout,
+    min_words: usize,
+    max_words: usize,
+) -> Vec<Segment> {
     let mut out = Vec::new();
     let mut words = Vec::new();
     for segment in segments {
         if segment.words.is_empty() {
-            out.extend(captions(&std::mem::take(&mut words), split));
+            out.extend(captions_with_limits(
+                &std::mem::take(&mut words),
+                split,
+                min_words,
+                max_words,
+            ));
             out.push(segment);
         } else {
             words.extend(segment.words);
         }
     }
-    out.extend(captions(&words, split));
+    out.extend(captions_with_limits(&words, split, min_words, max_words));
     out
 }
 
@@ -1290,6 +1346,26 @@ fn caption_time(seconds: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::{script_captions, source_label};
+
+    #[test]
+    fn word_limits_default_and_remain_consistent() {
+        let mut pane = super::CaptionsPane::default();
+        assert_eq!(pane.word_limits(), (1, 3));
+
+        pane.minimum_words = 4;
+        assert_eq!(pane.word_limits(), (4, 4));
+
+        pane.maximum_words = 20;
+        assert_eq!(pane.word_limits(), (4, 20));
+
+        pane.minimum_words = 0;
+        pane.maximum_words = 99;
+        assert_eq!(pane.word_limits(), (1, 50));
+
+        pane.minimum_words = 5;
+        pane.maximum_words = 2;
+        assert_eq!(pane.word_limits(), (5, 5));
+    }
 
     /// A file's cues land as one edit, a short one and a two-line one
     /// kept as they were, and the captions written out read back as the

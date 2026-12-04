@@ -476,6 +476,8 @@ export global Editor {
     callback captions-model-changed(index: int);
     callback captions-language-changed(index: int);
     callback captions-split-changed(index: int);
+    callback captions-minimum-words-changed(value: int);
+    callback captions-maximum-words-changed(value: int);
     callback captions-begin();
     callback captions-cancel();
     callback captions-import-srt();

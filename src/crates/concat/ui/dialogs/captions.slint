@@ -6,6 +6,7 @@ import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
 import { Glyph, Icon } from "../icons.slint";
 import { Button, CopyChip, DialogRow, DialogSection, Field, Modal, Progress } from "../primitives/modal.slint";
+import { NumberField } from "../primitives/number-field.slint";
 import { SegmentedControl } from "../primitives/segmented-control.slint";
 import { Select } from "../primitives/select.slint";
 
@@ -453,6 +454,10 @@ export struct CaptionsSheetData {
     language-fixed: bool,
     /// How heard words are cut: 0 a short line, 1 two lines, 2 one word.
     split: int,
+    /// Preferred lower number of words per caption.
+    minimum-words: float,
+    /// Hard upper number of words per caption.
+    maximum-words: float,
     running: bool,
     /// 0..1: where the transcription surely is.
     progress: float,
@@ -491,6 +496,8 @@ export component CaptionsForm inherits VerticalLayout {
     callback model-changed(index: int);
     callback language-changed(index: int);
     callback split-changed(index: int);
+    callback minimum-words-changed(value: int);
+    callback maximum-words-changed(value: int);
     callback begin();
     callback cancel();
     callback import-srt();
@@ -630,6 +637,36 @@ export component CaptionsForm inherits VerticalLayout {
             choices: [I18n.t("captions.asTheStyle"), I18n.t("captions.splitShort"), I18n.t("captions.splitTwoLines"), I18n.t("captions.splitOneWord")];
             choice: root.data.split;
             chose(index) => { root.split-changed(index); }
+        }
+
+        if !root.data.running && root.from-voice: DialogSection {
+            title: I18n.t("captions.wordsPerCaption");
+            DialogRow {
+                label: I18n.t("captions.minimumWords");
+                NumberField {
+                    value: root.data.minimum-words;
+                    minimum: 1;
+                    maximum: 50;
+                    step: 1;
+                    precision: 0;
+                    changed(value) => {
+                        root.minimum-words-changed(Math.round(value));
+                    }
+                }
+            }
+            DialogRow {
+                label: I18n.t("captions.maximumWords");
+                NumberField {
+                    value: root.data.maximum-words;
+                    minimum: root.data.minimum-words;
+                    maximum: 50;
+                    step: 1;
+                    precision: 0;
+                    changed(value) => {
+                        root.maximum-words-changed(Math.round(value));
+                    }
+                }
+            }
         }
 
         if root.with-list && !root.data.running && CaptionList.rows.length > 0: CaptionListSection {}
@@ -772,6 +809,8 @@ export component CaptionsDialog inherits Modal {
     callback model-changed(index: int);
     callback language-changed(index: int);
     callback split-changed(index: int);
+    callback minimum-words-changed(value: int);
+    callback maximum-words-changed(value: int);
     callback begin();
     callback cancel();
     callback import-srt();
@@ -793,6 +832,8 @@ export component CaptionsDialog inherits Modal {
         model-changed(index) => { root.model-changed(index); }
         language-changed(index) => { root.language-changed(index); }
         split-changed(index) => { root.split-changed(index); }
+        minimum-words-changed(value) => { root.minimum-words-changed(value); }
+        maximum-words-changed(value) => { root.maximum-words-changed(value); }
         begin => { root.begin(); }
         cancel => { root.cancel(); }
         import-srt => { root.import-srt(); }
