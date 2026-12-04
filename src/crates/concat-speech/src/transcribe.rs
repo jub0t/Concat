@@ -600,23 +600,87 @@ impl<'a> SpeechReel<'a> {
 /// The rate whisper hears at.
 const SAMPLE_RATE: u32 = 16_000;
 
-/// A caption's span drawn in to the speech it covers. Whisper starts a
-/// caption where the one before it ended, so the silence between two lines
-/// went to the second, which came up seconds before it was said (#438); the
-/// voice detector knows where the words begin and end. A caption over no
-/// detected speech - a whisper too quiet for the detector, say - keeps the
-/// times whisper gave it.
-fn on_speech(start: f64, end: f64, speech: &[(f64, f64)]) -> (f64, f64) {
-    let mut covered = speech
+/// A Whisper caption can span several detected speech regions because its
+/// timestamps are measured on the speech reel, where those regions were
+/// joined end to end. Split the caption back across the source regions so
+/// no one caption remains visible over the silence between them. If no
+/// speech region covers it, or only one does, keep the original words and
+/// their timing path.
+fn on_speech(start: f64, end: f64, text: &str, speech: &[(f64, f64)]) -> Vec<Segment> {
+    let covered: Vec<(f64, f64)> = speech
         .iter()
-        .filter(|(from, to)| *from < end && *to > start);
-    let Some(&(first, mut last)) = covered.next() else {
-        return (start, end);
-    };
-    if let Some(&(_, to)) = covered.next_back() {
-        last = to;
+        .filter_map(|&(from, to)| {
+            let from = start.max(from);
+            let to = end.min(to);
+            (to > from).then_some((from, to))
+        })
+        .collect();
+
+    if covered.len() < 2 {
+        let (from, to) = covered.first().copied().unwrap_or((start, end));
+        return keep_segment(from, to, text.to_owned())
+            .into_iter()
+            .collect();
     }
-    (start.max(first), end.min(last))
+
+    let words: Vec<&str> = text.split_whitespace().collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+
+    // A region cannot receive a word if there are fewer words than regions:
+    // keep the longest regions, with the earlier one winning a tie.
+    let group_count = covered.len().min(words.len());
+    let mut active: Vec<(usize, f64, f64)> = covered
+        .into_iter()
+        .enumerate()
+        .map(|(index, (from, to))| (index, from, to))
+        .collect();
+    if active.len() > group_count {
+        active.sort_by(|left, right| {
+            (right.2 - right.1)
+                .total_cmp(&(left.2 - left.1))
+                .then_with(|| left.0.cmp(&right.0))
+        });
+        active.truncate(group_count);
+        active.sort_by_key(|span| span.0);
+    }
+
+    // Give every selected region one word, then apportion the rest by
+    // duration. Largest remainders ensure every word is assigned once.
+    let mut counts = vec![1usize; group_count];
+    let total_duration: f64 = active.iter().map(|span| span.2 - span.1).sum();
+    let remaining = words.len() - group_count;
+    let mut apportioned = 0usize;
+    let mut fractions = Vec::with_capacity(group_count);
+    for (index, span) in active.iter().enumerate() {
+        let exact = remaining as f64 * (span.2 - span.1) / total_duration;
+        let whole = exact.floor() as usize;
+        counts[index] += whole;
+        apportioned += whole;
+        fractions.push((index, exact - whole as f64));
+    }
+    fractions.sort_by(|left, right| {
+        right
+            .1
+            .total_cmp(&left.1)
+            .then_with(|| left.0.cmp(&right.0))
+    });
+    for (index, _) in fractions.into_iter().take(remaining - apportioned) {
+        counts[index] += 1;
+    }
+
+    let mut word_at = 0usize;
+    let mut result = Vec::with_capacity(group_count);
+    for ((_, from, to), count) in active.into_iter().zip(counts) {
+        let phrase = words[word_at..word_at + count].join(" ");
+        word_at += count;
+        if let Some(mut line) = keep_segment(from, to, phrase) {
+            line.words = spread(from, to, &line.text);
+            result.push(line);
+        }
+    }
+    result
 }
 
 /// What whisper hears of `samples`, and the speech its captions are timed
@@ -1334,62 +1398,83 @@ impl Transcriber {
         }
 
         let eot = context.token_eot();
-        let lines = state.as_iter().filter_map(|segment| {
-            if recipe.prune && made_up(&segment, eot) {
-                log::debug!(
-                    "transcribe: dropped as made up of silence: {:?}",
-                    segment.to_str_lossy().unwrap_or_default()
-                );
-                return None;
-            }
-            // Whisper's timestamps are centiseconds, in what it heard.
-            let start = reel.to_source(segment.start_timestamp() as f64 / 100.0);
-            let end = reel.to_source(segment.end_timestamp() as f64 / 100.0);
-            let (start, end) = on_speech(start, end, &speech);
-            let text = segment.to_str_lossy().ok()?.trim().to_owned();
-            // Its words, timed by whisper's own tokens; the special ones
-            // (timestamps and the rest) sit past end-of-text.
-            let tokens: Vec<HeardToken> = (0..segment.n_tokens())
-                .filter_map(|index| segment.get_token(index))
-                .filter_map(|token| {
-                    let data = token.token_data();
-                    (data.id < eot).then_some(HeardToken {
-                        bytes: token.to_bytes().ok()?.to_vec(),
-                        t0: data.t0,
-                        t1: data.t1,
-                        p: data.p,
+        let lines = state
+            .as_iter()
+            .filter_map(|segment| {
+                if recipe.prune && made_up(&segment, eot) {
+                    log::debug!(
+                        "transcribe: dropped as made up of silence: {:?}",
+                        segment.to_str_lossy().unwrap_or_default()
+                    );
+                    return None;
+                }
+
+                // Whisper's timestamps are centiseconds, in what it heard.
+                let start = reel.to_source(segment.start_timestamp() as f64 / 100.0);
+                let end = reel.to_source(segment.end_timestamp() as f64 / 100.0);
+                let text = segment.to_str_lossy().ok()?.trim().to_owned();
+                let unlooped = if recipe.prune {
+                    unloop(&text)
+                } else {
+                    text.clone()
+                };
+                let speech_regions = speech
+                    .iter()
+                    .filter(|(from, to)| *from < end && *to > start)
+                    .count();
+                let mut split = on_speech(start, end, &unlooped, &speech);
+                if split.is_empty() {
+                    return None;
+                }
+
+                // A caption crossing multiple source regions was split above
+                // and its words were spread within each region. For a single
+                // region (or no usable VAD result), keep Whisper's token times.
+                if speech_regions > 1 {
+                    return Some(split);
+                }
+
+                let mut line = split.pop()?;
+                // Its words, timed by whisper's own tokens; the special ones
+                // (timestamps and the rest) sit past end-of-text.
+                let tokens: Vec<HeardToken> = (0..segment.n_tokens())
+                    .filter_map(|index| segment.get_token(index))
+                    .filter_map(|token| {
+                        let data = token.token_data();
+                        (data.id < eot).then_some(HeardToken {
+                            bytes: token.to_bytes().ok()?.to_vec(),
+                            t0: data.t0,
+                            t1: data.t1,
+                            p: data.p,
+                        })
                     })
-                })
-                .collect();
-            let heard: Vec<Word> = token_words(&tokens)
-                .into_iter()
-                .map(|word| {
-                    let from = reel.to_source(word.start).clamp(start, end.max(start));
-                    let to = reel.to_source(word.end).clamp(from, end.max(from));
-                    Word {
-                        start: from,
-                        end: to,
-                        ..word
-                    }
-                })
-                .collect();
-            let heard = clip_words_to_speech(heard, &speech);
-            let unlooped = if recipe.prune {
-                unloop(&text)
-            } else {
-                text.clone()
-            };
-            let mut line = keep_segment(start, end, unlooped)?;
-            line.words = if line.text == text && timed_well(&heard, &line.text) {
-                heard
-            } else {
-                // Whisper's token times are missing, out of order, or for
-                // words a loop taken out no longer has: the line's time is
-                // spread over its words by their length instead.
-                spread_across_speech(line.start, line.end, &line.text, &speech)
-            };
-            Some(line)
-        });
+                    .collect();
+                let heard: Vec<Word> = token_words(&tokens)
+                    .into_iter()
+                    .map(|word| {
+                        let from = reel
+                            .to_source(word.start)
+                            .clamp(line.start, line.end.max(line.start));
+                        let to = reel.to_source(word.end).clamp(from, line.end.max(from));
+                        Word {
+                            start: from,
+                            end: to,
+                            ..word
+                        }
+                    })
+                    .collect();
+                let heard = clip_words_to_speech(heard, &speech);
+                line.words = if line.text == text && timed_well(&heard, &line.text) {
+                    heard
+                } else {
+                    // Whisper's token times are missing, out of order, or for
+                    // words a loop taken out no longer has: spread over the
+                    // detected speech regions instead.
+                    spread_across_speech(line.start, line.end, &line.text, &speech)
+                };
+                Some(vec![line])
+            })
+            .flatten();
         let lines: Vec<Segment> = lines.collect();
         let lines = if recipe.prune {
             drop_repeats(lines)
@@ -2256,18 +2341,44 @@ mod tests {
     /// Whisper started each where the last had ended; the speech says
     /// where it starts.
     #[test]
-    fn a_caption_starts_and_ends_with_the_speech_it_covers() {
-        let speech = [(3.07, 4.93), (14.08, 16.48), (25.09, 27.52)];
-        assert_eq!(on_speech(0.0, 7.0, &speech), (3.07, 4.93));
-        assert_eq!(on_speech(7.0, 18.0, &speech), (14.08, 16.48));
-        // A line whisper split in two keeps its split.
-        assert_eq!(on_speech(25.0, 26.0, &speech), (25.09, 26.0));
-        assert_eq!(on_speech(26.0, 30.0, &speech), (26.0, 27.52));
-        // Two spans under one caption: from the first to the last.
-        assert_eq!(on_speech(0.0, 20.0, &speech), (3.07, 16.48));
-        // Over no detected speech, or with no detector: whisper's times.
-        assert_eq!(on_speech(40.0, 45.0, &speech), (40.0, 45.0));
-        assert_eq!(on_speech(0.0, 7.0, &[]), (0.0, 7.0));
+    fn a_caption_crossing_long_silence_is_split_into_speech_regions() {
+        let lines = on_speech(
+            0.0,
+            24.0,
+            "First phrase after the pause",
+            &[(1.0, 2.0), (22.0, 23.0)],
+        );
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].text, "First phrase after");
+        assert_eq!(lines[1].text, "the pause");
+        assert_eq!((lines[0].start, lines[0].end), (1.0, 2.0));
+        assert_eq!((lines[1].start, lines[1].end), (22.0, 23.0));
+        assert_eq!(lines[1].start - lines[0].end, 20.0);
+        assert_eq!(
+            lines
+                .iter()
+                .flat_map(|line| line.words.iter())
+                .map(|word| word.text.as_str())
+                .collect::<Vec<_>>(),
+            ["First", "phrase", "after", "the", "pause"]
+        );
+    }
+
+    #[test]
+    fn on_speech_keeps_whisper_timing_when_no_region_matches() {
+        let lines = on_speech(40.0, 45.0, "hello there", &[(1.0, 2.0), (22.0, 23.0)]);
+        assert_eq!(lines.len(), 1);
+        assert_eq!((lines[0].start, lines[0].end), (40.0, 45.0));
+        assert_eq!(lines[0].text, "hello there");
+        assert!(lines[0].words.is_empty());
+    }
+
+    #[test]
+    fn on_speech_clips_a_caption_to_one_matching_region() {
+        let lines = on_speech(0.0, 7.0, "hello there", &[(3.07, 4.93), (14.08, 16.48)]);
+        assert_eq!(lines.len(), 1);
+        assert_eq!((lines[0].start, lines[0].end), (3.07, 4.93));
+        assert_eq!(lines[0].text, "hello there");
     }
 
     #[test]

@@ -513,6 +513,8 @@ export component CaptionsForm inherits VerticalLayout {
     /// The script has the caret. Kept up here because the box lives under
     /// an `if`, and nothing outside one can reach into it.
     property <bool> typing;
+    /// The style chooser stays folded until its heading is opened.
+    property <bool> style-picker-open: false;
     changed data => {
         if (!root.typing) {
             root.draft = root.data.text;
@@ -626,6 +628,8 @@ export component CaptionsForm inherits VerticalLayout {
         // be, the spoken word lit.
         if !root.data.running: DialogSection {
             title: I18n.t("textPanel.style");
+            collapsible: true;
+            open <=> root.style-picker-open;
 
             CaptionStyleGrid {}
         }
