@@ -838,8 +838,8 @@ pub struct TextStyle {
     /// written, for none.
     #[serde(skip_serializing_if = "zero")]
     pub outer_stroke_width: f64,
-    /// The colour of a solid copy of the letters, outlines and all, laid
-    /// behind them. Left out of what is written when it is the default's.
+    /// The colour of a solid copy of the letters and their first outline,
+    /// laid over the second outline and under the first. Left out of what is written when it is the default's.
     #[serde(skip_serializing_if = "plain_depth")]
     pub depth_color: String,
     /// How far right that copy sits from the letters, as a share of the
