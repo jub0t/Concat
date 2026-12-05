@@ -249,6 +249,7 @@ export component Seat inherits Rectangle {
                 Editor.blur();
                 Editor.stage-pressed(x, y, additive);
             }
+            stage-double-pressed(x, y) => { Editor.stage-double-pressed(x, y); }
             stage-grip-pressed(id, grip, x, y) => {
                 Editor.blur();
                 Editor.stage-grip-pressed(id, grip, x, y);
@@ -309,6 +310,7 @@ export component Seat inherits Rectangle {
             jump-token: Editor.inspector-jump-token;
             jump-tab: Editor.inspector-jump-tab;
             jump-section: Editor.inspector-jump-section;
+            words-token: Editor.words-edit-token;
             chain-add(audio, id) => { Editor.chain-add(audio, id); }
             chain-toggle(audio, index) => { Editor.chain-toggle(audio, index); }
             chain-move-by(audio, index, delta) => { Editor.chain-move-by(audio, index, delta); }

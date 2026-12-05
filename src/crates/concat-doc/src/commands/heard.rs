@@ -573,7 +573,7 @@ impl Ed<'_> {
         let mut hidden: BTreeMap<ItemId, Vec<Item>> =
             holders.iter().map(|id| (*id, Vec::new())).collect();
         let mut laid: Vec<(LaneId, i64, i64)> = Vec::new();
-        let mut places: Vec<(Plan, Option<(Tick, Tick, TickLen)>)> = plans
+        let mut places: Vec<_> = plans
             .into_iter()
             .map(|plan| {
                 let at = plan.holder.and_then(|holder| {

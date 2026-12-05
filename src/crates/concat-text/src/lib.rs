@@ -1615,6 +1615,9 @@ impl Ink {
     }
 }
 
+/// What [`paint`] hands back.
+type Painted = (Pixmap, Block, Vec<WordRect>, Vec<Option<WordRect>>);
+
 /// Blur `layer` where its ink can reach and say which part that was: the
 /// `bounds` of what was drawn on it, in the frame's pixels, moved by
 /// `offset`, with the ink's own `edge` and the blur's spread past them; see
@@ -1676,12 +1679,7 @@ fn lay_part(canvas: &mut Pixmap, layer: &Pixmap, (x0, y0, x1, y1): (usize, usize
 
 /// The canvas with the title on it, the block, and every word's box on the
 /// canvas in reading order.
-fn paint(
-    fonts: &Fonts,
-    style: &TitleStyle,
-    width: u32,
-    height: u32,
-) -> Result<(Pixmap, Block, Vec<WordRect>, Vec<Option<WordRect>>), Error> {
+fn paint(fonts: &Fonts, style: &TitleStyle, width: u32, height: u32) -> Result<Painted, Error> {
     // The frame's canvas, for a title with nothing to paint; one with ink
     // gets a canvas as big as its ink needs, below.
     let empty = Pixmap::new(width, height).ok_or(Error::Canvas(width, height))?;
