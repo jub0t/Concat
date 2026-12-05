@@ -1125,6 +1125,7 @@
   "textPanel.fontNotFound": "FONT TIDAK DITEMUKAN",
   "textPanel.fontNotFoundTip": "Font ini tidak terinstal di mesin ini, jadi judul ditampilkan dengan font pengganti. Instal font tersebut, atau pilih yang lain.",
   "textPanel.fontWeight": "Ketebalan Font",
+  "textPanel.glow": "Glow",
   "textPanel.horizontal": "Mendatar",
   "textPanel.importFont": "Impor font…",
   "textPanel.italic": "Miring",

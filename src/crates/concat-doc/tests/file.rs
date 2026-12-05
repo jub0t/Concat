@@ -11,8 +11,8 @@ mod fixture;
 use concat_doc::commands::{self, Command};
 use concat_doc::file::{self, Note, Refused};
 use concat_doc::model::{
-    Animated, CaptionLook, Content, Cover, Font, Item, ItemId, Lane, LaneId, MediaCut, MediaId,
-    Model, OrderKey, Sequence, SequenceId, SpeedPoint, TimeMap,
+    Animated, CaptionLook, Color, Content, Cover, Font, Item, ItemId, Lane, LaneId, MediaCut,
+    MediaId, Model, OrderKey, Sequence, SequenceId, SpeedPoint, TextRun, TimeMap, Title,
 };
 use concat_doc::{Document, Origin};
 use edits::*;
@@ -607,6 +607,48 @@ fn every_kind_of_thing_a_document_holds_reads_back_as_it_was() {
     ] {
         assert!(text.contains(kind), "no {kind} in\n{text}");
     }
+    let back = open(&text);
+    assert_eq!(back.tables(), doc.tables());
+    assert_eq!(file::write(&back), text);
+}
+
+/// A halo is written only where a title has one: a title without is the
+/// text it was before titles could glow, and one with reads back whole.
+#[test]
+fn a_titles_glow_is_written_and_read_back_and_none_is_not_written() {
+    let mut fx = fixture();
+    let words = Title {
+        content: "Your text".into(),
+        ..Title::default()
+    };
+    let clip = place(
+        &mut fx.doc,
+        Item::new(fx.high, at(0.0), len(2.0), Content::Title(words)),
+    );
+    let plain = file::write(&fx.doc);
+    assert!(!plain.contains("glow_size") && !plain.contains("glow_color"));
+
+    let doc = apply(&fx.doc, |draft| {
+        draft
+            .items
+            .update(clip, |item| {
+                let Content::Title(title) = &mut item.content else {
+                    panic!()
+                };
+                title.glow_size = 0.012;
+                title.glow_color = Color::rgb(255, 230, 0);
+                title.runs = vec![TextRun {
+                    start: 0,
+                    end: 4,
+                    glow_color: Some(Color::rgb(255, 0, 0)),
+                    ..TextRun::default()
+                }];
+            })
+            .unwrap();
+    });
+    let text = file::write(&doc);
+    assert!(text.contains("\"glow_size\":0.012"), "{text}");
+    assert_eq!(text.matches("\"glow_color\":").count(), 2, "{text}");
     let back = open(&text);
     assert_eq!(back.tables(), doc.tables());
     assert_eq!(file::write(&back), text);

@@ -1125,6 +1125,7 @@
   "textPanel.fontNotFound": "ফন্ট পাওয়া যায়নি",
   "textPanel.fontNotFoundTip": "এই ফন্ট এই মেশিনে ইনস্টল করা নেই, তাই টাইটেল বিকল্প ফন্টে আঁকা হচ্ছে। এটি ইনস্টল করুন, অথবা অন্যটি বেছে নিন।",
   "textPanel.fontWeight": "ফন্ট ওজন",
+  "textPanel.glow": "Glow",
   "textPanel.horizontal": "অনুভূমিক",
   "textPanel.importFont": "ফন্ট ইমপোর্ট করুন…",
   "textPanel.italic": "ইটালিক",

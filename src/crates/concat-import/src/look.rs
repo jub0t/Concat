@@ -172,6 +172,9 @@ pub(crate) fn title(
         stroke_color,
         stroke_width,
         shadow,
+        // The format this reads had no halo.
+        glow_color: base.glow_color,
+        glow_size: base.glow_size,
         plate,
         plate_padding_x,
         plate_padding_y,
@@ -200,6 +203,7 @@ fn text_run(value: &Value, kept: &mut Kept, path: &str) -> Option<TextRun> {
         underline: f.bool("underline"),
         strikethrough: f.bool("strikethrough"),
         stroke_color: colour(&mut f, "strokeColor"),
+        glow_color: None,
     };
     kept.rest(path, &f);
     Some(run)

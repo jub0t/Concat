@@ -1329,6 +1329,8 @@ impl Studio {
             stroke_hex: hex_of(stroke).into(),
             stroke_opacity: f32::from(stroke.alpha()) / 255.0,
             shadow: text.shadow,
+            glow_size: text.glow_size as f32,
+            glow: doc_view::to_slint(text.glow_color),
             plate,
             plate_hex: hex_of(plate).into(),
             plated: plate.alpha() > 0,
