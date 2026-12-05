@@ -730,22 +730,17 @@ impl Api {
             // not allowed, the folder read-only, or a sandbox reporting
             // its block as a missing path (#598). Those are the refusals
             // a caller can act on, and they earn their own code.
-            Some(kind)
-                if matches!(
-                    kind,
-                    std::io::ErrorKind::NotFound
-                        | std::io::ErrorKind::PermissionDenied
-                        | std::io::ErrorKind::ReadOnlyFilesystem
-                ) =>
-            {
-                ApiError::new(
-                    ErrorCode::NotWritable,
-                    format!(
-                        "could not write to {location}: {}",
-                        error.source().unwrap_or_default()
-                    ),
-                )
-            }
+            Some(
+                std::io::ErrorKind::NotFound
+                | std::io::ErrorKind::PermissionDenied
+                | std::io::ErrorKind::ReadOnlyFilesystem,
+            ) => ApiError::new(
+                ErrorCode::NotWritable,
+                format!(
+                    "could not write to {location}: {}",
+                    error.source().unwrap_or_default()
+                ),
+            ),
             _ => ApiError::failed(error),
         })?;
         let path = info.path.clone();
