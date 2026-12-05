@@ -416,7 +416,8 @@ mod tests {
         assert!(place_captions(Vec::new(), (0.0, 0.05), None).is_none());
     }
 
-    /// Placed captions are one edit on one new caption lane, each a title
+    /// Placed captions are one edit on one caption lane, the empty lane on
+    /// top and no new one beside it, each a title
     /// in the lane's look with its own words; one change to the look
     /// restyles them all and keeps their words.
     #[test]
@@ -441,7 +442,11 @@ mod tests {
             .expect("the lane")
             .typed()
             .expect("a lane");
-        assert_eq!(doc.model().lanes.len(), lanes + 1, "one new lane");
+        assert_eq!(
+            doc.model().lanes.len(),
+            lanes,
+            "the empty top lane, no new one"
+        );
         let on = |doc: &Doc| -> Vec<(String, Color, f64)> {
             doc.model()
                 .items

@@ -835,13 +835,13 @@ fn a_caption_keeps_its_timed_words_through_an_edit_and_a_restyle() {
     assert_eq!(kept, [(0.0, 0, 2), (0.4, 7, 11), (0.8, 12, 16)]);
 
     let mut look = CaptionLook::default();
-    look.title.word_looks = Some(WordLooks {
+    look.title.word_looks = Some(Box::new(WordLooks {
         spoken: WordLook {
             color: Some(Color::rgb(255, 214, 10)),
             ..WordLook::default()
         },
         ..WordLooks::default()
-    });
+    }));
     exec(
         &mut h,
         Command::SetCaptionLook {

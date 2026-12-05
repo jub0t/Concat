@@ -1195,7 +1195,7 @@ impl TextStyle {
                     keyword: word.keyword,
                 })
                 .collect(),
-            word_looks: title.word_looks.as_ref().map(WordLooks::of),
+            word_looks: title.word_looks.as_deref().map(WordLooks::of),
         }
     }
 
@@ -1267,7 +1267,12 @@ impl TextStyle {
                     keyword: word.keyword,
                 })
                 .collect(),
-            word_looks: self.word_looks.as_ref().map(WordLooks::doc).transpose()?,
+            word_looks: self
+                .word_looks
+                .as_ref()
+                .map(WordLooks::doc)
+                .transpose()?
+                .map(Box::new),
         })
     }
 }

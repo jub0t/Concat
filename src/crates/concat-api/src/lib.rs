@@ -3477,10 +3477,9 @@ mod tests {
             }
         }
         // In the language asked for, a region or script after it or not.
-        let request: Request = serde_json::from_value(
-            json!({ "method": "captions.styles", "language": "fr-CA" }),
-        )
-        .expect("parses");
+        let request: Request =
+            serde_json::from_value(json!({ "method": "captions.styles", "language": "fr-CA" }))
+                .expect("parses");
         let french = serde_json::to_value(ok(api.dispatch(request))).expect("serialises");
         assert_eq!(french[3]["sample"], "Chaque mot\njaillit");
         let request: Request = serde_json::from_value(

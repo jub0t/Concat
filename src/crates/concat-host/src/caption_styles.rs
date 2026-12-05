@@ -109,10 +109,10 @@ fn in_language<'a>(texts: &'a BTreeMap<String, String>, language: &str) -> Optio
     let traditional = ["Hant", "TW", "HK", "MO"]
         .iter()
         .any(|part| language.split(['-', '_']).any(|piece| piece == *part));
-    if language == "zh" || language.starts_with("zh-") {
-        if let Some(text) = texts.get(if traditional { "zh-TW" } else { "zh-Hans" }) {
-            return Some(text);
-        }
+    if (language == "zh" || language.starts_with("zh-"))
+        && let Some(text) = texts.get(if traditional { "zh-TW" } else { "zh-Hans" })
+    {
+        return Some(text);
     }
     let mut tag = language.replace('_', "-");
     loop {
@@ -239,7 +239,7 @@ impl CaptionPackage {
             layout,
             size,
             look: Title {
-                word_looks: (!word_looks.is_plain()).then_some(word_looks),
+                word_looks: (!word_looks.is_plain()).then(|| Box::new(word_looks)),
                 ..look
             },
             builtin,
@@ -329,8 +329,9 @@ pub fn load_dir(dir: &Path) -> (Vec<CaptionPackage>, Vec<PackageError>) {
 /// `dirs`, read again only when their folder has changed. A package that
 /// does not load is left out and logged.
 pub fn all(dirs: &AppDirs) -> Vec<CaptionPackage> {
-    static HELD: Mutex<Option<(PathBuf, Option<SystemTime>, Vec<CaptionPackage>)>> =
-        Mutex::new(None);
+    /// The folder read, when it last changed, and what was in it.
+    type Held = (PathBuf, Option<SystemTime>, Vec<CaptionPackage>);
+    static HELD: Mutex<Option<Held>> = Mutex::new(None);
     let dir = dirs.caption_styles();
     let stamp = std::fs::metadata(&dir)
         .and_then(|meta| meta.modified())

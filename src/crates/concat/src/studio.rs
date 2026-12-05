@@ -1184,6 +1184,9 @@ pub struct Studio {
     /// Where the inspector should go, and a count that changes every time
     /// something is applied from the library; see `Editor.inspector-jump-token`.
     pub inspector_jump: (i32, &'static str, &'static str),
+    /// Bumped when a title is double-clicked on the stage: the inspector
+    /// opens its words for typing. See `Editor.words-edit-token`.
+    pub words_edit: i32,
     /// Bumped when the library should show its Media page: a file the
     /// editor just made and put in the bin. See `Editor.media-jump-token`.
     pub media_jump: i32,
@@ -3016,6 +3019,7 @@ impl Studio {
             gesture: Gesture::None,
             stage_guides: Vec::new(),
             inspector_jump: (0, "", ""),
+            words_edit: 0,
             media_jump: 0,
             captions_jump: 0,
             audition: None,

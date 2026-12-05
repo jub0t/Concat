@@ -229,6 +229,19 @@ export component ConfigPane inherits Rectangle {
     in property <int> jump-token;
     in property <string> jump-tab;
     in property <string> jump-section;
+    /// See Editor.words-edit-token: the selected title's words are to be
+    /// typed in. The pane turns to them and the field is owed the caret
+    /// until it says it has it.
+    in property <int> words-token;
+    property <bool> words-wanted;
+    changed words-token => {
+        if (root.is-text) {
+            root.caption-tab = 1;
+            root.tab = 0;
+            root.section-text = 0;
+            root.words-wanted = true;
+        }
+    }
 
     callback chain-add(audio: bool, id: string);
     /// Audio › Beats; see Editor.beats-shown.
@@ -950,6 +963,8 @@ export component ConfigPane inherits Rectangle {
                 if root.showing == "Text": TextPanel {
                     selected: root.selected;
                     families: root.font-families;
+                    focus-wanted: root.words-wanted;
+                    focus-taken => { root.words-wanted = false; }
                     set(field, value) => { root.clip-set(field, value); }
                     set-text(field, value) => { root.clip-set-text(field, value); }
                     set-words(text, caret) => { root.clip-set-words(text, caret); }
