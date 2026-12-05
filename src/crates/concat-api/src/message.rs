@@ -1135,6 +1135,11 @@ pub struct JobStatus {
     /// The written file's picture size, once done.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,
+    /// What a transcription heard, once its job is done: the words a
+    /// caller that follows the job by status, rather than by the
+    /// [`Event::CaptionsDone`] event, places or corrects.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub segments: Option<Vec<CaptionSegment>>,
     /// Why it failed, or that it was cancelled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<ApiError>,
@@ -1154,6 +1159,7 @@ impl JobStatus {
             fraction: 0.0,
             width: None,
             height: None,
+            segments: None,
             error: None,
         }
     }
