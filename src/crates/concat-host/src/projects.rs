@@ -132,6 +132,63 @@ fn now_millis() -> u64 {
         .unwrap_or(0)
 }
 
+/// Why making a project failed: the words every caller shows, and, when
+/// a write is what failed, that write's error kind and its own words,
+/// carried from the attempt itself. A caller that classifies failures
+/// (the API's NotWritable) reads the kind from here instead of making
+/// the write again to see how it fails (#598).
+#[derive(Debug)]
+pub struct CreateError {
+    message: String,
+    kind: Option<std::io::ErrorKind>,
+    source: Option<String>,
+}
+
+impl CreateError {
+    /// A failure no write caused, in words only.
+    fn in_words(message: String) -> CreateError {
+        CreateError {
+            message,
+            kind: None,
+            source: None,
+        }
+    }
+
+    /// A write's failure: its words, and the write's kind and own words
+    /// carried with them.
+    fn from_write(message: String, error: &std::io::Error) -> CreateError {
+        CreateError {
+            message,
+            kind: Some(error.kind()),
+            source: Some(error.to_string()),
+        }
+    }
+
+    /// The kind of the write that failed, when a write is what failed.
+    pub fn kind(&self) -> Option<std::io::ErrorKind> {
+        self.kind
+    }
+
+    /// The failed write's own words, when a write is what failed.
+    pub fn source(&self) -> Option<&str> {
+        self.source.as_deref()
+    }
+}
+
+impl std::fmt::Display for CreateError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.message)
+    }
+}
+
+impl std::error::Error for CreateError {}
+
+impl From<CreateError> for String {
+    fn from(error: CreateError) -> String {
+        error.message
+    }
+}
+
 /// Creates the project folder and writes its manifest.
 ///
 /// Refuses to touch a folder that already holds a manifest. Overwriting
@@ -144,17 +201,17 @@ pub fn create(
     rate_num: i64,
     rate_den: i64,
     canvas: [u8; 4],
-) -> Result<ProjectInfo, String> {
+) -> Result<ProjectInfo, CreateError> {
     let root = Path::new(location).join(folder_name(name));
     let manifest = root.join(MANIFEST);
 
     // Any name counts as an existing project - a legacy folder must be
     // just as safe from being clobbered as a new one.
     if is_project(&root) {
-        return Err(format!(
+        return Err(CreateError::in_words(format!(
             "a Concat project already exists at {}",
             root.display()
-        ));
+        )));
     }
 
     std::fs::create_dir_all(&root).map_err(|error| {
@@ -162,11 +219,12 @@ pub fn create(
         // from it is not a folder that is missing: it is a write refused
         // in that disguise, which is how a sandboxed location reports a
         // block (#598). Name the write that failed, not a missing file.
-        if error.kind() == std::io::ErrorKind::NotFound {
+        let message = if error.kind() == std::io::ErrorKind::NotFound {
             format!("could not write to {}: {error}", location)
         } else {
             format!("could not create {}: {error}", root.display())
-        }
+        };
+        CreateError::from_write(message, &error)
     })?;
 
     // Settings only: a fresh project has no edit yet. The full document -
@@ -185,10 +243,15 @@ pub fn create(
         rest: serde_json::Map::new(),
     };
 
-    let encoded = serde_json::to_vec_pretty(&document)
-        .map_err(|error| format!("could not encode the manifest: {error}"))?;
-    std::fs::write(&manifest, encoded)
-        .map_err(|error| format!("could not write {}: {error}", manifest.display()))?;
+    let encoded = serde_json::to_vec_pretty(&document).map_err(|error| {
+        CreateError::in_words(format!("could not encode the manifest: {error}"))
+    })?;
+    std::fs::write(&manifest, encoded).map_err(|error| {
+        CreateError::from_write(
+            format!("could not write {}: {error}", manifest.display()),
+            &error,
+        )
+    })?;
 
     Ok(ProjectInfo {
         path: root.to_string_lossy().into_owned(),

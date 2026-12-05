@@ -725,9 +725,28 @@ impl Api {
             video.rate_den,
             video.canvas_rgba().map_err(ApiError::invalid)?,
         )
-        .map_err(|error| match refused_write(location, name) {
-            Some(refusal) => refusal,
-            None => ApiError::failed(error),
+        .map_err(|error| match error.kind() {
+            // The host's failed write carries its own kind: the write
+            // not allowed, the folder read-only, or a sandbox reporting
+            // its block as a missing path (#598). Those are the refusals
+            // a caller can act on, and they earn their own code.
+            Some(kind)
+                if matches!(
+                    kind,
+                    std::io::ErrorKind::NotFound
+                        | std::io::ErrorKind::PermissionDenied
+                        | std::io::ErrorKind::ReadOnlyFilesystem
+                ) =>
+            {
+                ApiError::new(
+                    ErrorCode::NotWritable,
+                    format!(
+                        "could not write to {location}: {}",
+                        error.source().unwrap_or_default()
+                    ),
+                )
+            }
+            _ => ApiError::failed(error),
         })?;
         let path = info.path.clone();
         let view = self.adopt(info)?;
@@ -2732,34 +2751,6 @@ fn not_open(path: &str) -> ApiError {
         ErrorCode::NotOpen,
         format!("{path} is not open - open it first"),
     )
-}
-
-/// Whether a `projects::create` failure was the location refusing the
-/// write, told by the attempt itself: making the project's folder in
-/// the location fails the same way here. It is the attempt create
-/// already made, so a folder it did make reads as no refusal, and only
-/// the refusals a caller can act on earn the code: the write not
-/// allowed, the folder read-only, or a sandbox reporting its block as
-/// a missing path (#598).
-fn refused_write(location: &str, name: &str) -> Option<ApiError> {
-    let root = std::path::Path::new(location).join(projects::folder_name(name));
-    match std::fs::create_dir_all(&root) {
-        Ok(()) => None,
-        Err(error)
-            if matches!(
-                error.kind(),
-                std::io::ErrorKind::NotFound
-                    | std::io::ErrorKind::PermissionDenied
-                    | std::io::ErrorKind::ReadOnlyFilesystem
-            ) =>
-        {
-            Some(ApiError::new(
-                ErrorCode::NotWritable,
-                format!("could not write to {location}: {error}"),
-            ))
-        }
-        Err(_) => None,
-    }
 }
 
 /// The edit layer's no, as the code that says so.
