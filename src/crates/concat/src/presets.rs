@@ -175,6 +175,7 @@ impl PresetRun {
             underline: self.underline,
             strikethrough: self.strikethrough,
             stroke_color: colour(self.stroke_color),
+            glow_color: None,
         }
     }
 }
@@ -237,6 +238,13 @@ impl PresetStyle {
             stroke_width: self.stroke_width.unwrap_or(0.0).max(0.0),
             stroke_color: colour(self.stroke_color, base.stroke_color),
             shadow: self.shadow.unwrap_or(true),
+            glow_color: base.glow_color,
+            glow_size: base.glow_size,
+            outer_stroke_color: base.outer_stroke_color,
+            outer_stroke_width: base.outer_stroke_width,
+            depth_color: base.depth_color,
+            depth_x: base.depth_x,
+            depth_y: base.depth_y,
             plate: self.background.as_deref().and_then(doc_view::parse_hex),
             plate_radius: self.background_radius.unwrap_or(base.plate_radius).max(0.0),
             plate_padding_x: self

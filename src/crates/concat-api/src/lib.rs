@@ -61,9 +61,9 @@ pub use wire::{Command, VideoSettings};
 pub use message::{
     API_VERSION, ApiError, CaptionEditOp, CaptionInfo, CaptionLayoutChange, CaptionLayoutInfo,
     CaptionSegment, CaptionStyleInfo, CaptionWord, CaptionWordInfo, CaptionsEdited, ClipBounds,
-    Dirs, Done, EditorView, ErrorCode, Event, ExportSpec, Fill, JobState, JobStatus, ModelInfo,
-    ModelsInfo, PackageInfo, ParamInfo, PeaksInfo, Picture, Reply, Request, Response, SettingsView,
-    ShapeCard, Started, VersionInfo, VoiceItem, Written,
+    Dirs, Done, EditorView, ErrorCode, Event, ExportSpec, Fill, ImportedProject, JobState,
+    JobStatus, ModelInfo, ModelsInfo, PackageInfo, ParamInfo, PeaksInfo, Picture, Reply, Request,
+    Response, SettingsView, ShapeCard, Started, VersionInfo, VoiceItem, Written,
 };
 
 /// The export sheet's middle quality, and what an export gets when the
@@ -473,6 +473,16 @@ impl Api {
                 Ok(Reply::Done(Done {}))
             }
             Request::ProjectList => Ok(Reply::Projects(self.recents())),
+            Request::ProjectImportCapcut { folder, location } => {
+                self.writable(&location)?;
+                let import = concat_host::capcut::import(Path::new(&folder), &location)
+                    .map_err(ApiError::failed)?;
+                Ok(Reply::Imported(ImportedProject {
+                    path: import.project.path,
+                    name: import.project.name,
+                    notes: import.notes,
+                }))
+            }
             Request::ProjectGet { path } => view(view_of(self.session(&path)?, None)),
             Request::ProjectDocument { path } => Ok(Reply::Document(document_json(
                 &self.session(&path)?.document(),
@@ -2920,6 +2930,66 @@ mod tests {
         assert_eq!(
             refused,
             json!({ "error": { "code": "refused", "message": "no" } })
+        );
+    }
+
+    #[test]
+    fn a_capcut_draft_imports_as_a_project_that_opens() {
+        let (mut api, scratch, _) = api();
+        let draft = scratch.path().join("drafts").join("Reel");
+        let location = scratch.path().join("projects");
+        std::fs::create_dir_all(&draft).expect("draft");
+        std::fs::create_dir_all(&location).expect("location");
+        let edit = json!({
+            "canvas_config": { "width": 1080, "height": 1920 },
+            "fps": 30.0,
+            "materials": {
+                "texts": [{ "id": "t1", "content": "{\"text\":\"Hello\"}" }],
+                "material_animations": [{ "id": "a1", "animations": [
+                    { "name": "Spin", "type": "in", "duration": 500_000, "resource_id": "1" }
+                ] }]
+            },
+            "tracks": [{ "type": "text", "segments": [{
+                "material_id": "t1",
+                "target_timerange": { "start": 0, "duration": 2_000_000 },
+                "extra_material_refs": ["a1"]
+            }] }]
+        });
+        std::fs::write(draft.join("draft_content.json"), edit.to_string()).expect("written");
+
+        let request: Request = serde_json::from_value(json!({
+            "method": "project.importCapcut",
+            "folder": draft.to_string_lossy(),
+            "location": location.to_string_lossy(),
+        }))
+        .expect("a request");
+        let imported = match ok(api.dispatch(request)) {
+            Reply::Imported(imported) => imported,
+            _ => panic!("not an import"),
+        };
+        assert_eq!(imported.name, "Reel");
+        assert!(Path::new(&imported.path).starts_with(&location));
+        assert!(
+            imported.notes.iter().any(|note| note.contains("Spin")),
+            "{:?}",
+            imported.notes
+        );
+        let reply = serde_json::to_value(Reply::Imported(imported.clone())).expect("json");
+        assert_eq!(reply["path"], json!(imported.path));
+        assert!(reply["notes"].is_array());
+
+        let opened = view(ok(api.dispatch(Request::ProjectOpen {
+            path: imported.path,
+        })));
+        assert_eq!(opened.settings.height, 1920);
+
+        let refused = err(api.dispatch(Request::ProjectImportCapcut {
+            folder: location.to_string_lossy().into_owned(),
+            location: location.to_string_lossy().into_owned(),
+        }));
+        assert!(
+            refused.to_string().contains("not a CapCut draft"),
+            "{refused}"
         );
     }
 

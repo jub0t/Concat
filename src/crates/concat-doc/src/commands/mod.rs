@@ -240,6 +240,8 @@ pub struct RunStyle {
     pub strikethrough: Option<bool>,
     /// The outline's colour.
     pub stroke_color: Option<Color>,
+    /// The halo's colour.
+    pub glow_color: Option<Color>,
 }
 
 impl RunStyle {
