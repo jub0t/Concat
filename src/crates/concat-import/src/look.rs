@@ -172,6 +172,15 @@ pub(crate) fn title(
         stroke_color,
         stroke_width,
         shadow,
+        // The format this reads had no halo, no second outline and no
+        // copy behind the letters.
+        glow_color: base.glow_color,
+        glow_size: base.glow_size,
+        outer_stroke_color: base.outer_stroke_color,
+        outer_stroke_width: base.outer_stroke_width,
+        depth_color: base.depth_color,
+        depth_x: base.depth_x,
+        depth_y: base.depth_y,
         plate,
         plate_padding_x,
         plate_padding_y,
@@ -200,6 +209,7 @@ fn text_run(value: &Value, kept: &mut Kept, path: &str) -> Option<TextRun> {
         underline: f.bool("underline"),
         strikethrough: f.bool("strikethrough"),
         stroke_color: colour(&mut f, "strokeColor"),
+        glow_color: None,
     };
     kept.rest(path, &f);
     Some(run)

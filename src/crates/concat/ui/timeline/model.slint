@@ -184,7 +184,8 @@ export enum ClipField {
     volume, speed, preserve-pitch, fade-in, fade-out,
     flip-h, flip-v, blend, crop-left, crop-top, crop-right, crop-bottom,
     font-size, font-weight, italic, underline, strikethrough, text-case, text-opacity, align,
-    stroke-width, shadow, line-height, tracking, text-width, text-height,
+    stroke-width, shadow, glow-size, outer-stroke-width, depth-x, depth-y,
+    line-height, tracking, text-width, text-height,
     stroke-opacity,
     /// the background's opacity is its colour's alpha, as the stroke's is;
     /// its corner radius is a fraction of frame height
@@ -364,7 +365,8 @@ export global Backdrop {
 
 /// The same again for the properties that are text rather than numbers.
 export enum ClipTextField {
-    content, font-family, color, stroke-color, background,
+    content, font-family, color, stroke-color, glow-color, outer-stroke-color, depth-color,
+    background,
 }
 
 /// The selected clip, flattened for the inspector.
@@ -639,6 +641,20 @@ export struct SelectedClipData {
     /// the stroke colour's alpha, 0..1, as its own dial
     stroke-opacity: float,
     shadow: bool,
+    /// the halo round the letters: how far it spreads, as a fraction of
+    /// frame height (zero is none), and its colour
+    glow-size: float,
+    glow: color,
+    /// a second outline behind the first: how far it shows past it, as a
+    /// fraction of frame height (zero is none), and its colour
+    outer-stroke-width: float,
+    outer-stroke: color,
+    /// a solid copy of the letters and their first outline, over the second
+    /// outline: how far right and down it sits, as fractions of frame height (both zero is none), and its
+    /// colour
+    depth-x: float,
+    depth-y: float,
+    depth: color,
     /// the background behind the words - the plate, to the painter; fully
     /// transparent means none
     plate: color,

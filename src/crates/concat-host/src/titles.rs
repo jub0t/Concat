@@ -1455,6 +1455,13 @@ fn title_style(style: &Title) -> TitleStyle {
         stroke_width: style.stroke_width,
         stroke_color: hex(style.stroke_color),
         shadow: style.shadow,
+        glow_color: hex(style.glow_color),
+        glow_size: style.glow_size,
+        outer_stroke_color: hex(style.outer_stroke_color),
+        outer_stroke_width: style.outer_stroke_width,
+        depth_color: hex(style.depth_color),
+        depth_x: style.depth_x,
+        depth_y: style.depth_y,
         background: style.plate.map(hex).unwrap_or_default(),
         background_radius: style.plate_radius,
         background_padding_x: style.plate_padding_x,
@@ -1475,6 +1482,7 @@ fn title_style(style: &Title) -> TitleStyle {
                 strikethrough: run.strikethrough,
                 font_scale: run.font_scale,
                 stroke_color: run.stroke_color.map(hex),
+                glow_color: run.glow_color.map(hex),
                 plate: None,
                 opacity: None,
             })
@@ -1540,6 +1548,7 @@ fn spoken_style(title: &Title, moment: Moment) -> (TitleStyle, Option<usize>) {
             color: look.color.or(own.color),
             font_weight: look.font_weight.or(own.font_weight),
             stroke_color: look.stroke_color.or(own.stroke_color),
+            glow_color: look.glow_color.or(own.glow_color),
             font_scale: look
                 .scale
                 .map(|scale| scale * own.font_scale.unwrap_or(1.0))
@@ -2008,6 +2017,52 @@ mod tests {
         assert_eq!(painted.content, "STRASSE ROT");
         assert_eq!((painted.runs[0].start, painted.runs[0].end), (8, 11));
         assert_eq!(painted.runs[0].color.as_deref(), Some("#ff0000"));
+
+        // A halo round those words is another picture, and one round the
+        // whole title another again.
+        doc.apply(Command::StyleTextRange {
+            item: id,
+            start: 7,
+            end: 10,
+            style: RunStyle {
+                glow_color: Some(Color::rgb(255, 230, 0)),
+                ..RunStyle::default()
+            },
+        });
+        let lit = titles.clips(doc.model(), 640, 360)[0].clip.path.clone();
+        assert_ne!(lit, styled, "a run's halo is keyed");
+        let Content::Title(text) = &doc.model().items.get(id).expect("kept").content else {
+            panic!("a title");
+        };
+        let mut text = text.clone();
+        let painted = title_style(&text);
+        assert_eq!(painted.runs[0].glow_color.as_deref(), Some("#ffe600"));
+        assert_eq!(painted.glow_size, 0.0);
+        let before = key_of(doc.model(), Painting::Title(&text), 640, 360);
+        text.glow_size = 0.01;
+        text.glow_color = Color::rgb(0, 255, 0);
+        let after = key_of(doc.model(), Painting::Title(&text), 640, 360);
+        assert_ne!(after, before, "and so is the title's");
+        let painted = title_style(&text);
+        assert_eq!(
+            (painted.glow_size, painted.glow_color.as_str()),
+            (0.01, "#00ff00")
+        );
+        // A second outline is another picture, and a copy behind the
+        // letters another again.
+        text.outer_stroke_width = 0.0135;
+        let outlined = key_of(doc.model(), Painting::Title(&text), 640, 360);
+        assert_ne!(outlined, after, "an outer outline is keyed");
+        text.depth_x = 0.0045;
+        text.depth_color = Color::rgb(0, 0, 255);
+        let deep = key_of(doc.model(), Painting::Title(&text), 640, 360);
+        assert_ne!(deep, outlined, "and so is a copy's offset");
+        let painted = title_style(&text);
+        assert_eq!(
+            (painted.outer_stroke_width, painted.depth_x, painted.depth_y),
+            (0.0135, 0.0045, 0.0)
+        );
+        assert_eq!(painted.depth_color, "#0000ff");
         let _ = std::fs::remove_dir_all(dirs.data.parent().expect("a scratch root"));
     }
 
@@ -2138,12 +2193,25 @@ mod tests {
                 },
                 spoken: WordLook {
                     color: Some(Color::WHITE),
+                    glow_color: Some(red),
                     ..WordLook::default()
                 },
                 ..WordLooks::default()
             })),
             ..Title::default()
         };
+        // The spoken word's halo is on its run, and on no other word's.
+        for word in 0..3 {
+            let (style, spoken) = spoken_style(&title, spoken_at(word, Layer::Whole));
+            let glowing: Vec<usize> = (0..style.runs.len())
+                .filter(|&at| style.runs[at].glow_color.is_some())
+                .collect();
+            assert_eq!(glowing, [spoken.expect("the spoken word's run")]);
+            assert_eq!(
+                style.runs[glowing[0]].glow_color.as_deref(),
+                Some("#ff0000")
+            );
+        }
         let runs = |word: usize| -> Vec<(u32, Option<String>, Option<f64>)> {
             spoken_style(&title, spoken_at(word, Layer::Whole))
                 .0
