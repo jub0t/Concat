@@ -503,6 +503,10 @@ pub enum TextAlign {
     Center,
     /// On a shared right edge.
     Right,
+    /// Spread to fill the block's width, a paragraph's last line left
+    /// as it falls. The block's left edge is the anchor, as for left
+    /// alignment.
+    Justify,
     /// An alignment this build does not know.
     Unknown(Raw),
 }

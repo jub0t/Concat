@@ -91,6 +91,7 @@ pub(crate) fn title(
         None | Some("center") => TextAlign::Center,
         Some("left") => TextAlign::Left,
         Some("right") => TextAlign::Right,
+        Some("justify") => TextAlign::Justify,
         // The earlier reader centred what it did not know, and so does
         // this; the word is kept.
         Some(other) => {

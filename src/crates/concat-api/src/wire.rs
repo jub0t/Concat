@@ -726,6 +726,8 @@ pub enum TextAlign {
     Center,
     /// A right edge.
     Right,
+    /// Spread to both edges.
+    Justify,
 }
 
 /// A title's display casing.
@@ -1078,6 +1080,7 @@ impl TextStyle {
             align: match title.align {
                 m::TextAlign::Left => TextAlign::Left,
                 m::TextAlign::Right => TextAlign::Right,
+                m::TextAlign::Justify => TextAlign::Justify,
                 _ => TextAlign::Center,
             },
             text_case: match title.case {
@@ -1157,6 +1160,7 @@ impl TextStyle {
                 TextAlign::Left => m::TextAlign::Left,
                 TextAlign::Center => m::TextAlign::Center,
                 TextAlign::Right => m::TextAlign::Right,
+                TextAlign::Justify => m::TextAlign::Justify,
             },
             case: match self.text_case {
                 TextCase::Upper => m::TextCase::Upper,
