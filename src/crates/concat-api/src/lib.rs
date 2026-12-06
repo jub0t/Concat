@@ -682,26 +682,21 @@ impl Api {
     }
 
     /// The location a project is made in, held to the contract both
-    /// `project.create` and `template.instantiate` state: it must be
-    /// there, and it must be a folder. A location that is not there
-    /// gets NotFound, one that is not a folder gets Invalid, and
-    /// neither is silently created. Without this, the only word for
-    /// every failure was the OS's, and a location that exists but
-    /// cannot be written to could report itself as a missing file
-    /// (#598). Kept here rather than in `projects::create`: the start
-    /// screen relies on a missing default folder being created.
-    fn existing_location(&self, location: &str) -> Result<(), ApiError> {
+    /// `project.create` and `template.instantiate` state: one that
+    /// is there but is not a folder gets Invalid. One that is not
+    /// there is left to the write, which makes it; a write that
+    /// fails carries its own kind up, so a location that cannot be
+    /// written to names the refusal instead of reporting itself as
+    /// a missing file (#598). Kept here rather than in
+    /// `projects::create`: the start screen relies on a missing
+    /// default folder being created.
+    fn folder_location(&self, location: &str) -> Result<(), ApiError> {
         match std::fs::metadata(location) {
             Ok(meta) if !meta.is_dir() => Err(ApiError::new(
                 ErrorCode::Invalid,
                 format!("the location {location} is not a folder"),
             )),
-            Ok(_) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(ApiError::new(
-                ErrorCode::NotFound,
-                format!("the location {location} does not exist"),
-            )),
-            Err(_) => Ok(()),
+            _ => Ok(()),
         }
     }
 
@@ -714,7 +709,7 @@ impl Api {
         video: VideoSettings,
     ) -> Result<EditorView, ApiError> {
         self.writable(location)?;
-        self.existing_location(location)?;
+        self.folder_location(location)?;
         let frame = video.doc().map_err(ApiError::invalid)?;
         let info = projects::create(
             location,
@@ -876,7 +871,7 @@ impl Api {
         fills: Vec<Fill>,
     ) -> Result<EditorView, ApiError> {
         self.writable(location)?;
-        self.existing_location(location)?;
+        self.folder_location(location)?;
         // Every file is probed before anything is made, so a bad path
         // refuses the whole request rather than leaving a folder behind.
         let fills = fills
@@ -3938,22 +3933,26 @@ mod tests {
     }
 
     #[test]
-    fn create_names_a_location_that_is_not_there() {
+    fn create_makes_a_location_that_is_not_there() {
+        // A location that is not there is made, the way the corpus
+        // bench and the window's own create rely on; only a write
+        // that fails is refused, with the write's own word for why.
         let (mut api, scratch, _events) = api();
         let missing = scratch.path().join("nope").to_string_lossy().into_owned();
-        let refused = err(api.dispatch(Request::ProjectCreate {
+        ok(api.dispatch(Request::ProjectCreate {
             location: missing.clone(),
             name: "Nope".to_owned(),
             video: None,
         }));
-        assert_eq!(refused.code, ErrorCode::NotFound);
         assert!(
-            refused.message.contains("does not exist"),
-            "{}",
-            refused.message
+            scratch.path().join("nope").join("Nope").is_dir(),
+            "the project folder is there"
         );
-        assert!(!scratch.path().join("nope").exists(), "nothing made");
+    }
 
+    #[test]
+    fn create_names_a_location_that_is_not_a_folder() {
+        let (mut api, scratch, _events) = api();
         let file = scratch.path().join("afile");
         std::fs::write(&file, b"x").expect("file");
         let refused = err(api.dispatch(Request::ProjectCreate {
@@ -3970,24 +3969,10 @@ mod tests {
     }
 
     #[test]
-    fn instantiate_names_a_location_that_is_not_there() {
+    fn instantiate_names_a_location_that_is_not_a_folder() {
         // The same location check as project.create, through the helper
         // both methods call: it fires before the template is even read.
         let (mut api, scratch, _events) = api();
-        let missing = scratch.path().join("nope").to_string_lossy().into_owned();
-        let refused = err(api.dispatch(Request::TemplateInstantiate {
-            template: "nope".to_owned(),
-            location: missing,
-            name: "Nope".to_owned(),
-            fills: Vec::new(),
-        }));
-        assert_eq!(refused.code, ErrorCode::NotFound);
-        assert!(
-            refused.message.contains("does not exist"),
-            "{}",
-            refused.message
-        );
-
         let file = scratch.path().join("afile");
         std::fs::write(&file, b"x").expect("file");
         let refused = err(api.dispatch(Request::TemplateInstantiate {

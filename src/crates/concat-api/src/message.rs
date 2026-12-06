@@ -1241,8 +1241,7 @@ pub enum ErrorCode {
     Invalid,
     /// The project named is not open; open it first.
     NotOpen,
-    /// A job, template or package named does not exist, or the
-    /// location a project was to be made in does not.
+    /// A job, template or package named does not exist.
     NotFound,
     /// The edit layer said no. The message is the sentence the window
     /// would show, and the state is as it was.
