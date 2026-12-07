@@ -210,7 +210,10 @@ impl Studio {
         // window's are the same ones parked, and the panels over the
         // arrangement a session ends on are the ones it opens on.
         layout.floating = if self.compact {
-            self.floating_aside.iter().map(|panel| panel.to_saved()).collect()
+            self.floating_aside
+                .iter()
+                .map(|panel| panel.to_saved())
+                .collect()
         } else {
             self.floating.iter().map(|panel| panel.to_saved()).collect()
         };

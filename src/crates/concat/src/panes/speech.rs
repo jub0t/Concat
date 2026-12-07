@@ -288,7 +288,10 @@ impl Studio {
         if self.speech.open && !up && !self.compact {
             crate::add_pane(self, PaneKind::Speech);
         } else if !self.speech.open {
-            let floated = self.floating.iter().position(|panel| panel.kind == PaneKind::Speech);
+            let floated = self
+                .floating
+                .iter()
+                .position(|panel| panel.kind == PaneKind::Speech);
             if let Some(index) = floated {
                 self.floating.remove(index);
             } else if matches!(self.dock, crate::dock::Dock::Split { .. })

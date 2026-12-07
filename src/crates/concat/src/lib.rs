@@ -1021,8 +1021,6 @@ fn equip(app: &App, shell: &Shell) {
     app.global::<Theme>()
         .set_ui_scale(studio.prefs.scale_index() as i32);
     drop(studio);
-
-
     // Handed over once, here, and never replaced: a fresh model is a reset,
     // and a reset rebuilds every row that hangs off it. The handles are the
     // shell's own, shared by every window, so what one publishes into, all
@@ -1140,7 +1138,6 @@ fn equip(app: &App, shell: &Shell) {
         words.on_lookup_upper(|_, key| i18n::t(&key).to_uppercase().into());
         words.set_lang(i18n::current().into());
     }
-
 }
 
 /// Binds every callback on one window: the same bindings for the main
@@ -1419,7 +1416,10 @@ fn wire(app: &App) {
     });
     editor.on_float_touched(|index: i32| {
         Shell::with(|shell, _| {
-            shell.studio.borrow_mut().float_touched(index.max(0) as usize);
+            shell
+                .studio
+                .borrow_mut()
+                .float_touched(index.max(0) as usize);
             shell.studio.borrow().publish_floats(&shell.models);
         });
     });
@@ -1449,10 +1449,10 @@ fn wire(app: &App) {
             let Some(kind) = held else {
                 return;
             };
-            if shell.studio.borrow_mut().take_out(kind).is_some() {
-                shell.studio.borrow_mut().speech_from_panes();
-                crate::pop_out(kind);
-            }
+            // `pop_out` is what takes the panel out, on its way to the
+            // window; taking it here too would have the window's own take
+            // find nothing left and open nothing.
+            crate::pop_out(kind);
         });
     });
     editor.on_divider_pressed(on_dock!(|state, index: i32| {
@@ -3403,7 +3403,6 @@ fn wire(app: &App) {
             }
         }
     });
-
 }
 
 /// The number of a view as a pop-out window's `popout-kind` property
@@ -3459,6 +3458,7 @@ pub(crate) fn pop_out(kind: PaneKind) {
     let Some((_x, _y, width, height)) = box_held else {
         return;
     };
+    shell.studio.borrow_mut().speech_from_panes();
     let out = match App::new() {
         Ok(out) => out,
         Err(error) => {
@@ -3536,6 +3536,7 @@ fn panel_back(out: &App) {
     Shell::with(|shell, app| {
         let _ = out.hide();
         shell.studio.borrow_mut().return_out(kind);
+        shell.studio.borrow_mut().speech_from_panes();
         shell.studio.borrow().publish(&app, &shell.models);
         shell.studio.borrow().remember_layout_soon();
     });

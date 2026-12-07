@@ -169,7 +169,9 @@ impl Shell {
     /// The windows still open that a panel was taken out into, the closed
     /// ones pruned away. What a panel taken out is added to.
     pub fn outs(&self) -> Vec<App> {
-        self.outs.borrow_mut().retain(|weak| weak.upgrade().is_some());
+        self.outs
+            .borrow_mut()
+            .retain(|weak| weak.upgrade().is_some());
         self.outs
             .borrow()
             .iter()

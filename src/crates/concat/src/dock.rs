@@ -664,7 +664,10 @@ mod saved_tests {
     #[test]
     fn a_float_comes_back_as_it_was_saved() {
         let held = FloatPanel::new(PaneKind::Keyframes, (120.0, 64.0, 480.0, 320.0));
-        let panel = FloatPanel { front: false, ..held };
+        let panel = FloatPanel {
+            front: false,
+            ..held
+        };
         assert!(held.front, "a panel that has just been let go of is on top");
         let saved = panel.to_saved();
         let json = serde_json::to_string(&saved).unwrap();

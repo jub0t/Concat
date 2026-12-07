@@ -98,7 +98,8 @@ mod voice;
 use slint::{Model, ModelRc, SharedString, VecModel};
 
 use crate::dock::{
-    Dock, DockLayout, FloatPanel, SEAT_GAP, default_dock, lay_out, nearest_row, row_at, row_top,
+    Dock, DockLayout, FloatPanel, SEAT_GAP, default_dock, lay_out, nearest_row, pane_of, row_at,
+    row_top,
 };
 use crate::format::{
     WAVE_BAR, WAVE_PITCH, frames_timecode, hex_of, running_time, wave_columns, wave_path,

@@ -34,7 +34,8 @@ impl Studio {
         self.dock.remove_leaf(&path);
         let (x, y, width, height) = (boxed.x, boxed.y, boxed.width, boxed.height);
         self.put_in_front();
-        self.floating.push(FloatPanel::new(kind, (x, y, width, height)).clamped(self.workspace));
+        self.floating
+            .push(FloatPanel::new(kind, (x, y, width, height)).clamped(self.workspace));
     }
 
     /// A floating panel's dropdown was used: show this view in it, and
@@ -148,7 +149,7 @@ impl Studio {
     /// payload and its drops know it by — and `lay_out` numbers seats in
     /// the order it walks them, so the row and the number are the same.
     fn seat_box(&self, seat: usize) -> Option<SeatBox> {
-        self.dock_layout().seats.get(seat).copied()
+        self.dock_layout().seats.get(seat).cloned()
     }
 
     /// Every floating panel off the top, before one joins them in front.
@@ -187,7 +188,7 @@ impl Studio {
             let Some(seat) = self.seat_of(kind) else {
                 return None;
             };
-            let boxed = self.dock_layout().seats[seat];
+            let boxed = self.dock_layout().seats[seat].clone();
             self.dock.remove_leaf(&path);
             self.popped.push(kind);
             return Some((boxed.x, boxed.y, boxed.width, boxed.height));
