@@ -159,10 +159,89 @@ impl Studio {
     }
 
     /// Whether a view of this kind is up anywhere a person can look at it:
-    /// in a seat, or floating over the workspace. What the Text to speech
-    /// coupling asks — the pane being somewhere and the tool being open
-    /// are one fact, whichever side moved.
+    /// in a seat, floating over the workspace, or in a window of its own.
+    /// What the Text to speech coupling asks — the pane being somewhere and
+    /// the tool being open are one fact, whichever side moved.
     pub fn pane_open(&self, kind: PaneKind) -> bool {
-        self.dock.contains(kind) || self.floating.iter().any(|panel| panel.kind == kind)
+        self.dock.contains(kind)
+            || self.floating.iter().any(|panel| panel.kind == kind)
+            || self.popped.contains(&kind)
+    }
+
+    /// A panel was taken out into a window of its own (#982): it leaves
+    /// wherever it was — a float, or a seat of the arrangement — and is
+    /// drawn by nothing in this window. Returns the box it came from, so
+    /// its window opens at the size the panel was, and None when it will
+    /// not go: the arrangement's last seat stays, as ever, and a panel
+    /// that is not up anywhere has nothing to take out.
+    pub fn take_out(&mut self, kind: PaneKind) -> Option<(f32, f32, f32, f32)> {
+        if let Some(index) = self.floating.iter().position(|panel| panel.kind == kind) {
+            let panel = self.floating.remove(index);
+            self.popped.push(kind);
+            return Some((panel.x, panel.y, panel.width, panel.height));
+        }
+        if self.dock.contains(kind)
+            && self.dock.leaf_count() > 1
+            && let Some(path) = self.dock.path_of(kind)
+        {
+            let Some(seat) = self.seat_of(kind) else {
+                return None;
+            };
+            let boxed = self.dock_layout().seats[seat];
+            self.dock.remove_leaf(&path);
+            self.popped.push(kind);
+            return Some((boxed.x, boxed.y, boxed.width, boxed.height));
+        }
+        None
+    }
+
+    /// The walk index of the first seat holding `kind`, which is the number
+    /// its payload and its drops know it by; see `Dock::leaf_path`.
+    fn seat_of(&self, kind: PaneKind) -> Option<usize> {
+        (0..self.dock.leaf_count()).find(|&seat| self.dock.kind_at(seat) == Some(kind))
+    }
+
+    /// A panel's window was closed, or its "Put panel back" row was used:
+    /// the panel comes back over the workspace, floating. The dock has had
+    /// the room it stood in divided up while it was away, and a float is
+    /// where a panel goes that has no seat — which is also the road back
+    /// into the arrangement, by the panel's own dropdown.
+    pub fn return_out(&mut self, kind: PaneKind) {
+        if let Some(at) = self.popped.iter().position(|held| *held == kind) {
+            self.popped.swap_remove(at);
+            self.put_in_front();
+            self.floating.push(FloatPanel {
+                kind,
+                x: self.workspace.0 / 2.0 - 320.0,
+                y: self.workspace.1 / 2.0 - 200.0,
+                width: 640.0,
+                height: 400.0,
+                front: true,
+            });
+            self.clamp_floats();
+        }
+    }
+
+    /// The window's own dropdown was used: the view it held is traded for
+    /// the one picked, in the windows' own list. The workspace is not
+    /// touched — the other windows' panels are not this window's to move.
+    pub fn popped_swap(&mut self, held: PaneKind, picked: PaneKind) {
+        if let Some(at) = self.popped.iter().position(|panel| *panel == held) {
+            self.popped[at] = picked;
+        } else {
+            self.popped.push(picked);
+        }
+    }
+
+    /// The windows the last session left panels in, opened one by one as
+    /// the project opens. Held back on the launch screen — there is
+    /// nothing in them to look at until there is a project — and drained
+    /// at the end of the first handler after the open, which is where
+    /// every other thing the window does is published too.
+    pub fn take_pending_outs(&mut self) -> Vec<PaneKind> {
+        if self.on_start || self.compact {
+            return Vec::new();
+        }
+        std::mem::take(&mut self.pending_outs)
     }
 }

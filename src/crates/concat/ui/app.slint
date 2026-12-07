@@ -66,6 +66,7 @@ import {
     StartScreen,
 } from "start.slint";
 import { TitleBar } from "title-bar.slint";
+import { Seat } from "workspace/seat.slint";
 import {
     AppliedEntryData,
     AppliedParamData,
@@ -193,7 +194,12 @@ export {
     NewVoiceData,
 }
 export component App inherits Window {
-    title: "Concat";
+    // A window a panel was taken out into (#982) says which it holds,
+    // beside the app's name, so the taskbar and Alt-Tab tell its panels
+    // apart.
+    property <string> panel-title:
+        root.popout-kind >= 0 ? "Concat — " + Panes.label(Panes.kind-at(root.popout-kind)) : "";
+    title: root.panel-title != "" ? root.panel-title : "Concat";
     // The taskbar's and Alt-Tab's picture on Windows, and the window
     // list's on X11. A Mac takes its Dock icon from the bundle and ignores
     // this; the .exe's own, for Explorer, is embedded by build.rs.
@@ -205,19 +211,25 @@ export component App inherits Window {
     // a hook alone left GNOME drawing its bar above ours:
     // https://github.com/jub0t/Concat/issues/97
     // https://github.com/jub0t/Concat/issues/145
-    no-frame: root.own-window-buttons;
+    // A window a panel was taken out into takes the platform's own
+    // decorations: it is a small window of one panel, and its moving,
+    // resizing and closing are the platform's to do — which also saves
+    // drawing the strip in each of them.
+    no-frame: root.own-window-buttons && root.popout-kind < 0;
     background: Theme.page;
     default-font-family: Theme.font;
     default-font-size: Theme.fs;
     // One line rather than a weight on every Text: everything inherits the
     // compensated body weight, and only titles override it. See theme.slint.
     default-font-weight: Theme.weight-body;
-    preferred-width: 1400px;
-    preferred-height: 900px;
-    // Below this the three columns cannot all hold their minimum and the panes
-    // start eating each other.
-    min-width: 900px;
-    min-height: 560px;
+    preferred-width: root.popout-kind >= 0 ? 420px : 1400px;
+    preferred-height: root.popout-kind >= 0 ? 320px : 900px;
+    // Below this the three columns cannot all hold their minimum and the
+    // panes start eating each other. A window of one panel holds one
+    // panel's own floor — the seat's, which is what a floating panel is
+    // held to too.
+    min-width: root.popout-kind >= 0 ? 240px : 900px;
+    min-height: root.popout-kind >= 0 ? 140px : 560px;
     // So the shortcuts work before anything has been clicked. Without it the
     // window opens with nothing focused, and a key would have nowhere to be
     // delivered from until the first press landed somewhere.
@@ -264,6 +276,37 @@ export component App inherits Window {
     // the workspace, when it does arrive, arrives with every callback already
     // bound rather than during the window's own construction.
     in property <bool> on-start: true;
+
+    // ── a panel taken out (#982) ────────────────────────────────────────
+    //
+    // A window a panel was taken out into is this same App, made again in
+    // its pop-out state: the panel alone fills it, with the platform's own
+    // decorations, and the strip, the launch screen, the sheets and the
+    // menus are never built. The panel is one the workspace had - see
+    // `pane-out` - and the state it draws is the same Editor global every
+    // window reads, filled by the same publish, so a clip cut in this
+    // window moves the timeline in the main one and the other way round.
+    //
+    // A number, not a PaneKind: an enum does not cross to Rust, and the
+    // two spellings of the order - `Panes.kind-at` here, `pane_number`
+    // in Rust - are listed against each other where they are written.
+    // -1 when this window is the editor's own; a window with no panel
+    // is not a state a window can be left in, so there is no transition
+    // away from it except closing.
+    in property <int> popout-kind: -1;
+    /// The window's dropdown was used: show this view in it. The one it
+    /// holds is each window's own - two windows can hold one view - so
+    /// this does not touch any other's.
+    callback popout-picked(kind: PaneKind);
+    /// The window's "Put panel back" row, or its close button, was used:
+    /// the panel returns to the workspace, floating over it, and this
+    /// window goes.
+    callback popout-returned();
+    /// The panel's header strip was dragged. A window is moved by its
+    /// title bar, and this panel's header is that bar: the platform
+    /// takes the drag.
+    callback popout-dragged();
+
     in property <StartData> start;
     in property <[ChipOption]> start-aspects;
     in property <[ChipOption]> start-sizes;
@@ -600,8 +643,15 @@ export component App inherits Window {
         }
         // Open and leaving work from the launch screen too: it opens
         // projects, and it is a window.
+        //
+        // None of the three is a window a panel was taken out into:
+        // opening a project and closing the editor belong to the editor's
+        // own window, and a pop-out's Ctrl+W and Ctrl+Q would reach for
+        // the whole app from a panel. Its own close is its × and its
+        // "Put panel back" row.
         KeyBinding {
             keys: @keys(Control + O);
+            enabled: root.popout-kind < 0;
             activated => { root.app-menu-selected("open"); }
         }
         // ⌘W closes the window on a Mac. Elsewhere Ctrl+W closes the
@@ -609,7 +659,7 @@ export component App inherits Window {
         // the system's, and arrives as the window's close request.
         KeyBinding {
             keys: @keys(Control + W);
-            enabled: root.macos || !root.on-start;
+            enabled: root.popout-kind < 0 && (root.macos || !root.on-start);
             activated => {
                 root.app-menu-selected(root.macos ? "close-window" : "close-project");
             }
@@ -617,7 +667,7 @@ export component App inherits Window {
 
         KeyBinding {
             keys: @keys(Control + Q);
-            enabled: !root.macos;
+            enabled: !root.macos && root.popout-kind < 0;
             activated => { root.app-menu-selected("close-window"); }
         }
         // Everything the keymap owns lands here only when nothing else
@@ -709,9 +759,38 @@ export component App inherits Window {
             padding-left: root.safe-area-insets.left;
             padding-right: root.safe-area-insets.right;
 
+            // The window a panel was taken out into: the panel, and nothing
+            // else of the editor — no strip, no launch screen, no sheets —
+            // inside the same safe areas its phone cousins leave for the
+            // system's bars. A window of its own is drawn by the platform's
+            // decorations and moved by them, except the panel's own header
+            // strip, which is its title bar the drag way.
+            //
+            // The seat carries -1: a panel in a window of its own names no
+            // seat here, and a drag from it goes nowhere — see Seat.index.
+            // `floating` is true for the header grip and the always-true
+            // remove row, not because anything floats in this window.
+            if root.popout-kind >= 0: Seat {
+                vertical-stretch: 1;
+
+                kind: Panes.kind-at(root.popout-kind);
+                index: -1;
+                floating: true;
+
+                picked(kind) => { root.popout-picked(kind); }
+                removed => { root.popout-returned(); }
+                floated => { }
+                docked => { }
+                taken-out => { }
+                returned => { root.popout-returned(); }
+                dropped-on(from, side) => { }
+                moved(dx, dy) => { root.popout-dragged(); }
+                touched => { }
+            }
+
             // No strip under the full-screen preview, which has the window
             // to itself; Escape, its own button and its chord give it back.
-            if !(Editor.preview-full && !root.on-start): TitleBar {
+            if !(Editor.preview-full && !root.on-start) && root.popout-kind < 0: TitleBar {
                 macos: root.macos;
                 minimal: root.on-start;
                 deep: root.on-start;
@@ -749,7 +828,7 @@ export component App inherits Window {
                 export-clicked => { root.export-clicked(); }
             }
 
-            if root.on-start: StartScreen {
+            if root.on-start && root.popout-kind < 0: StartScreen {
                 vertical-stretch: 1;
 
                 recents: root.recents;
@@ -776,7 +855,7 @@ export component App inherits Window {
             // nothing is passed to it: it is a box with four seats in it, and
             // the views inside those seats reach the state directly. See
             // editor.slint.
-            if !root.on-start: Workspace {
+            if !root.on-start && root.popout-kind < 0: Workspace {
                 vertical-stretch: 1;
             }
         }

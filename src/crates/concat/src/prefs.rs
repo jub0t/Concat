@@ -262,6 +262,9 @@ pub struct SavedLayout {
     /// panels over its two seats - so these are the wide window's, read
     /// back only there; see [`Studio::set_compact`].
     pub floating: Vec<crate::dock::SavedFloat>,
+    /// The panels that were in windows of their own, by name, opened
+    /// again as the project opens; see [`Studio::take_pending_outs`].
+    pub popped: Vec<String>,
     /// The window's size in logical pixels when it was last not maximised,
     /// so a maximised window restored comes back to that size.
     pub width: Option<f32>,

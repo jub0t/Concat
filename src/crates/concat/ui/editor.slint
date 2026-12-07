@@ -102,6 +102,11 @@ export global Editor {
     /// A seat's "Float panel" row was used: the same lift-out a drop on
     /// its own seat makes, said with the menu instead of the pointer.
     callback dock-float(seat: int);
+    /// "Take panel out" was used: the panel — named the way every drag
+    /// names one, a seat's index or a float's, negative two below — goes
+    /// into a window of its own, outside this one. The window is made and
+    /// kept on the Rust side; see `pop_out`.
+    callback pane-out(seat: int);
 
     /// A gutter went down, and then moved. Two callbacks rather than one
     /// absolute position, because the ratio a drag is adjusting is the one it

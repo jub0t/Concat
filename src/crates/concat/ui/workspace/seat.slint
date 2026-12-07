@@ -59,6 +59,12 @@ export component Seat inherits Rectangle {
     /// "Dock panel" was used: this floating panel goes back into the
     /// arrangement.
     callback docked();
+    /// "Take panel out" was used: this panel goes into a window of its
+    /// own, outside this one.
+    callback taken-out();
+    /// "Put panel back" was used: the window this panel is in returns it
+    /// to the workspace, floating over it.
+    callback returned();
 
     /// A panel was dropped here from another seat, on this part of it.
     callback dropped-on(from: int, side: DockSide);
@@ -153,6 +159,8 @@ export component Seat inherits Rectangle {
             pane-removed => { root.removed(); }
             pane-floated => { root.floated(); }
             pane-docked => { root.docked(); }
+            pane-taken-out => { root.taken-out(); }
+            pane-returned => { root.returned(); }
 
             items: Editor.media;
             templates: Editor.templates;
@@ -246,6 +254,8 @@ export component Seat inherits Rectangle {
             pane-removed => { root.removed(); }
             pane-floated => { root.floated(); }
             pane-docked => { root.docked(); }
+            pane-taken-out => { root.taken-out(); }
+            pane-returned => { root.returned(); }
             full: Editor.preview-full;
             full-toggled => { Editor.shortcut("preview-full"); }
 
@@ -319,6 +329,8 @@ export component Seat inherits Rectangle {
             pane-removed => { root.removed(); }
             pane-floated => { root.floated(); }
             pane-docked => { root.docked(); }
+            pane-taken-out => { root.taken-out(); }
+            pane-returned => { root.returned(); }
 
             video-effects: Editor.video-effects;
             audio-effects: Editor.audio-effects;
@@ -477,6 +489,8 @@ export component Seat inherits Rectangle {
             pane-removed => { root.removed(); }
             pane-floated => { root.floated(); }
             pane-docked => { root.docked(); }
+            pane-taken-out => { root.taken-out(); }
+            pane-returned => { root.returned(); }
 
             selected: Editor.selected-clip;
             clip-set(field, value) => { Editor.clip-set(field, value); }
@@ -496,6 +510,8 @@ export component Seat inherits Rectangle {
             pane-removed => { root.removed(); }
             pane-floated => { root.floated(); }
             pane-docked => { root.docked(); }
+            pane-taken-out => { root.taken-out(); }
+            pane-returned => { root.returned(); }
     }
 
     if root.kind == PaneKind.timeline: TimelinePane {
@@ -510,6 +526,8 @@ export component Seat inherits Rectangle {
             pane-removed => { root.removed(); }
             pane-floated => { root.floated(); }
             pane-docked => { root.docked(); }
+            pane-taken-out => { root.taken-out(); }
+            pane-returned => { root.returned(); }
 
             tabs: Editor.timeline-tabs;
             current-tab: Editor.timeline-current-tab;

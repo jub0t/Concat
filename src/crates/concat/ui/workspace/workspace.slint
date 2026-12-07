@@ -47,6 +47,7 @@ export component Workspace inherits Rectangle {
 
         picked(kind) => { Editor.dock-set(seat.index, kind); }
         floated => { Editor.dock-float(seat.index); }
+        taken-out => { Editor.pane-out(seat.index); }
         dropped-on(from, side) => {
             // A panel arriving from a seat of the arrangement, or from a
             // box floating over it: the same grammar either way, and the

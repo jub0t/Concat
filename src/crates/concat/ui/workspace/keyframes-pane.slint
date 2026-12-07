@@ -271,6 +271,8 @@ export component KeyframesPane inherits Pane {
     callback pane-removed();
     callback pane-floated();
     callback pane-docked();
+    callback pane-taken-out();
+    callback pane-returned();
     callback clip-set(field: ClipField, value: float);
     callback adjust-set(key: string, value: float);
     callback clip-commit();
@@ -312,6 +314,8 @@ export component KeyframesPane inherits Pane {
                     removed => { root.pane-removed(); }
                     floated => { root.pane-floated(); }
                     docked => { root.pane-docked(); }
+                    taken-out => { root.pane-taken-out(); }
+                    returned => { root.pane-returned(); }
                 }
             }
         }

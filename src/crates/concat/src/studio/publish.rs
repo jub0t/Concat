@@ -28,8 +28,43 @@ impl Studio {
     }
 
     // ── publishing ──
+    //
+    // A publish reaches every window: the main one, and each one a panel
+    // was taken out into (#982). The models are shared - handed to Slint
+    // once, read by every window - so most of a publish is one pass over
+    // them that every window already sees; what each window needs of its
+    // own is the plain properties, which are per-instance, and that is
+    // the pass the fanning out below makes.
 
     pub fn publish(&self, app: &App, models: &Models) {
+        // The saved templates are a shared model, so the walk is made
+        // once and every window reads it; the handle to it is handed to
+        // each window below, a global being each window's own.
+        sync(
+            &models.templates,
+            self.saved_templates
+                .iter()
+                .map(|template| TemplateCardData {
+                    path: template.path.clone().into(),
+                    name: template.name.clone().into(),
+                    dimensions: format!("{} × {}", template.width, template.height).into(),
+                })
+                .collect(),
+        );
+        for app in crate::host::windows(app) {
+            self.publish_into(&app, models);
+        }
+        // The seats and the gutters are models, so one walk of the
+        // arrangement is every window's; `publish_into` does not call it,
+        // or the walk would be made once per window.
+        self.publish_dock(app, models);
+    }
+
+    /// [`Studio::publish`] into one window, whoever's it is. The public
+    /// `publish_lanes` and `publish_chrome` fan out over the windows, so
+    /// this reaches each window once through their `_into` halves rather
+    /// than once per window per window.
+    fn publish_into(&self, app: &App, models: &Models) {
         // The tray's three menu labels and the tooltips' bare-letter
         // hints, spelled from the keymap so a rebind moves the words
         // with the key. An action left unbound shows an em dash rather
@@ -44,17 +79,6 @@ impl Studio {
             }
         };
         let editor = app.global::<Editor>();
-        sync(
-            &models.templates,
-            self.saved_templates
-                .iter()
-                .map(|template| TemplateCardData {
-                    path: template.path.clone().into(),
-                    name: template.name.clone().into(),
-                    dimensions: format!("{} × {}", template.width, template.height).into(),
-                })
-                .collect(),
-        );
         editor.set_templates(ModelRc::from(Rc::clone(&models.templates)));
         editor.set_keys_undo(hint("undo").into());
         editor.set_keys_redo(hint("redo").into());
@@ -64,9 +88,8 @@ impl Studio {
         editor.set_keys_delete_right(hint("delete-right").into());
         editor.set_keys_pan(hint("pan").into());
         editor.set_keys_preview_axis(hint("preview-axis").into());
-        self.publish_lanes(app, models);
-        self.publish_chrome(app, models);
-        self.publish_dock(app, models);
+        self.publish_lanes_into(app, models);
+        self.publish_chrome_into(app, models);
     }
 
     /// The bin's cards and nothing else: what the scrub copies' progress
@@ -80,6 +103,14 @@ impl Studio {
     /// save changes. The autosave publishes only this - a whole publish a
     /// second and a half after every edit was all cost (#622).
     pub fn publish_status(&self, app: &App) {
+        for app in crate::host::windows(app) {
+            self.publish_status_into(&app);
+        }
+    }
+
+    /// [`Studio::publish_status`] into one window: the toast included, so
+    /// a window a panel was taken out into says what happened too.
+    fn publish_status_into(&self, app: &App) {
         app.set_project_status(
             if self.dirty {
                 "unsaved changes"
@@ -183,6 +214,16 @@ impl Studio {
         } else {
             self.floating.iter().map(|panel| panel.to_saved()).collect()
         };
+        // And the panels in windows of their own, which a session that
+        // opens them again opens on the project. The compact window's
+        // panels are not taken out — a narrow window hands none to
+        // windows — so whatever is here was taken while it was wide.
+        layout.popped = self
+            .popped
+            .iter()
+            .chain(self.pending_outs.iter())
+            .map(|kind| crate::dock::pane_name(*kind).to_owned())
+            .collect();
         let maximized = crate::platform::is_maximized(window);
         layout.maximized = maximized;
         // A maximised, full-screen or minimised window's size is not the
@@ -263,15 +304,28 @@ impl Studio {
     }
 
     /// The monitor's picture alone: what a frame arriving during playback
-    /// changes.
+    /// changes. A window the monitor was taken out into is a window that
+    /// shows it, so the picture goes to each of them.
     pub fn publish_frame(&self, app: &App) {
-        app.global::<Editor>()
-            .set_preview_frame(self.monitor.image.clone());
+        for app in crate::host::windows(app) {
+            app.global::<Editor>()
+                .set_preview_frame(self.monitor.image.clone());
+        }
     }
 
     /// The timeline and the readouts that follow it: what runs on every
     /// event of a scrub, a drag, a trim or a knob.
     pub fn publish_lanes(&self, app: &App, models: &Models) {
+        for app in crate::host::windows(app) {
+            self.publish_lanes_into(&app, models);
+        }
+    }
+
+    /// [`Studio::publish_lanes`] into one window. The lanes are models,
+    /// shared, so the walk is made once per window however many there
+    /// are; the readouts the pane owns are properties, and each window
+    /// keeps its own.
+    fn publish_lanes_into(&self, app: &App, models: &Models) {
         let editor = app.global::<Editor>();
         let beats = self.beats_shown();
         editor.set_beats_shown(beats.shown);

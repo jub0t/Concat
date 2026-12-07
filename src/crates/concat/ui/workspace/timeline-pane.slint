@@ -188,6 +188,8 @@ export component TimelinePane inherits Rectangle {
     callback pane-removed();
     callback pane-floated();
     callback pane-docked();
+    callback pane-taken-out();
+    callback pane-returned();
 
     /// Wide enough for what the column actually carries, and no wider: every
     /// pixel here is a pixel the lanes do not get.
@@ -440,6 +442,8 @@ export component TimelinePane inherits Rectangle {
                 removed => { root.pane-removed(); }
                 floated => { root.pane-floated(); }
                 docked => { root.pane-docked(); }
+                taken-out => { root.pane-taken-out(); }
+                returned => { root.pane-returned(); }
             }
         }
 

@@ -1197,6 +1197,14 @@ pub struct Studio {
     /// `floating` as the window crosses `COMPACT_WIDTH`, so each keeps its
     /// box.
     pub floating_aside: Vec<FloatPanel>,
+    /// The panels taken out into windows of their own (#982), one entry
+    /// per open window: a panel is drawn by nothing in this workspace
+    /// while it is here. The same view can be out twice, the way two
+    /// seats can show it.
+    pub popped: Vec<PaneKind>,
+    /// The windows the last session left panels in, opened as the project
+    /// opens; see `take_pending_outs`.
+    pub pending_outs: Vec<PaneKind>,
     pub workspace: (f32, f32),
     pub divider_press: Option<(usize, f32, f32)>,
     pub gesture: Gesture,
@@ -2964,6 +2972,16 @@ impl Studio {
             .iter()
             .filter_map(FloatPanel::from_saved)
             .collect::<Vec<_>>();
+        // The panels that were in windows of their own, held for the
+        // project opening — there is nothing to show in them until there
+        // is — and skipped while the window is narrow; a narrow window
+        // does not hand panels to windows it did not open.
+        let pending_outs = saved
+            .map(|layout| layout.popped.as_slice())
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(|name| pane_of(name))
+            .collect::<Vec<_>>();
         let mut start = crate::panes::start::StartPane::default();
         if let Some(location) = prefs.project_location() {
             start.location = location.to_owned();
@@ -3048,6 +3066,8 @@ impl Studio {
             speech_docked: false,
             floating,
             floating_aside: Vec::new(),
+            popped: Vec::new(),
+            pending_outs,
             workspace: (0.0, 0.0),
             divider_press: None,
             gesture: Gesture::None,

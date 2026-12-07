@@ -54,6 +54,7 @@ export component FloatPanel inherits Rectangle {
         removed => { Editor.float-remove(root.panel.index); }
         floated => { /* a floating panel's menu has "Dock panel", not this */ }
         docked => { Editor.float-docked(root.panel.index); }
+        taken-out => { Editor.pane-out(-root.panel.index - 2); }
         // A floating panel takes no drops of its own: the seats under it
         // are where a dropped panel goes, and the seat refuses this one's
         // before it can.

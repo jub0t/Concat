@@ -455,7 +455,7 @@ pub enum SavedDock {
 /// more is not one Concat wrote.
 const SAVED_DEPTH: usize = 24;
 
-fn pane_name(kind: PaneKind) -> &'static str {
+pub(crate) fn pane_name(kind: PaneKind) -> &'static str {
     match kind {
         PaneKind::Media => "media",
         PaneKind::Preview => "preview",
@@ -466,7 +466,7 @@ fn pane_name(kind: PaneKind) -> &'static str {
     }
 }
 
-fn pane_of(name: &str) -> Option<PaneKind> {
+pub(crate) fn pane_of(name: &str) -> Option<PaneKind> {
     Some(match name {
         "media" => PaneKind::Media,
         "preview" => PaneKind::Preview,
