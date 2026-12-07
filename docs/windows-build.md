@@ -53,7 +53,7 @@ from, and neither was averaged, summed or preferred for being newer.
 
 | What | Record A | Record B |
 | --- | --- | --- |
-| Visual Studio | Community 2026 18.4 (Insiders) | 2026 18.3.11505.172, at `C:\Programs\VisualStudio` |
+| Visual Studio | Community 2026 18.4 (Insiders) | 2026 18.3.11505.172, at `D:\Programs\VisualStudio` |
 | FFmpeg DLLs | six named by `dumpbin /dependents`: `avcodec-62`, `avformat-62`, `avutil-60`, `avfilter-11`, `swscale-9`, `swresample-6` | seven: `avutil-60`, `avcodec-62`, `avformat-62`, `avfilter-11`, `swscale-9`, `swresample-6` and their siblings |
 | Start-up to first frame | `start done in 1.02 s · the window is up` | `12:30:30.388 INFO start done in 1.49 s · the window is up` |
 | Window lifetime | alive after 40 s, then killed by hand | alive 16.9 s, then closed with `CloseMainWindow` |
@@ -70,7 +70,7 @@ both and then acts on the stricter reading.
 One note on what is *not* in the table: `cargo check` (4m 02s), `cargo build`
 (1m 12s) and the product (226.5 MB = 237 464 064 bytes) were judged to be the
 **same two runs** seen from both records — both sessions shared the one checkout
-`C:\code\concat` and the one target directory, so there was only ever one check
+`D:\code\concat` and the one target directory, so there was only ever one check
 and one build on the day. They are therefore not a divergence and are listed
 apart from it; a reader who counts rows should not read their absence as an
 omission.
@@ -83,21 +83,24 @@ omission.
 | CPU | AMD Ryzen 5 9600X, 6 cores / 12 threads, SSE4.2 · AVX · AVX2 · FMA · BMI2 · F16C · AVX-512F |
 | Memory | 31.10 GB (31.1 GB as record A rounded it) |
 | GPU | NVIDIA GeForce RTX 5060 Ti, Direct3D 12, driver 32.0.16.1088 |
-| Visual Studio | 2026, Insiders channel, at `C:\Programs\VisualStudio` (18.4 and 18.3.11505.172 both recorded, see above) |
+| Visual Studio | 2026, Insiders channel, at `D:\Programs\VisualStudio` (18.4 and 18.3.11505.172 both recorded, see above) |
 | MSVC toolsets | 14.50.35717 (used) and 14.44.35207 (also installed) |
 | Windows SDK | 10.0.26100.0 |
 | CMake | 4.2.1 at `C:\Program Files\CMake\bin\cmake.exe`, which knows the `Visual Studio 18 2026` generator |
 | rustup | 1.29.3 (edbc831ce 2026-11-02) |
-| `RUSTUP_HOME` | `C:\rust\rustup` |
-| `CARGO_HOME` | `C:\rust\cargo` |
+| `RUSTUP_HOME` | `D:\DevCache\rust\rustup` |
+| `CARGO_HOME` | `D:\DevCache\rust\cargo` |
 | Toolchain | 1.95.0, pinned by `src/rust-toolchain.toml`: `rustc 1.95.0 (59807616e 2026-04-14)`, `cargo 1.95.0 (f2d3ce0bd 2026-03-21)` |
 | Components | `rustc`, `rust-std`, `cargo`, `rustfmt`, `clippy` (x86_64-pc-windows-msvc) |
 | Profile | `quick` (`src/Cargo.toml`: opt-level 1, LTO off, 16 codegen units, incremental) |
-| Build tree | `C:\code\concat`; dependencies unpacked in `C:\deps`, outside the repository |
+| Build tree | `D:\code\concat`; dependencies unpacked in `D:\concat-deps`, outside the repository |
 
-Paths below are written as if the checkout were `C:\code\concat` and the
-dependency folder `C:\deps`; on the machine these readings come from the two
-roots sat on another drive. Nothing else about them matters to a reader.
+Every path below is what that machine had: the checkout at `D:\code\concat`,
+the dependencies unpacked in `D:\concat-deps` outside it, and the toolchain
+caches under `D:\DevCache`. They are left as they were read - a record that
+renames the paths it measured stops being a record - and only the account's own
+folders appear as `%LOCALAPPDATA%` and `%USERPROFILE%`, which is the same path
+with the name left out.
 
 The pinned toolchain is selected by the directory, not by the shell: `rustc
 --version` at the repository root answers with whatever the default toolchain is
@@ -105,7 +108,7 @@ The pinned toolchain is selected by the directory, not by the shell: `rustc
 way the build sees it:
 
 ```powershell
-cd C:\code\concat\src
+cd D:\code\concat\src
 rustc --version                      # rustc 1.95.0 (59807616e 2026-04-14)
 rustup show active-toolchain         # 1.95.0-x86_64-pc-windows-msvc (overridden by ...\src\rust-toolchain.toml)
 rustup component list --installed --toolchain 1.95.0
@@ -124,14 +127,14 @@ The three that are downloaded come from `scripts/ci/deps.lock`, which is the
 single source of truth: CI and this machine read the same file, and each file is
 pinned to one URL and the sha256 of its bytes. They were fetched with that
 digest checked — the digests below were re-checked against the files on disk and
-match — and unpacked under `C:\deps`, outside the repository, which the
+match — and unpacked under `D:\concat-deps`, outside the repository, which the
 build does not need to touch.
 
 | What | Version | Source and sha256 | Unpacked to | Variables |
 | --- | --- | --- | --- | --- |
-| `llvm-win64` | LLVM 21.1.0 | `https://github.com/llvm/llvm-project/releases/download/llvmorg-21.1.0/LLVM-21.1.0-win64.exe`, `e751be8019b7500b100456c915b4b3c339d8d88b81b3aad49796d39f700e7ef3` | `C:\deps\llvm` (silent install: `LLVM-21.1.0-win64.exe /S /D=C:\deps\llvm`) | `LIBCLANG_PATH=C:\deps\llvm\bin`; the same folder on `PATH` |
-| `ffmpeg-win64` | FFmpeg n8.1.3-9-g29e619e767 (BtbN, LGPL shared, autobuild 2026-09-30) | `https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/ffmpeg-n8.1.3-9-g29e619e767-win64-lgpl-shared-8.1.zip`, `3e47bda1607740550141e37c0e49d1e5182b34699f15adfd137ee266d346811a` | `C:\deps\ffmpeg` (`include`, `lib`, and the DLLs in `bin`) | `FFMPEG_DIR=C:\deps\ffmpeg`; `C:\deps\ffmpeg\bin` on `PATH` |
-| `onnxruntime-nuget` | ONNX Runtime 1.28.0 (`microsoft.ml.onnxruntime`), `win-x64` | `https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.28.0/microsoft.ml.onnxruntime.1.28.0.nupkg`, `769d1d3ea8ab6cd69f737c9dd4d4462aa4ad0ccfa106eaf506efc40d7bead5db` | `C:\deps\onnxruntime-win-x64-1.28.0` (`lib`, `include`) | `ORT_LIB_LOCATION=...\lib`, `ORT_PREFER_DYNAMIC_LINK=1`, `ORT_DIR=C:\deps\onnxruntime-win-x64-1.28.0` |
+| `llvm-win64` | LLVM 21.1.0 | `https://github.com/llvm/llvm-project/releases/download/llvmorg-21.1.0/LLVM-21.1.0-win64.exe`, `e751be8019b7500b100456c915b4b3c339d8d88b81b3aad49796d39f700e7ef3` | `D:\concat-deps\llvm` (silent install: `LLVM-21.1.0-win64.exe /S /D=D:\concat-deps\llvm`) | `LIBCLANG_PATH=D:\concat-deps\llvm\bin`; the same folder on `PATH` |
+| `ffmpeg-win64` | FFmpeg n8.1.3-9-g29e619e767 (BtbN, LGPL shared, autobuild 2026-09-30) | `https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/ffmpeg-n8.1.3-9-g29e619e767-win64-lgpl-shared-8.1.zip`, `3e47bda1607740550141e37c0e49d1e5182b34699f15adfd137ee266d346811a` | `D:\concat-deps\ffmpeg` (`include`, `lib`, and the DLLs in `bin`) | `FFMPEG_DIR=D:\concat-deps\ffmpeg`; `D:\concat-deps\ffmpeg\bin` on `PATH` |
+| `onnxruntime-nuget` | ONNX Runtime 1.28.0 (`microsoft.ml.onnxruntime`), `win-x64` | `https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.28.0/microsoft.ml.onnxruntime.1.28.0.nupkg`, `769d1d3ea8ab6cd69f737c9dd4d4462aa4ad0ccfa106eaf506efc40d7bead5db` | `D:\concat-deps\onnxruntime-win-x64-1.28.0` (`lib`, `include`) | `ORT_LIB_LOCATION=...\lib`, `ORT_PREFER_DYNAMIC_LINK=1`, `ORT_DIR=D:\concat-deps\onnxruntime-win-x64-1.28.0` |
 
 ONNX Runtime is unpacked the way `scripts/ci/onnxruntime.sh` lays it out: only
 `runtimes/win-x64/native/*` and `build/native/include/*` out of the NuGet
@@ -160,7 +163,7 @@ and the ordering matters only in that the FFmpeg and LLVM folders come before
 anything else on the path.
 
 ```powershell
-$root = 'C:\deps'
+$root = 'D:\concat-deps'
 
 # MSVC's own environment: cl, link, the Windows SDK's headers and libraries,
 # and the include paths cmake's Visual Studio generator needs. Taken from
@@ -201,26 +204,26 @@ cargo build --profile quick -p concat
 
 ### The helper scripts that wrap this
 
-Record B carried the same environment as five scripts in `C:\deps` — the
+Record B carried the same environment as five scripts in `D:\concat-deps` — the
 PowerShell counterparts of `scripts/ci/fetch.sh` plus the Windows steps of
 `build-app.yml`. They are not committed, but they are the reason the versions
 above cannot drift from CI's: `fetch-deps.ps1` parses
-`C:\code\concat\scripts\ci\deps.lock` out of the checkout.
+`D:\code\concat\scripts\ci\deps.lock` out of the checkout.
 
 | Script | What it does |
 | --- | --- |
 | `fetch-deps.ps1` | Parses `deps.lock`, downloads `llvm-win64`, `ffmpeg-win64` and `onnxruntime-nuget` with `curl.exe`, verifies each sha256, and refuses a mismatch. Re-running is a no-op for files already correct. |
-| `setup-deps.ps1` | Installs LLVM silently into `C:\deps\llvm`, unpacks the FFmpeg zip to `C:\deps\ffmpeg`, and lays ONNX Runtime out as `...\onnxruntime-win-x64-1.28.0\{lib,include}` from the `.nupkg`. Idempotent. |
+| `setup-deps.ps1` | Installs LLVM silently into `D:\concat-deps\llvm`, unpacks the FFmpeg zip to `D:\concat-deps\ffmpeg`, and lays ONNX Runtime out as `...\onnxruntime-win-x64-1.28.0\{lib,include}` from the `.nupkg`. Idempotent. |
 | `build-env.ps1` | Dot-sourced, not run. Loads MSVC's environment by running `vcvars64.bat` (found through `vswhere`) and importing every variable it sets, then sets `FFMPEG_DIR`, `LIBCLANG_PATH`, the three `ORT_*` variables, prepends LLVM/FFmpeg/ORT/CMake to `PATH`, and sets `CARGO_BUILD_JOBS=8`. Prints what it found. |
-| `cargo-run.ps1` | `cargo-run.ps1 check [-Package concat]` or `build`. Dot-sources `build-env.ps1`, runs the cargo command through a generated `.cmd` with `cd /d C:\code\concat\src`, redirects both streams to `C:\deps\<step>-<package>.log`, follows that log to the console, and exits with cargo's own code. `check` adds `--jobs 8`. |
+| `cargo-run.ps1` | `cargo-run.ps1 check [-Package concat]` or `build`. Dot-sources `build-env.ps1`, runs the cargo command through a generated `.cmd` with `cd /d D:\code\concat\src`, redirects both streams to `D:\concat-deps\<step>-<package>.log`, follows that log to the console, and exits with cargo's own code. `check` adds `--jobs 8`. |
 | `smoke.ps1` | Starts `target\quick\concat.exe`, waits for the "window is up" line in the newest log, reports the loaded modules and their paths, the window title, lifetime and how it closed, then confirms no `concat` process is left. `-Mode asleft` reproduces the broken-PATH failure, `-Mode fixed` repairs `PATH` first, `-Mode ffmpeg-only` puts only FFmpeg's `bin` on `PATH`. |
 
 ## What it measured
 
 | Step | Result |
 | --- | --- |
-| `cargo check --profile quick -p concat` (with `--jobs 8` in B's run) | `Finished quick profile [optimized] target(s) in 4m 02s`, no errors (`C:\deps\check-concat.log` in B's run), to a `target\` that already held the dependencies |
-| `cargo build --profile quick -p concat` (with `--jobs 8` in B's run) | `Finished quick profile [optimized] target(s) in 1m 12s` (`C:\deps\build-concat.log` in B's run) |
+| `cargo check --profile quick -p concat` (with `--jobs 8` in B's run) | `Finished quick profile [optimized] target(s) in 4m 02s`, no errors (`D:\concat-deps\check-concat.log` in B's run), to a `target\` that already held the dependencies |
+| `cargo build --profile quick -p concat` (with `--jobs 8` in B's run) | `Finished quick profile [optimized] target(s) in 1m 12s` (`D:\concat-deps\build-concat.log` in B's run) |
 | `src\target\quick\concat.exe` | 226.5 MB, 237 464 064 bytes, 2026-12-06 20:28:03; an unoptimised window crate (`quick` builds `concat` itself at `opt-level = 0`) |
 | `src\target\` | 17.4 GB after both |
 
@@ -254,8 +257,8 @@ Record B's launch, `-Mode ffmpeg-only`, is the one with the details:
 - a `Concat` window with pid 37280, title `Concat`, alive 16.9 s, closed with
   `CloseMainWindow`, no leftover process, empty stdout and stderr;
 - 110 modules loaded; `onnxruntime.dll` from
-  `C:\code\concat\src\target\quick\onnxruntime.dll`, `avcodec-62.dll` from
-  `C:\deps\ffmpeg\bin\avcodec-62.dll`;
+  `D:\code\concat\src\target\quick\onnxruntime.dll`, `avcodec-62.dll` from
+  `D:\concat-deps\ffmpeg\bin\avcodec-62.dll`;
 - the log ended `run ended cleanly after 17.0 s`.
 
 Log file: `%LOCALAPPDATA%\app.concat.editor\logs\concat-20261206-123028.log`.
@@ -398,17 +401,19 @@ independent things have to agree, and they do:
 - **The control.** Full against plain differs by 45.7 a channel inside the
   title's rectangle and 47.6 outside it, with 70.7 % of the frame changed: the
   two edits together, which is the difference a reader can check against the
-  pictures in `C:\deps\export-run-<stamp>\frame-*.png`.
+  pictures in `D:\concat-deps\export-run-<stamp>\frame-*.png`.
 
 To reproduce it, take the calls above (`project.new`, `edit.apply` three
 times, `export.run` and wait for `export.done`) against a project of that
-carrier, with the environment above and `ffmpeg\bin` on `PATH`. The driver adds
+carrier, with the environment above and `ffmpeg\bin` on `PATH`. The driver is
+not part of this repository: reproducing these numbers means writing those
+five calls. The driver adds
 the bookkeeping a measurement needs and that a person repeating this can skip:
 one `[STEP]` line a step (material, project, edit, bounds, export, verify,
 evidence), a `[RESULT] stated=PASS skipped=0` line at the end, and exit codes
 that tell "everything passed" (0) from "one step failed" (1) and "nothing failed
 but something could not be measured" (2). It refuses a `PATH` without
-`C:\deps\ffmpeg\bin`, naming `0xC0000135` and the repair, and every file it
+`D:\concat-deps\ffmpeg\bin`, naming `0xC0000135` and the repair, and every file it
 writes lands under a folder outside the repository.
 
 ## How ONNX Runtime resolves
@@ -420,10 +425,10 @@ writes lands under a folder outside the repository.
 Measured facts:
 
 - The DLL that loads is the one **beside the executable**:
-  `C:\code\concat\src\target\quick\onnxruntime.dll`. `ort-sys`'s `copy-dylibs`
+  `D:\code\concat\src\target\quick\onnxruntime.dll`. `ort-sys`'s `copy-dylibs`
   put it there as a **symbolic link** (size 0 by nature in PowerShell, not a
   truncated file) to
-  `C:\deps\onnxruntime-win-x64-1.28.0\lib\onnxruntime.dll` (15 809 848
+  `D:\concat-deps\onnxruntime-win-x64-1.28.0\lib\onnxruntime.dll` (15 809 848
   bytes). `onnxruntime_providers_shared.dll` is the same story, in
   `target\quick\` and in `target\quick\deps\`.
 - Putting `ORT_LIB_LOCATION\lib` on `PATH` changes nothing: the exe-adjacent
@@ -438,7 +443,7 @@ Measured facts:
 - `concat-infer`'s own tests reach it: `cargo test --profile quick -p
   concat-infer` → `2 passed` (`a_missing_model_is_an_error_not_a_panic` goes
   through `Session::builder()`).
-- A throwaway crate outside the repository (`C:\deps\ort-probe`, `ort =
+- A throwaway crate outside the repository (`D:\concat-deps\ort-probe`, `ort =
   "=2.0.0-rc.13"`, same features, `ORT_LIB_LOCATION` +
   `ORT_PREFER_DYNAMIC_LINK=1`) made real calls: `ort::init().commit()` → true,
   `Session::builder()` → ok, `commit_from_memory` of non-model bytes →
@@ -480,7 +485,7 @@ How many there are depends on what you count, and both counts are real:
   sibling.
 
 Either way the action is the same and stricter than both counts: put the whole
-`C:\deps\ffmpeg\bin` on the path, and do not cherry-pick names.
+`D:\concat-deps\ffmpeg\bin` on the path, and do not cherry-pick names.
 
 The failure mode when `PATH` is wrong is abrupt and quiet:
 
@@ -494,7 +499,7 @@ a PowerShell operator-precedence one, worth recognising anywhere:
 ```powershell
 # wrong: -join binds looser than +, so this joins the four entries onto the
 # inherited PATH, using ';' as the SEPARATOR, and yields one glued entry like
-# [...\vcpkgC:\deps\ffmpeg\bin]
+# [...\vcpkgD:\concat-deps\ffmpeg\bin]
 $env:PATH = @("$root\llvm\bin", "$root\ffmpeg\bin", "$ort\lib", 'C:\Program Files\CMake\bin') -join ';' + ';' + $env:PATH
 
 # right, and what build-env.ps1 carries now:
@@ -637,7 +642,7 @@ recorded here is green with both.
 
 ### `build.rs` embeds absolute source paths
 
-A crate's build script can write `include_bytes!("C:\\code\\concat\\…")` into
+A crate's build script can write `include_bytes!("D:\\code\\concat\\…")` into
 `$OUT_DIR`. That compiles fine, but a `target/` directory restored somewhere
 else can only be reused if the source path matches — relevant to CI's
 `rust-cache` and to copying a target tree between machines.
@@ -724,11 +729,11 @@ measurement. Run it with `Build app` (workflow_dispatch,
 
    ```powershell
    # once per machine
-   powershell -NoProfile -ExecutionPolicy Bypass -File C:\deps\fetch-deps.ps1
-   powershell -NoProfile -ExecutionPolicy Bypass -File C:\deps\setup-deps.ps1
+   powershell -NoProfile -ExecutionPolicy Bypass -File D:\concat-deps\fetch-deps.ps1
+   powershell -NoProfile -ExecutionPolicy Bypass -File D:\concat-deps\setup-deps.ps1
    ```
 
-4. Dot-source the environment script above (or `C:\deps\build-env.ps1`,
+4. Dot-source the environment script above (or `D:\concat-deps\build-env.ps1`,
    which is the same script).
 5. In `src\`: `cargo check --profile quick -p concat`, then
    `cargo build --profile quick -p concat`. `cargo-run.ps1` is the recommended
@@ -736,9 +741,9 @@ measurement. Run it with `Build app` (workflow_dispatch,
    run one cargo at a time either way.
 
    ```powershell
-   . C:\deps\build-env.ps1
-   powershell -NoProfile -ExecutionPolicy Bypass -File C:\deps\cargo-run.ps1 check -Package concat
-   powershell -NoProfile -ExecutionPolicy Bypass -File C:\deps\cargo-run.ps1 build -Package concat
+   . D:\concat-deps\build-env.ps1
+   powershell -NoProfile -ExecutionPolicy Bypass -File D:\concat-deps\cargo-run.ps1 check -Package concat
+   powershell -NoProfile -ExecutionPolicy Bypass -File D:\concat-deps\cargo-run.ps1 build -Package concat
    ```
 
 6. `src\target\quick\concat.exe --smoke` should exit 0 with `the window is
@@ -746,7 +751,7 @@ measurement. Run it with `Build app` (workflow_dispatch,
    screen.
 
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File C:\deps\smoke.ps1 -Mode ffmpeg-only
+   powershell -NoProfile -ExecutionPolicy Bypass -File D:\concat-deps\smoke.ps1 -Mode ffmpeg-only
    ```
 
 7. An edited timeline can be exported through the API and measured three ways
