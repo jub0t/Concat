@@ -248,7 +248,8 @@ impl TitleLook {
     }
 }
 
-/// The workspace as the last session left it: each dock, and the window.
+/// The workspace as the last session left it: each dock, the panels
+/// floating over it, and the window.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct SavedLayout {
@@ -256,6 +257,14 @@ pub struct SavedLayout {
     pub wide: Option<crate::dock::SavedDock>,
     /// The dock a narrow one shows; see `studio::COMPACT_WIDTH`.
     pub compact: Option<crate::dock::SavedDock>,
+    /// The panels floating over the wide dock, and the boxes they float
+    /// in. A narrow window parks them - the compact dock has no room for
+    /// panels over its two seats - so these are the wide window's, read
+    /// back only there; see [`Studio::set_compact`].
+    pub floating: Vec<crate::dock::SavedFloat>,
+    /// The panels that were in windows of their own, by name, opened
+    /// again as the project opens; see [`Studio::take_pending_outs`].
+    pub popped: Vec<String>,
     /// The window's size in logical pixels when it was last not maximised,
     /// so a maximised window restored comes back to that size.
     pub width: Option<f32>,

@@ -814,6 +814,10 @@ export component PreviewPane inherits Rectangle {
     in property <bool> pane-removable: true;
     /// That row was used.
     callback pane-removed();
+    callback pane-floated();
+    callback pane-docked();
+    callback pane-taken-out();
+    callback pane-returned();
 
     /// The full-screen preview: this pane is the whole window. Its header
     /// goes - there is no arrangement to change from here - and its corners
@@ -870,6 +874,10 @@ export component PreviewPane inherits Rectangle {
                     removable: root.pane-removable;
                     picked(kind) => { root.pane-picked(kind); }
                     removed => { root.pane-removed(); }
+                    floated => { root.pane-floated(); }
+                    docked => { root.pane-docked(); }
+                    taken-out => { root.pane-taken-out(); }
+                    returned => { root.pane-returned(); }
                 }
             }
         }

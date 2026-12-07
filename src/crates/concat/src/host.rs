@@ -25,6 +25,7 @@ use concat_host::playback::{Playback, PlaybackEvents};
 use concat_host::preview::Monitor;
 use concat_host::{AppDirs, media};
 use concat_speech::{Speech, Transcriber};
+use slint::ComponentHandle;
 
 use crate::gpu::Gpu;
 use crate::studio::{Models, Studio};
@@ -124,6 +125,12 @@ impl PlaybackEvents for Events {
 pub struct Shell {
     /// The window, weakly: a callback that outlives it is a no-op.
     pub app: slint::Weak<App>,
+    /// The windows panels were taken out into (#982). Each is the same
+    /// `App` the main window is, made in its pop-out state — see
+    /// `take_out` — and held weakly for the same reason `app` is: a
+    /// window closed is gone, and a publish that reaches for it is a
+    /// no-op rather than a crash. Pruned as they are read.
+    pub outs: RefCell<Vec<slint::Weak<App>>>,
     /// The window's state.
     pub studio: RefCell<Studio>,
     /// The live models, handed to Slint once and never replaced.
@@ -151,6 +158,41 @@ impl Shell {
             body(&shell, app);
         }
     }
+
+    /// The shell, when there is one and the main window is still open. What
+    /// a publish uses to find the windows a panel was taken out into,
+    /// which needs no window of its own to be held by the caller.
+    pub fn get() -> Option<Rc<Shell>> {
+        SHELL.with(|slot| slot.borrow().clone())
+    }
+
+    /// The windows still open that a panel was taken out into, the closed
+    /// ones pruned away. What a panel taken out is added to.
+    pub fn outs(&self) -> Vec<App> {
+        self.outs
+            .borrow_mut()
+            .retain(|weak| weak.upgrade().is_some());
+        self.outs
+            .borrow()
+            .iter()
+            .filter_map(slint::Weak::upgrade)
+            .collect()
+    }
+}
+
+/// Every window a publish reaches: the one it was handed, and each one a
+/// panel was taken out into (#982). The state is the process's, and each
+/// window draws it — a timeline dragged in a window of its own moves the
+/// playhead in the main one, and a clip cut in the main one moves the
+/// timeline in the window. Without a shell — the tests' — the one window
+/// named is the whole list.
+pub fn windows(app: &App) -> Vec<App> {
+    let Some(shell) = Shell::get() else {
+        return vec![app.clone_strong()];
+    };
+    let mut windows = shell.outs();
+    windows.insert(0, app.clone_strong());
+    windows
 }
 
 // ── the worker lanes ──

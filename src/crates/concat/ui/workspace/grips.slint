@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah and Concat contributors
+
+import { Theme } from "../theme/theme.slint";
+
+// The handles of a panel floating over the workspace: the header strip,
+// which moves it, and the corner, which grows it.
+//
+// Both are the splitter's arithmetic in two axes, and for the same
+// reason the splitter has it in one: the delta is measured in window
+// coordinates — `absolute-position + mouse` — not against the handle's
+// own origin, because the handle moves as it is dragged and a local
+// delta is measured against a moving origin, cancelling itself out; see
+// splitter.slint. And both leave the clamping to Rust, which is the only
+// side that knows where the workspace's edges are.
+
+/// A floating panel's header strip as a handle: pressing it brings the
+/// panel to the front, and dragging it moves the panel. A docked panel's
+/// header is a drag instead — see PaneGrip — and the two cannot be one
+/// gesture: a drag is a chip under the cursor, which is no way to say
+/// where a panel floating over other panels now stands, while the panel
+/// itself following the pointer is.
+export component FloatGrip inherits Rectangle {
+    callback touched();
+    callback moved(dx: length, dy: length);
+
+    property <length> origin-x;
+    property <length> origin-y;
+
+    touch := TouchArea {
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.origin-x = self.absolute-position.x + self.mouse-x;
+                root.origin-y = self.absolute-position.y + self.mouse-y;
+                root.touched();
+            }
+        }
+        moved => {
+            root.moved(self.absolute-position.x + self.mouse-x - root.origin-x,
+                self.absolute-position.y + self.mouse-y - root.origin-y);
+        }
+    }
+}
+
+/// A floating panel's bottom-right corner, where a window's own resize
+/// corner is, for the same reason: a box is moved by the end you grabbed
+/// it by. Drawn as two diagonal strokes, the mark for this everywhere a
+/// floating box is resized; the pointer is left to the platform, whose
+/// own corner this reads as.
+export component CornerGrip inherits Rectangle {
+    callback resized(dx: length, dy: length);
+
+    property <length> origin-x;
+    property <length> origin-y;
+
+    width: 16px;
+    height: 16px;
+
+    touch := TouchArea {
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                root.origin-x = self.absolute-position.x + self.mouse-x;
+                root.origin-y = self.absolute-position.y + self.mouse-y;
+            }
+        }
+        moved => {
+            root.resized(self.absolute-position.x + self.mouse-x - root.origin-x,
+                self.absolute-position.y + self.mouse-y - root.origin-y);
+        }
+    }
+
+    // Two strokes in from the corner, the longer one to the corner
+    // itself. `rotation-angle` turns Image and Path only, so a line
+    // laid at forty-five degrees is a path drawn as one; see
+    // modal.slint, which met the same wall with its chevrons.
+    Path {
+        x: 2px;
+        y: 2px;
+        width: parent.width - 4px;
+        height: parent.height - 4px;
+        viewbox-width: 12;
+        viewbox-height: 12;
+        commands: "M 1 11 L 11 1 M 5 11 L 11 5";
+        stroke: touch.has-hover || touch.pressed ? Theme.fg-muted : Theme.fg-dim;
+        stroke-width: 1.5px;
+        fill: Colors.transparent;
+    }
+}

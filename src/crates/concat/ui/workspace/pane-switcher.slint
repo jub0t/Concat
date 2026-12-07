@@ -90,6 +90,20 @@ export global Panes {
             : kind == PaneKind.speech ? Glyph.volume
             : Glyph.rows;
     }
+
+    /// The view a pop-out window's `popout-kind` number names, and the
+    /// order the numbers run in. Written out here and in Rust (`pane_number`
+    /// in main.rs), because an enum does not cross the boundary: this is
+    /// the one place each side spells the other's order, and the two lists
+    /// are the paneSwitcher's own six, in the enum's order above.
+    public pure function kind-at(index: int) -> PaneKind {
+        return index == 0 ? PaneKind.media
+            : index == 1 ? PaneKind.preview
+            : index == 2 ? PaneKind.inspector
+            : index == 3 ? PaneKind.timeline
+            : index == 4 ? PaneKind.keyframes
+            : PaneKind.speech;
+    }
 }
 
 // One row of the dropdown: the view's mark, its name, and a tick on the one
@@ -168,6 +182,67 @@ component SwitchDivider inherits Rectangle {
     }
 }
 
+// "Float panel" and "Dock panel": the two ways out of the arrangement
+// and back into it, in the rows that remove and swap already live in.
+// One row each, decided by the seat identity below, so that a menu never
+// offers the place its panel is already in.
+//
+// Matches SwitchRow's look, and sits between the views and the remove
+// row: a panel's own whereabouts is a question about the whole panel,
+// answered like one.
+component MoveRow inherits Rectangle {
+    in property <string> text;
+    in property <Glyph> mark;
+    /// False when the panel is the last of the arrangement, whose place
+    /// a float would take away: the last seat will not float, the same
+    /// wall the remove row meets, and the row says so before the click
+    /// rather than after.
+    in property <bool> enabled: true;
+
+    callback chosen();
+
+    height: 26px;
+
+    Rectangle {
+        x: 4px;
+        y: 0;
+        width: parent.width - 8px;
+        height: parent.height;
+        border-radius: Theme.r-sm;
+        background: (touch.has-hover && root.enabled) ? Theme.field-hover : Colors.transparent;
+
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 8px;
+
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    glyph: root.mark;
+                    size: 13px;
+                    tint: root.enabled ? Theme.fg-muted : Theme.fg-dim;
+                }
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                text: root.text;
+                color: root.enabled ? Theme.fg : Theme.fg-dim;
+                font-size: Theme.fs;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        touch := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: pointer;
+            clicked => { root.chosen(); }
+        }
+    }
+}
+
 // "Remove panel". Red on hover like every other destructive row in the
 // window, and greyed when it is the last panel there is: a window with no
 // seats has nowhere to put anything back, so the tree refuses to lose its
@@ -239,12 +314,34 @@ export component PaneSwitcher inherits Rectangle {
     /// Which of the workspace's boxes it is in, so a drop knows where it came
     /// from. See the payload below.
     in property <int> seat;
+    /// Where the panel behind this button is: in the arrangement, over it,
+    /// or in a window of its own. The seat identity says — zero and up a
+    /// seat, two below zero a floating panel's own index, minus one a
+    /// window's — and is spelled out here because a menu reads better
+    /// than a number anyone would have to know.
+    property <bool> floating: root.seat <= -2;
+    /// A panel in a window of its own: its menu offers the way back and
+    /// nothing else — the window's own close button is its remove row.
+    property <bool> popped: root.seat == -1;
 
     /// False when this is the last panel on screen, which cannot be removed.
     in property <bool> removable: true;
     callback picked(kind: PaneKind);
     /// The bottom row of the list was used: close this panel.
     callback removed();
+    /// "Float panel" was used: this seat's panel lifts out of the
+    /// arrangement, over it — the same thing dropping the panel on its
+    /// own seat does.
+    callback floated();
+    /// "Dock panel" was used: this floating panel goes back into the
+    /// arrangement, beside the largest seat.
+    callback docked();
+    /// "Take panel out" was used: this panel goes into a window of its
+    /// own, outside this one.
+    callback taken-out();
+    /// "Put panel back" was used: the window this panel is in returns it
+    /// to the workspace, floating over it.
+    callback returned();
 
     /// `pane:<seat>:<name>:<slug>` — the seat for the drop, the name for the
     /// chip under the cursor, and the slug for the mark on it.
@@ -252,14 +349,19 @@ export component PaneSwitcher inherits Rectangle {
         "pane:\{root.seat}:\{Panes.label(root.kind)}:\{Panes.id(root.kind)}";
 
     property <length> menu-w: 168px;
-    /// Six view rows, then the rule and the row that removes the panel, then
-    /// the surface's own padding. Summed here because a PopupWindow is sized
-    /// by whoever places it — the same rule the context menu follows, and the
-    /// same reason: a layout cannot report its height back up before it has
-    /// somewhere to be laid out. When the Keyframes row arrived this still
-    /// said four, and the row that removes the panel was the one under the
-    /// clip: a new view is a new row here and in AddPaneButton.
-    property <length> list-h: 6 * 26px + 9px + 26px + 8px;
+    /// Six view rows, then the rule and the rows about the panel itself,
+    /// then the surface's own padding. Summed here because a PopupWindow
+    /// is sized by whoever places it — the same rule the context menu
+    /// follows, and the same reason: a layout cannot report its height
+    /// back up before it has somewhere to be laid out. When the Keyframes
+    /// row arrived this still said four, and the row that removes the
+    /// panel was the one under the clip: a new view is a new row here
+    /// and in AddPaneButton. A window's own panel has only the row that
+    /// puts it back, so its list is shorter than the one a seat's panel
+    /// carries.
+    property <length> list-h: root.popped
+        ? 6 * 26px + 9px + 26px + 8px
+        : 6 * 26px + 3 * (9px + 26px) + 8px;
     /// The whole list when the window has room for it under the button, and
     /// the room otherwise, with the rest reached by scrolling. Never under
     /// three rows: shorter than that is not a list worth scrolling, and
@@ -410,9 +512,47 @@ export component PaneSwitcher inherits Rectangle {
                         chosen => { menu.close(); root.picked(PaneKind.timeline); }
                     }
 
-                    SwitchDivider { }
+                    // The rows about the panel itself, between the views
+                    // and the remove row. One home from each pair, because
+                    // a menu that offers the place its panel is already in
+                    // is a menu with a dead row in it: a seat's panel can
+                    // float or leave, a floating panel can dock or leave,
+                    // and a window's own panel comes back.
+                    //
+                    // The float of the last seat is held back, the same
+                    // way its remove is: the arrangement keeps one seat,
+                    // wherever its panels float to. So is its leaving —
+                    // the last seat does not go either, for the same
+                    // reason the window would be left with no seats to
+                    // bring anything back to.
+                    if !root.floating && !root.popped: MoveRow {
+                        text: I18n.t("paneSwitcher.floatPanel");
+                        mark: Glyph.frame;
+                        enabled: root.removable;
+                        chosen => { menu.close(); root.floated(); }
+                    }
+                    if root.floating: MoveRow {
+                        text: I18n.t("paneSwitcher.dockPanel");
+                        mark: Glyph.slot;
+                        chosen => { menu.close(); root.docked(); }
+                    }
+                    if !root.popped: MoveRow {
+                        text: I18n.t("paneSwitcher.takePanelOut");
+                        mark: Glyph.maximize;
+                        enabled: root.removable;
+                        chosen => { menu.close(); root.taken-out(); }
+                    }
+                    if root.popped: MoveRow {
+                        text: I18n.t("paneSwitcher.putPanelBack");
+                        mark: Glyph.rows;
+                        chosen => { menu.close(); root.returned(); }
+                    }
 
-                    RemoveRow {
+                    // A window's own panel has no remove row: its window's
+                    // close button is the same end.
+                    if !root.popped: SwitchDivider { }
+
+                    if !root.popped: RemoveRow {
                         enabled: root.removable;
                         chosen => { menu.close(); root.removed(); }
                     }

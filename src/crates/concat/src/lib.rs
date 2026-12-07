@@ -443,7 +443,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // The base fonts, so the preset cards can be drawn in them.
     fonts::register();
     let app = App::new()?;
-    app.set_macos(platform::MACOS);
     // The launch screen's version line.
     app.set_app_version(env!("CARGO_PKG_VERSION").into());
     app.set_capcut(concat_host::capcut::drafts_folder().is_some());
@@ -462,67 +461,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }
     studio.reload_packages(false);
     studio.watch_packages();
-    let dark = studio.prefs.dark.unwrap_or(true);
-    app.global::<Theme>().set_dark(dark);
-    motion_tiles::install(&app);
-    // Windows puts a dialog's OK before its Cancel; macOS and Linux after.
-    app.global::<Theme>().set_ok_first(cfg!(windows));
-    // The accent is remembered by name and the names live on the Theme
-    // global, so the index is looked up there rather than kept in Rust too.
-    // A remembered hex is a colour picked by hand, which is the slot past
-    // the names.
-    {
-        let theme = app.global::<Theme>();
-        let names = theme.get_accent_names();
-        let count = slint::Model::row_count(&names);
-        match studio.prefs.custom_accent().and_then(format::parse_colour) {
-            Some(colour) => {
-                theme.set_accent_custom(colour);
-                theme.set_accent_choice(count as i32);
-            }
-            None => {
-                let index = studio
-                    .prefs
-                    .accent_index(slint::Model::iter(&names).map(|name| name.to_string()));
-                theme.set_accent_choice(index as i32);
-            }
-        }
-    }
-    // The playhead is remembered the accent's way: an accent's name, worn
-    // as each palette has it, or a picked colour's hex. None remembered,
-    // or a name no longer on the list, is Lime, the palette's own.
-    {
-        let theme = app.global::<Theme>();
-        let names = theme.get_accent_names();
-        let count = slint::Model::row_count(&names);
-        let remembered = studio.prefs.playhead.as_deref().map(str::trim);
-        match remembered
-            .filter(|text| text.starts_with('#'))
-            .and_then(format::parse_colour)
-        {
-            Some(colour) => {
-                theme.set_playhead_custom(colour);
-                theme.set_playhead_choice(count as i32);
-            }
-            None => {
-                let index = remembered
-                    .and_then(|wanted| {
-                        slint::Model::iter(&names).position(|name| {
-                            prefs::Preferences::accent_id(&name) == wanted.to_lowercase()
-                        })
-                    })
-                    .unwrap_or(0);
-                theme.set_playhead_choice(index as i32);
-            }
-        }
-    }
-    // The interface scale: the row on Settings > Appearance reads the index
-    // off the Theme global, and the window was already made at the scale the
-    // environment asked for above, so this only lines the two up.
-    // https://github.com/jub0t/Concat/issues/320
-    app.global::<Theme>()
-        .set_ui_scale(studio.prefs.scale_index() as i32);
-
     // The window at the size the last session left it, maximised if it
     // was, while Settings > General remembers the layout. A size too big
     // for this screen is maximised by `platform::fit_to_screen`.
@@ -546,10 +484,17 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
 
     let shell = Rc::new(Shell {
         app: app.as_weak(),
+        outs: RefCell::new(Vec::new()),
         studio: RefCell::new(studio),
         models: Models::new(),
     });
     Shell::install(shell.clone());
+
+    // The window is handed what it needs to be the editor - the look, the
+    // words, the models - here, and every callback just below; a window a
+    // panel is taken out into gets both the same way (#982). See `equip`
+    // and `wire`.
+    equip(&app, &shell);
 
     // The machine's fonts, for the Text inspector's picker. Read on a
     // worker: on a machine with a few thousand faces it is a moment, and
@@ -584,106 +529,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         },
         |_, _, _, ()| {},
     );
-
-    // Handed over once, here, and never replaced: a fresh model is a reset,
-    // and a reset rebuilds every row that hangs off it.
-    {
-        let editor = app.global::<Editor>();
-        let models = &shell.models;
-        editor.set_timeline_tabs(ModelRc::from(models.tabs.clone()));
-        editor.set_tracks(ModelRc::from(models.tracks.clone()));
-        editor.set_clips(ModelRc::from(models.clips.clone()));
-        editor.set_stage_items(ModelRc::from(models.stage.clone()));
-        editor.set_stage_guides(ModelRc::from(models.guides.clone()));
-        editor.set_media(ModelRc::from(models.media.clone()));
-        editor.set_video_effects(ModelRc::from(models.video_effects.clone()));
-        editor.set_audio_effects(ModelRc::from(models.audio_effects.clone()));
-        editor.set_catalogue_effects(ModelRc::from(models.catalogue_effects.clone()));
-        editor.set_catalogue_filters(ModelRc::from(models.catalogue_filters.clone()));
-        editor.set_catalogue_luts(ModelRc::from(models.catalogue_luts.clone()));
-        editor.set_catalogue_audio(ModelRc::from(models.catalogue_audio.clone()));
-        editor.set_catalogue_audio_library(ModelRc::from(models.catalogue_audio_library.clone()));
-        editor.set_catalogue_transitions(ModelRc::from(models.catalogue_transitions.clone()));
-        editor.set_effect_groups(ModelRc::from(models.effect_groups.clone()));
-        editor.set_filter_groups(ModelRc::from(models.filter_groups.clone()));
-        editor.set_audio_groups(ModelRc::from(models.audio_groups.clone()));
-        editor.set_transition_groups(ModelRc::from(models.transition_groups.clone()));
-        editor.set_applied_visual(ModelRc::from(models.applied_visual.clone()));
-        editor.set_applied_audio(ModelRc::from(models.applied_audio.clone()));
-        editor.set_visual_params(ModelRc::from(models.visual_params.clone()));
-        editor.set_transition_knobs(ModelRc::from(models.transition_knobs.clone()));
-        editor.set_transition_choices(ModelRc::from(models.transition_choices.clone()));
-        editor.set_audio_params(ModelRc::from(models.audio_params.clone()));
-        editor.set_adjust_params(ModelRc::from(models.adjust_params.clone()));
-        editor.set_adjust_wheels(ModelRc::from(models.adjust_wheels.clone()));
-        editor.set_adjust_curves(ModelRc::from(models.adjust_curves.clone()));
-        editor.set_visual_wheels(ModelRc::from(models.visual_wheels.clone()));
-        editor.set_visual_curves(ModelRc::from(models.visual_curves.clone()));
-        editor.set_visual_colours(ModelRc::from(models.visual_colours.clone()));
-        editor.set_visual_choices(ModelRc::from(models.visual_choices.clone()));
-        app.global::<Keyframes>()
-            .set_rows(ModelRc::from(models.key_rows.clone()));
-        app.global::<KeyEditor>()
-            .set_rows(ModelRc::from(models.key_editor_rows.clone()));
-        let ramp = app.global::<SpeedRamp>();
-        ramp.set_points(ModelRc::from(models.ramp_points.clone()));
-        ramp.set_selected(ModelRc::from(models.curve_selected.clone()));
-        ramp.set_preset_names(ModelRc::from(models.preset_labels.clone()));
-        editor.set_key_marks(ModelRc::from(models.key_marks.clone()));
-        app.global::<Library>()
-            .set_views(ModelRc::from(models.library_views.clone()));
-        editor.set_menu_items(ModelRc::from(models.menu.clone()));
-        app.set_caption_models(ModelRc::from(models.caption_models.clone()));
-        app.set_caption_languages(ModelRc::from(models.caption_languages.clone()));
-        editor.set_caption_models(ModelRc::from(models.caption_models.clone()));
-        editor.set_caption_languages(ModelRc::from(models.caption_languages.clone()));
-        app.global::<Speech>()
-            .set_models(ModelRc::from(models.speech_models.clone()));
-        app.global::<Speech>()
-            .set_model_details(ModelRc::from(models.speech_model_details.clone()));
-        app.global::<Speech>()
-            .set_voices(ModelRc::from(models.speakers.clone()));
-        app.global::<Speech>()
-            .set_voice_details(ModelRc::from(models.speaker_details.clone()));
-        app.global::<Speech>()
-            .set_languages(ModelRc::from(models.speech_languages.clone()));
-        app.global::<Speech>()
-            .set_voice_avatars(ModelRc::from(models.speaker_avatars.clone()));
-        app.global::<Speech>()
-            .set_samples(ModelRc::from(models.speech_samples.clone()));
-        app.global::<Speech>()
-            .set_sample_waves(ModelRc::from(models.speech_sample_waves.clone()));
-        app.global::<Speech>()
-            .set_sample_details(ModelRc::from(models.speech_sample_details.clone()));
-        app.global::<Sounds>()
-            .set_mine(ModelRc::from(models.sounds_mine.clone()));
-        app.global::<Sounds>()
-            .set_voices_saved(ModelRc::from(models.voices_saved.clone()));
-        app.global::<Sounds>()
-            .set_concat(ModelRc::from(models.sounds_concat.clone()));
-        app.global::<Sounds>()
-            .set_voices_builtin(ModelRc::from(models.voices_builtin.clone()));
-        app.global::<Sounds>()
-            .set_styles(ModelRc::from(models.voice_styles.clone()));
-        app.set_voiceover_devices(ModelRc::from(models.voiceover_devices.clone()));
-        app.set_app_menu_items(ModelRc::from(models.bar.clone()));
-        app.set_transcribers(ModelRc::from(models.transcribers.clone()));
-        app.set_voices(ModelRc::from(models.voices.clone()));
-        app.set_versions(ModelRc::from(models.versions.clone()));
-        app.set_version_details(ModelRc::from(models.version_details.clone()));
-        editor.set_seats(ModelRc::from(models.seats.clone()));
-        editor.set_dividers(ModelRc::from(models.dividers.clone()));
-        app.set_recents(ModelRc::from(models.recents.clone()));
-        editor.set_style_presets(ModelRc::from(models.style_presets.clone()));
-        editor.set_language_presets(ModelRc::from(models.language_presets.clone()));
-        editor.set_font_families(ModelRc::from(models.font_families.clone()));
-        app.global::<FontSearch>()
-            .set_matches(ModelRc::from(models.font_matches.clone()));
-        let styles = app.global::<crate::ui::CaptionStyles>();
-        styles.set_cards(ModelRc::from(models.caption_cards.clone()));
-        app.global::<crate::ui::CaptionList>()
-            .set_rows(ModelRc::from(models.caption_rows.clone()));
-    }
 
     // Settings > About's block, gathered once: nothing in it changes while
     // the process runs.
@@ -748,21 +593,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             .map(|language| SharedString::from(language.name.as_str()))
             .collect::<Vec<_>>(),
     ))));
-
-    // The interface's words. Every `I18n.t` in the tree asks here by its
-    // key; the answer is the active locale's line, else the English. See
-    // i18n.rs.
-    {
-        let words = app.global::<I18n>();
-        words.on_lookup(|_, key| i18n::t(&key).into());
-        words.on_lookup1(|_, key, a| i18n::tf(&key, &[&a]).into());
-        words.on_lookup2(|_, key, a, b| i18n::tf(&key, &[&a, &b]).into());
-        // Uppercased here rather than in the tree: Slint has no text
-        // transform, and casing is the language's rule and not the
-        // interface's to guess at.
-        words.on_lookup_upper(|_, key| i18n::t(&key).to_uppercase().into());
-        words.set_lang(i18n::current().into());
-    }
 
     // The strip's drag region and double-click. Only the platform's window
     // can do either; the scene graph forwards the gestures here.
@@ -862,6 +692,463 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     });
     app.set_own_window_buttons(platform::OWN_WINDOW_BUTTONS);
 
+    wire(&app);
+
+    if let Some(path) = project {
+        // Use the same loader as Open project, after all callbacks and models
+        // are installed. Make the path absolute so recents never depend on the
+        // launcher's working directory on a later run. Unlike canonicalize,
+        // this does not introduce Windows verbatim paths into media tooling.
+        let opened = std::path::absolute(&path)
+            .map_err(|error| format!("{}: {error}", path.display()))
+            .and_then(|path| {
+                let path = path
+                    .to_str()
+                    .ok_or_else(|| "project directory is not valid Unicode".to_string())?;
+                shell.studio.borrow_mut().open_project_at(path)
+            });
+        if let Err(error) = opened {
+            log::debug!("start: the project it was launched with did not open: {error}");
+            shell.studio.borrow_mut().notify(&error, true);
+        }
+    }
+
+    {
+        shell.studio.borrow_mut().refresh_art();
+        shell.studio.borrow().publish(&app, &shell.models);
+    }
+    // The windows the last session left panels in, opened here rather than
+    // at a handler's end: a project handed to the launch never runs
+    // through one until the window is up.
+    for kind in shell.studio.borrow_mut().take_pending_outs() {
+        pop_out(kind);
+    }
+    if let Some(op) = STARTING.lock().ok().and_then(|mut slot| slot.take()) {
+        op.done("the window is up");
+    }
+
+    // As far as a smoke run goes: everything the first frame needs exists
+    // and has been handed to the window. The exit is the one the event
+    // loop's end takes below, for the same reason - the engine's threads
+    // are not waited on.
+    if smoke == Smoke::Start {
+        // whisper's CPU kernels, which the x86_64 Windows and Linux bundles
+        // carry as modules beside the program, one per CPU generation, for
+        // ggml to choose from (#388). A bundle without them starts and
+        // fails at its first transcription, so the smoke run loads them.
+        // Not elsewhere: there they are linked in, and asking ggml for its
+        // devices would only bring Metal up on a Mac runner for nothing.
+        #[cfg(all(
+            target_arch = "x86_64",
+            any(target_os = "windows", target_os = "linux")
+        ))]
+        match concat_speech::transcribe::cpu_backend() {
+            Ok(cpu) => log::info!("smoke: speech to text runs on {cpu}"),
+            Err(error) => {
+                log::error!(
+                    "smoke: loading speech to text's CPU kernels failed: {error}; the smoke run fails"
+                );
+                leave(1);
+            }
+        }
+        log::info!("smoke: ok");
+        leave(0);
+    }
+    // An export run goes on into the loop, where its steps run on a timer
+    // held for the loop's life.
+    let _smoke_export = match smoke {
+        Smoke::Export(clip) => Some(smoke_export::drive(clip)),
+        Smoke::No | Smoke::Start => None,
+    };
+
+    // Decoders nobody has asked a frame of for ten seconds are closed,
+    // looked at every five: each holds buffers of its own, and the playhead
+    // leaves files behind. One reopens on its next frame. Held here, for
+    // the life of the loop.
+    //
+    // And once nothing has asked for a frame since the last look, the app
+    // has gone quiet: the frame caches go down to a working set around
+    // where the monitor is, the GPU's copies of them to a quarter, and the
+    // memory all of that freed goes back to the system. Open on a 4K
+    // project, idle, it held 590 MB, a hundred of it freed and kept by the
+    // allocator; the caches fill again as soon as frames are asked for.
+    //
+    // A device that ran out of memory since the last look closes every
+    // reader not decoding now instead: a hardware one holds its pictures
+    // on the card, and the card is what ran out (#873).
+    // Every stall of the window's thread, in the log; see the function.
+    let _window_watch = watch_window_thread();
+
+    // The bin's "Preparing" while scrub copies are written: its cards
+    // redrawn twice a second as long as any copy is under way, and once
+    // more after the last, so the words go when the copy is there.
+    let preparing = slint::Timer::default();
+    let was_preparing = std::cell::Cell::new(false);
+    preparing.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_millis(500),
+        move || {
+            let now = concat_host::proxy::any_preparing();
+            let before = was_preparing.replace(now);
+            if now || before {
+                Shell::with(|shell, _| shell.studio.borrow().publish_bin(&shell.models));
+            }
+        },
+    );
+
+    let reader_sweep = slint::Timer::default();
+    let quiet = std::cell::Cell::new((u64::MAX, false));
+    let pressure = std::cell::Cell::new(concat_render::memory::pressure());
+    reader_sweep.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_secs(5),
+        move || {
+            let pool = concat_host::scheduler().pool();
+            let now = concat_render::memory::pressure();
+            let idle = if now == pressure.replace(now) {
+                std::time::Duration::from_secs(10)
+            } else {
+                std::time::Duration::ZERO
+            };
+            let closed = pool.close_idle(idle);
+            if closed > 0 {
+                log::debug!("memory: closed {closed} idle decoder(s)");
+            }
+            let asked = pool.asked();
+            let (seen, trimmed) = quiet.get();
+            if asked != seen {
+                quiet.set((asked, false));
+                return;
+            }
+            if trimmed {
+                return;
+            }
+            quiet.set((asked, true));
+            pool.trim(IDLE_FRAMES);
+            Shell::with(|shell, _| shell.studio.borrow().host.monitor.shrink());
+            concat_host::memory::release_freed();
+            log::debug!("memory: quiet, caches trimmed and freed memory returned");
+        },
+    );
+
+    // A launch whose window drew, or was used, was not killed by its
+    // start: the mark goes then, so the next one is not started safe for
+    // nothing. See `start_watch`.
+    let startup_mark = startup_mark.map(|mark| Rc::new(start_watch::StartWatch::new(mark)));
+    if let Some(watch) = &startup_mark {
+        start_watch::install(watch);
+    }
+
+    // The chosen interface scale, as soon as the window is up.
+    slint::Timer::single_shot(std::time::Duration::ZERO, || {
+        Shell::with(|_, app| platform::apply_ui_scale(app.window()));
+    });
+
+    let result = app.run();
+    drop(reader_sweep);
+    if result.is_ok() {
+        log::debug!("close: event loop exited (ok={})", result.is_ok());
+    } else {
+        log::error!("close: event loop exited (ok={})", result.is_ok());
+    }
+    // The loop failing is the window never having run at all - on a phone
+    // whose Vulkan driver wgpu will not take, it is the whole launch, and
+    // the person sees the app vanish. Its reason goes in the log before
+    // anything else can end the process, and the exit says it failed.
+    if let Err(error) = &result {
+        log::error!(
+            "close: the window could not run: {error}; Concat quits, and the next launch starts safe"
+        );
+        // The mark stays: the next launch starts safe.
+        if let Some(watch) = &startup_mark {
+            watch.keep();
+        }
+        leave(1);
+    }
+    stop_exports();
+    drop(startup_mark);
+    leave(0);
+}
+
+/// Whether a text field has the focus, read or write. Slint says it only
+/// through its own window internals: the keystroke that reaches the keymap
+/// carries no target, and a flag each field kept would stay set when a
+/// sheet closed with its field still focused.
+fn typing(app: &App) -> bool {
+    use slint::private_unstable_api::re_exports::{TextInput, WindowInner};
+    WindowInner::from_pub(app.window())
+        .focus_item
+        .borrow()
+        .upgrade()
+        .is_some_and(|item| item.downcast::<TextInput>().is_some())
+}
+
+/// Runs a text-editing shortcut on the focused [`TextInput`], if any.
+/// Used when Ctrl+C/V/A bubble out of a field and would otherwise be
+/// eaten as timeline clip actions (#799).
+fn text_edit_shortcut(app: &App, action: &str) -> bool {
+    use slint::private_unstable_api::re_exports::{TextInput, WindowInner};
+
+    let inner = WindowInner::from_pub(app.window());
+    let Some(item) = inner.focus_item.borrow().upgrade() else {
+        return false;
+    };
+    let Some(input) = item.downcast::<TextInput>() else {
+        return false;
+    };
+    let adapter = inner.window_adapter();
+    match action {
+        "copy" => {
+            input.as_pin_ref().copy(&adapter);
+            true
+        }
+        "paste" => {
+            input.as_pin_ref().paste(&adapter, &item);
+            true
+        }
+        "select-all" => {
+            input.as_pin_ref().select_all(&adapter, &item);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Brings the window into step with the full-screen preview: over the whole
+/// screen while the monitor has the whole window, and back when it gives the
+/// window up - unless the window already covered the screen before the
+/// preview asked, in which case it is left as its person had it.
+///
+/// The window is told on the next turn of the event loop. Going full-screen
+/// resizes it, a resize calls back into the studio, and this runs with the
+/// studio borrowed.
+fn sync_full_screen(app: &App, studio: &mut Studio) {
+    // A project closed from full screen: the next one opens on its panels.
+    if studio.on_start {
+        studio.preview_full = false;
+    }
+    let want = studio.preview_full();
+    if want == studio.full_screen_shown {
+        return;
+    }
+    studio.full_screen_shown = want;
+    if want {
+        studio.window_was_full = app.window().is_fullscreen();
+    }
+    if studio.window_was_full {
+        return;
+    }
+    let weak = app.as_weak();
+    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+        if let Some(app) = weak.upgrade() {
+            app.window().set_fullscreen(want);
+        }
+    });
+}
+
+/// Hands a window what it needs to be the editor, which is the same for
+/// the main window and for each one a panel was taken out into (#982): the
+/// look Settings remembers, the interface's words, the animation tiles'
+/// cards, and the models - one set of handles, read by every window. What
+/// differs between windows is the callbacks' weak handles, which `wire`
+/// makes per window; this is what is the same for all of them however
+/// many there are.
+fn equip(app: &App, shell: &Shell) {
+    // What Settings remembers of the look: the dark, the accent, the
+    // playhead, the scale. Each window is handed it, a Theme global being
+    // each window's own; a window a panel was taken out into is opened
+    // with the look as it stands, and follows the changes made to it in
+    // no window but the main one until it is reopened.
+    let studio = shell.studio.borrow();
+    let dark = studio.prefs.dark.unwrap_or(true);
+    app.global::<Theme>().set_dark(dark);
+    motion_tiles::install(app);
+    // Windows puts a dialog's OK before its Cancel; macOS and Linux after.
+    app.global::<Theme>().set_ok_first(cfg!(windows));
+    // The accent is remembered by name and the names live on the Theme
+    // global, so the index is looked up there rather than kept in Rust too.
+    // A remembered hex is a colour picked by hand, which is the slot past
+    // the names.
+    {
+        let theme = app.global::<Theme>();
+        let names = theme.get_accent_names();
+        let count = slint::Model::row_count(&names);
+        match studio.prefs.custom_accent().and_then(format::parse_colour) {
+            Some(colour) => {
+                theme.set_accent_custom(colour);
+                theme.set_accent_choice(count as i32);
+            }
+            None => {
+                let index = studio
+                    .prefs
+                    .accent_index(slint::Model::iter(&names).map(|name| name.to_string()));
+                theme.set_accent_choice(index as i32);
+            }
+        }
+    }
+    // The playhead is remembered the accent's way: an accent's name, worn
+    // as each palette has it, or a picked colour's hex. None remembered,
+    // or a name no longer on the list, is Lime, the palette's own.
+    {
+        let theme = app.global::<Theme>();
+        let names = theme.get_accent_names();
+        let count = slint::Model::row_count(&names);
+        let remembered = studio.prefs.playhead.as_deref().map(str::trim);
+        match remembered
+            .filter(|text| text.starts_with('#'))
+            .and_then(format::parse_colour)
+        {
+            Some(colour) => {
+                theme.set_playhead_custom(colour);
+                theme.set_playhead_choice(count as i32);
+            }
+            None => {
+                let index = remembered
+                    .and_then(|wanted| {
+                        slint::Model::iter(&names).position(|name| {
+                            prefs::Preferences::accent_id(&name) == wanted.to_lowercase()
+                        })
+                    })
+                    .unwrap_or(0);
+                theme.set_playhead_choice(index as i32);
+            }
+        }
+    }
+    // The interface scale: the row on Settings > Appearance reads the index
+    // off the Theme global, and the window was already made at the scale the
+    // environment asked for above, so this only lines the two up.
+    // https://github.com/jub0t/Concat/issues/320
+    app.global::<Theme>()
+        .set_ui_scale(studio.prefs.scale_index() as i32);
+    drop(studio);
+    // Handed over once, here, and never replaced: a fresh model is a reset,
+    // and a reset rebuilds every row that hangs off it. The handles are the
+    // shell's own, shared by every window, so what one publishes into, all
+    // of them read.
+    {
+        let editor = app.global::<Editor>();
+        let models = &shell.models;
+        editor.set_timeline_tabs(ModelRc::from(models.tabs.clone()));
+        editor.set_tracks(ModelRc::from(models.tracks.clone()));
+        editor.set_clips(ModelRc::from(models.clips.clone()));
+        editor.set_stage_items(ModelRc::from(models.stage.clone()));
+        editor.set_stage_guides(ModelRc::from(models.guides.clone()));
+        editor.set_media(ModelRc::from(models.media.clone()));
+        editor.set_video_effects(ModelRc::from(models.video_effects.clone()));
+        editor.set_audio_effects(ModelRc::from(models.audio_effects.clone()));
+        editor.set_catalogue_effects(ModelRc::from(models.catalogue_effects.clone()));
+        editor.set_catalogue_filters(ModelRc::from(models.catalogue_filters.clone()));
+        editor.set_catalogue_luts(ModelRc::from(models.catalogue_luts.clone()));
+        editor.set_catalogue_audio(ModelRc::from(models.catalogue_audio.clone()));
+        editor.set_catalogue_audio_library(ModelRc::from(models.catalogue_audio_library.clone()));
+        editor.set_catalogue_transitions(ModelRc::from(models.catalogue_transitions.clone()));
+        editor.set_effect_groups(ModelRc::from(models.effect_groups.clone()));
+        editor.set_filter_groups(ModelRc::from(models.filter_groups.clone()));
+        editor.set_audio_groups(ModelRc::from(models.audio_groups.clone()));
+        editor.set_transition_groups(ModelRc::from(models.transition_groups.clone()));
+        editor.set_applied_visual(ModelRc::from(models.applied_visual.clone()));
+        editor.set_applied_audio(ModelRc::from(models.applied_audio.clone()));
+        editor.set_visual_params(ModelRc::from(models.visual_params.clone()));
+        editor.set_transition_knobs(ModelRc::from(models.transition_knobs.clone()));
+        editor.set_transition_choices(ModelRc::from(models.transition_choices.clone()));
+        editor.set_audio_params(ModelRc::from(models.audio_params.clone()));
+        editor.set_adjust_params(ModelRc::from(models.adjust_params.clone()));
+        editor.set_adjust_wheels(ModelRc::from(models.adjust_wheels.clone()));
+        editor.set_adjust_curves(ModelRc::from(models.adjust_curves.clone()));
+        editor.set_visual_wheels(ModelRc::from(models.visual_wheels.clone()));
+        editor.set_visual_curves(ModelRc::from(models.visual_curves.clone()));
+        editor.set_visual_colours(ModelRc::from(models.visual_colours.clone()));
+        editor.set_visual_choices(ModelRc::from(models.visual_choices.clone()));
+        app.global::<Keyframes>()
+            .set_rows(ModelRc::from(models.key_rows.clone()));
+        app.global::<KeyEditor>()
+            .set_rows(ModelRc::from(models.key_editor_rows.clone()));
+        let ramp = app.global::<SpeedRamp>();
+        ramp.set_points(ModelRc::from(models.ramp_points.clone()));
+        ramp.set_selected(ModelRc::from(models.curve_selected.clone()));
+        ramp.set_preset_names(ModelRc::from(models.preset_labels.clone()));
+        editor.set_key_marks(ModelRc::from(models.key_marks.clone()));
+        app.global::<Library>()
+            .set_views(ModelRc::from(models.library_views.clone()));
+        editor.set_menu_items(ModelRc::from(models.menu.clone()));
+        app.set_caption_models(ModelRc::from(models.caption_models.clone()));
+        app.set_caption_languages(ModelRc::from(models.caption_languages.clone()));
+        editor.set_caption_models(ModelRc::from(models.caption_models.clone()));
+        editor.set_caption_languages(ModelRc::from(models.caption_languages.clone()));
+        app.global::<Speech>()
+            .set_models(ModelRc::from(models.speech_models.clone()));
+        app.global::<Speech>()
+            .set_model_details(ModelRc::from(models.speech_model_details.clone()));
+        app.global::<Speech>()
+            .set_voices(ModelRc::from(models.speakers.clone()));
+        app.global::<Speech>()
+            .set_voice_details(ModelRc::from(models.speaker_details.clone()));
+        app.global::<Speech>()
+            .set_languages(ModelRc::from(models.speech_languages.clone()));
+        app.global::<Speech>()
+            .set_voice_avatars(ModelRc::from(models.speaker_avatars.clone()));
+        app.global::<Speech>()
+            .set_samples(ModelRc::from(models.speech_samples.clone()));
+        app.global::<Speech>()
+            .set_sample_waves(ModelRc::from(models.speech_sample_waves.clone()));
+        app.global::<Speech>()
+            .set_sample_details(ModelRc::from(models.speech_sample_details.clone()));
+        app.global::<Sounds>()
+            .set_mine(ModelRc::from(models.sounds_mine.clone()));
+        app.global::<Sounds>()
+            .set_voices_saved(ModelRc::from(models.voices_saved.clone()));
+        app.global::<Sounds>()
+            .set_concat(ModelRc::from(models.sounds_concat.clone()));
+        app.global::<Sounds>()
+            .set_voices_builtin(ModelRc::from(models.voices_builtin.clone()));
+        app.global::<Sounds>()
+            .set_styles(ModelRc::from(models.voice_styles.clone()));
+        app.set_voiceover_devices(ModelRc::from(models.voiceover_devices.clone()));
+        app.set_app_menu_items(ModelRc::from(models.bar.clone()));
+        app.set_transcribers(ModelRc::from(models.transcribers.clone()));
+        app.set_voices(ModelRc::from(models.voices.clone()));
+        app.set_versions(ModelRc::from(models.versions.clone()));
+        app.set_version_details(ModelRc::from(models.version_details.clone()));
+        editor.set_seats(ModelRc::from(models.seats.clone()));
+        editor.set_dividers(ModelRc::from(models.dividers.clone()));
+        editor.set_floats(ModelRc::from(models.floats.clone()));
+        app.set_recents(ModelRc::from(models.recents.clone()));
+        editor.set_style_presets(ModelRc::from(models.style_presets.clone()));
+        editor.set_language_presets(ModelRc::from(models.language_presets.clone()));
+        editor.set_font_families(ModelRc::from(models.font_families.clone()));
+        app.global::<FontSearch>()
+            .set_matches(ModelRc::from(models.font_matches.clone()));
+        let styles = app.global::<crate::ui::CaptionStyles>();
+        styles.set_cards(ModelRc::from(models.caption_cards.clone()));
+        app.global::<crate::ui::CaptionList>()
+            .set_rows(ModelRc::from(models.caption_rows.clone()));
+    }
+
+    // The interface's words. Every `I18n.t` in the tree asks here by its
+    // key; the answer is the active locale's line, else the English. See
+    // i18n.rs.
+    {
+        let words = app.global::<I18n>();
+        words.on_lookup(|_, key| i18n::t(&key).into());
+        words.on_lookup1(|_, key, a| i18n::tf(&key, &[&a]).into());
+        words.on_lookup2(|_, key, a, b| i18n::tf(&key, &[&a, &b]).into());
+        // Uppercased here rather than in the tree: Slint has no text
+        // transform, and casing is the language's rule and not the
+        // interface's to guess at.
+        words.on_lookup_upper(|_, key| i18n::t(&key).to_uppercase().into());
+        words.set_lang(i18n::current().into());
+    }
+}
+
+/// Binds every callback on one window: the same bindings for the main
+/// window and for each one a panel was taken out into (#982). Every
+/// handler runs through `Shell::with`, which reaches the main window's
+/// app and the state, and the publishes fan out over all the windows - so
+/// a clip cut in one window moves the timeline in the others, and the
+/// other way round. The one binding that is not the same for all of them
+/// is the close request, which a panel's window replaces on its way out
+/// with the panel going back; see `pop_out`.
+fn wire(app: &App) {
     // Mutate, then republish. Every handler is one of these three: the whole
     // window, the lanes alone (for the handlers a pointer drives directly,
     // which arrive as a stream), or the dock alone (a gutter drag).
@@ -890,6 +1177,14 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                     shell.studio.borrow_mut().refresh_art();
                     let refreshed = began.elapsed();
                     shell.studio.borrow().$publish(&app, &shell.models);
+                    // The windows the last session left panels in, opened
+                    // one by one as the project opens; see
+                    // `Studio::take_pending_outs`. Drained here because
+                    // this is where every change to the window is
+                    // published, whichever road opened the project.
+                    for kind in shell.studio.borrow_mut().take_pending_outs() {
+                        crate::pop_out(kind);
+                    }
                     let total = began.elapsed();
                     if total >= SLOW_CALLBACK {
                         log::warn!(
@@ -994,6 +1289,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // ── the workspace's arrangement ──
     editor.on_workspace_resized(on_dock!(|state, width: f32, height: f32| {
         state.workspace = (width, height);
+        // The floating panels are pulled back inside it: a smaller window
+        // - or one restored on a smaller screen than it was left on -
+        // would otherwise hold panels with no corner left to reach.
+        state.clamp_floats();
         // A narrow window - a tablet held upright, a desktop window
         // squeezed - gets the compact dock: two seats, the monitor
         // over the timeline, with the switcher on each to bring the
@@ -1012,14 +1311,21 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         if let Dock::Leaf(held) = state.dock.at_mut(&path) {
             *held = kind;
         }
-        state.speech_from_dock();
+        state.speech_from_panes();
         state.remember_layout_soon();
     }));
     editor.on_dock_dropped(on_dock!(|state, from: i32, onto: i32, side: DockSide| {
-        let (from, onto) = (from.max(0) as usize, onto.max(0) as usize);
+        // A panel let go of over the seat it came from, which the seat
+        // only offers over its middle: the lift-out (#982). The panel
+        // comes off the arrangement where it is and floats over the
+        // workspace; the arrangement's own last seat keeps itself, the
+        // same wall the remove row meets.
         if from == onto {
+            state.float_seat(from.max(0) as usize);
+            state.speech_from_panes();
             return;
         }
+        let (from, onto) = (from.max(0) as usize, onto.max(0) as usize);
         let (Some(taken), Some(displaced)) = (state.dock.kind_at(from), state.dock.kind_at(onto))
         else {
             return;
@@ -1045,13 +1351,14 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     editor.on_dock_add(on_window!(|state, kind: PaneKind| {
         add_pane(&mut state, kind);
-        state.speech_from_dock();
+        state.speech_from_panes();
         state.remember_layout_soon();
     }));
     // Not in the compact dock: there the two seats are the monitor and
-    // the timeline, and a third would squeeze both.
+    // the timeline, and a third would squeeze both. One already floating
+    // is not added to either, for the same reason as one already seated.
     editor.on_key_mark_opened(on_dock!(|state| {
-        if !state.compact && !state.dock.contains(PaneKind::Keyframes) {
+        if !state.compact && !state.pane_open(PaneKind::Keyframes) {
             add_pane(&mut state, PaneKind::Keyframes);
         }
     }));
@@ -1060,9 +1367,94 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             return;
         };
         state.dock.remove_leaf(&path);
-        state.speech_from_dock();
+        state.speech_from_panes();
         state.remember_layout_soon();
     }));
+
+    // ── the floating panels ──
+    //
+    // The set-changers publish the whole window - a panel floating or
+    // docking changes the seats too, and can open or put away Text to
+    // speech with it. The move, the resize and the grab are a stream, one
+    // event per pointer step, and are answered by the floats alone, the
+    // way a gutter drag is answered by the ratios alone; `on_dock!` would
+    // relayout the whole arrangement per step, so these three are wired
+    // by hand.
+    editor.on_dock_float(on_dock!(|state, seat: i32| {
+        state.float_seat(seat.max(0) as usize);
+        state.speech_from_panes();
+    }));
+    editor.on_float_set(on_window!(|state, index: i32, kind: PaneKind| {
+        state.float_set(index.max(0) as usize, kind);
+        state.speech_from_panes();
+        state.remember_layout_soon();
+    }));
+    editor.on_float_remove(on_window!(|state, index: i32| {
+        state.float_remove(index.max(0) as usize);
+        state.speech_from_panes();
+        state.remember_layout_soon();
+    }));
+    editor.on_float_moved(|index: i32, dx: f32, dy: f32| {
+        Shell::with(|shell, _| {
+            shell
+                .studio
+                .borrow_mut()
+                .float_moved(index.max(0) as usize, dx, dy);
+            shell.studio.borrow().publish_floats(&shell.models);
+            shell.studio.borrow().remember_layout_soon();
+        });
+    });
+    editor.on_float_resized(|index: i32, dx: f32, dy: f32| {
+        Shell::with(|shell, _| {
+            shell
+                .studio
+                .borrow_mut()
+                .float_resized(index.max(0) as usize, dx, dy);
+            shell.studio.borrow().publish_floats(&shell.models);
+            shell.studio.borrow().remember_layout_soon();
+        });
+    });
+    editor.on_float_touched(|index: i32| {
+        Shell::with(|shell, _| {
+            shell
+                .studio
+                .borrow_mut()
+                .float_touched(index.max(0) as usize);
+            shell.studio.borrow().publish_floats(&shell.models);
+        });
+    });
+    editor.on_float_dropped(on_dock!(|state, index: i32, onto: i32, side: DockSide| {
+        state.float_dropped(index.max(0) as usize, onto.max(0) as usize, side);
+        state.speech_from_panes();
+    }));
+    editor.on_float_docked(on_dock!(|state, index: i32| {
+        state.float_dock(index.max(0) as usize);
+        state.speech_from_panes();
+    }));
+    // "Take panel out", said with a menu; the seat identity names the
+    // panel the way every drag does - a seat's index, or a float's own
+    // below minus two. Making and showing the window is `pop_out`'s.
+    editor.on_pane_out(|seat: i32| {
+        Shell::with(|shell, _| {
+            let held = if seat <= -2 {
+                shell
+                    .studio
+                    .borrow()
+                    .floating
+                    .get((-seat - 2) as usize)
+                    .map(|panel| panel.kind)
+            } else {
+                shell.studio.borrow().dock.kind_at(seat.max(0) as usize)
+            };
+            let Some(kind) = held else {
+                return;
+            };
+            // `pop_out` is what takes the panel out, on its way to the
+            // window; taking it here too would have the window's own take
+            // find nothing left and open nothing.
+            crate::pop_out(kind);
+        });
+    });
     editor.on_divider_pressed(on_dock!(|state, index: i32| {
         let index = index.max(0) as usize;
         state.divider_press = match (state.split_ratio(index), state.split_extent(index)) {
@@ -2987,6 +3379,19 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         }
     });
 
+    // A window a panel was taken out into is moved by its header, as its
+    // title bar: only the platform can drag a window, as only it can
+    // maximise the strip's own. The main window's panels never fire this -
+    // their headers are drags of a different kind.
+    app.on_popout_dragged({
+        let weak = app.as_weak();
+        move || {
+            if let Some(app) = weak.upgrade() {
+                platform::begin_drag(app.window());
+            }
+        }
+    });
+
     // The programme level meter has no feed yet: playback's mix does not
     // report levels. It stays parked at silence.
     app.on_meter_watched_changed({
@@ -2998,250 +3403,142 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             }
         }
     });
-
-    if let Some(path) = project {
-        // Use the same loader as Open project, after all callbacks and models
-        // are installed. Make the path absolute so recents never depend on the
-        // launcher's working directory on a later run. Unlike canonicalize,
-        // this does not introduce Windows verbatim paths into media tooling.
-        let opened = std::path::absolute(&path)
-            .map_err(|error| format!("{}: {error}", path.display()))
-            .and_then(|path| {
-                let path = path
-                    .to_str()
-                    .ok_or_else(|| "project directory is not valid Unicode".to_string())?;
-                shell.studio.borrow_mut().open_project_at(path)
-            });
-        if let Err(error) = opened {
-            log::debug!("start: the project it was launched with did not open: {error}");
-            shell.studio.borrow_mut().notify(&error, true);
-        }
-    }
-
-    {
-        shell.studio.borrow_mut().refresh_art();
-        shell.studio.borrow().publish(&app, &shell.models);
-    }
-    if let Some(op) = STARTING.lock().ok().and_then(|mut slot| slot.take()) {
-        op.done("the window is up");
-    }
-
-    // As far as a smoke run goes: everything the first frame needs exists
-    // and has been handed to the window. The exit is the one the event
-    // loop's end takes below, for the same reason - the engine's threads
-    // are not waited on.
-    if smoke == Smoke::Start {
-        // whisper's CPU kernels, which the x86_64 Windows and Linux bundles
-        // carry as modules beside the program, one per CPU generation, for
-        // ggml to choose from (#388). A bundle without them starts and
-        // fails at its first transcription, so the smoke run loads them.
-        // Not elsewhere: there they are linked in, and asking ggml for its
-        // devices would only bring Metal up on a Mac runner for nothing.
-        #[cfg(all(
-            target_arch = "x86_64",
-            any(target_os = "windows", target_os = "linux")
-        ))]
-        match concat_speech::transcribe::cpu_backend() {
-            Ok(cpu) => log::info!("smoke: speech to text runs on {cpu}"),
-            Err(error) => {
-                log::error!(
-                    "smoke: loading speech to text's CPU kernels failed: {error}; the smoke run fails"
-                );
-                leave(1);
-            }
-        }
-        log::info!("smoke: ok");
-        leave(0);
-    }
-    // An export run goes on into the loop, where its steps run on a timer
-    // held for the loop's life.
-    let _smoke_export = match smoke {
-        Smoke::Export(clip) => Some(smoke_export::drive(clip)),
-        Smoke::No | Smoke::Start => None,
-    };
-
-    // Decoders nobody has asked a frame of for ten seconds are closed,
-    // looked at every five: each holds buffers of its own, and the playhead
-    // leaves files behind. One reopens on its next frame. Held here, for
-    // the life of the loop.
-    //
-    // And once nothing has asked for a frame since the last look, the app
-    // has gone quiet: the frame caches go down to a working set around
-    // where the monitor is, the GPU's copies of them to a quarter, and the
-    // memory all of that freed goes back to the system. Open on a 4K
-    // project, idle, it held 590 MB, a hundred of it freed and kept by the
-    // allocator; the caches fill again as soon as frames are asked for.
-    //
-    // A device that ran out of memory since the last look closes every
-    // reader not decoding now instead: a hardware one holds its pictures
-    // on the card, and the card is what ran out (#873).
-    // Every stall of the window's thread, in the log; see the function.
-    let _window_watch = watch_window_thread();
-
-    // The bin's "Preparing" while scrub copies are written: its cards
-    // redrawn twice a second as long as any copy is under way, and once
-    // more after the last, so the words go when the copy is there.
-    let preparing = slint::Timer::default();
-    let was_preparing = std::cell::Cell::new(false);
-    preparing.start(
-        slint::TimerMode::Repeated,
-        std::time::Duration::from_millis(500),
-        move || {
-            let now = concat_host::proxy::any_preparing();
-            let before = was_preparing.replace(now);
-            if now || before {
-                Shell::with(|shell, _| shell.studio.borrow().publish_bin(&shell.models));
-            }
-        },
-    );
-
-    let reader_sweep = slint::Timer::default();
-    let quiet = std::cell::Cell::new((u64::MAX, false));
-    let pressure = std::cell::Cell::new(concat_render::memory::pressure());
-    reader_sweep.start(
-        slint::TimerMode::Repeated,
-        std::time::Duration::from_secs(5),
-        move || {
-            let pool = concat_host::scheduler().pool();
-            let now = concat_render::memory::pressure();
-            let idle = if now == pressure.replace(now) {
-                std::time::Duration::from_secs(10)
-            } else {
-                std::time::Duration::ZERO
-            };
-            let closed = pool.close_idle(idle);
-            if closed > 0 {
-                log::debug!("memory: closed {closed} idle decoder(s)");
-            }
-            let asked = pool.asked();
-            let (seen, trimmed) = quiet.get();
-            if asked != seen {
-                quiet.set((asked, false));
-                return;
-            }
-            if trimmed {
-                return;
-            }
-            quiet.set((asked, true));
-            pool.trim(IDLE_FRAMES);
-            Shell::with(|shell, _| shell.studio.borrow().host.monitor.shrink());
-            concat_host::memory::release_freed();
-            log::debug!("memory: quiet, caches trimmed and freed memory returned");
-        },
-    );
-
-    // A launch whose window drew, or was used, was not killed by its
-    // start: the mark goes then, so the next one is not started safe for
-    // nothing. See `start_watch`.
-    let startup_mark = startup_mark.map(|mark| Rc::new(start_watch::StartWatch::new(mark)));
-    if let Some(watch) = &startup_mark {
-        start_watch::install(watch);
-    }
-
-    // The chosen interface scale, as soon as the window is up.
-    slint::Timer::single_shot(std::time::Duration::ZERO, || {
-        Shell::with(|_, app| platform::apply_ui_scale(app.window()));
-    });
-
-    let result = app.run();
-    drop(reader_sweep);
-    if result.is_ok() {
-        log::debug!("close: event loop exited (ok={})", result.is_ok());
-    } else {
-        log::error!("close: event loop exited (ok={})", result.is_ok());
-    }
-    // The loop failing is the window never having run at all - on a phone
-    // whose Vulkan driver wgpu will not take, it is the whole launch, and
-    // the person sees the app vanish. Its reason goes in the log before
-    // anything else can end the process, and the exit says it failed.
-    if let Err(error) = &result {
-        log::error!(
-            "close: the window could not run: {error}; Concat quits, and the next launch starts safe"
-        );
-        // The mark stays: the next launch starts safe.
-        if let Some(watch) = &startup_mark {
-            watch.keep();
-        }
-        leave(1);
-    }
-    stop_exports();
-    drop(startup_mark);
-    leave(0);
 }
 
-/// Whether a text field has the focus, read or write. Slint says it only
-/// through its own window internals: the keystroke that reaches the keymap
-/// carries no target, and a flag each field kept would stay set when a
-/// sheet closed with its field still focused.
-fn typing(app: &App) -> bool {
-    use slint::private_unstable_api::re_exports::{TextInput, WindowInner};
-    WindowInner::from_pub(app.window())
-        .focus_item
-        .borrow()
-        .upgrade()
-        .is_some_and(|item| item.downcast::<TextInput>().is_some())
-}
-
-/// Runs a text-editing shortcut on the focused [`TextInput`], if any.
-/// Used when Ctrl+C/V/A bubble out of a field and would otherwise be
-/// eaten as timeline clip actions (#799).
-fn text_edit_shortcut(app: &App, action: &str) -> bool {
-    use slint::private_unstable_api::re_exports::{TextInput, WindowInner};
-
-    let inner = WindowInner::from_pub(app.window());
-    let Some(item) = inner.focus_item.borrow().upgrade() else {
-        return false;
-    };
-    let Some(input) = item.downcast::<TextInput>() else {
-        return false;
-    };
-    let adapter = inner.window_adapter();
-    match action {
-        "copy" => {
-            input.as_pin_ref().copy(&adapter);
-            true
-        }
-        "paste" => {
-            input.as_pin_ref().paste(&adapter, &item);
-            true
-        }
-        "select-all" => {
-            input.as_pin_ref().select_all(&adapter, &item);
-            true
-        }
-        _ => false,
+/// The number of a view as a pop-out window's `popout-kind` property
+/// carries it, and the view such a number names. An enum does not cross
+/// to Slint, so this is the one place each side spells the other's order,
+/// against `Panes.kind-at` in pane-switcher.slint, which reads it.
+pub(crate) fn pane_number(kind: PaneKind) -> i32 {
+    match kind {
+        PaneKind::Media => 0,
+        PaneKind::Preview => 1,
+        PaneKind::Inspector => 2,
+        PaneKind::Timeline => 3,
+        PaneKind::Keyframes => 4,
+        PaneKind::Speech => 5,
     }
 }
 
-/// Brings the window into step with the full-screen preview: over the whole
-/// screen while the monitor has the whole window, and back when it gives the
-/// window up - unless the window already covered the screen before the
-/// preview asked, in which case it is left as its person had it.
+fn pane_of_number(number: i32) -> Option<PaneKind> {
+    Some(match number {
+        0 => PaneKind::Media,
+        1 => PaneKind::Preview,
+        2 => PaneKind::Inspector,
+        3 => PaneKind::Timeline,
+        4 => PaneKind::Keyframes,
+        5 => PaneKind::Speech,
+        _ => return None,
+    })
+}
+
+/// Opens a window of a panel's own (#982): the same `App` the editor is,
+/// made again in its pop-out state, and the panel taken out of wherever
+/// the workspace held it - which the caller has done; see
+/// `Studio::take_out`. What the window shows and what its edits do are
+/// the Editor global's, each window its own instance of it: the models
+/// are shared, `publish` fills each of them, and the callbacks are wired
+/// the same - so a clip cut in this window moves the timeline in the
+/// main one, and the other way round.
 ///
-/// The window is told on the next turn of the event loop. Going full-screen
-/// resizes it, a resize calls back into the studio, and this runs with the
-/// studio borrowed.
-fn sync_full_screen(app: &App, studio: &mut Studio) {
-    // A project closed from full screen: the next one opens on its panels.
-    if studio.on_start {
-        studio.preview_full = false;
-    }
-    let want = studio.preview_full();
-    if want == studio.full_screen_shown {
+/// The window opens beside the main one and at the size the panel was,
+/// carried by the platform's own decorations; its header is its title
+/// bar, and its close button and "Put panel back" row are one thing -
+/// the panel goes back over the workspace, floating.
+pub(crate) fn pop_out(kind: PaneKind) {
+    let Some(shell) = host::Shell::get() else {
         return;
-    }
-    studio.full_screen_shown = want;
-    if want {
-        studio.window_was_full = app.window().is_fullscreen();
-    }
-    if studio.window_was_full {
+    };
+    let Some(app) = shell.app.upgrade() else {
         return;
-    }
-    let weak = app.as_weak();
-    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
-        if let Some(app) = weak.upgrade() {
-            app.window().set_fullscreen(want);
+    };
+    let box_held = shell.studio.borrow_mut().take_out(kind);
+    // The box is the panel's own size; its place inside the workspace is
+    // not the screen's, which the new window's position is set in below.
+    let Some((_x, _y, width, height)) = box_held else {
+        return;
+    };
+    shell.studio.borrow_mut().speech_from_panes();
+    let out = match App::new() {
+        Ok(out) => out,
+        Err(error) => {
+            // The window did not open: the panel goes back to the
+            // workspace rather than being lost to a window that never was.
+            log::error!("panels: a panel's window did not open: {error}");
+            shell.studio.borrow_mut().return_out(kind);
+            return;
         }
+    };
+    out.set_popout_kind(pane_number(kind));
+    equip(&out, &shell);
+    wire(&out);
+    {
+        let weak = out.as_weak();
+        out.on_popout_picked(move |picked: PaneKind| {
+            let Some(out) = weak.upgrade() else {
+                return;
+            };
+            let held = pane_of_number(out.get_popout_kind());
+            out.set_popout_kind(pane_number(picked));
+            Shell::with(|shell, app| {
+                if let Some(held) = held {
+                    shell.studio.borrow_mut().popped_swap(held, picked);
+                }
+                shell.studio.borrow().publish(&app, &shell.models);
+            });
+        });
+    }
+    {
+        let weak = out.as_weak();
+        out.window().on_close_requested(move || {
+            if let Some(out) = weak.upgrade() {
+                panel_back(&out);
+            }
+            slint::CloseRequestResponse::HideWindow
+        });
+    }
+    {
+        let weak = out.as_weak();
+        out.on_popout_returned(move || {
+            if let Some(out) = weak.upgrade() {
+                panel_back(&out);
+            }
+        });
+    }
+    // Beside the window it came out of, and a little into it - the offset
+    // every desktop's cascade uses, so the two panels do not sit exactly
+    // on top of each other. At the size the panel was, so nothing it was
+    // showing is cut off by the move.
+    let beside = app.window().position();
+    out.window()
+        .set_position(slint::PhysicalPosition::new(beside.x + 48, beside.y + 48));
+    out.window().set_size(slint::LogicalSize::new(
+        width.clamp(240.0, 1600.0),
+        height.clamp(140.0, 1200.0),
+    ));
+    if out.show().is_err() {
+        shell.studio.borrow_mut().return_out(kind);
+        return;
+    }
+    shell.outs.borrow_mut().push(out.as_weak());
+    shell.studio.borrow().publish(&app, &shell.models);
+    shell.studio.borrow().remember_layout_soon();
+}
+
+/// A panel's window giving its panel back: its close button, or its "Put
+/// panel back" row - one road, taken by two controls. The panel floats
+/// over the workspace, where the arrangement was divided up behind it
+/// while it was away; see `Studio::return_out`.
+fn panel_back(out: &App) {
+    let Some(kind) = pane_of_number(out.get_popout_kind()) else {
+        return;
+    };
+    Shell::with(|shell, app| {
+        let _ = out.hide();
+        shell.studio.borrow_mut().return_out(kind);
+        shell.studio.borrow_mut().speech_from_panes();
+        shell.studio.borrow().publish(&app, &shell.models);
+        shell.studio.borrow().remember_layout_soon();
     });
 }
 

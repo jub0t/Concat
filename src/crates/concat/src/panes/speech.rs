@@ -272,44 +272,52 @@ pub struct SpeechPane {
 
 /// On a desk with room in its dock, Text to speech is a pane of it, as
 /// Keyframes is; on a phone or in the compact dock it is a sheet. The pane
-/// being in the dock and the tool being open are one fact there, kept so
-/// from whichever side moved: the tool opened or closed (the tray's Speak,
-/// the menu, the Voices shelf, the sheet's ×), or the dock changed by hand
-/// (the switcher put the pane in, took it out, or swapped it away).
+/// being up somewhere - a seat of the dock, or floating over it - and the
+/// tool being open are one fact there, kept so from whichever side moved:
+/// the tool opened or closed (the tray's Speak, the menu, the Voices
+/// shelf, the sheet's ×), or the panels changed by hand (the switcher put
+/// the pane in, took it out, floated it or swapped it away).
 impl Studio {
     /// After the tool was opened or closed, or the window crossed
     /// `COMPACT_WIDTH`: an open tool gets its pane where there is room for
-    /// one, and a closed one gives its pane back. A dock of one seat keeps
-    /// it, as a window with no seats has nowhere to put anything back.
+    /// one, and a closed one gives its pane back, wherever the pane was. A
+    /// dock of one seat keeps it, as a window with no seats has nowhere to
+    /// put anything back.
     pub(crate) fn speech_to_dock(&mut self) {
-        let docked = self.dock.contains(PaneKind::Speech);
-        if self.speech.open && !docked && !self.compact {
+        let up = self.pane_open(PaneKind::Speech);
+        if self.speech.open && !up && !self.compact {
             crate::add_pane(self, PaneKind::Speech);
-        } else if !self.speech.open
-            && docked
-            && matches!(self.dock, crate::dock::Dock::Split { .. })
-            && let Some(path) = self.dock.path_of(PaneKind::Speech)
-        {
-            self.dock.remove_leaf(&path);
+        } else if !self.speech.open {
+            let floated = self
+                .floating
+                .iter()
+                .position(|panel| panel.kind == PaneKind::Speech);
+            if let Some(index) = floated {
+                self.floating.remove(index);
+            } else if matches!(self.dock, crate::dock::Dock::Split { .. })
+                && let Some(path) = self.dock.path_of(PaneKind::Speech)
+            {
+                self.dock.remove_leaf(&path);
+            }
         }
-        self.speech_docked = self.dock.contains(PaneKind::Speech);
-        if self.speech_docked != docked {
+        self.speech_docked = self.pane_open(PaneKind::Speech);
+        if self.speech_docked != up {
             self.remember_layout_soon();
         }
     }
 
-    /// After the dock changed by hand: a pane put in opens the tool on what
-    /// is selected, the way the menu does, and one taken out puts the tool
-    /// away. A read under way goes on either way, and shows again with the
-    /// pane.
-    pub(crate) fn speech_from_dock(&mut self) {
-        let docked = self.dock.contains(PaneKind::Speech);
-        if docked && !self.speech.open {
+    /// After the panels changed by hand: a pane put up somewhere opens the
+    /// tool on what is selected, the way the menu does, and one taken away
+    /// puts the tool away. A read under way goes on either way, and shows
+    /// again with the pane.
+    pub(crate) fn speech_from_panes(&mut self) {
+        let up = self.pane_open(PaneKind::Speech);
+        if up && !self.speech.open {
             self.handle(Msg::Speech(SpeechMsg::Open));
-        } else if !docked && self.speech_docked && self.speech.open {
+        } else if !up && self.speech_docked && self.speech.open {
             self.speech.open = false;
         }
-        self.speech_docked = self.dock.contains(PaneKind::Speech);
+        self.speech_docked = self.pane_open(PaneKind::Speech);
     }
 }
 

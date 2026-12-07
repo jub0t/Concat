@@ -131,13 +131,18 @@ impl MeterFeed {
     }
 
     fn publish(&self, app: &crate::ui::App) {
-        let meters = app.global::<Meters>();
-        meters.set_left(self.left.shown);
-        meters.set_right(self.right.shown);
-        let hold = |side: &Side| if side.held > 0.0 { side.held } else { -1.0 };
-        meters.set_hold_left(hold(&self.left));
-        meters.set_hold_right(hold(&self.right));
-        meters.set_clipped(self.clipped);
+        // Each window a panel was taken out into: a timeline in a window
+        // of its own carries its VU meters with it, so the feed is read
+        // off the one clock and drawn by all of them.
+        for app in crate::host::windows(app) {
+            let meters = app.global::<Meters>();
+            meters.set_left(self.left.shown);
+            meters.set_right(self.right.shown);
+            let hold = |side: &Side| if side.held > 0.0 { side.held } else { -1.0 };
+            meters.set_hold_left(hold(&self.left));
+            meters.set_hold_right(hold(&self.right));
+            meters.set_clipped(self.clipped);
+        }
     }
 }
 
