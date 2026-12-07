@@ -74,6 +74,7 @@ mod chains;
 #[cfg(test)]
 mod copy_tests;
 mod edit;
+mod floats;
 mod gestures;
 mod inspector;
 mod keyboard;
@@ -97,7 +98,7 @@ mod voice;
 use slint::{Model, ModelRc, SharedString, VecModel};
 
 use crate::dock::{
-    Dock, DockLayout, SEAT_GAP, default_dock, lay_out, nearest_row, row_at, row_top,
+    Dock, DockLayout, FloatPanel, SEAT_GAP, default_dock, lay_out, nearest_row, row_at, row_top,
 };
 use crate::format::{
     WAVE_BAR, WAVE_PITCH, frames_timecode, hex_of, running_time, wave_columns, wave_path,
@@ -856,6 +857,11 @@ pub struct Models {
     pub version_details: Rc<VecModel<SharedString>>,
     pub seats: Rc<VecModel<SeatBox>>,
     pub dividers: Rc<VecModel<DockDivider>>,
+    /// The panels floating over the workspace; the order is only the order
+    /// they joined in, never changed after — a list that moved its rows
+    /// under a pointer mid-gesture moves the drag to another panel — and
+    /// which of them is on top is the `front` each one carries.
+    pub floats: Rc<VecModel<FloatBox>>,
     pub recents: Rc<VecModel<RecentProjectData>>,
     /// The Latin ones, for the Text page's Styles shelf.
     pub style_presets: Rc<VecModel<TextPresetData>>,
@@ -941,6 +947,7 @@ impl Models {
             version_details: Rc::new(VecModel::default()),
             seats: Rc::new(VecModel::default()),
             dividers: Rc::new(VecModel::default()),
+            floats: Rc::new(VecModel::default()),
             recents: Rc::new(VecModel::default()),
             style_presets: Rc::new(VecModel::default()),
             language_presets: Rc::new(VecModel::default()),
@@ -1177,9 +1184,19 @@ pub struct Studio {
     pub dock_aside: Dock,
     /// Whether `dock` is the compact one.
     pub compact: bool,
-    /// Whether `dock` held the Text to speech pane when last looked at, so
-    /// a dock change can tell the pane taken out from one never put in.
+    /// Whether the Text to speech pane is up anywhere - docked, floating
+    /// or in a window of its own - which is the tool being open; see
+    /// `speech_from_dock`.
     pub speech_docked: bool,
+    /// The panels floating over the dock: the same panels the seats hold,
+    /// in boxes of their own, stacked back to front. A narrow window parks
+    /// them in `floating_aside` as it parks the wide dock in `dock_aside`
+    /// - the compact dock's two seats have no room for panels over them.
+    pub floating: Vec<FloatPanel>,
+    /// The panels parked while the window is narrow; swapped with
+    /// `floating` as the window crosses `COMPACT_WIDTH`, so each keeps its
+    /// box.
+    pub floating_aside: Vec<FloatPanel>,
     pub workspace: (f32, f32),
     pub divider_press: Option<(usize, f32, f32)>,
     pub gesture: Gesture,
@@ -2936,6 +2953,17 @@ impl Studio {
             .and_then(|layout| layout.compact.as_ref())
             .and_then(Dock::from_saved)
             .unwrap_or_else(crate::dock::compact_dock);
+        // The panels that floated over the wide dock, saved with their
+        // boxes and read back the same way: a saved one that does not
+        // read is dropped, and the workspace's own size - not known yet -
+        // pulls each back inside it once it is. The compact dock has no
+        // floats of its own to restore; a narrow window shows none.
+        let floating = saved
+            .map(|layout| layout.floating.as_slice())
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(FloatPanel::from_saved)
+            .collect::<Vec<_>>();
         let mut start = crate::panes::start::StartPane::default();
         if let Some(location) = prefs.project_location() {
             start.location = location.to_owned();
@@ -3018,6 +3046,8 @@ impl Studio {
             dock_aside,
             compact: false,
             speech_docked: false,
+            floating,
+            floating_aside: Vec::new(),
             workspace: (0.0, 0.0),
             divider_press: None,
             gesture: Gesture::None,

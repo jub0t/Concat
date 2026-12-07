@@ -32,6 +32,23 @@ export struct SeatBox {
     height: length,
 }
 
+/// One panel floating over the workspace, placed: the same box a seat
+/// carries, held by no seat. `index` is its place in the list of floating
+/// panels rather than a walk of the tree — it is not in the tree — and it
+/// is what its own drags address it by. `front` is the one drawn over the
+/// others, which is the one grabbed last; the list's order never changes,
+/// because a list that moved under a pointer mid-gesture would move the
+/// drag to another panel.
+export struct FloatBox {
+    index: int,
+    kind: PaneKind,
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    front: bool,
+}
+
 /// The gutter between the two halves of one split, and the handle that moves
 /// it. `columns` says which way the split runs: true for two boxes side by
 /// side, which is a vertical gutter dragged left and right.

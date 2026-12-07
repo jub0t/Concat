@@ -138,6 +138,18 @@ impl Dock {
         }
     }
 
+    /// How many views the tree holds: the number the seats the workspace
+    /// draws arrive as, said without laying anything out. What the last of
+    /// the tree's rules needs — a seat that floats leaves none behind
+    /// (`leaf_count` one), and one of many does (`leaf_count` two or more)
+    /// — is a question about the tree and not the layout.
+    pub fn leaf_count(&self) -> usize {
+        match self {
+            Dock::Leaf(_) => 1,
+            Dock::Split { first, second, .. } => first.leaf_count() + second.leaf_count(),
+        }
+    }
+
     /// Where the first view of this kind is, as a path from the root.
     pub fn path_of(&self, kind: PaneKind) -> Option<Vec<bool>> {
         match self {
@@ -285,6 +297,113 @@ pub fn lay_out(node: &Dock, (x, y, w, h): (f32, f32, f32, f32), out: &mut DockLa
                 lay_out(second, (x, y + head + SEAT_GAP, w, usable - head), out);
             }
         }
+    }
+}
+
+/// One panel floating over the workspace, out of the arrangement: the
+/// view, and the box it floats in. The box is in workspace pixels, the
+/// same frame the seats are laid out in, and is pulled back inside that
+/// frame whenever the workspace says its size — see [`FloatPanel::clamped`].
+///
+/// `front` says which of them is drawn on top, which is the one grabbed
+/// last. It is a fact of this run and not of the arrangement, so the
+/// settings file does not keep it: the panel a session opens floating
+/// over another is whichever was front when it closed, and that is a
+/// coin toss nobody will notice. The list's own order never changes
+/// after a panel joins it — the list is what the drags address a panel
+/// by, and a list that moves its rows under a pointer mid-gesture moves
+/// the drag to another panel — which is why being on top is a flag
+/// rather than the back-to-front place in the list.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FloatPanel {
+    pub kind: PaneKind,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    /// Whether this one is drawn over the others.
+    pub front: bool,
+}
+
+impl FloatPanel {
+    /// A panel that has just been let go of at `(x, y, width, height)`,
+    /// in front until another is grabbed.
+    pub fn new(kind: PaneKind, (x, y, width, height): (f32, f32, f32, f32)) -> Self {
+        Self {
+            kind,
+            x,
+            y,
+            width,
+            height,
+            front: true,
+        }
+    }
+
+    /// The panel, pulled back inside the workspace: over whichever edge it
+    /// crosses, and no smaller than a seat's own floor. That floor is the
+    /// seat's, because a floating panel is a seat with no gutter around
+    /// it — small enough to lose is small enough to lose either way.
+    pub fn clamped(self, (width, height): (f32, f32)) -> Self {
+        let width = width.max(0.0);
+        let height = height.max(0.0);
+        let min_w = SEAT_MIN_W.min(width);
+        let min_h = SEAT_MIN_H.min(height);
+        let w = self.width.clamp(min_w, width);
+        let h = self.height.clamp(min_h, height);
+        Self {
+            x: self.x.clamp(0.0, width - w),
+            y: self.y.clamp(0.0, height - h),
+            width: w,
+            height: h,
+            ..self
+        }
+    }
+}
+
+/// A floating panel as the settings file keeps it: the view by name, so
+/// one this build does not know is dropped and never the whole file, and
+/// the box beside it. The same shape [`SavedDock`] has, for the same
+/// reason.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedFloat {
+    pub pane: String,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl FloatPanel {
+    pub fn to_saved(self) -> SavedFloat {
+        SavedFloat {
+            pane: pane_name(self.kind).to_owned(),
+            x: self.x,
+            y: self.y,
+            width: self.width,
+            height: self.height,
+        }
+    }
+
+    /// The panel a saved one describes, or None when any of it does not
+    /// read: a view this build does not know, a box that is not numbers.
+    /// Not front: which of them is on top is not kept, so a panel read
+    /// back starts underneath whatever else comes back.
+    pub fn from_saved(saved: &SavedFloat) -> Option<Self> {
+        let kind = pane_of(&saved.pane)?;
+        let panel = Self {
+            kind,
+            x: saved.x,
+            y: saved.y,
+            width: saved.width,
+            height: saved.height,
+            front: false,
+        };
+        (panel.x.is_finite()
+            && panel.y.is_finite()
+            && panel.width.is_finite()
+            && panel.height.is_finite())
+        .then_some(panel)
     }
 }
 
@@ -531,5 +650,63 @@ mod saved_tests {
             panic!("a split reads as a split");
         };
         assert!(ratio >= 0.05);
+    }
+
+    #[test]
+    fn the_tree_knows_how_many_views_it_holds() {
+        assert_eq!(default_dock().leaf_count(), 4);
+        assert_eq!(Dock::leaf(PaneKind::Preview).leaf_count(), 1);
+    }
+
+    /// A floating panel comes back as it was saved, and one that does not
+    /// read — a view this build does not know, a box that is not numbers —
+    /// is dropped rather than guessed at.
+    #[test]
+    fn a_float_comes_back_as_it_was_saved() {
+        let held = FloatPanel::new(PaneKind::Keyframes, (120.0, 64.0, 480.0, 320.0));
+        let panel = FloatPanel { front: false, ..held };
+        assert!(held.front, "a panel that has just been let go of is on top");
+        let saved = panel.to_saved();
+        let json = serde_json::to_string(&saved).unwrap();
+        let read: SavedFloat = serde_json::from_str(&json).unwrap();
+        assert_eq!(FloatPanel::from_saved(&read), Some(panel));
+        let unknown = SavedFloat {
+            pane: "mixer".into(),
+            x: 0.0,
+            y: 0.0,
+            width: 100.0,
+            height: 100.0,
+        };
+        assert_eq!(FloatPanel::from_saved(&unknown), None);
+        let nan = SavedFloat {
+            pane: "preview".into(),
+            x: f32::NAN,
+            y: 0.0,
+            width: 100.0,
+            height: 100.0,
+        };
+        assert_eq!(FloatPanel::from_saved(&nan), None);
+    }
+
+    /// A floating panel is pulled back inside the workspace, and no
+    /// smaller than a seat's own floor. A workspace too small for that
+    /// floor is the floor the workspace itself sets: the panel fills it,
+    /// rather than being held to a size the window has no room for.
+    #[test]
+    fn a_float_stays_inside_the_workspace() {
+        let inside = FloatPanel::new(PaneKind::Media, (100.0, 50.0, 400.0, 300.0));
+        assert_eq!(inside.clamped((1920.0, 1080.0)), inside);
+        let out = FloatPanel::new(PaneKind::Media, (1800.0, 1000.0, 400.0, 300.0))
+            .clamped((1920.0, 1080.0));
+        assert_eq!((out.x + out.width, out.y + out.height), (1920.0, 1080.0));
+        let squeezed =
+            FloatPanel::new(PaneKind::Media, (10.0, 10.0, 80.0, 40.0)).clamped((1920.0, 1080.0));
+        assert_eq!(
+            (squeezed.width, squeezed.height),
+            (SEAT_MIN_W.min(1920.0), SEAT_MIN_H.min(1080.0))
+        );
+        let tiny =
+            FloatPanel::new(PaneKind::Media, (0.0, 0.0, 500.0, 500.0)).clamped((400.0, 240.0));
+        assert_eq!((tiny.width, tiny.height), (400.0, 240.0));
     }
 }

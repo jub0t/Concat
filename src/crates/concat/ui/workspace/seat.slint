@@ -5,6 +5,7 @@ import { Theme } from "../theme/theme.slint";
 import { Payload } from "../util.slint";
 import { DockSide } from "../dock.slint";
 import { PaneGrip, PaneKind } from "pane-switcher.slint";
+import { FloatGrip } from "grips.slint";
 import { Editor } from "../editor.slint";
 import { ConfigPane } from "config-pane.slint";
 import { MediaPane, SourcePreview } from "media-pane.slint";
@@ -27,17 +28,46 @@ import { SpeechPane } from "speech-pane.slint";
 export component Seat inherits Rectangle {
     /// What to show here.
     in property <PaneKind> kind;
-    /// Which box this is, 0..3. Travels in the drag payload so a drop can say
-    /// where the panel came from.
+    /// Which box this is. Travels in the drag payload so a drop can say
+    /// where the panel came from, and comes back as the answer to the
+    /// same question.
+    ///
+    /// Not only seats carry a seat identity, which is what the number
+    /// says, and the number is negative when it is not a seat's:
+    ///
+    ///  - zero and up, a seat of the arrangement, its position in a walk
+    ///    of the tree — the only case there was before panels could
+    ///    leave the arrangement (#982);
+    ///  - below minus two, a panel floating over the workspace, the
+    ///    number its own index in the floats, minus two;
+    ///  - minus one, a panel in a window of its own — not in this
+    ///    workspace at all — which no drop here can address, and a drag
+    ///    from which therefore goes nowhere.
     in property <int> index;
+    /// Whether this seat is a floating panel's: one laid over the
+    /// workspace rather than into it, whose header moves it rather than
+    /// carrying a drag, and which takes no drops.
+    in property <bool> floating: false;
 
     /// Its corner button was used.
     callback picked(kind: PaneKind);
     /// The bottom row of its dropdown was used: close this seat.
     callback removed();
+    /// "Float panel" was used: this seat's panel lifts out of the
+    /// arrangement, over it.
+    callback floated();
+    /// "Dock panel" was used: this floating panel goes back into the
+    /// arrangement.
+    callback docked();
 
     /// A panel was dropped here from another seat, on this part of it.
     callback dropped-on(from: int, side: DockSide);
+
+    /// A floating panel's header moved, and the press that started the
+    /// move. See `FloatGrip` for why this is a move and not a drag.
+    callback moved(dx: length, dy: length);
+    /// A floating panel was grabbed: it comes to the front.
+    callback touched();
 
     /// How much of a seat's edge is that edge's own.
     ///
@@ -85,10 +115,24 @@ export component Seat inherits Rectangle {
 
     // The header strip as a handle. First of the children, so it lies under
     // every panel and the header's own buttons, tabs and chips keep their
-    // presses; see `PaneGrip`. The timeline's header is its tab strip (a 1px
-    // rule and 32px of tabs); every other panel's is the shared 52px bar
-    // (see PaneHeader).
-    PaneGrip {
+    // presses. The timeline's header is its tab strip (a 1px rule and 32px
+    // of tabs); every other panel's is the shared 52px bar (see
+    // PaneHeader).
+    //
+    // A docked seat's header carries the drag that rearranges — see
+    // PaneGrip — and a floating panel's moves the panel, which is a
+    // different gesture with the same real estate; see FloatGrip.
+    if root.floating: FloatGrip {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.kind == PaneKind.timeline ? 33px : 52px;
+
+        touched => { root.touched(); }
+        moved(dx, dy) => { root.moved(dx, dy); }
+    }
+
+    if !root.floating: PaneGrip {
         x: 0;
         y: 0;
         width: root.width;
@@ -105,8 +149,10 @@ export component Seat inherits Rectangle {
 
             pane-picked(kind) => { root.picked(kind); }
             pane-seat: root.index;
-            pane-removable: Editor.seats.length > 1;
+            pane-removable: root.floating || Editor.seats.length > 1;
             pane-removed => { root.removed(); }
+            pane-floated => { root.floated(); }
+            pane-docked => { root.docked(); }
 
             items: Editor.media;
             templates: Editor.templates;
@@ -196,8 +242,10 @@ export component Seat inherits Rectangle {
 
             pane-picked(kind) => { root.picked(kind); }
             pane-seat: root.index;
-            pane-removable: Editor.seats.length > 1;
+            pane-removable: root.floating || Editor.seats.length > 1;
             pane-removed => { root.removed(); }
+            pane-floated => { root.floated(); }
+            pane-docked => { root.docked(); }
             full: Editor.preview-full;
             full-toggled => { Editor.shortcut("preview-full"); }
 
@@ -267,8 +315,10 @@ export component Seat inherits Rectangle {
 
             pane-picked(kind) => { root.picked(kind); }
             pane-seat: root.index;
-            pane-removable: Editor.seats.length > 1;
+            pane-removable: root.floating || Editor.seats.length > 1;
             pane-removed => { root.removed(); }
+            pane-floated => { root.floated(); }
+            pane-docked => { root.docked(); }
 
             video-effects: Editor.video-effects;
             audio-effects: Editor.audio-effects;
@@ -384,14 +434,28 @@ export component Seat inherits Rectangle {
 
         can-drop(event) => {
             self.side = root.side-at(event.position.x, event.position.y);
-            // Never its own seat, on any part of it. The middle would be a
-            // trade with itself, and an edge would split a seat and then take
-            // the panel out of the very seat being split — both of which are
-            // "nothing happens", and a target that lights up and then does
-            // nothing is worse than one that never lit up.
-            return Payload.pane-seat(Payload.text(event.data)) >= 0
-                && Payload.pane-seat(Payload.text(event.data)) != root.index
-                ? DragAction.move : DragAction.none;
+            // Which panel, if any, the drag carries.
+            let from = Payload.pane-seat(Payload.text(event.data));
+            // Never a floating panel's own seat: it has no place in the
+            // arrangement to put a panel into, and a drop is answered by
+            // the seats under it — which means the floats' boxes are
+            // transparent to drags, not walls over the workspace.
+            // Never -1 either: that names no panel here — a drag from
+            // another application, or from the seat of a window a panel
+            // was taken out into, which this workspace cannot speak for.
+            if (root.floating || from == -1) {
+                return DragAction.none;
+            }
+            // A seat's own panel, dropped on the middle of it, floats —
+            // the lift-out, which is the panel coming off the arrangement
+            // where it is; the outline that says so is the middle's, the
+            // whole seat, which is the box the panel is about to hold.
+            // An edge of its own seat is nothing: a panel cannot split
+            // the seat it came out of, and a target that lights up and
+            // then does nothing is worse than one that never lit up.
+            return from == root.index && self.side != DockSide.centre
+                ? DragAction.none
+                : DragAction.move;
         }
 
         dropped(event) => {
@@ -409,8 +473,10 @@ export component Seat inherits Rectangle {
 
             pane-picked(kind) => { root.picked(kind); }
             pane-seat: root.index;
-            pane-removable: Editor.seats.length > 1;
+            pane-removable: root.floating || Editor.seats.length > 1;
             pane-removed => { root.removed(); }
+            pane-floated => { root.floated(); }
+            pane-docked => { root.docked(); }
 
             selected: Editor.selected-clip;
             clip-set(field, value) => { Editor.clip-set(field, value); }
@@ -426,8 +492,10 @@ export component Seat inherits Rectangle {
 
             pane-picked(kind) => { root.picked(kind); }
             pane-seat: root.index;
-            pane-removable: Editor.seats.length > 1;
+            pane-removable: root.floating || Editor.seats.length > 1;
             pane-removed => { root.removed(); }
+            pane-floated => { root.floated(); }
+            pane-docked => { root.docked(); }
     }
 
     if root.kind == PaneKind.timeline: TimelinePane {
@@ -438,8 +506,10 @@ export component Seat inherits Rectangle {
 
             pane-picked(kind) => { root.picked(kind); }
             pane-seat: root.index;
-            pane-removable: Editor.seats.length > 1;
+            pane-removable: root.floating || Editor.seats.length > 1;
             pane-removed => { root.removed(); }
+            pane-floated => { root.floated(); }
+            pane-docked => { root.docked(); }
 
             tabs: Editor.timeline-tabs;
             current-tab: Editor.timeline-current-tab;

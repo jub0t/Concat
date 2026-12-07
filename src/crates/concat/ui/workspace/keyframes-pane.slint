@@ -269,6 +269,8 @@ export component KeyframesPane inherits Pane {
     in property <bool> pane-removable;
     callback pane-picked(kind: PaneKind);
     callback pane-removed();
+    callback pane-floated();
+    callback pane-docked();
     callback clip-set(field: ClipField, value: float);
     callback adjust-set(key: string, value: float);
     callback clip-commit();
@@ -308,6 +310,8 @@ export component KeyframesPane inherits Pane {
                     removable: root.pane-removable;
                     picked(kind) => { root.pane-picked(kind); }
                     removed => { root.pane-removed(); }
+                    floated => { root.pane-floated(); }
+                    docked => { root.pane-docked(); }
                 }
             }
         }

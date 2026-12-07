@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah and Concat contributors
+
+import { Theme } from "../theme/theme.slint";
+import { Editor } from "../editor.slint";
+import { FloatBox } from "../dock.slint";
+import { Seat } from "seat.slint";
+import { CornerGrip } from "grips.slint";
+
+// One panel floating over the workspace (#982): a seat that belongs to no
+// arrangement, drawn as the cards that float over the editor are — its
+// own ground, rounded, shadowed off what sits under it — so that a panel
+// over the monitor reads as *over* it and not as a fourth pane nobody
+// laid out.
+//
+// The routing below is the workspace's, done here instead because a
+// floating panel is not in the workspace's loop of seats: the dropdown
+// and the remove row name the panel by its place in the floats, which
+// only this side knows.
+export component FloatPanel inherits Rectangle {
+    /// Which floating panel, and where: its place in the list, its view,
+    /// its box, and whether it is the one in front.
+    in property <FloatBox> panel;
+
+    x: root.panel.x;
+    y: root.panel.y;
+    width: root.panel.width;
+    height: root.panel.height;
+    z: root.panel.front ? 1 : 0;
+
+    background: Theme.panel;
+    border-width: 1px;
+    border-color: Theme.line-strong;
+    border-radius: Theme.r-lg;
+    clip: true;
+    // Lifted off the editor it floats over, as the voiceover card is.
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 6px;
+    drop-shadow-color: #00000059;
+
+    Seat {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+
+        kind: root.panel.kind;
+        // The seat identity a floating panel carries, decoded by whoever
+        // reads the payload it drags: see `Seat.index`.
+        index: -root.panel.index - 2;
+        floating: true;
+
+        picked(kind) => { Editor.float-set(root.panel.index, kind); }
+        removed => { Editor.float-remove(root.panel.index); }
+        floated => { /* a floating panel's menu has "Dock panel", not this */ }
+        docked => { Editor.float-docked(root.panel.index); }
+        // A floating panel takes no drops of its own: the seats under it
+        // are where a dropped panel goes, and the seat refuses this one's
+        // before it can.
+        dropped-on(from, side) => { }
+        moved(dx, dy) => { Editor.float-moved(root.panel.index, dx, dy); }
+        touched => { Editor.float-touched(root.panel.index); }
+    }
+
+    CornerGrip {
+        x: parent.width - self.width;
+        y: parent.height - self.height;
+        resized(dx, dy) => { Editor.float-resized(root.panel.index, dx, dy); }
+    }
+}

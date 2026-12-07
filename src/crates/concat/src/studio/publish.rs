@@ -100,9 +100,40 @@ impl Studio {
         let out = self.dock_layout();
         sync(&models.seats, out.seats);
         sync(&models.dividers, out.dividers);
+        self.publish_floats(models);
         // A timeline put back while something plays brings its meters
         // with it; one taken away stops them at their next tick.
         self.wake_meters();
+    }
+
+    /// The floating panels alone: what a move or a resize of one changes.
+    /// Nothing but this, because a drag is a stream of changes and the
+    /// whole dock relaid out per move is the drag paid for twice.
+    pub fn publish_floats(&self, models: &Models) {
+        // The full-screen preview has the window: the panels come back
+        // after it, so their boxes are held as they were and only the
+        // drawing steps aside.
+        let shown: &[FloatPanel] = if self.preview_full() {
+            &[]
+        } else {
+            &self.floating
+        };
+        sync(
+            &models.floats,
+            shown
+                .iter()
+                .enumerate()
+                .map(|(index, panel)| FloatBox {
+                    index: index as i32,
+                    kind: panel.kind,
+                    x: panel.x,
+                    y: panel.y,
+                    width: panel.width,
+                    height: panel.height,
+                    front: panel.front,
+                })
+                .collect(),
+        );
     }
 
     /// [`Studio::publish_dock`] for a change to the arrangement, which is
@@ -144,6 +175,14 @@ impl Studio {
         let mut layout = self.prefs.layout.clone().unwrap_or_default();
         layout.wide = Some(wide.to_saved());
         layout.compact = Some(compact.to_saved());
+        // The wide window's floating panels and their boxes. The compact
+        // window's are the same ones parked, and the panels over the
+        // arrangement a session ends on are the ones it opens on.
+        layout.floating = if self.compact {
+            self.floating_aside.iter().map(|panel| panel.to_saved()).collect()
+        } else {
+            self.floating.iter().map(|panel| panel.to_saved()).collect()
+        };
         let maximized = crate::platform::is_maximized(window);
         layout.maximized = maximized;
         // A maximised, full-screen or minimised window's size is not the
@@ -160,10 +199,14 @@ impl Studio {
     }
 
     /// Shows the compact dock, or the wide one, keeping whichever is put
-    /// away whole; see `COMPACT_WIDTH`.
+    /// away whole; see `COMPACT_WIDTH`. The panels floating over the wide
+    /// dock go with it — a narrow window's two seats have no room for
+    /// anything over them — and come back as the window widens, pulled
+    /// inside whatever it has become in the meantime.
     pub fn set_compact(&mut self, compact: bool) {
         if compact != self.compact {
             std::mem::swap(&mut self.dock, &mut self.dock_aside);
+            std::mem::swap(&mut self.floating, &mut self.floating_aside);
             self.compact = compact;
             // Text to speech moves with the window: open in the wide dock,
             // it is the compact one's sheet, and a sheet open as the window
@@ -171,6 +214,7 @@ impl Studio {
             if compact {
                 self.speech_docked = self.dock.contains(crate::ui::PaneKind::Speech);
             } else {
+                self.clamp_floats();
                 self.speech_to_dock();
             }
         }

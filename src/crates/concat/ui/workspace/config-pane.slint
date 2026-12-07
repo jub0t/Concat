@@ -187,6 +187,8 @@ export component ConfigPane inherits Rectangle {
     in property <bool> pane-removable: true;
     /// That row was used.
     callback pane-removed();
+    callback pane-floated();
+    callback pane-docked();
 
     // ── the clip inspector's chains, owned by Rust ───────────────────────
     //
@@ -574,6 +576,8 @@ export component ConfigPane inherits Rectangle {
                         removable: root.pane-removable;
                         picked(kind) => { root.pane-picked(kind); }
                         removed => { root.pane-removed(); }
+                        floated => { root.pane-floated(); }
+                        docked => { root.pane-docked(); }
                     }
                 }
             }
@@ -694,6 +698,8 @@ export component ConfigPane inherits Rectangle {
                         removable: root.pane-removable;
                         picked(kind) => { root.pane-picked(kind); }
                         removed => { root.pane-removed(); }
+                        floated => { root.pane-floated(); }
+                        docked => { root.pane-docked(); }
                     }
                 }
             }
@@ -760,6 +766,8 @@ export component ConfigPane inherits Rectangle {
                         removable: root.pane-removable;
                         picked(kind) => { root.pane-picked(kind); }
                         removed => { root.pane-removed(); }
+                        floated => { root.pane-floated(); }
+                        docked => { root.pane-docked(); }
                     }
                 }
             }
@@ -836,6 +844,8 @@ export component ConfigPane inherits Rectangle {
                         removable: root.pane-removable;
                         picked(kind) => { root.pane-picked(kind); }
                         removed => { root.pane-removed(); }
+                        floated => { root.pane-floated(); }
+                        docked => { root.pane-docked(); }
                     }
                 }
             }

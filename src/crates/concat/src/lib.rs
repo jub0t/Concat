@@ -673,6 +673,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         app.set_version_details(ModelRc::from(models.version_details.clone()));
         editor.set_seats(ModelRc::from(models.seats.clone()));
         editor.set_dividers(ModelRc::from(models.dividers.clone()));
+        editor.set_floats(ModelRc::from(models.floats.clone()));
         app.set_recents(ModelRc::from(models.recents.clone()));
         editor.set_style_presets(ModelRc::from(models.style_presets.clone()));
         editor.set_language_presets(ModelRc::from(models.language_presets.clone()));
@@ -994,6 +995,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // ── the workspace's arrangement ──
     editor.on_workspace_resized(on_dock!(|state, width: f32, height: f32| {
         state.workspace = (width, height);
+        // The floating panels are pulled back inside it: a smaller window
+        // - or one restored on a smaller screen than it was left on -
+        // would otherwise hold panels with no corner left to reach.
+        state.clamp_floats();
         // A narrow window - a tablet held upright, a desktop window
         // squeezed - gets the compact dock: two seats, the monitor
         // over the timeline, with the switcher on each to bring the
@@ -1012,14 +1017,21 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         if let Dock::Leaf(held) = state.dock.at_mut(&path) {
             *held = kind;
         }
-        state.speech_from_dock();
+        state.speech_from_panes();
         state.remember_layout_soon();
     }));
     editor.on_dock_dropped(on_dock!(|state, from: i32, onto: i32, side: DockSide| {
-        let (from, onto) = (from.max(0) as usize, onto.max(0) as usize);
+        // A panel let go of over the seat it came from, which the seat
+        // only offers over its middle: the lift-out (#982). The panel
+        // comes off the arrangement where it is and floats over the
+        // workspace; the arrangement's own last seat keeps itself, the
+        // same wall the remove row meets.
         if from == onto {
+            state.float_seat(from.max(0) as usize);
+            state.speech_from_panes();
             return;
         }
+        let (from, onto) = (from.max(0) as usize, onto.max(0) as usize);
         let (Some(taken), Some(displaced)) = (state.dock.kind_at(from), state.dock.kind_at(onto))
         else {
             return;
@@ -1045,13 +1057,14 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     editor.on_dock_add(on_window!(|state, kind: PaneKind| {
         add_pane(&mut state, kind);
-        state.speech_from_dock();
+        state.speech_from_panes();
         state.remember_layout_soon();
     }));
     // Not in the compact dock: there the two seats are the monitor and
-    // the timeline, and a third would squeeze both.
+    // the timeline, and a third would squeeze both. One already floating
+    // is not added to either, for the same reason as one already seated.
     editor.on_key_mark_opened(on_dock!(|state| {
-        if !state.compact && !state.dock.contains(PaneKind::Keyframes) {
+        if !state.compact && !state.pane_open(PaneKind::Keyframes) {
             add_pane(&mut state, PaneKind::Keyframes);
         }
     }));
@@ -1060,8 +1073,66 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             return;
         };
         state.dock.remove_leaf(&path);
-        state.speech_from_dock();
+        state.speech_from_panes();
         state.remember_layout_soon();
+    }));
+
+    // ── the floating panels ──
+    //
+    // The set-changers publish the whole window - a panel floating or
+    // docking changes the seats too, and can open or put away Text to
+    // speech with it. The move, the resize and the grab are a stream, one
+    // event per pointer step, and are answered by the floats alone, the
+    // way a gutter drag is answered by the ratios alone; `on_dock!` would
+    // relayout the whole arrangement per step, so these three are wired
+    // by hand.
+    editor.on_dock_float(on_dock!(|state, seat: i32| {
+        state.float_seat(seat.max(0) as usize);
+        state.speech_from_panes();
+    }));
+    editor.on_float_set(on_window!(|state, index: i32, kind: PaneKind| {
+        state.float_set(index.max(0) as usize, kind);
+        state.speech_from_panes();
+        state.remember_layout_soon();
+    }));
+    editor.on_float_remove(on_window!(|state, index: i32| {
+        state.float_remove(index.max(0) as usize);
+        state.speech_from_panes();
+        state.remember_layout_soon();
+    }));
+    editor.on_float_moved(|index: i32, dx: f32, dy: f32| {
+        Shell::with(|shell, _| {
+            shell
+                .studio
+                .borrow_mut()
+                .float_moved(index.max(0) as usize, dx, dy);
+            shell.studio.borrow().publish_floats(&shell.models);
+            shell.studio.borrow().remember_layout_soon();
+        });
+    });
+    editor.on_float_resized(|index: i32, dx: f32, dy: f32| {
+        Shell::with(|shell, _| {
+            shell
+                .studio
+                .borrow_mut()
+                .float_resized(index.max(0) as usize, dx, dy);
+            shell.studio.borrow().publish_floats(&shell.models);
+            shell.studio.borrow().remember_layout_soon();
+        });
+    });
+    editor.on_float_touched(|index: i32| {
+        Shell::with(|shell, _| {
+            shell.studio.borrow_mut().float_touched(index.max(0) as usize);
+            shell.studio.borrow().publish_floats(&shell.models);
+        });
+    });
+    editor.on_float_dropped(on_dock!(|state, index: i32, onto: i32, side: DockSide| {
+        state.float_dropped(index.max(0) as usize, onto.max(0) as usize, side);
+        state.speech_from_panes();
+    }));
+    editor.on_float_docked(on_dock!(|state, index: i32| {
+        state.float_dock(index.max(0) as usize);
+        state.speech_from_panes();
     }));
     editor.on_divider_pressed(on_dock!(|state, index: i32| {
         let index = index.max(0) as usize;

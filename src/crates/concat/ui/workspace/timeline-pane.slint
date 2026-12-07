@@ -186,6 +186,8 @@ export component TimelinePane inherits Rectangle {
     in property <bool> pane-removable: true;
     /// That row was used.
     callback pane-removed();
+    callback pane-floated();
+    callback pane-docked();
 
     /// Wide enough for what the column actually carries, and no wider: every
     /// pixel here is a pixel the lanes do not get.
@@ -436,6 +438,8 @@ export component TimelinePane inherits Rectangle {
                 removable: root.pane-removable;
                 picked(kind) => { root.pane-picked(kind); }
                 removed => { root.pane-removed(); }
+                floated => { root.pane-floated(); }
+                docked => { root.pane-docked(); }
             }
         }
 

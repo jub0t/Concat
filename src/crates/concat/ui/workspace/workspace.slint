@@ -5,6 +5,7 @@ import { Theme } from "../theme/theme.slint";
 import { Editor } from "../editor.slint";
 import { ColSplitter, RowSplitter } from "splitter.slint";
 import { Seat } from "seat.slint";
+import { FloatPanel } from "float.slint";
 
 // The editor shell: whatever arrangement of views the layout tree currently
 // describes, drawn out of the two lists Rust publishes.
@@ -45,7 +46,17 @@ export component Workspace inherits Rectangle {
         index: seat.index;
 
         picked(kind) => { Editor.dock-set(seat.index, kind); }
-        dropped-on(from, side) => { Editor.dock-dropped(from, seat.index, side); }
+        floated => { Editor.dock-float(seat.index); }
+        dropped-on(from, side) => {
+            // A panel arriving from a seat of the arrangement, or from a
+            // box floating over it: the same grammar either way, and the
+            // payload's seat identity says which — see `Seat.index`.
+            if (from <= -2) {
+                Editor.float-dropped(-from - 2, seat.index, side);
+            } else {
+                Editor.dock-dropped(from, seat.index, side);
+            }
+        }
         removed => { Editor.dock-remove(seat.index); }
     }
 
@@ -73,6 +84,20 @@ export component Workspace inherits Rectangle {
 
             pressed => { Editor.divider-pressed(divider.index); }
             moved(delta) => { Editor.divider-dragged(divider.index, delta); }
+        }
+    }
+
+    // The panels floating over the arrangement, above every seat and
+    // gutter, their own order in the list deciding only which is indexed
+    // what; which stands on which is `front`, and the front panel is a
+    // step above the rest.
+    //
+    // Not drawn over the full-screen preview, which has the window: the
+    // floats are held as they were and come back after it, the same way
+    // the arrangement itself is.
+    if !Editor.preview-full: Rectangle {
+        for float in Editor.floats: FloatPanel {
+            panel: float;
         }
     }
 }

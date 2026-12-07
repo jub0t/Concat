@@ -462,6 +462,8 @@
   "motion.zoomOut": "Zoom Out",
   "paneSwitcher.addAPanel": "Add a panel",
   "paneSwitcher.changeWhatPanelShows": "Change what this panel shows, or drag it onto another",
+  "paneSwitcher.dockPanel": "Dock panel",
+  "paneSwitcher.floatPanel": "Float panel",
   "paneSwitcher.inspector": "Inspector",
   "paneSwitcher.library": "Library",
   "paneSwitcher.onlyPanel": "Only panel",
