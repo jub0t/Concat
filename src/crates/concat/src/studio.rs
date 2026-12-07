@@ -509,6 +509,10 @@ pub enum Gesture {
         lanes: Vec<f32>,
         /// The pointer has left the dead zone around the press.
         started: bool,
+        /// The clip was last shown lifted to a lane above by a neighbour in
+        /// its way, rather than resting against it: it takes a longer pull
+        /// back to come down again, so the two never flicker between.
+        lifted: bool,
     },
     Trim {
         clip: String,
