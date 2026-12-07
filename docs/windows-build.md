@@ -809,10 +809,10 @@ Stated plainly, so nobody reads more into the results above than they say:
 - **An export driven by the window's Export sheet on an edited timeline.**
   `concat.exe --smoke-export <clip>` was run and wrote a correct file (see
   "Checking that it runs"), but that is one fixture clip with no text and no
-  effect in it. The edited timeline was exported through `export.run` by
-  `scripts/windows-edited-export.ps1` and measured three ways (see "An export
-  of an edited project"); what no run here did is press Export in the window
-  with that timeline on screen.
+  effect in it. The edited timeline was exported through `export.run` by the
+  driver script kept outside the repository and measured three ways (see "An
+  export of an edited project"); what no run here did is press Export in the
+  window with that timeline on screen.
 - **`cargo test` widely, and the whisper transcription and Chatterbox/Kokoro
   models**, which are downloaded at first use rather than built. The one
   exception measured is `cargo test --profile quick -p concat-infer` → `2
