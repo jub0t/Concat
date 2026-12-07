@@ -280,7 +280,7 @@ and with both FFmpeg and ORT on `PATH` the window came up in 2.24 s.
 
 ## Checking that it runs
 
-Record A's four run checks, all from the environment above, with
+Record A's run checks, all from the environment above, with
 `ffmpeg\bin` on the path (without it the program never reaches `main`; the
 failure is in "FFmpeg's DLLs come from PATH"):
 
@@ -400,8 +400,8 @@ independent things have to agree, and they do:
   two edits together, which is the difference a reader can check against the
   pictures in `C:\deps\export-run-<stamp>\frame-*.png`.
 
-To reproduce it, take the four API calls above (`project.new`, `edit.apply`
-three times, `export.run` and wait for `export.done`) against a project of that
+To reproduce it, take the calls above (`project.new`, `edit.apply` three
+times, `export.run` and wait for `export.done`) against a project of that
 carrier, with the environment above and `ffmpeg\bin` on `PATH`. The driver adds
 the bookkeeping a measurement needs and that a person repeating this can skip:
 one `[STEP]` line a step (material, project, edit, bounds, export, verify,
