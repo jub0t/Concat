@@ -920,6 +920,7 @@ impl Api {
                 ApiError::invalid(format!("unknown colour range {name:?}: limited or full"))
             })?,
         };
+        let (rate_mode, bitrate_kbps) = checked_export_rate_control(spec)?;
         let host_spec = export::ExportSpec {
             output: spec.output.clone(),
             crf: spec.crf.unwrap_or(DEFAULT_CRF),
@@ -929,8 +930,8 @@ impl Api {
                 .unwrap_or_else(|| DEFAULT_PRESET.to_owned()),
             codec,
             ten_bit: spec.ten_bit.unwrap_or(false),
-            rate_mode: export::RateMode::Vbr,
-            bitrate_kbps: 0,
+            rate_mode,
+            bitrate_kbps,
             color_range,
             hdr,
         };
@@ -2651,6 +2652,56 @@ fn checked_size(width: u32, height: u32) -> Result<(u32, u32), ApiError> {
         )));
     }
     Ok((width, height))
+}
+
+/// Preserve the old CRF default and validate explicit bitrate requests.
+fn checked_export_rate_control(spec: &ExportSpec) -> Result<(export::RateMode, u32), ApiError> {
+    use export::RateMode;
+    let mode = match spec.rate_mode.as_deref().unwrap_or("vbr") {
+        "vbr" => RateMode::Vbr,
+        "average" => RateMode::Average,
+        "cbr" => RateMode::Cbr,
+        _ => return Err(ApiError::invalid("rateMode must be vbr, average or cbr")),
+    };
+    match (mode, spec.bitrate_kbps) {
+        (RateMode::Vbr, None) => Ok((mode, 0)),
+        (RateMode::Vbr, Some(_)) => Err(ApiError::invalid("bitrateKbps requires average or cbr")),
+        (_, Some(kbps)) if (500..=400_000).contains(&kbps) => Ok((mode, kbps)),
+        _ => Err(ApiError::invalid(
+            "average and cbr require bitrateKbps between 500 and 400000",
+        )),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn export_rate_control_preserves_defaults_and_validates_targets() {
+    use export::RateMode;
+    let mut spec = ExportSpec::default();
+    assert_eq!(
+        checked_export_rate_control(&spec).unwrap(),
+        (RateMode::Vbr, 0)
+    );
+    spec.rate_mode = Some("average".to_owned());
+    assert!(checked_export_rate_control(&spec).is_err());
+    spec.bitrate_kbps = Some(16_000);
+    assert_eq!(
+        checked_export_rate_control(&spec).unwrap(),
+        (RateMode::Average, 16_000)
+    );
+    spec.rate_mode = Some("cbr".to_owned());
+    assert_eq!(
+        checked_export_rate_control(&spec).unwrap(),
+        (RateMode::Cbr, 16_000)
+    );
+    for value in [0, 499, 400_001, u32::MAX] {
+        spec.bitrate_kbps = Some(value);
+        assert!(checked_export_rate_control(&spec).is_err());
+    }
+    spec.rate_mode = Some("unknown".to_owned());
+    assert!(checked_export_rate_control(&spec).is_err());
+    spec.rate_mode = Some("vbr".to_owned());
+    assert!(checked_export_rate_control(&spec).is_err());
 }
 
 /// A frame rate a caller may ask for, or why not.
