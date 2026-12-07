@@ -1693,17 +1693,11 @@ impl Studio {
         );
     }
 
-    /// The menus, the dialogs, the bin and the engine lists.
+    /// The menus, the dialogs, the bin and the engine lists, into one
+    /// window: called per window by `publish`, whose fan-out it is not a
+    /// part of. The models inside are shared, but the language is each
+    /// window's own global, and the lists and labels the same.
     pub fn publish_chrome(&self, app: &App, models: &Models) {
-        for app in crate::host::windows(app) {
-            self.publish_chrome_into(&app, models);
-        }
-    }
-
-    /// [`Studio::publish_chrome`] into one window. The models inside are
-    /// shared, but the language is each window's own global, and the
-    /// lists and labels the same.
-    pub fn publish_chrome_into(&self, app: &App, models: &Models) {
         let editor = app.global::<Editor>();
 
         // The language, when it changed: one property the whole tree

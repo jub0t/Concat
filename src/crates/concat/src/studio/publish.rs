@@ -89,7 +89,7 @@ impl Studio {
         editor.set_keys_pan(hint("pan").into());
         editor.set_keys_preview_axis(hint("preview-axis").into());
         self.publish_lanes_into(app, models);
-        self.publish_chrome_into(app, models);
+        self.publish_chrome(app, models);
     }
 
     /// The bin's cards and nothing else: what the scrub copies' progress

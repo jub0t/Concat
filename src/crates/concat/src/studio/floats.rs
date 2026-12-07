@@ -185,9 +185,7 @@ impl Studio {
             && self.dock.leaf_count() > 1
             && let Some(path) = self.dock.path_of(kind)
         {
-            let Some(seat) = self.seat_of(kind) else {
-                return None;
-            };
+            let seat = self.seat_of(kind)?;
             let boxed = self.dock_layout().seats[seat].clone();
             self.dock.remove_leaf(&path);
             self.popped.push(kind);
