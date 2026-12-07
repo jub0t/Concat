@@ -218,6 +218,26 @@ impl HwPolicy {
 /// A phone's cores are no match for its decoder, and MediaCodec takes
 /// everything [`mediacodec_decoder`] has a decoder for.
 pub fn hardware_wins(device: HwDevice, codec: ffmpeg::codec::Id, format: Pixel) -> bool {
+    hardware_wins_with_vaapi_opt_in(device, codec, format, vaapi_h264_opt_in())
+}
+
+fn vaapi_h264_opt_in() -> bool {
+    cfg!(target_os = "linux") && std::env::var("CONCAT_VAAPI").as_deref() == Ok("1")
+}
+
+fn hardware_wins_with_vaapi_opt_in(
+    device: HwDevice,
+    codec: ffmpeg::codec::Id,
+    format: Pixel,
+    vaapi_opt_in: bool,
+) -> bool {
+    // Only the experimental profile is H.264-only. Preserve the existing
+    // policy for an explicitly selected VA-API device on newer hardware.
+    if device == HwDevice::Vaapi && vaapi_opt_in {
+        return codec == ffmpeg::codec::Id::H264
+            && matches!(format, Pixel::YUV420P | Pixel::YUVJ420P);
+    }
+
     if device == HwDevice::MediaCodec {
         return mediacodec_decoder(codec, format).is_some();
     }
@@ -661,6 +681,10 @@ pub fn hardware_device() -> Option<HwDevice> {
     if decode_switched_off() {
         return None;
     }
+    if vaapi_h264_opt_in() {
+        return Some(HwDevice::Vaapi);
+    }
+
     match PREFERENCE.load(Ordering::Relaxed) {
         0 => None,
         code => HwDevice::ALL.get(usize::from(code) - 1).copied(),
@@ -1017,6 +1041,60 @@ mod tests {
         assert!(!hardware_wins(phone, Id::H264, Pixel::YUV422P));
         assert!(!hardware_wins(phone, Id::PRORES, Pixel::YUV422P10LE));
         assert!(!hardware_wins(phone, Id::MPEG4, Pixel::YUV420P));
+    }
+
+    #[test]
+    fn vaapi_opt_in_does_not_change_the_existing_decoder_policy() {
+        use ffmpeg::codec::Id;
+        let va = HwDevice::Vaapi;
+        assert!(hardware_wins_with_vaapi_opt_in(
+            va,
+            Id::H264,
+            Pixel::YUV420P,
+            true
+        ));
+        assert!(hardware_wins_with_vaapi_opt_in(
+            va,
+            Id::H264,
+            Pixel::YUVJ420P,
+            true
+        ));
+        assert!(!hardware_wins_with_vaapi_opt_in(
+            va,
+            Id::H264,
+            Pixel::YUV420P10LE,
+            true
+        ));
+        assert!(!hardware_wins_with_vaapi_opt_in(
+            va,
+            Id::HEVC,
+            Pixel::YUV420P,
+            true
+        ));
+        assert!(!hardware_wins_with_vaapi_opt_in(
+            va,
+            Id::H264,
+            Pixel::YUV420P,
+            false
+        ));
+        assert!(hardware_wins_with_vaapi_opt_in(
+            va,
+            Id::HEVC,
+            Pixel::YUV420P,
+            false
+        ));
+        assert!(hardware_wins_with_vaapi_opt_in(
+            va,
+            Id::H264,
+            Pixel::YUV420P10LE,
+            false
+        ));
+        assert!(!hardware_wins_with_vaapi_opt_in(
+            HwDevice::VideoToolbox,
+            Id::H264,
+            Pixel::YUV420P,
+            true
+        ));
     }
 
     /// MediaCodec's decoders are opened by name, never found by codec id:
