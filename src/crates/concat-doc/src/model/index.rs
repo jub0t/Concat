@@ -229,6 +229,8 @@ pub struct ItemIndex {
     by_nest: OrdMap<(SequenceId, ItemId), ()>,
     /// Every item tied to, and the item tied to it.
     by_link: OrdMap<(ItemId, ItemId), ()>,
+    /// Every clip a caption was heard in, and the caption.
+    by_heard: OrdMap<(ItemId, ItemId), ()>,
     /// Every effect, mask and marker id, and the item that holds it.
     nested: OrdMap<(AnyId, ItemId), ()>,
 }
@@ -250,6 +252,9 @@ impl Derive<ItemId, Item> for ItemIndex {
         if let Some(link) = &item.link {
             self.by_link.insert((link.to, id), ());
         }
+        if let Some(heard) = &item.heard {
+            self.by_heard.insert((heard.clip, id), ());
+        }
         for nested in item.nested_ids() {
             self.nested.insert((nested, id), ());
         }
@@ -266,6 +271,9 @@ impl Derive<ItemId, Item> for ItemIndex {
         }
         if let Some(link) = &item.link {
             self.by_link.remove(&(link.to, id));
+        }
+        if let Some(heard) = &item.heard {
+            self.by_heard.remove(&(heard.clip, id));
         }
         for nested in item.nested_ids() {
             self.nested.remove(&(nested, id));
@@ -392,6 +400,14 @@ impl ItemIndex {
         self.by_link
             .range((item, lowest::<ItemId>())..)
             .take_while(move |((to, _), _)| *to == item)
+            .map(|((_, id), _)| *id)
+    }
+
+    /// Every caption on a lane heard in a clip.
+    pub fn heard_in(&self, clip: ItemId) -> impl Iterator<Item = ItemId> + '_ {
+        self.by_heard
+            .range((clip, lowest::<ItemId>())..)
+            .take_while(move |((of, _), _)| *of == clip)
             .map(|((_, id), _)| *id)
     }
 

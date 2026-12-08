@@ -315,6 +315,24 @@ impl Studio {
         };
     }
 
+    /// A double-click on the stage floor. The click before it selected
+    /// what is under the point; a title there, selected on its own, has
+    /// its words opened for typing in the inspector. Anything else, and a
+    /// brush or an eyedropper at work, is left as the two presses left it.
+    pub fn stage_double_pressed(&mut self, x: f32, y: f32) {
+        if self.picking.is_some() || self.paint_target().is_some() {
+            return;
+        }
+        let Some(id) = self.stage_hit(f64::from(x), f64::from(y)) else {
+            return;
+        };
+        if self.kind_by(&id) != Kind::Text || self.sole_selection().as_deref() != Some(id.as_str())
+        {
+            return;
+        }
+        self.words_edit = self.words_edit.wrapping_add(1);
+    }
+
     /// Where a picture's bounds pull to on one axis. Every candidate is a
     /// feature of the moving picture — an edge or the centre — against a
     /// target — the frame's edges and centre, and every other picture's —

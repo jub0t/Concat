@@ -4,6 +4,8 @@
 package app.concat.editor.ui
 
 import androidx.compose.foundation.background
+import app.concat.editor.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,15 +32,14 @@ fun EngineFailedScreen(failure: Throwable) {
             .padding(Spacing.xl),
         verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
-        Text("Concat can't start", style = ConcatType.display, color = ConcatColors.fg)
+        Text(stringResource(R.string.phoneEngineFailed_title), style = ConcatType.display, color = ConcatColors.fg)
         Text(
             failure.message ?: failure.javaClass.simpleName,
             style = ConcatType.body,
             color = ConcatColors.fgMuted,
         )
         Text(
-            "Your projects are untouched. Reinstalling Concat usually fixes this; if it doesn't, " +
-                "please report it at github.com/jub0t/Concat/issues with your phone's model.",
+            stringResource(R.string.phoneEngineFailed_body),
             style = ConcatType.body,
             color = ConcatColors.fgMuted,
         )

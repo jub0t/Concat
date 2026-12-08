@@ -9,7 +9,9 @@ import {
 import {
     CurveData, CurveGroupData, WheelData, WheelGroupData,
 } from "inspector/grading.slint";
-import { MediaFilter, MediaItemData, TextPresetData } from "workspace/media-pane.slint";
+import {
+    MediaFilter, MediaItemData, TemplateCardData, TextPresetData,
+} from "workspace/media-pane.slint";
 import { CaptionsSheetData } from "dialogs/captions.slint";
 import { DockDivider, DockSide, SeatBox } from "dock.slint";
 import { PaneKind } from "workspace/pane-switcher.slint";
@@ -71,6 +73,7 @@ export global Editor {
 
     // ── the library ──
     in-out property <[MediaItemData]> media;
+    in-out property <[TemplateCardData]> templates;
     in-out property <int> media-count-all;
     in-out property <int> media-count-video;
     in-out property <int> media-count-audio;
@@ -129,6 +132,7 @@ export global Editor {
     in-out property <string> library-audition;
     callback library-apply-audio(effect-id: string);
     callback library-save-template();
+    callback library-use-template(path: string);
     /// Adjustments page: import `.cube` tables as looks of the user's own,
     /// which its LUTs shelf lists.
     callback library-import-lut();
@@ -302,6 +306,13 @@ export global Editor {
     /// what it landed on — a picture starts a move, empty stage clears the
     /// selection — the way `clip-pressed` does for the lanes.
     callback stage-pressed(x: float, y: float, additive: bool);
+    /// A double-click on the stage, where `stage-pressed` is. On a title
+    /// Rust changes `words-edit-token`; on anything else it does nothing.
+    callback stage-double-pressed(x: float, y: float);
+    /// A title was double-clicked on the stage: the inspector turns to its
+    /// words and the field takes the caret, so the next key types into the
+    /// title. The token changes with every such double-click.
+    in-out property <int> words-edit-token;
     /// A press on one of a selected box's grips: 0..3 are its corners,
     /// clockwise from top-left, 4 is the rotation handle above it, and
     /// 5..8 are the edges' midpoints, top, right, bottom, left.
@@ -471,8 +482,7 @@ export global Editor {
     callback captions-text-edited(text: string);
     callback captions-model-changed(index: int);
     callback captions-language-changed(index: int);
-    callback captions-placement-changed(index: int);
-    callback captions-size-changed(index: int);
+    callback captions-split-changed(index: int);
     callback captions-begin();
     callback captions-cancel();
     callback captions-import-srt();

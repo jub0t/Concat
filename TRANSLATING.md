@@ -39,6 +39,9 @@ locale is a JSON file that maps each key to your language:
 
 The file's name is the language code: `de.json`, `pt-BR.json`, `zh-Hans.json`.
 
+The Android app reads the same files: its build turns them into the
+phone's own string resources, so a line translated here reads in both apps.
+
 ## Trying a translation without building
 
 Drop your file into the `locales` folder of Concat's config directory and

@@ -4,6 +4,8 @@
 package app.concat.editor.ui.editor
 
 import android.app.Application
+import androidx.annotation.StringRes
+import app.concat.editor.R
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -24,7 +26,7 @@ import app.concat.editor.api.errorMessage
 import app.concat.editor.api.wasCancelled
 import app.concat.editor.concat
 import app.concat.editor.engine.PreviewBridge
-import app.concat.editor.export.ExportPreset
+import app.concat.editor.export.ExportChoice
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -97,7 +99,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 throw error
             } catch (error: Exception) {
                 Log.e(TAG, "could not open $path", error)
-                say(error.message ?: "The project would not open.")
+                say(error.message ?: t(R.string.phoneEditor_wouldNotOpen))
             }
         }
         // The painted blocks of the titles and shapes, again whenever the
@@ -228,7 +230,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                     throw error
                 } catch (error: Exception) {
                     Log.w(TAG, "$label failed", error)
-                    say(error.message ?: "$label did not work.")
+                    say(error.message ?: t(R.string.phoneEditor_didNotWork, label))
                 } finally {
                     _ui.update { it.copy(busy = false) }
                 }
@@ -252,7 +254,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      */
     fun move(clipId: String, start: Double, target: LaneTarget) {
         val at = start.coerceAtLeast(0.0)
-        change("Move") {
+        change(t(R.string.phoneEditor_move)) {
             when (target) {
                 is LaneTarget.Existing -> apply(Commands.moveClips(listOf(Triple(clipId, at, target.trackId))))
                 LaneTarget.NewTop, LaneTarget.NewBottom ->
@@ -263,7 +265,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     /** One end of a clip dragged by [delta] seconds: `trimClip`, the lane left as it is. */
     fun trim(clipId: String, edge: String, delta: Double) {
-        change("Trim") { apply(Commands.trimClip(clipId, edge, delta, ripple = false)) }
+        change(t(R.string.phoneEditor_trim)) { apply(Commands.trimClip(clipId, edge, delta, ripple = false)) }
     }
 
     /** A sound file (read aloud, recorded) into the bin and onto the timeline at [at]. */
@@ -293,7 +295,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             if (clip?.kind == ClipKind.Transition) {
                 // A transition clip selected: this one in its place, at its
                 // defaults, one undo step. A transition's package is the clip.
-                change("Transition") {
+                change(t(R.string.clipInspector_transition)) {
                     val view = apply(
                         Commands.batch(
                             listOf(
@@ -309,14 +311,14 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             }
             val at = clip?.start ?: _ui.value.position
             val start = (at - 0.5).coerceAtLeast(0.0)
-            change("Transition") {
+            change(t(R.string.clipInspector_transition)) {
                 val view = apply(Commands.addTransitionClip(packageId, name, start, duration = 1.0))
                 view.createdId?.let { id -> _ui.update { it.copy(selected = id) } }
                 view
             }
             return
         }
-        val clip = selectedClip() ?: return say("Select a clip first.")
+        val clip = selectedClip() ?: return say(t(R.string.phoneEditor_selectClipFirst))
         val field = if (kind == "audio") "filters" else "videoEffects"
         val chain = (if (kind == "audio") clip.filters else clip.videoEffects).map { it.raw }
         change(name) { apply(Commands.setChain(clip.id, field, chain + AppliedEffect.fresh(packageId))) }
@@ -361,7 +363,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         val chain = (if (field == "filters") clip.filters else clip.videoEffects).map { it.raw }.toMutableList()
         if (index !in chain.indices) return
         chain.removeAt(index)
-        change("Remove") { apply(Commands.setChain(clipId, field, chain)) }
+        change(t(R.string.common_remove)) { apply(Commands.setChain(clipId, field, chain)) }
     }
 
     /** Several links off one clip at once, (field, index) each: one undo step. */
@@ -374,21 +376,21 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             val chain = (if (field == "filters") clip.filters else clip.videoEffects).map { it.raw }
             Commands.setChain(clipId, field, chain.filterIndexed { i, _ -> i !in gone })
         }
-        change("Remove") { apply(if (commands.size == 1) commands[0] else Commands.batch(commands)) }
+        change(t(R.string.common_remove)) { apply(if (commands.size == 1) commands[0] else Commands.batch(commands)) }
     }
 
-    fun undo() = change("Undo") { api.undo(path) }
-    fun redo() = change("Redo") { api.redo(path) }
+    fun undo() = change(t(R.string.studio_undo)) { api.undo(path) }
+    fun redo() = change(t(R.string.studio_redo)) { api.redo(path) }
 
     fun split() {
         val clip = selectedClip() ?: return
-        change("Split") { apply(Commands.splitClips(listOf(clip.id), _ui.value.position)) }
+        change(t(R.string.phoneEditor_split)) { apply(Commands.splitClips(listOf(clip.id), _ui.value.position)) }
     }
 
     fun delete() {
         val clip = selectedClip() ?: return
         _ui.update { it.copy(selected = null) }
-        change("Delete") { apply(Commands.removeClips(listOf(clip.id), ripple = true)) }
+        change(t(R.string.common_delete)) { apply(Commands.removeClips(listOf(clip.id), ripple = true)) }
     }
 
     /**
@@ -397,7 +399,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      */
     fun duplicate() {
         val clip = selectedClip() ?: return
-        change("Duplicate") {
+        change(t(R.string.studio_duplicate)) {
             val view = apply(Commands.duplicateClips(listOf(clip.id)))
             view.createdId?.let { id -> _ui.update { it.copy(selected = id) } }
             view
@@ -412,8 +414,8 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         val clip = selectedClip() ?: return
         val at = _ui.value.position
         val edge = 1.0 / (_ui.value.view?.fps ?: 30.0)
-        if (at <= clip.start + edge || at >= clip.end - edge) return say("Move the playhead inside the clip to freeze it.")
-        change("Freeze") {
+        if (at <= clip.start + edge || at >= clip.end - edge) return say(t(R.string.phoneEditor_moveInsideToFreeze))
+        change(t(R.string.timelinePane_freeze)) {
             val view = api.clipsFreeze(path, clip.id, at)
             view.clips.firstOrNull { it.trackId == clip.trackId && kotlin.math.abs(it.start - at) < 1e-6 }
                 ?.let { hold -> _ui.update { it.copy(selected = hold.id) } }
@@ -425,7 +427,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     fun replace(uri: Uri?) {
         val clip = selectedClip() ?: return
         if (uri == null) return
-        change("Replace") {
+        change(t(R.string.export_replace)) {
             val file = withContext(Dispatchers.IO) { copyIn(uri) }
             api.clipsReplace(path, clip.id, file.absolutePath)
         }
@@ -443,7 +445,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      */
     fun reverse() {
         val clip = selectedClip() ?: return
-        if (_ui.value.reversing != null) return say("A reverse is already running.")
+        if (_ui.value.reversing != null) return say(t(R.string.phoneEditor_reverseRunning))
         _ui.update { it.copy(reversing = clip.id to 0f) }
         reverses.expect()
         viewModelScope.launch {
@@ -454,7 +456,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             } catch (error: Exception) {
                 reverses.stop()
                 _ui.update { it.copy(reversing = null) }
-                say(error.message ?: "The reverse did not start.")
+                say(error.message ?: t(R.string.phoneEditor_reverseNotStarted))
             }
         }
     }
@@ -478,59 +480,66 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             "reverse.done" -> {
                 reverses.stop()
                 _ui.update { it.copy(reversing = null) }
-                change("Reverse") { api.clipsUseReversed(path, event) }
+                change(t(R.string.common_reverse)) { api.clipsUseReversed(path, event) }
             }
             "reverse.failed" -> {
                 reverses.stop()
                 _ui.update { it.copy(reversing = null) }
-                if (!event.wasCancelled()) say(event.errorMessage())
+                if (!event.wasCancelled()) say(event.errorMessage(t(R.string.phoneJobs_didNotWork)))
             }
         }
     }
 
     fun setSpeed(speed: Double) {
         val clip = selectedClip() ?: return
-        change("Speed") { apply(Commands.setClipSpeed(clip.id, speed)) }
+        change(t(R.string.common_speed)) { apply(Commands.setClipSpeed(clip.id, speed)) }
     }
 
     fun setVolume(volume: Double) {
         val clip = selectedClip() ?: return
-        change("Volume") { apply(Commands.updateClip(clip.id, JSONObject().put("volume", volume))) }
+        change(t(R.string.phoneCommon_volume)) { apply(Commands.updateClip(clip.id, JSONObject().put("volume", volume))) }
     }
 
     fun setOpacity(opacity: Double) {
         val clip = selectedClip() ?: return
-        change("Opacity") { apply(Commands.updateClip(clip.id, JSONObject().put("opacity", opacity.coerceIn(0.0, 1.0)))) }
+        change(t(R.string.common_opacity)) { apply(Commands.updateClip(clip.id, JSONObject().put("opacity", opacity.coerceIn(0.0, 1.0)))) }
     }
 
     fun setFades(fadeIn: Double, fadeOut: Double) {
         val clip = selectedClip() ?: return
-        change("Fade") { apply(Commands.updateClip(clip.id, JSONObject().put("fadeIn", fadeIn).put("fadeOut", fadeOut))) }
+        change(t(R.string.motion_fade)) { apply(Commands.updateClip(clip.id, JSONObject().put("fadeIn", fadeIn).put("fadeOut", fadeOut))) }
     }
 
     /** A crop, mask or animation patch ([ClipLook.kt]) onto the selected clip: one undo step. */
-    fun setLook(label: String, patch: JSONObject) {
+    fun setLook(@StringRes label: Int, patch: JSONObject) {
         val clip = selectedClip() ?: return
-        change(label) { apply(Commands.updateClip(clip.id, patch)) }
+        change(t(label)) { apply(Commands.updateClip(clip.id, patch)) }
     }
 
     fun toggleMute() {
         val clip = selectedClip() ?: return
-        change(if (clip.muted) "Unmute" else "Mute") { apply(Commands.updateClip(clip.id, JSONObject().put("muted", !clip.muted))) }
+        change(t(if (clip.muted) R.string.phoneEditor_unmute else R.string.studio_mute)) { apply(Commands.updateClip(clip.id, JSONObject().put("muted", !clip.muted))) }
     }
 
     /** The main track's own sound off or on, every clip on it in one undo step. */
     fun setTrackSoundMuted(trackId: String, muted: Boolean) {
         val clips = _ui.value.view?.clips?.filter { it.trackId == trackId && it.kind == ClipKind.Video }.orEmpty()
         if (clips.isEmpty()) return
-        change(if (muted) "Mute" else "Unmute") {
+        change(t(if (muted) R.string.studio_mute else R.string.phoneEditor_unmute)) {
             apply(Commands.batch(clips.map { Commands.updateClip(it.id, JSONObject().put("muted", muted)) }))
         }
     }
 
+    /** The selected clip's file made a template's slot, or back: the file a person's own replaces when the template is used. */
+    fun toggleSlot() {
+        val clip = selectedClip() ?: return
+        val media = _ui.value.view?.media?.firstOrNull { it.id == clip.mediaId } ?: return
+        change(t(R.string.phoneTemplates_slot)) { apply(Commands.setMediaPlaceholder(media.id, !media.placeholder)) }
+    }
+
     fun flip() {
         val clip = selectedClip() ?: return
-        change("Flip") { apply(Commands.updateClip(clip.id, JSONObject().put("flipH", !clip.flipH))) }
+        change(t(R.string.motion_flip)) { apply(Commands.updateClip(clip.id, JSONObject().put("flipH", !clip.flipH))) }
     }
 
     /**
@@ -539,7 +548,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      * fractions of the frame, clockwise degrees.
      */
     fun setTransform(clipId: String, scale: Double, offsetX: Double, offsetY: Double, rotation: Double) {
-        change("Move") { apply(Commands.setClipTransform(clipId, scale, offsetX, offsetY, rotation)) }
+        change(t(R.string.phoneEditor_move)) { apply(Commands.setClipTransform(clipId, scale, offsetX, offsetY, rotation)) }
     }
 
     fun resetTransform() {
@@ -565,9 +574,9 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             val commands = clip.keys.flatMap { (property, ats) ->
                 ats.filter { kotlin.math.abs(it - at) <= tolerance }.map { Commands.clearClipKey(clip.id, property, it) }
             }
-            change("Keyframe") { apply(Commands.batch(commands)) }
+            change(t(R.string.phoneEditor_keyframe)) { apply(Commands.batch(commands)) }
         } else {
-            change("Keyframe") { apply(Commands.batch(properties.map { (name, value) -> Commands.setClipKey(clip.id, name, at, value) })) }
+            change(t(R.string.phoneEditor_keyframe)) { apply(Commands.batch(properties.map { (name, value) -> Commands.setClipKey(clip.id, name, at, value) })) }
         }
     }
 
@@ -575,18 +584,18 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     fun setAspect(width: Int, height: Int) {
         val view = _ui.value.view ?: return
         if (view.width == width && view.height == height) return
-        change("Aspect") { api.setVideo(path, width, height, view.rateNum, view.rateDen) }
+        change(t(R.string.phoneEditor_aspect)) { api.setVideo(path, width, height, view.rateNum, view.rateDen) }
     }
 
     fun setBackground(background: JSONObject) {
         val view = _ui.value.view ?: return
-        change("Background") { apply(Commands.setTimelineBackground(view.timelineId, background)) }
+        change(t(R.string.clipInspector_background)) { apply(Commands.setTimelineBackground(view.timelineId, background)) }
     }
 
     fun rename(name: String) {
         val clean = name.trim()
         if (clean.isEmpty()) return
-        change("Rename") {
+        change(t(R.string.phoneCommon_rename)) {
             api.rename(path, clean)
             api.get(path)
         }
@@ -607,7 +616,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         val existing = _ui.value.view?.clip(clipId)
         val lane = existing?.let { clip -> _ui.value.view?.tracks?.firstOrNull { it.id == clip.trackId } }
         val captions = lane?.captions
-        change("Text") {
+        change(t(R.string.common_text)) {
             if (existing != null && lane != null && captions != null) {
                 // A caption: its words are its own, its look is the lane's,
                 // and the lane's look restyles every caption on it - one edit.
@@ -630,13 +639,13 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     /** The frame under the playhead as the cover. */
     fun setCoverFrame() {
         val at = _ui.value.position
-        change("Cover") { apply(Commands.setCover(time = at)) }
+        change(t(R.string.phoneCover_title)) { apply(Commands.setCover(time = at)) }
     }
 
     /** A picture from the phone as the cover, copied in so the project keeps it. */
     fun setCoverPicture(uri: Uri?) {
         if (uri == null) return
-        change("Cover") {
+        change(t(R.string.phoneCover_title)) {
             val file = withContext(Dispatchers.IO) { copyIn(uri) }
             apply(Commands.setCover(picture = file.absolutePath))
         }
@@ -645,12 +654,12 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     /** Back to a frame early in the edit. */
     fun resetCover() {
         if (_ui.value.view?.cover == null) return
-        change("Cover") { apply(Commands.setCover()) }
+        change(t(R.string.phoneCover_title)) { apply(Commands.setCover()) }
     }
 
     /** A sticker from the Stickers page at the playhead, over the picture, and selected. */
     fun addSticker(card: ShapeCard, name: String) {
-        change("Sticker") {
+        change(t(R.string.phoneEditor_sticker)) {
             val view = apply(Commands.addShapeClip(_ui.value.position, card.style, name))
             view.createdId?.let { id -> _ui.update { it.copy(selected = id) } }
             view
@@ -664,7 +673,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      */
     fun import(uris: List<Uri>, audio: Boolean) {
         if (uris.isEmpty()) return
-        change("Import") {
+        change(t(R.string.mediaPane_import)) {
             var view: ProjectView? = null
             val ids = mutableListOf<String>()
             for (uri in uris) {
@@ -686,7 +695,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
      */
     fun importOverlay(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        change("Overlay") {
+        change(t(R.string.phoneEditor_overlay)) {
             var view: ProjectView? = null
             for (uri in uris) {
                 val file = withContext(Dispatchers.IO) { copyIn(uri) }
@@ -699,6 +708,19 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
                 view.createdId?.let { created -> _ui.update { it.copy(selected = created) } }
             }
             view
+        }
+    }
+
+    /** A picked SubRip file's subtitles as captions where it times them, one undo step (#918). */
+    /** A SubRip file as captions, low on the frame at the middle size. */
+    fun importSubtitles(uri: Uri) {
+        change(t(R.string.captions_captions)) {
+            val file = withContext(Dispatchers.IO) { copyIn(uri) }
+            try {
+                api.captionsImport(path, file.absolutePath, "bottom", "medium")
+            } finally {
+                file.delete()
+            }
         }
     }
 
@@ -717,7 +739,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
 
     // -- export --
 
-    fun export(preset: ExportPreset) {
+    fun export(choice: ExportChoice) {
         val view = _ui.value.view ?: return
         pause()
         viewModelScope.launch {
@@ -727,8 +749,8 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             } catch (error: Exception) {
                 Log.w(TAG, "save before export failed", error)
             }
-            exports.start(path, view.name.ifBlank { "Concat" }, view.width, view.height, preset)
-                .onFailure { say(it.message ?: "The export did not start.") }
+            exports.start(path, view.name.ifBlank { "Concat" }, view.width, view.height, choice)
+                .onFailure { say(it.message ?: t(R.string.phoneEditor_exportNotStarted)) }
         }
     }
 
@@ -803,6 +825,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     }
 
     fun dismissMessage() = _ui.update { it.copy(message = null) }
+    private fun t(@StringRes id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
     private fun say(message: String) = _ui.update { it.copy(message = message) }
     private fun selectedClip() = _ui.value.view?.clip(_ui.value.selected)
 

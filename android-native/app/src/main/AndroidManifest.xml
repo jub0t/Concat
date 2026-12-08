@@ -26,6 +26,7 @@
         android:name=".ConcatApplication"
         android:label="Concat"
         android:icon="@mipmap/ic_launcher"
+        android:localeConfig="@xml/locales_config"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity
             android:name=".MainActivity"

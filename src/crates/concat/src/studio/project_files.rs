@@ -69,6 +69,27 @@ impl Studio {
         self.open_project(info)
     }
 
+    /// Starts a new project from a saved template, asking for one file for
+    /// each placeholder slot before unpacking it.
+    pub fn use_template(&mut self, path: &str) {
+        let Some(info) = self
+            .saved_templates
+            .iter()
+            .find(|template| template.path == path)
+            .cloned()
+        else {
+            self.notify(&t("studio.templateNoLongerAvailable"), true);
+            return;
+        };
+        let location = self.start.location.clone();
+        if location.trim().is_empty() {
+            self.notify(&t("start.chooseWhereProjectFolder"), true);
+            return;
+        }
+        let name = next_template_project_name(&info.name, &location);
+        choose_template_slots(info, location, name, 0, Vec::new());
+    }
+
     /// [`Studio::open_project`], which says how it went.
     fn open_project_timed(&mut self, info: ProjectInfo) -> Result<(), String> {
         log::debug!("project: opening {}", info.path);
@@ -570,6 +591,89 @@ impl Studio {
             }
         }
     }
+}
+
+fn next_template_project_name(template_name: &str, location: &str) -> String {
+    let mut suffix = 1u32;
+    loop {
+        let name = if suffix == 1 {
+            template_name.to_owned()
+        } else {
+            format!("{template_name} {suffix}")
+        };
+        if !std::path::Path::new(location)
+            .join(projects::folder_name(&name))
+            .exists()
+        {
+            return name;
+        }
+        suffix += 1;
+    }
+}
+
+fn choose_template_slots(
+    info: concat_host::templates::TemplateInfo,
+    location: String,
+    name: String,
+    index: usize,
+    fills: Vec<concat_host::templates::SlotFill>,
+) {
+    let Some(slot) = info.slots.get(index).cloned() else {
+        let template_path = info.path;
+        let saved_location = location.clone();
+        spawn_long(
+            move || templates::instantiate(&template_path, &location, &name, fills),
+            move |studio, _, _, result| match result {
+                Ok(project) => match studio.open_project(project) {
+                    Ok(()) => {
+                        studio.start.location = saved_location.clone();
+                        studio.prefs.last_project_location = Some(saved_location);
+                        studio.prefs.save(&studio.host.dirs);
+                    }
+                    Err(error) => studio.notify(&error, true),
+                },
+                Err(error) => studio.notify(&error, true),
+            },
+        );
+        return;
+    };
+
+    let title = tf("studio.chooseTemplateSlot", &[&slot.name]);
+    crate::host::pick_files_then(title, None, move |studio, _, _, paths| {
+        // A dialog closed without a file ends the new project quietly.
+        if paths.is_empty() {
+            return;
+        }
+        if paths.len() > 1 {
+            studio.notify(&t("studio.chooseOneTemplateFile"), true);
+            return;
+        }
+        let file = paths[0].to_string_lossy().into_owned();
+        spawn(
+            move || {
+                let summary = media::probe(&file)?;
+                if summary.kind != slot.kind {
+                    return Err(tf("studio.templateSlotWrongKind", &[&slot.name]));
+                }
+                let media_id = slot
+                    .media_id
+                    .parse::<MediaId>()
+                    .map_err(|error| format!("invalid template slot id: {error}"))?;
+                Ok(concat_host::templates::SlotFill {
+                    media_id,
+                    item: summary.to_new_media(),
+                })
+            },
+            move |studio, _, _, result| match result {
+                Ok(fill) => {
+                    let mut fills = fills;
+                    fills.push(fill);
+                    choose_template_slots(info, location, name, index + 1, fills);
+                }
+                Err(error) => studio.notify(&error, true),
+            },
+        );
+    });
 }
 
 /// What the person is told when part of the project opened cannot be shown,

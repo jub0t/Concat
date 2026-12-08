@@ -55,6 +55,10 @@ export component TextPanel inherits VerticalLayout {
     callback import-font();
     /// Keep this title's look for new titles and captions.
     callback set-default();
+    /// The words field is to take the caret - the title was double-clicked
+    /// on the stage - and `focus-taken` says that it has.
+    in property <bool> focus-wanted;
+    callback focus-taken();
 
     /// Several titles selected together: every knob writes to all of them
     /// and the words, each title's own, are not offered.
@@ -179,6 +183,18 @@ export component TextPanel inherits VerticalLayout {
     // ── content ──────────────────────────────────────────────────────────
     if !root.batch: Section {
         first: true;
+        // The field cannot take the caret folded away.
+        property <bool> wanted: root.focus-wanted;
+        changed wanted => {
+            if (self.wanted) {
+                content.open = true;
+            }
+        }
+        init => {
+            if (root.focus-wanted) {
+                content.open = true;
+            }
+        }
         content := SectionHeader {
             title: I18n.t("textPanel.content");
             collapsible: true;
@@ -200,9 +216,9 @@ export component TextPanel inherits VerticalLayout {
                 focused: body.has-focus;
 
                 body := TextInput {
-                    x: body-box.pad-x;
+                    x: 0;
                     y: body-box.pad-y;
-                    width: parent.width - self.x - 2 * body-box.pad-x;
+                    width: parent.width;
                     height: Math.max(self.preferred-height, body-box.view-height);
                     cursor-position-changed(at) => { body-box.reveal(at.y, self.font-size * 1.4); }
                     text: root.selected.content;
@@ -229,6 +245,22 @@ export component TextPanel inherits VerticalLayout {
                         self.text = root.selected.content;
                         self.clear-selection();
                     }
+
+                    // The title was double-clicked on the stage: the
+                    // caret goes after its last word, where typing carries
+                    // on, with no words picked out for the typography. The
+                    // offsets are held to the text's end.
+                    property <bool> wanted: root.focus-wanted;
+                    function take-caret() {
+                        if (self.wanted) {
+                            self.text = root.selected.content;
+                            self.focus();
+                            self.set-selection-offsets(1000000000, 1000000000);
+                            root.focus-taken();
+                        }
+                    }
+                    changed wanted => { self.take-caret(); }
+                    init => { self.take-caret(); }
 
                     // Words dragged over are the words the typography
                     // below styles. The selection is told while the box
@@ -648,12 +680,14 @@ export component TextPanel inherits VerticalLayout {
             changed(v) => { root.set(ClipField.stroke-width, v); root.commit(); }
         }
 
-        // Only once there is a stroke to colour: a swatch for a stroke of
-        // zero width sets something nobody can see. The stroke's opacity is
-        // its colour's alpha - the picker's strip and this dial are one
-        // number - kept apart from the title's own Opacity so an outline
-        // can fade while the words stay solid.
-        if root.selected.stroke-width > 0: ColourField {
+        // Always there, dulled while the stroke has no width: the rows
+        // stay where they are, so the colour is found before the width is
+        // dragged up. The stroke's opacity is its colour's alpha - the
+        // picker's strip and this dial are one number - kept apart from
+        // the title's own Opacity so an outline can fade while the words
+        // stay solid.
+        ColourField {
+            enabled: root.stroke-width > 0;
             label: I18n.t("common.color");
             value: root.selected.stroke;
             alpha: true;
@@ -663,7 +697,8 @@ export component TextPanel inherits VerticalLayout {
             }
         }
 
-        if root.selected.stroke-width > 0: Param {
+        Param {
+            enabled: root.stroke-width > 0;
             label: I18n.t("common.opacity");
             value <=> root.stroke-alpha;
             minimum: 0;

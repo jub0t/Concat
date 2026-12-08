@@ -58,12 +58,15 @@ log = { version = "0.4", features = ["std"] }
 # `gpu`, so a headless host pays for no GPU tree.
 concat-render.workspace = true
 serde = { version = "1", features = ["derive"] }
+# Caption style packages are `caption.toml`s, read as the effect packages'
+# manifests are; see caption_styles.rs.
+toml = "1.1"
 schemars = { workspace = true, optional = true }
 serde_json.workspace = true
 
 # Engine-owned audio playback: cpal talks to the output device, memmap2 keeps
 # decoded PCM disk-backed instead of resident.
-cpal = "0.16"
+cpal = "0.18"
 memmap2 = "0.9"
 
 # The machine's memory, for sizing the caches to it; see memory.rs.

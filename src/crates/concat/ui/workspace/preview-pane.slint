@@ -603,6 +603,8 @@ component StageOverlay inherits Rectangle {
     in property <bool> picking;
 
     callback pressed(x: float, y: float, additive: bool);
+    /// The second press of a double-click on the floor, where `pressed` is.
+    callback double-pressed(x: float, y: float);
     callback grip-pressed(id: string, grip: int, x: float, y: float);
     callback dragged(x: float, y: float, snap: bool);
     callback released();
@@ -662,6 +664,12 @@ component StageOverlay inherits Rectangle {
                     self.panning = false;
                     root.pan-released();
                 }
+            }
+        }
+        // A brush and an eyedropper keep their presses; so does the view.
+        double-clicked => {
+            if (!root.painting && !root.picking && !self.panning) {
+                root.double-pressed(self.mouse-x / root.width, self.mouse-y / root.height);
             }
         }
         moved => {
@@ -786,6 +794,7 @@ export component PreviewPane inherits Rectangle {
 
     // The stage's own gestures; see the Editor global for what each means.
     callback stage-pressed(x: float, y: float, additive: bool);
+    callback stage-double-pressed(x: float, y: float);
     /// The picture's right-click menu chose Save Video Frame As.
     /// https://github.com/jub0t/Concat/issues/238
     callback save-frame();
@@ -1090,6 +1099,7 @@ export component PreviewPane inherits Rectangle {
                 painting: root.painting;
                 picking: root.picking;
                 pressed(x, y, additive) => { root.stage-pressed(x, y, additive); }
+                double-pressed(x, y) => { root.stage-double-pressed(x, y); }
                 grip-pressed(id, grip, x, y) => { root.stage-grip-pressed(id, grip, x, y); }
                 dragged(x, y, snap) => { root.stage-dragged(x, y, snap); }
                 released => { root.stage-released(); }

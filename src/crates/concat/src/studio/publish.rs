@@ -44,6 +44,18 @@ impl Studio {
             }
         };
         let editor = app.global::<Editor>();
+        sync(
+            &models.templates,
+            self.saved_templates
+                .iter()
+                .map(|template| TemplateCardData {
+                    path: template.path.clone().into(),
+                    name: template.name.clone().into(),
+                    dimensions: format!("{} × {}", template.width, template.height).into(),
+                })
+                .collect(),
+        );
+        editor.set_templates(ModelRc::from(Rc::clone(&models.templates)));
         editor.set_keys_undo(hint("undo").into());
         editor.set_keys_redo(hint("redo").into());
         editor.set_keys_split(hint("split").into());
@@ -463,6 +475,7 @@ impl Studio {
             );
         }
         editor.set_inspector_jump_token(self.inspector_jump.0);
+        editor.set_words_edit_token(self.words_edit);
         editor.set_library_audition(self.audition_of().unwrap_or("").into());
         editor.set_inspector_jump_tab(self.inspector_jump.1.into());
         editor.set_inspector_jump_section(self.inspector_jump.2.into());

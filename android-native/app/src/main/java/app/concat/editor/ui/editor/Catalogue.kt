@@ -4,6 +4,9 @@
 package app.concat.editor.ui.editor
 
 import android.app.Application
+import androidx.annotation.StringRes
+import app.concat.editor.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -89,7 +92,7 @@ class CatalogueViewModel(application: Application) : AndroidViewModel(applicatio
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                _ui.update { it.copy(loaded = true, error = error.message ?: "The catalogue would not load.") }
+                _ui.update { it.copy(loaded = true, error = error.message ?: getApplication<Application>().getString(R.string.phoneCatalogue_didNotLoad)) }
             }
         }
     }
@@ -98,7 +101,11 @@ class CatalogueViewModel(application: Application) : AndroidViewModel(applicatio
 }
 
 /** Which packages a sheet shows, and what it is called. */
-enum class Shelf(val title: String) { Effects("Effects"), Filters("Filters"), Transitions("Transitions") }
+enum class Shelf(@StringRes val title: Int) {
+    Effects(R.string.common_effects),
+    Filters(R.string.mediaPane_filters),
+    Transitions(R.string.mediaPane_transitions),
+}
 
 /** The package kinds a shelf offers for [clip]. */
 fun Shelf.kinds(clip: Clip?): List<String> = when (this) {
@@ -138,10 +145,10 @@ fun CatalogueSheet(shelf: Shelf, catalogue: CatalogueViewModel, editor: EditorVi
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SheetTitle(shelf.title)
+            SheetTitle(stringResource(shelf.title))
             TabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
-                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Browse") })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Adjust") }, enabled = clip != null)
+                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.export_browse)) })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.common_adjust)) }, enabled = clip != null)
             }
             if (tab == 0) {
                 OutlinedTextField(
@@ -150,15 +157,15 @@ fun CatalogueSheet(shelf: Shelf, catalogue: CatalogueViewModel, editor: EditorVi
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     leadingIcon = { Icon(ConcatIcons.Search, contentDescription = null, modifier = Modifier.size(20.dp)) },
-                    placeholder = { Text("Search ${shelf.title.lowercase()}") },
+                    placeholder = { Text(stringResource(R.string.phoneCatalogue_search, stringResource(shelf.title).lowercase())) },
                 )
-                ChoiceChips(listOf<String?>(null) + categories, category, { it ?: "All" }) { category = it }
+                ChoiceChips(listOf<String?>(null) + categories, category, { it ?: stringResource(R.string.common_all) }) { category = it }
                 when {
-                    !state.loaded -> SectionLabel("Loading...")
+                    !state.loaded -> SectionLabel(stringResource(R.string.phoneCommon_loading))
                     state.error != null -> SectionLabel(state.error ?: "")
-                    shown.isEmpty() -> SectionLabel("Nothing matches.")
+                    shown.isEmpty() -> SectionLabel(stringResource(R.string.phoneCatalogue_nothingMatches))
                 }
-                if (shelf != Shelf.Transitions && clip == null) SectionLabel("Select a clip to apply one.")
+                if (shelf != Shelf.Transitions && clip == null) SectionLabel(stringResource(R.string.phoneCatalogue_selectToApply))
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(92.dp),
                     modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp),
@@ -208,7 +215,7 @@ private fun PackageTile(pkg: PackageInfo, enabled: Boolean, onClick: () -> Unit)
 @Composable
 private fun AdjustChain(clip: Clip?, kinds: List<String>, catalogue: CatalogueViewModel, editor: EditorViewModel) {
     if (clip == null) {
-        SectionLabel("Select a clip to adjust what is on it.")
+        SectionLabel(stringResource(R.string.phoneCatalogue_selectToAdjust))
         return
     }
     // (field, index in that chain, link): indices are the chain's own, as updateClip replaces it whole.
@@ -225,7 +232,7 @@ private fun AdjustChain(clip: Clip?, kinds: List<String>, catalogue: CatalogueVi
         }
     }.reversed()
     if (links.isEmpty()) {
-        SectionLabel("Nothing applied yet: pick one under Browse.")
+        SectionLabel(stringResource(R.string.phoneCatalogue_nothingApplied))
         return
     }
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -264,10 +271,10 @@ private fun LinkCard(clip: Clip, field: String, index: Int, link: AppliedEffect,
                     send()
                 })
             }
-            if (removable) TextButton(onClick = { editor.removeLink(clip.id, field, index) }) { Text("Remove") }
+            if (removable) TextButton(onClick = { editor.removeLink(clip.id, field, index) }) { Text(stringResource(R.string.common_remove)) }
         }
         val params = pkg?.params?.filter { it.sliderable && adjustable }.orEmpty()
-        if (params.isEmpty()) SectionLabel(pkg?.description?.ifBlank { null } ?: "Nothing to adjust.")
+        if (params.isEmpty()) SectionLabel(pkg?.description?.ifBlank { null } ?: stringResource(R.string.phoneCatalogue_nothingToAdjust))
         for (param in params) {
             ParamControl(param, values[param.key] ?: param.default) {
                 values[param.key] = it

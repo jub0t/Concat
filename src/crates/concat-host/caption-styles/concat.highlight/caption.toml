@@ -1,0 +1,57 @@
+# The word being said in yellow; keywords in yellow too.
+format = 1
+
+[caption]
+id = "concat.highlight"
+name_key = "captionStyle.highlight"
+[caption.names]
+en = "Highlight"
+
+# The line its card shows, saying what the style does, by language.
+[caption.samples]
+ar = "الكلمة المنطوقة\nتضيء"
+az = "Deyilən söz\nişıqlanır"
+bn = "বলা শব্দটি\nজ্বলে ওঠে"
+de = "Das gesprochene Wort\nleuchtet auf"
+en = "The spoken word\nlights up"
+es = "La palabra dicha\nse ilumina"
+fa = "کلمهٔ گفته‌شده\nروشن می‌شود"
+fr = "Le mot prononcé\ns'allume"
+he = "המילה הנאמרת\nנדלקת"
+hi = "बोला गया शब्द\nचमक उठता है"
+hr = "Izgovorena riječ\nzasvijetli"
+hu = "A kimondott szó\nfelragyog"
+id = "Kata yang diucapkan\nmenyala"
+it = "La parola detta\nsi illumina"
+ja = "話している言葉が\n光る"
+ko = "말하는 단어가\n빛나요"
+nl = "Het gesproken woord\nlicht op"
+pl = "Wypowiadane słowo\nsię rozświetla"
+"pt-BR" = "A palavra falada\nse acende"
+ru = "Звучащее слово\nзагорается"
+th = "คำที่พูด\nสว่างขึ้น"
+tr = "Söylenen kelime\nparlıyor"
+uk = "Вимовлене слово\nзагоряється"
+ur = "بولا گیا لفظ\nچمک اٹھتا ہے"
+vi = "Từ đang nói\nsáng lên"
+"zh-Hans" = "正在说的词\n亮起来"
+"zh-TW" = "正在說的詞\n亮起來"
+
+[layout]
+chars_per_line = 28
+lines = 1
+max_seconds = 3.0
+
+[look]
+font_family = "Hanken Grotesk"
+font_weight = 800
+color = "#ffffff"
+outline = "#000000"
+outline_width = 0.005
+shadow = true
+
+[words.spoken]
+color = "#ffd60a"
+
+[words.keyword]
+color = "#ffd60a"

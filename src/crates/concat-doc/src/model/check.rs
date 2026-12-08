@@ -20,7 +20,7 @@ use super::animated::{Animated, Ease, Key};
 use super::effect::{Effect, Mask, MaskSource, Param};
 use super::ids::{ItemId, LaneId, MaskId, MediaId, SequenceId, known};
 use super::index::lowest;
-use super::item::{Content, Item, LinkKind, MediaCut, Take};
+use super::item::{Content, Heard, Item, LinkKind, MediaCut, Take};
 use super::look::{ShapeStyle, Title};
 use super::media::{Media, MediaKind};
 use super::sequence::{Background, Cover, Marker};
@@ -200,9 +200,26 @@ pub enum Rule {
         /// Which run, counted from zero.
         index: usize,
     },
+    /// A timed word of a title is empty, past the end of the words,
+    /// overlaps or comes before the word before it, or has times that are
+    /// not numbers or end before they start.
+    BadWord {
+        /// Which word, counted from zero.
+        index: usize,
+    },
     /// A caption lane's look holds words or runs of its own, which are
     /// each caption's.
     CaptionWords,
+    /// A caption is heard in a clip of another sequence.
+    HeardElsewhere {
+        /// The clip.
+        clip: ItemId,
+    },
+    /// A caption a clip keeps hidden is not a title heard in that clip.
+    BadUnheard {
+        /// Which, counted from zero.
+        index: usize,
+    },
     /// A sequence is open in two tabs.
     TabTwice,
     /// The document has sequences and none is showing.
@@ -617,7 +634,10 @@ pub(crate) fn lanes(cx: &mut Check<'_>) {
             // Its numbers are a title's, and where it sits an offset's.
             title(cx, any, &look.title);
             cx.number(any, "captions.offset_y", look.offset_y, Domain::Any);
-            if !look.title.content.is_empty() || !look.title.runs.is_empty() {
+            if !look.title.content.is_empty()
+                || !look.title.runs.is_empty()
+                || !look.title.words.is_empty()
+            {
                 cx.fault(any, Rule::CaptionWords);
             }
         }
@@ -643,13 +663,16 @@ pub(crate) fn items(cx: &mut Check<'_>) {
     for replaced in &changes.replaced {
         check.insert(replaced.id);
         moved.push((replaced.id, &replaced.old));
-        // What is tied to it may no longer match it.
+        // What is tied to it may no longer match it, and what was heard
+        // in it may no longer be heard in a clip.
         check.extend(after.items.index().tied_to(replaced.id));
+        check.extend(after.items.index().heard_in(replaced.id));
     }
     for (id, old) in &changes.removed {
         moved.push((*id, old));
-        // What was tied to it would be tied to nothing.
+        // What was tied to it, or heard in it, would name nothing.
         check.extend(after.items.index().tied_to(*id));
+        check.extend(after.items.index().heard_in(*id));
     }
 
     let mut transitions: BTreeSet<ItemId> = BTreeSet::new();
@@ -850,6 +873,49 @@ fn one_item(cx: &mut Check<'_>, id: ItemId, item: &Item) {
     // What it is tied to.
     if let Some(link) = &item.link {
         self::link(cx, id, item, link.to, &link.kind);
+    }
+
+    // Where it was heard, and what it keeps hidden.
+    if let Some(heard) = &item.heard {
+        self::heard(cx, id, item, heard);
+    }
+    for (index, hidden) in item.unheard.iter().enumerate() {
+        let theirs = hidden.heard.as_ref().map(|heard| heard.clip);
+        if theirs != Some(id) || !matches!(hidden.content, Content::Title(_)) {
+            cx.fault(any, Rule::BadUnheard { index });
+        }
+    }
+}
+
+fn heard(cx: &mut Check<'_>, id: ItemId, item: &Item, heard: &Heard) {
+    let any = id.any();
+    let after = cx.after;
+    cx.tick(any, "heard.from", heard.from);
+    cx.tick(any, "heard.to", heard.to);
+    let Some(clip) = after.items.get(heard.clip) else {
+        cx.fault(
+            any,
+            Rule::Dangling {
+                what: "heard.clip",
+                to: heard.clip.any(),
+            },
+        );
+        return;
+    };
+    if heard.clip == id || !matches!(clip.content, Content::Media(_)) {
+        cx.fault(
+            any,
+            Rule::WrongKind {
+                what: "heard.clip",
+                to: heard.clip.any(),
+            },
+        );
+    }
+    let home = |of: &Item| after.lanes.get(of.lane).map(|lane| lane.sequence);
+    if let (Some(mine), Some(theirs)) = (home(item), home(clip))
+        && mine != theirs
+    {
+        cx.fault(id, Rule::HeardElsewhere { clip: heard.clip });
     }
 }
 
@@ -1178,6 +1244,39 @@ fn title(cx: &mut Check<'_>, id: AnyId, title: &Title) {
                 "title.runs.font_weight",
                 weight,
                 Domain::Between(100.0, 900.0),
+            );
+        }
+    }
+    if let Some(index) = super::look::bad_word(title) {
+        cx.fault(id, Rule::BadWord { index });
+    }
+    if let Some(looks) = &title.word_looks {
+        for look in [
+            &looks.upcoming,
+            &looks.spoken,
+            &looks.said,
+            &looks.keyword,
+            &looks.other_line,
+        ] {
+            if let Some(scale) = look.scale {
+                let domain = Domain::Between(0.1, 10.0);
+                cx.number(id, "title.word_looks.scale", scale, domain);
+            }
+            if let Some(opacity) = look.opacity {
+                cx.number(id, "title.word_looks.opacity", opacity, Domain::Unit);
+            }
+            if let Some(weight) = look.font_weight {
+                let domain = Domain::Between(100.0, 900.0);
+                cx.number(id, "title.word_looks.font_weight", weight, domain);
+            }
+        }
+        if let Some(motion) = &looks.motion {
+            let domain = Domain::NonNegative;
+            cx.number(
+                id,
+                "title.word_looks.motion.seconds",
+                motion.seconds,
+                domain,
             );
         }
     }

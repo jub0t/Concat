@@ -11,6 +11,7 @@ import app.concat.editor.engine.EngineFactory
 import app.concat.editor.export.ExportManager
 import app.concat.editor.media.MediaCache
 import app.concat.editor.models.ModelStore
+import app.concat.editor.ui.settings.AppLanguage
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +19,8 @@ import kotlinx.coroutines.SupervisorJob
 
 /** One editor per process: the API, and the export that outlives any screen. */
 class ConcatApplication : Application() {
+    override fun attachBaseContext(base: Context) = super.attachBaseContext(AppLanguage.wrap(base))
+
     /** Work that belongs to the process, not to a screen: an export, a save on the way out. */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -28,7 +31,7 @@ class ConcatApplication : Application() {
 
     val api: ConcatApi by lazy { ConcatApi(engine.getOrThrow()) }
     val exports: ExportManager by lazy { ExportManager(this, api, scope) }
-    val models: ModelStore by lazy { ModelStore(api, scope) }
+    val models: ModelStore by lazy { ModelStore(this, api, scope) }
     /** The timeline's filmstrips and waveforms, cached in memory. */
     val media: MediaCache by lazy { MediaCache(api, scope) }
 

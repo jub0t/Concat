@@ -3,7 +3,10 @@
 
 //! Text-to-speech: text in, a narration WAV in the project folder out.
 //!
-//! Two families of voice, one front. **Chatterbox Turbo**, on the desktop,
+//! Three families of voice, one front. **Kokoro**, on the desktop, is one
+//! network with 54 voices of its own in eight languages, quick and light
+//! ([`crate::kokoro`]); it is what reads anything but English.
+//! **Chatterbox Turbo**, on the desktop,
 //! reads in the voice of a recording - a stock one Concat carries, or the
 //! sound of whatever clip is selected, the narrator's own voice from
 //! footage already in the project - closer to a studio voice, at a
@@ -43,6 +46,8 @@ pub enum Family {
     /// Resemble's Chatterbox Turbo: a voice is a reference recording.
     #[default]
     Chatterbox,
+    /// hexgrad's Kokoro: 54 voices of its own, in eight languages.
+    Kokoro,
     /// The phone's own text-to-speech engine, in the phone's voice.
     System,
 }
@@ -51,10 +56,15 @@ pub enum Family {
 /// settings show it as a model like any other.
 pub const SYSTEM_ID: &str = "system-voice";
 
+/// Kokoro's model id, whether or not this build reads with it.
+pub const KOKORO_ID: &str = "kokoro-82m-v1.0";
+
 /// The family a model id belongs to.
 pub fn family_of(id: &str) -> Family {
     if id == SYSTEM_ID {
         Family::System
+    } else if id == KOKORO_ID {
+        Family::Kokoro
     } else {
         Family::Chatterbox
     }
@@ -101,6 +111,13 @@ const KNOWN_MODELS: &[KnownModel] = &[
         label: "Studio voice",
         blurb: "The closest to a studio voice; reads in a stock voice or any sample of your own. English, slow, a gigabyte.",
         approx_bytes: crate::chatterbox::BUNDLE_BYTES,
+    },
+    #[cfg(feature = "kokoro")]
+    KnownModel {
+        id: crate::kokoro::ID,
+        label: "Many voices",
+        blurb: "54 voices in eight languages: English, Spanish, French, Hindi, Italian, Japanese, Chinese and Portuguese. Quick, and light on the machine.",
+        approx_bytes: crate::kokoro::BYTES,
     },
     KnownModel {
         id: SYSTEM_ID,
@@ -164,9 +181,22 @@ pub fn is_clone(voice: i32) -> bool {
 /// most; more costs time and adds nothing.
 pub const REFERENCE_SECONDS: f64 = 10.0;
 
+/// Kokoro's voices: its own table, where this build has it.
+fn kokoro_voice(voice: i32) -> Option<&'static str> {
+    #[cfg(feature = "kokoro")]
+    return crate::kokoro::voice(voice).map(|voice| voice.name);
+    #[cfg(not(feature = "kokoro"))]
+    {
+        let _ = voice;
+        None
+    }
+}
+
 /// Which family a voice id belongs to.
 pub fn voice_family(voice: i32) -> Option<Family> {
-    if CHATTERBOX_VOICES.iter().any(|(id, _, _)| *id == voice) {
+    if kokoro_voice(voice).is_some() {
+        Some(Family::Kokoro)
+    } else if CHATTERBOX_VOICES.iter().any(|(id, _, _)| *id == voice) {
         Some(Family::Chatterbox)
     } else if SYSTEM_VOICES.iter().any(|(id, _)| *id == voice) {
         Some(Family::System)
@@ -177,16 +207,18 @@ pub fn voice_family(voice: i32) -> Option<Family> {
 
 /// The name of a voice, in either family.
 fn voice_name(voice: i32) -> Option<&'static str> {
-    CHATTERBOX_VOICES
-        .iter()
-        .find(|(id, _, _)| *id == voice)
-        .map(|(_, name, _)| *name)
-        .or_else(|| {
-            SYSTEM_VOICES
-                .iter()
-                .find(|(id, _)| *id == voice)
-                .map(|(_, name)| *name)
-        })
+    kokoro_voice(voice).or_else(|| {
+        CHATTERBOX_VOICES
+            .iter()
+            .find(|(id, _, _)| *id == voice)
+            .map(|(_, name, _)| *name)
+            .or_else(|| {
+                SYSTEM_VOICES
+                    .iter()
+                    .find(|(id, _)| *id == voice)
+                    .map(|(_, name)| *name)
+            })
+    })
 }
 
 fn known(id: &str) -> Option<&'static KnownModel> {
@@ -212,6 +244,10 @@ fn model_dir(dirs: &AppDirs, id: &str) -> Result<PathBuf, String> {
 fn model_downloaded(dirs: &AppDirs, id: &str) -> bool {
     match family_of(id) {
         Family::System => system_voice().is_some(),
+        #[cfg(feature = "kokoro")]
+        Family::Kokoro => model_dir(dirs, id).is_ok_and(|dir| crate::kokoro::installed(&dir)),
+        #[cfg(not(feature = "kokoro"))]
+        Family::Kokoro => false,
         #[cfg(feature = "chatterbox")]
         Family::Chatterbox => {
             model_dir(dirs, id).is_ok_and(|dir| crate::chatterbox::installed(&dir))
@@ -256,8 +292,14 @@ pub struct VoiceInfo {
     /// The voice id, what synthesis wants back: one of
     /// [`CHATTERBOX_VOICES`] or [`SYSTEM_VOICES`].
     pub id: i32,
-    /// The voice's name, `chatterbox_<name>` or `system_default`.
+    /// The voice's name: Kokoro's as its model card gives it (`af_heart`),
+    /// Chatterbox's as `speech::voice_label` reads it, or `system_default`.
     pub name: String,
+    /// The language it reads, as a BCP 47 code (`es`, `en-GB`): Kokoro's
+    /// voices, which each speak one. Absent for a voice that reads what
+    /// it is given.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     /// The family whose models read with this voice.
     pub family: Family,
     /// A picture of the voice, as a path to an image file, for the voice
@@ -269,7 +311,7 @@ pub struct VoiceInfo {
 }
 
 /// A recording to read in the voice of: the clip the sheet was given.
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Reference {
     /// The media file.
@@ -292,7 +334,7 @@ pub struct TtsStatus {
 }
 
 /// What to say, and where the file goes.
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct SpeakRequest {
     /// Which model to use, e.g. "chatterbox-turbo-q8".
@@ -313,7 +355,7 @@ pub struct SpeakRequest {
 }
 
 /// What synthesis produced.
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct SpeakResult {
     /// Absolute path of the written WAV, ready for the media import path.
@@ -389,6 +431,9 @@ pub struct Speech {
     engine: Mutex<Option<CachedEngine>>,
     #[cfg(not(feature = "chatterbox"))]
     engine: Mutex<Option<String>>,
+    /// Kokoro, open, with its dictionaries read: kept between reads.
+    #[cfg(feature = "kokoro")]
+    kokoro: Mutex<Option<Arc<crate::kokoro::Kokoro>>>,
 }
 
 impl Default for Speech {
@@ -404,6 +449,8 @@ impl Speech {
             gate: Arc::new(SingleFlight::new()),
             downloads: Arc::new(SingleFlight::new()),
             engine: Mutex::new(None),
+            #[cfg(feature = "kokoro")]
+            kokoro: Mutex::new(None),
         }
     }
 
@@ -434,9 +481,11 @@ impl Speech {
                 .map(|(id, name, _)| VoiceInfo {
                     id: *id,
                     name: (*name).to_owned(),
+                    language: None,
                     family: Family::Chatterbox,
                     avatar: None,
                 })
+                .chain(kokoro_voices())
                 .chain(
                     SYSTEM_VOICES
                         .iter()
@@ -444,6 +493,7 @@ impl Speech {
                         .map(|(id, name)| VoiceInfo {
                             id: *id,
                             name: (*name).to_owned(),
+                            language: None,
                             family: Family::System,
                             avatar: None,
                         }),
@@ -466,6 +516,13 @@ impl Speech {
         let destination = model_dir(dirs, id)?;
         match family_of(id) {
             Family::System => Ok(()),
+            #[cfg(feature = "kokoro")]
+            Family::Kokoro => crate::kokoro::download(&destination, cancel, &mut progress),
+            #[cfg(not(feature = "kokoro"))]
+            Family::Kokoro => {
+                let _ = (&destination, cancel, &mut progress);
+                Err("Many voices are not part of this build".into())
+            }
             #[cfg(feature = "chatterbox")]
             Family::Chatterbox => crate::chatterbox::download(&destination, cancel, &mut progress),
             #[cfg(not(feature = "chatterbox"))]
@@ -507,6 +564,13 @@ impl Speech {
         }
         #[cfg(not(feature = "chatterbox"))]
         let _ = &mut engine;
+        #[cfg(feature = "kokoro")]
+        if family_of(id) == Family::Kokoro {
+            if let Ok(mut kokoro) = self.kokoro.try_lock() {
+                *kokoro = None;
+            }
+            concat_infer::forget(&dir);
+        }
         std::fs::remove_dir_all(&dir)
             .map_err(|error| format!("could not remove {}: {error}", dir.display()))
     }
@@ -514,6 +578,10 @@ impl Speech {
     /// The model still loaded from the last read, which the next read
     /// with it does not load again. None while a read holds it.
     pub fn loaded_model(&self) -> Option<String> {
+        #[cfg(feature = "kokoro")]
+        if self.kokoro.try_lock().is_ok_and(|kokoro| kokoro.is_some()) {
+            return Some(crate::kokoro::ID.to_owned());
+        }
         let engine = self.engine.try_lock().ok()?;
         #[cfg(feature = "chatterbox")]
         return engine.as_ref().map(|cached| cached.model_id.clone());
@@ -602,6 +670,31 @@ impl Speech {
         let voice_name = voice_name(request.voice).unwrap_or("voice");
         let file = out_dir.join(format!("speech-{voice_name}-{stamp}.wav"));
 
+        if family == Family::Kokoro {
+            #[cfg(feature = "kokoro")]
+            {
+                let duration = self.speak_kokoro(
+                    &dir,
+                    request.voice,
+                    text,
+                    speed,
+                    &file,
+                    &cancel,
+                    &mut progress,
+                )?;
+                log::info!(
+                    "tts: wrote {} ({duration:.2}s) in {:.1}s",
+                    file.display(),
+                    started.elapsed().as_secs_f32()
+                );
+                return Ok(SpeakResult {
+                    path: file.to_string_lossy().into_owned(),
+                    duration,
+                });
+            }
+            #[cfg(not(feature = "kokoro"))]
+            return Err("Many voices are not part of this build".into());
+        }
         if family == Family::System {
             let voice = system_voice().ok_or("this device has no voice of its own")?;
             let duration = speak_on_the_phone(voice, text, speed, &file, &cancel, &mut progress)?;
@@ -690,6 +783,70 @@ impl Speech {
         }
     }
 
+    /// Reads `text` with Kokoro in `voice` into `file`, opening the model
+    /// unless the last read left it open. Returns the seconds written.
+    #[cfg(feature = "kokoro")]
+    #[allow(clippy::too_many_arguments)]
+    fn speak_kokoro(
+        &self,
+        dir: &Path,
+        voice: i32,
+        text: &str,
+        speed: f32,
+        file: &Path,
+        cancel: &std::sync::atomic::AtomicBool,
+        progress: &mut dyn FnMut(JobStage),
+    ) -> Result<f64, Halt> {
+        let voice = crate::kokoro::voice(voice).ok_or_else(|| format!("unknown voice {voice}"))?;
+        let kokoro = {
+            let mut held = self
+                .kokoro
+                .lock()
+                .map_err(|_| "speech state poisoned".to_owned())?;
+            match held.as_ref() {
+                Some(kokoro) => Arc::clone(kokoro),
+                None => {
+                    progress(JobStage::Loading);
+                    let loading = std::time::Instant::now();
+                    let kokoro = Arc::new(crate::kokoro::Kokoro::open(dir, &mut || {})?);
+                    // The dictionaries are read here too, so the reading's
+                    // bar starts on the reading.
+                    if voice.language.is_english() {
+                        kokoro
+                            .lexicons()
+                            .english(voice.language == crate::kokoro::Language::EnglishGb)?;
+                    }
+                    log::info!(
+                        "tts: {} open in {:.2}s",
+                        crate::kokoro::ID,
+                        loading.elapsed().as_secs_f32()
+                    );
+                    *held = Some(Arc::clone(&kokoro));
+                    kokoro
+                }
+            }
+        };
+        progress(JobStage::Working {
+            done: 0.0,
+            next: KOKORO_STEP,
+        });
+        let samples = kokoro
+            .speak(text, voice, speed, cancel, &mut |done| {
+                progress(JobStage::Working {
+                    done,
+                    next: (done + KOKORO_STEP).min(1.0),
+                })
+            })
+            .map_err(Halt::from)?;
+        if samples.is_empty() {
+            return Err("the engine produced no audio for this text".into());
+        }
+        let rate = crate::kokoro::SAMPLE_RATE;
+        std::fs::write(file, wav_bytes(&samples, rate))
+            .map_err(|error| format!("could not write {}: {error}", file.display()))?;
+        Ok(samples.len() as f64 / f64::from(rate))
+    }
+
     /// Asks the running synthesis to stop.
     pub fn cancel(&self) {
         self.gate.cancel();
@@ -699,6 +856,29 @@ impl Speech {
     pub fn is_busy(&self) -> bool {
         self.gate.is_busy()
     }
+}
+
+/// How far ahead of Kokoro's last report its next is taken to be: it
+/// reports after each piece of a few sentences.
+#[cfg(feature = "kokoro")]
+const KOKORO_STEP: f32 = 0.2;
+
+/// Kokoro's voices, each with its language, where this build has them.
+fn kokoro_voices() -> Vec<VoiceInfo> {
+    #[cfg(feature = "kokoro")]
+    return crate::kokoro::VOICES
+        .iter()
+        .filter(|voice| voice.language.readable())
+        .map(|voice| VoiceInfo {
+            id: voice.id,
+            name: voice.name.to_owned(),
+            language: Some(voice.language.code().to_owned()),
+            family: Family::Kokoro,
+            avatar: None,
+        })
+        .collect();
+    #[cfg(not(feature = "kokoro"))]
+    Vec::new()
 }
 
 /// What Chatterbox listens to a voice at, and the rate of the recordings
@@ -964,7 +1144,14 @@ mod tests {
         assert_eq!(voice_family(CHATTERBOX_CLONE), Some(Family::Chatterbox));
         assert_eq!(voice_family(3000), Some(Family::System));
         assert!(is_clone(CHATTERBOX_CLONE) && !is_clone(2000) && !is_clone(3000));
-        assert_eq!(voice_family(3), None);
+        assert_eq!(voice_family(999), None);
+        assert_eq!(family_of(KOKORO_ID), Family::Kokoro);
+        #[cfg(feature = "kokoro")]
+        {
+            assert_eq!(voice_family(3), Some(Family::Kokoro));
+            assert_eq!(voice_name(3), Some("af_heart"));
+            assert_eq!(KOKORO_ID, crate::kokoro::ID);
+        }
         assert_eq!(voice_family(-1), None);
         for (id, name, _) in CHATTERBOX_VOICES {
             assert_eq!(voice_name(*id), Some(*name));

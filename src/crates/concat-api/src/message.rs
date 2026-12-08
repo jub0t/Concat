@@ -26,7 +26,7 @@
 //! is one an API caller can perform, with the same clamps and the same
 //! refusals.
 
-use crate::wire::{Command, ShapeStyle, VideoSettings};
+use crate::wire::{Command, ShapeStyle, TextStyle, VideoSettings};
 use concat_host::export::Progress;
 use concat_host::media::MediaSummary;
 use concat_host::templates::TemplateInfo;
@@ -243,7 +243,11 @@ pub enum Request {
         language: Option<String>,
     },
     /// Puts heard words on the timeline as captions over their clip, each
-    /// a title where it was said: one undo step.
+    /// a title where it was said, its words timed: one undo step. Where
+    /// the segments carry their words, the words are laid into captions
+    /// afresh as the style's layout says - or `layout`, over it - whatever
+    /// segments they came in; segments without words are placed as they
+    /// are.
     #[serde(rename = "captions.place")]
     CaptionsPlace {
         /// The project folder.
@@ -258,6 +262,63 @@ pub enum Request {
         /// "small", "medium" or "large"; medium when absent.
         #[serde(default)]
         size: Option<String>,
+        /// The style, as [`Request::CaptionsStyles`] names one
+        /// ("concat.classic", "concat.pop", ...); classic when absent.
+        #[serde(default)]
+        style: Option<String>,
+        /// How the words are laid on screen, over the style's own layout;
+        /// the style's when absent.
+        #[serde(default)]
+        layout: Option<CaptionLayoutChange>,
+    },
+    /// Every caption style, the built-in ones first and then those
+    /// installed, each with its layout, its look - its words' looks
+    /// included - and a card picturing it, for `captions.place`'s `style`.
+    #[serde(rename = "captions.styles")]
+    CaptionsStyles {
+        /// The language the names and the cards' lines are in, by code
+        /// ("fr", "pt-BR"); English when absent or when a style has none
+        /// in it.
+        #[serde(default)]
+        language: Option<String>,
+    },
+    /// Puts a SubRip (`.srt`) file's subtitles on the timeline as captions
+    /// where the file times them, as the window's Import subtitles does:
+    /// one undo step. A file that is not UTF-8 is read as best it can be.
+    #[serde(rename = "captions.import")]
+    CaptionsImport {
+        /// The project folder.
+        path: String,
+        /// The `.srt` file to read.
+        file: String,
+        /// "top", "middle" or "bottom"; bottom when absent.
+        #[serde(default)]
+        placement: Option<String>,
+        /// "small", "medium" or "large"; medium when absent.
+        #[serde(default)]
+        size: Option<String>,
+    },
+    /// Every caption on the caption lanes of the timeline showing, or of
+    /// one of them, in time order: each with its words, their times on the
+    /// timeline and which are keywords, and the clip it was heard in.
+    #[serde(rename = "captions.list")]
+    CaptionsList {
+        /// The project folder.
+        path: String,
+        /// One caption lane; every one when absent.
+        #[serde(default)]
+        lane_id: Option<String>,
+    },
+    /// A caption list's edits, in order, as one undo step: new text, a
+    /// split before a word, a join with the next, a move, a keyword, a
+    /// find and replace, a delete. Answers with the project and how many
+    /// places a replace replaced.
+    #[serde(rename = "captions.edit")]
+    CaptionsEdit {
+        /// The project folder.
+        path: String,
+        /// The edits.
+        edits: Vec<CaptionEditOp>,
     },
     /// Stops the running transcription. Its job then ends with
     /// [`Event::CaptionsFailed`] carrying [`ErrorCode::Cancelled`].
@@ -574,6 +635,127 @@ pub struct SettingsView {
     pub rate_den: i64,
 }
 
+/// One caption, as [`Request::CaptionsList`] lists it.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptionInfo {
+    /// The caption: a text clip.
+    pub id: String,
+    /// Its caption lane.
+    pub lane_id: String,
+    /// Seconds on the timeline.
+    pub start: f64,
+    /// Seconds on the timeline.
+    pub end: f64,
+    /// What it says.
+    pub text: String,
+    /// Its words as whitespace parts them, counted from zero as
+    /// `captions.edit` counts them.
+    pub words: Vec<CaptionWordInfo>,
+    /// The clip it was heard in, which it moves, trims and splits with;
+    /// absent for one placed by hand, from a script or from a file.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub heard_in: Option<String>,
+}
+
+/// One word of a caption.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptionWordInfo {
+    /// The word, with the punctuation that touches it.
+    pub text: String,
+    /// Seconds on the timeline where it starts being said, where known.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub start: Option<f64>,
+    /// Seconds on the timeline where it has been said, where known.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub end: Option<f64>,
+    /// Drawn in its caption's keyword look.
+    pub keyword: bool,
+}
+
+/// One edit of [`Request::CaptionsEdit`]. Words are counted from zero as
+/// [`CaptionInfo::words`] lists them.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum CaptionEditOp {
+    /// New words for a caption, each word keeping its time where the
+    /// words are as many as before, and each word still there otherwise.
+    SetText {
+        /// The caption.
+        id: String,
+        /// Its words; not blank.
+        text: String,
+    },
+    /// The caption cut in two before a word: the second part starts where
+    /// that word is said.
+    Split {
+        /// The caption.
+        id: String,
+        /// The word the second part starts with; not the first.
+        at_word: usize,
+    },
+    /// The caption joined with the next on its lane.
+    Merge {
+        /// The first caption.
+        id: String,
+    },
+    /// Captions moved along their lanes; a caption moved is placed by
+    /// hand, and no longer moves with the clip it was heard in.
+    Shift {
+        /// The captions.
+        ids: Vec<String>,
+        /// Seconds; later above zero.
+        seconds: f64,
+    },
+    /// A word marked as a keyword, or not.
+    SetKeyword {
+        /// The caption.
+        id: String,
+        /// The word.
+        word: usize,
+        /// A keyword.
+        on: bool,
+    },
+    /// `find` replaced by `with` in every caption, or those of one lane.
+    Replace {
+        /// What to find; not empty.
+        find: String,
+        /// What to put in its place.
+        with: String,
+        /// Upper and lower case told apart.
+        #[serde(default)]
+        match_case: bool,
+        /// Only where it is a whole word.
+        #[serde(default)]
+        whole_word: bool,
+        /// One caption lane; every one when absent.
+        #[serde(default)]
+        lane_id: Option<String>,
+    },
+    /// Captions taken away.
+    Delete {
+        /// The captions.
+        ids: Vec<String>,
+    },
+}
+
+/// [`Request::CaptionsEdit`]'s answer: the project, and how many places
+/// its replaces replaced.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptionsEdited {
+    /// The project after the edits.
+    #[serde(flatten)]
+    pub view: EditorView,
+    /// How many places the edits' replaces replaced; zero without one.
+    pub replaced: usize,
+}
+
 /// What a request hands back. Serialised as the payload alone: the variant
 /// is implied by the method, so a caller that sent `project.get` reads an
 /// editor view and nothing wraps it.
@@ -611,10 +793,16 @@ pub enum Reply {
     Models(ModelsInfo),
     /// [`Request::ShapesList`].
     Shapes(Vec<ShapeCard>),
+    /// [`Request::CaptionsStyles`].
+    CaptionStyles(Vec<CaptionStyleInfo>),
     /// [`Request::ClipsBounds`].
     Bounds(Vec<ClipBounds>),
     /// [`Request::MediaPeaks`].
     Peaks(PeaksInfo),
+    /// [`Request::CaptionsList`].
+    Captions(Vec<CaptionInfo>),
+    /// [`Request::CaptionsEdit`].
+    CaptionsEdited(Box<CaptionsEdited>),
 }
 
 /// One title's or shape's painted block, in fractions of the frame, before
@@ -789,6 +977,115 @@ pub struct CaptionSegment {
     pub end: f64,
     /// What was said.
     pub text: String,
+    /// Its words, each timed, where they were heard; absent where not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<Vec<CaptionWord>>,
+}
+
+/// One word heard: seconds into the clip's own sound, and the word with
+/// the punctuation after it.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptionWord {
+    /// Seconds into the clip's sound where it starts.
+    pub start: f64,
+    /// Seconds into the clip's sound where it ends.
+    pub end: f64,
+    /// The word.
+    pub text: String,
+    /// A word that matters more than the rest, drawn in its style's
+    /// keyword look.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keyword: bool,
+}
+
+/// How captions are laid on screen, over a style's own layout: each field
+/// left out is the style's.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptionLayoutChange {
+    /// Characters a line holds, about.
+    #[serde(default)]
+    pub chars_per_line: Option<u32>,
+    /// Lines a screen holds.
+    #[serde(default)]
+    pub lines_per_screen: Option<u32>,
+    /// Words a line holds; zero for as many as fit.
+    #[serde(default)]
+    pub words_per_line: Option<u32>,
+}
+
+/// A caption style's layout: how its words are laid on screen.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptionLayoutInfo {
+    /// Characters a line holds, about.
+    pub chars_per_line: u32,
+    /// Lines a screen holds.
+    pub lines_per_screen: u32,
+    /// Words a line holds; absent for as many as fit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words_per_line: Option<u32>,
+    /// Seconds a screen stays up at the most.
+    pub max_seconds: f64,
+}
+
+/// One caption style: [`Request::CaptionsStyles`]'s reply.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptionStyleInfo {
+    /// What `captions.place` asks for it by, as "concat.classic".
+    pub id: String,
+    /// Its name in the language asked for.
+    pub name: String,
+    /// The key its name is translated under, for a style that ships with
+    /// the app, as "captionStyle.classic".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_key: Option<String>,
+    /// How it lays words on screen.
+    pub layout: CaptionLayoutInfo,
+    /// The look at the medium size: font, size, weight, colour, outline,
+    /// shadow, plate and its words' looks. It has no words.
+    pub look: TextStyle,
+    /// The line its card shows, saying what the style does, in the
+    /// language asked for.
+    pub sample: String,
+    /// A card picturing it - its line, one word said, on a dark ground -
+    /// as the path of a PNG; absent where it could not be painted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
+    /// The card playing the line word by word, a frame per word said, for
+    /// a card that moves while it is pointed at or pressed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub frames: Vec<CaptionCardFrame>,
+    /// How a word comes in as it is said, for a style whose words move:
+    /// "pop", "bounce", "rise" or "fade".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<String>,
+    /// How long that move takes, in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion_seconds: Option<f64>,
+}
+
+/// One word said on a caption style's card.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptionCardFrame {
+    /// The caption as the word is said, as the path of a PNG: all of it,
+    /// or for a style whose words move, all of it but that word.
+    pub base: String,
+    /// For a style whose words move, the word alone on a clear card, as
+    /// the path of a PNG, to move over `base` as the style's motion does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub word: Option<String>,
+    /// The word's box on the card as fractions of it: x, y, width, height.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<[f64; 4]>,
 }
 
 /// Where a job is in its life.

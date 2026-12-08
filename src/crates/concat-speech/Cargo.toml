@@ -29,6 +29,10 @@ ort = { workspace = true, optional = true }
 # version ort asks for, per target.
 concat-vision = { workspace = true, optional = true, features = ["infer"] }
 tokenizers = { version = "0.23", optional = true, default-features = false, features = ["fancy-regex"] }
+# Fast captions: Parakeet on ONNX Runtime, opened through the one place
+# every model is (concat-infer). Behind `parakeet`, which the desktop app
+# turns on: a 650 MB model is not for a phone.
+concat-infer = { workspace = true, optional = true }
 
 # What a run says about itself: which model loaded, how long a read took,
 # where a loop ran out. Through the facade, so the window's log file and a
@@ -63,6 +67,11 @@ ort = { workspace = true, optional = true, features = ["coreml"] }
 ort = { workspace = true, optional = true, features = ["directml"] }
 
 [features]
+# Many voices in eight languages: Kokoro on ONNX Runtime, with spelling
+# rules of our own for each language; see kokoro/mod.rs.
+kokoro = ["dep:concat-infer", "dep:concat-vision"]
+# Fast captions in English and 24 European languages; see parakeet.rs.
+parakeet = ["dep:concat-infer", "dep:concat-vision", "dep:realfft"]
 chatterbox = ["dep:ort", "dep:tokenizers", "dep:concat-vision"]
 # Voice isolation: DeepFilterNet 3, carried in the app, run on ONNX Runtime's
 # CPU provider on every platform. See isolate.rs.

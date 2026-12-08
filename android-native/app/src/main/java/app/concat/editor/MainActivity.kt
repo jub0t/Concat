@@ -3,6 +3,7 @@
 
 package app.concat.editor
 
+import android.content.Context
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -22,11 +23,14 @@ import app.concat.editor.ui.EngineFailedScreen
 import app.concat.editor.ui.editor.EditorScreen
 import app.concat.editor.ui.projects.ProjectsScreen
 import app.concat.editor.ui.settings.SettingsScreen
+import app.concat.editor.ui.settings.AppLanguage
 import app.concat.editor.ui.theme.ConcatTheme
 import kotlinx.coroutines.launch
 
 /** Three screens: the projects, the editor on one of them, and settings. */
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguage.wrap(newBase))
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Light bar icons over the dark theme, whatever the phone's own setting.
         enableEdgeToEdge(

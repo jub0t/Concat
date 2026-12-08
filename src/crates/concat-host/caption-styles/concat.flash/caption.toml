@@ -1,0 +1,59 @@
+# One word at a time, big and in capitals: each word pops in fast as it
+# is said, and the next takes its place.
+format = 1
+
+[caption]
+id = "concat.flash"
+name_key = "captionStyle.flash"
+[caption.names]
+en = "Flash"
+
+# The line its card shows, saying what the style does, by language.
+[caption.samples]
+ar = "كلمة واحدة\nفي كل مرة"
+az = "Hər dəfə\nbir söz"
+bn = "একবারে\nএকটি শব্দ"
+de = "Ein Wort\nnach dem anderen"
+en = "One word\nat a time"
+es = "Una palabra\ncada vez"
+fa = "هر بار\nیک کلمه"
+fr = "Un mot\nà la fois"
+he = "מילה אחת\nבכל פעם"
+hi = "एक बार में\nएक शब्द"
+hr = "Jedna riječ\nodjednom"
+hu = "Egyszerre\negy szó"
+id = "Satu kata\nsetiap kali"
+it = "Una parola\nalla volta"
+ja = "一語ずつ\n大きく"
+ko = "한 번에\n한 단어씩"
+nl = "Eén woord\ntegelijk"
+pl = "Jedno słowo\nnaraz"
+"pt-BR" = "Uma palavra\npor vez"
+ru = "По одному\nслову"
+th = "ทีละ\nคำ"
+tr = "Her seferinde\ntek kelime"
+uk = "По одному\nслову"
+ur = "ایک وقت میں\nایک لفظ"
+vi = "Từng chữ\nmột"
+"zh-Hans" = "一次\n一个词"
+"zh-TW" = "一次\n一個詞"
+
+[layout]
+chars_per_line = 16
+lines = 1
+words_per_line = 1
+max_seconds = 1.0
+
+[look]
+font_family = "Hanken Grotesk"
+font_weight = 900
+size = 1.4
+case = "upper"
+color = "#ffffff"
+outline = "#000000"
+outline_width = 0.008
+shadow = true
+
+[motion]
+kind = "pop"
+seconds = 0.12

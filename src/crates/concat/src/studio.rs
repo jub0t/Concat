@@ -509,6 +509,10 @@ pub enum Gesture {
         lanes: Vec<f32>,
         /// The pointer has left the dead zone around the press.
         started: bool,
+        /// The clip was last shown lifted to a lane above by a neighbour in
+        /// its way, rather than resting against it: it takes a longer pull
+        /// back to come down again, so the two never flicker between.
+        lifted: bool,
     },
     Trim {
         clip: String,
@@ -759,6 +763,7 @@ pub struct Models {
     pub stage: Rc<VecModel<StageItemData>>,
     pub guides: Rc<VecModel<StageGuideData>>,
     pub media: Rc<VecModel<MediaItemData>>,
+    pub templates: Rc<VecModel<TemplateCardData>>,
     pub video_effects: Rc<VecModel<EffectData>>,
     pub audio_effects: Rc<VecModel<EffectData>>,
     /// The catalogue's shelves, one list per kind, and the shelf labels.
@@ -829,6 +834,8 @@ pub struct Models {
     pub speech_model_details: Rc<VecModel<SharedString>>,
     pub speakers: Rc<VecModel<SharedString>>,
     pub speaker_details: Rc<VecModel<SharedString>>,
+    /// The speech sheet's languages; see `SpeechPane::language_rows`.
+    pub speech_languages: Rc<VecModel<SharedString>>,
     pub speaker_avatars: Rc<VecModel<crate::ui::AvatarData>>,
     pub speech_samples: Rc<VecModel<SharedString>>,
     /// The microphones the voiceover panel lists.
@@ -858,8 +865,10 @@ pub struct Models {
     pub font_families: Rc<VecModel<SharedString>>,
     /// Those of them the font picker's search lets through.
     pub font_matches: Rc<VecModel<SharedString>>,
-    /// The text presets the captions' style search lets through.
-    pub caption_styles: Rc<VecModel<TextPresetData>>,
+    /// The caption styles' cards.
+    pub caption_cards: Rc<VecModel<crate::ui::CaptionStyleCard>>,
+    /// The caption list's rows.
+    pub caption_rows: Rc<VecModel<crate::ui::CaptionRowData>>,
 }
 
 impl Models {
@@ -871,6 +880,7 @@ impl Models {
             stage: Rc::new(VecModel::default()),
             guides: Rc::new(VecModel::default()),
             media: Rc::new(VecModel::default()),
+            templates: Rc::new(VecModel::default()),
             video_effects: Rc::new(VecModel::default()),
             audio_effects: Rc::new(VecModel::default()),
             catalogue_effects: Rc::new(VecModel::default()),
@@ -914,6 +924,7 @@ impl Models {
             speech_model_details: Rc::new(VecModel::default()),
             speakers: Rc::new(VecModel::default()),
             speaker_details: Rc::new(VecModel::default()),
+            speech_languages: Rc::new(VecModel::default()),
             speaker_avatars: Rc::new(VecModel::default()),
             speech_samples: Rc::new(VecModel::default()),
             voiceover_devices: Rc::new(VecModel::default()),
@@ -935,7 +946,8 @@ impl Models {
             language_presets: Rc::new(VecModel::default()),
             font_families: Rc::new(VecModel::default()),
             font_matches: Rc::new(VecModel::default()),
-            caption_styles: Rc::new(VecModel::default()),
+            caption_cards: Rc::new(VecModel::default()),
+            caption_rows: Rc::new(VecModel::default()),
         }
     }
 }
@@ -1050,6 +1062,8 @@ pub struct Studio {
     /// Unsaved changes, and the timer that writes them.
     dirty: bool,
     autosave: slint::Timer,
+    /// The user's saved template bundles, loaded at startup and after saves.
+    saved_templates: Vec<concat_host::templates::TemplateInfo>,
 
     // ── the bin ──
     pub media: crate::panes::media_bin::MediaBin,
@@ -1174,6 +1188,9 @@ pub struct Studio {
     /// Where the inspector should go, and a count that changes every time
     /// something is applied from the library; see `Editor.inspector-jump-token`.
     pub inspector_jump: (i32, &'static str, &'static str),
+    /// Bumped when a title is double-clicked on the stage: the inspector
+    /// opens its words for typing. See `Editor.words-edit-token`.
+    pub words_edit: i32,
     /// Bumped when the library should show its Media page: a file the
     /// editor just made and put in the bin. See `Editor.media-jump-token`.
     pub media_jump: i32,
@@ -2026,6 +2043,7 @@ fn command_kind(command: &Command) -> &'static str {
             }
         }
         Command::PlaceCaptions { .. } => "Add captions",
+        Command::EditCaptions { .. } => "Edit captions",
         Command::SetCaptionLook { look: Some(_), .. } => "Caption style",
         Command::SetCaptionLook { look: None, .. } => "Captions to titles",
         Command::SetCover { cover: Some(_) } => "Set cover",
@@ -2939,6 +2957,7 @@ impl Studio {
         let languages = i18n::languages(&host.dirs);
         let recents = projects::recents(&host.dirs.config);
         let text_presets = presets::all(&host.dirs);
+        let saved_templates = templates::list(&host.dirs.config);
         let mut studio = Self {
             prefs,
             library: Default::default(),
@@ -2947,6 +2966,7 @@ impl Studio {
             document: Document::default(),
             dirty: false,
             autosave: slint::Timer::default(),
+            saved_templates,
             media: crate::panes::media_bin::MediaBin::default(),
             peaks: HashMap::new(),
             beats: HashMap::new(),
@@ -3003,6 +3023,7 @@ impl Studio {
             gesture: Gesture::None,
             stage_guides: Vec::new(),
             inspector_jump: (0, "", ""),
+            words_edit: 0,
             media_jump: 0,
             captions_jump: 0,
             audition: None,

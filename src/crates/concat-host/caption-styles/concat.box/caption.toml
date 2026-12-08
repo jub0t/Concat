@@ -1,0 +1,58 @@
+# The word being said sits on a rounded box of its own.
+format = 1
+
+[caption]
+id = "concat.box"
+name_key = "captionStyle.box"
+[caption.names]
+en = "Box"
+
+# The line its card shows, saying what the style does, by language.
+[caption.samples]
+ar = "مربع يتبع\nالصوت"
+az = "Qutu səsi\nizləyir"
+bn = "একটি বাক্স কণ্ঠের\nসাথে চলে"
+de = "Ein Kasten folgt\nder Stimme"
+en = "A box follows\nthe voice"
+es = "Una caja sigue\nla voz"
+fa = "یک کادر صدا را\nدنبال می‌کند"
+fr = "Une boîte suit\nla voix"
+he = "תיבה עוקבת\nאחרי הקול"
+hi = "एक बॉक्स आवाज़ के\nसाथ चलता है"
+hr = "Okvir prati\nglas"
+hu = "Egy doboz követi\na hangot"
+id = "Kotak mengikuti\nsuara"
+it = "Un riquadro segue\nla voce"
+ja = "ボックスが\n声を追う"
+ko = "박스가 목소리를\n따라가요"
+nl = "Een kader volgt\nde stem"
+pl = "Ramka podąża\nza głosem"
+"pt-BR" = "Uma caixa segue\na voz"
+ru = "Плашка следует\nза голосом"
+th = "กรอบวิ่งตาม\nเสียงพูด"
+tr = "Bir kutu sesi\ntakip ediyor"
+uk = "Плашка йде\nза голосом"
+ur = "ایک ڈبہ آواز کے\nساتھ چلتا ہے"
+vi = "Một khung chạy\ntheo giọng nói"
+"zh-Hans" = "方框跟着\n声音走"
+"zh-TW" = "方框跟著\n聲音走"
+
+[layout]
+chars_per_line = 28
+lines = 1
+words_per_line = 4
+max_seconds = 3.0
+
+[look]
+font_family = "Hanken Grotesk"
+font_weight = 800
+color = "#ffffff"
+outline = "#000000"
+outline_width = 0.003
+
+[words.spoken]
+plate = "#8b5cf6"
+
+[motion]
+kind = "rise"
+seconds = 0.12

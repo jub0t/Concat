@@ -401,6 +401,9 @@ fn spec(doc: &Doc, at: f64, size: (u32, u32), moving: bool) -> concat_host::prev
 }
 
 #[cfg(target_os = "android")]
+pub(crate) use target::set_floor;
+
+#[cfg(target_os = "android")]
 mod target {
     use std::ptr::NonNull;
     use std::sync::Arc;
@@ -431,6 +434,12 @@ mod target {
     /// background, another project - starts there rather than handing the
     /// preview to a driver that already failed it.
     static FLOOR: AtomicU8 = AtomicU8::new(0);
+
+    /// Starts this process at `rung` or lower: the GPU guard's answer
+    /// (see gpu_guard.rs), for a phone whose driver crashed a run.
+    pub fn set_floor(rung: u8) {
+        FLOOR.fetch_max(rung, Ordering::Relaxed);
+    }
 
     /// Draws that failed in a row before the device is given up on: a
     /// driver that refuses every frame without saying it is lost.

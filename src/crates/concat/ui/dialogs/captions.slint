@@ -5,22 +5,411 @@ import { ResizeBox } from "../primitives/resize-box.slint";
 import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
 import { Glyph, Icon } from "../icons.slint";
-import { Button, CopyChip, DialogRow, DialogSection, Modal, Progress } from "../primitives/modal.slint";
+import { Button, CopyChip, DialogRow, DialogSection, Field, Modal, Progress } from "../primitives/modal.slint";
 import { SegmentedControl } from "../primitives/segmented-control.slint";
 import { Select } from "../primitives/select.slint";
-import { StylePicker, TextPresetData } from "../inspector/style-picker.slint";
 
-/// The captions' look: a text preset, searched for in the list the Text
-/// page's Styles and Languages draw from. A global, as the font picker's
-/// search is, so the phone's sheet and the desk's Library page read one
-/// list without it being handed down through either.
+/// One word said on a caption style's card, painted by the engine.
+export struct CaptionCardFrame {
+    /// The caption as the word is said: all of it, or all but the word for
+    /// a style whose words move.
+    base: image,
+    /// The word alone, moved over `base`, for a style whose words move.
+    word: image,
+    moving: bool,
+    /// The word's box as fractions of the card.
+    fx: float,
+    fy: float,
+    fw: float,
+    fh: float,
+}
+
+/// One caption style as its card shows it: the style drawn by the engine
+/// on a frame, the way the captions will look, and its line said word by
+/// word, played while it is pointed at.
+export struct CaptionStyleCard {
+    id: string,
+    name: string,
+    preview: image,
+    frames: [CaptionCardFrame],
+    /// How a word comes in as it is said: "pop", "bounce", "rise", "fade",
+    /// or "" for one that does not move.
+    motion: string,
+    motion-seconds: float,
+}
+
+/// The captions' look: a caption style, picked from its card. A global, so
+/// the phone's sheet and the desk's Library page read one list without it
+/// being handed down through either.
 export global CaptionStyles {
-    /// The presets the search lets through.
-    in property <[TextPresetData]> matches;
-    /// The one the captions are set in.
-    in property <TextPresetData> current;
-    callback query-changed(text: string);
+    /// The caption styles, built-in and installed.
+    in property <[CaptionStyleCard]> cards;
+    /// The id of the style picked.
+    in property <string> picked-id;
     callback picked(id: string);
+}
+
+/// A caption style's card: its picture, its name under it, and an accent
+/// ring while it is the one picked.
+component CaptionStyleTile inherits Rectangle {
+    in property <CaptionStyleCard> card;
+    in property <bool> picked;
+    callback clicked();
+
+    property <length> frame-h: self.width * 9 / 16;
+    height: self.frame-h + 24px;
+
+    // Pointed at, the card says its line: a word each beat, each word
+    // coming in as the style brings it, from the first word again after
+    // the last.
+    property <bool> playing: touch.has-hover && root.card.frames.length > 0;
+    property <int> step;
+    property <duration> since;
+    changed playing => {
+        root.step = 0;
+        root.since = animation-tick();
+    }
+    Timer {
+        interval: 520ms;
+        running: root.playing;
+        triggered => {
+            root.step = Math.mod(root.step + 1, root.card.frames.length);
+            root.since = animation-tick();
+        }
+    }
+    property <CaptionCardFrame> now: root.card.frames[root.step];
+    /// How far the spoken word's move has come, 0 to 1.
+    property <float> p: !root.playing || !root.now.moving ? 1
+        : Math.clamp((animation-tick() - root.since) / (Math.max(root.card.motion-seconds, 0.22) * 1000ms), 0, 1);
+    // The engine's own curves for the moves (see motion_keys), so the card
+    // moves as the captions will.
+    pure function ease-out(x: float) -> float { return 1 - (1 - x) * (1 - x); }
+    pure function ease-in(x: float) -> float { return x * x; }
+    pure function ease(x: float) -> float { return x * x * (3 - 2 * x); }
+    property <float> grow: root.card.motion != "pop" ? 1
+        : root.p < 0.6 ? 0.7 + 0.38 * root.ease-out(root.p / 0.6)
+        : 1.08 - 0.08 * root.ease((root.p - 0.6) / 0.4);
+    /// The word's drop, in word heights, down.
+    property <float> drop: root.card.motion == "bounce"
+        ? (root.p < 0.5 ? -0.45 * (1 - root.ease-in(root.p / 0.5))
+            : root.p < 0.75 ? -0.135 * root.ease-out((root.p - 0.5) / 0.25)
+            : -0.135 * (1 - root.ease-in((root.p - 0.75) / 0.25)))
+        : root.card.motion == "rise" ? 0.35 * (1 - root.ease-out(root.p))
+        : 0;
+    property <float> shown: root.card.motion == "rise" || root.card.motion == "fade" ? root.ease-out(root.p) : 1;
+
+    frame := Rectangle {
+        y: 0;
+        height: root.frame-h;
+        border-radius: Theme.r;
+        clip: true;
+        background: #0c0c0e;
+
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.playing ? root.now.base : root.card.preview;
+            image-fit: cover;
+        }
+
+        // The spoken word, grown about its own centre and dropped as the
+        // style moves it.
+        if root.playing && root.now.moving: Image {
+            property <length> cx: (root.now.fx + root.now.fw / 2) * parent.width;
+            property <length> cy: (root.now.fy + root.now.fh / 2) * parent.height;
+            x: self.cx * (1 - root.grow);
+            y: self.cy * (1 - root.grow) + root.drop * root.now.fh * parent.height;
+            width: parent.width * root.grow;
+            height: parent.height * root.grow;
+            source: root.now.word;
+            image-fit: fill;
+            opacity: root.shown;
+        }
+    }
+
+    // The ring sits over the picture so the picture is never shrunk.
+    Rectangle {
+        y: 0;
+        height: root.frame-h;
+        border-radius: Theme.r;
+        border-width: root.picked ? 2px : 1px;
+        border-color: root.picked ? Theme.accent : touch.has-hover ? Theme.fg-dim : Theme.line;
+        animate border-color { duration: 100ms; }
+    }
+
+    Text {
+        y: root.frame-h + 6px;
+        width: parent.width;
+        text: root.card.name;
+        color: root.picked ? Theme.fg : Theme.fg-muted;
+        font-size: Theme.fs-sm;
+        font-weight: root.picked ? 600 : 400;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// The caption styles as a grid of their cards, as many to a row as fit
+/// at a readable size.
+export component CaptionStyleGrid inherits Rectangle {
+    property <length> gap: 10px;
+    property <int> columns: Math.max(2, Math.floor((self.width + self.gap) / (104px + self.gap)));
+    property <length> tile-w: (self.width - (self.columns - 1) * self.gap) / self.columns;
+    property <length> tile-h: self.tile-w * 9 / 16 + 24px;
+    property <int> rows: Math.ceil(CaptionStyles.cards.length / self.columns);
+
+    horizontal-stretch: 1;
+    height: self.rows * (self.tile-h + self.gap) - self.gap;
+
+    for card[index] in CaptionStyles.cards: CaptionStyleTile {
+        x: Math.mod(index, root.columns) * (root.tile-w + root.gap);
+        y: Math.floor(index / root.columns) * (root.tile-h + root.gap);
+        width: root.tile-w;
+        card: card;
+        picked: card.id == CaptionStyles.picked-id;
+        clicked => { CaptionStyles.picked(card.id); }
+    }
+}
+
+/// One caption in the caption list.
+export struct CaptionRowData {
+    id: string,
+    /// Where it starts, as the timeline's clock reads it.
+    time: string,
+    text: string,
+    selected: bool,
+}
+
+/// The caption list: every caption of the timeline showing, edited in
+/// place. A global, as the style search is, so the Library page and the
+/// phone's sheet read one list without it being handed down through
+/// every layer between.
+export global CaptionList {
+    in property <[CaptionRowData]> rows;
+    /// The desk's Library is on its Captions page: the inspector beside it
+    /// is the captions' own while it is, the list in it.
+    in property <bool> inspecting;
+    /// The one clip selected is a caption.
+    in property <bool> on-caption;
+    /// What the find and replace bar holds.
+    in-out property <string> find;
+    in-out property <string> with;
+    in-out property <bool> match-case;
+    in-out property <bool> whole-word;
+    /// The row whose words hold the caret, and the caret's byte offset in
+    /// them; -1 when none does.
+    in-out property <int> caret-row: -1;
+    in-out property <int> caret: 0;
+    /// A row clicked: with Shift, the rows from the last click to it; with
+    /// Ctrl or Cmd, it added to the selection or taken out.
+    callback row-clicked(index: int, range: bool, toggle: bool);
+    /// A row's words taken up to type in: the playhead goes to it.
+    callback row-focused(index: int);
+    /// A caption's words, once its row's field is let go.
+    callback text-committed(id: string, text: string);
+    callback replace-all(find: string, with: string, match-case: bool, whole-word: bool);
+    /// The row holding the caret cut before the word the caret is in.
+    callback split(row: int, caret: int);
+    /// The rows selected joined, or the one holding the caret with the
+    /// next.
+    callback merge(caret-row: int);
+    callback delete();
+    /// The selection moved by this many seconds.
+    callback nudge(seconds: float);
+    /// The word at the caret marked as a keyword, or not.
+    callback keyword(row: int, caret: int);
+}
+
+/// One row: where the caption starts, and its words to edit.
+component CaptionListRow inherits Rectangle {
+    in property <CaptionRowData> caption;
+    in property <int> index;
+
+    property <bool> lit: touch.has-hover;
+    background: root.caption.selected ? Theme.accent-soft
+        : root.lit ? Theme.field-hover
+        : transparent;
+    border-radius: Theme.r;
+    min-height: words.preferred-height + 12px;
+
+    touch := TouchArea {
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                CaptionList.row-clicked(root.index, event.modifiers.shift,
+                    event.modifiers.control || event.modifiers.meta);
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 10px;
+
+        Text {
+            text: root.caption.time;
+            color: Theme.fg-muted;
+            font-family: Theme.font-technical;
+            font-size: Theme.fs;
+            vertical-alignment: top;
+            min-width: 64px;
+        }
+
+        words := TextInput {
+            horizontal-stretch: 1;
+            color: Theme.fg;
+            font-size: Theme.fs;
+            single-line: false;
+            wrap: word-wrap;
+            selection-background-color: Theme.accent;
+            selection-foreground-color: Theme.on-accent;
+            // Seeded from the caption, and never while it is typed in: an
+            // edit elsewhere must not yank the caret.
+            property <string> said: root.caption.text;
+            init => { self.text = self.said; }
+            changed said => {
+                if (!self.has-focus) {
+                    self.text = self.said;
+                }
+            }
+            changed has-focus => {
+                if (self.has-focus) {
+                    CaptionList.caret-row = root.index;
+                    CaptionList.caret = self.cursor-position-byte-offset;
+                    CaptionList.row-focused(root.index);
+                } else if (self.text != root.caption.text) {
+                    CaptionList.text-committed(root.caption.id, self.text);
+                }
+            }
+            changed cursor-position-byte-offset => {
+                if (self.has-focus) {
+                    CaptionList.caret = self.cursor-position-byte-offset;
+                }
+            }
+        }
+    }
+}
+
+/// The caption list with its find and replace bar and the edits on the
+/// rows selected, or on the one holding the caret.
+export component CaptionListSection inherits DialogSection {
+    title: I18n.t("captions.captionList");
+
+    HorizontalLayout {
+        spacing: 6px;
+        Field {
+            value: CaptionList.find;
+            placeholder: I18n.t("captions.find");
+            edited(text) => { CaptionList.find = text; }
+        }
+        Field {
+            value: CaptionList.with;
+            placeholder: I18n.t("captions.replaceWith");
+            edited(text) => { CaptionList.with = text; }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        Button {
+            label: I18n.t("captions.matchCase");
+            ghost: !CaptionList.match-case;
+            clicked => { CaptionList.match-case = !CaptionList.match-case; }
+        }
+        Button {
+            label: I18n.t("captions.wholeWord");
+            ghost: !CaptionList.whole-word;
+            clicked => { CaptionList.whole-word = !CaptionList.whole-word; }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Button {
+            label: I18n.t("captions.replaceAll");
+            glyph: Glyph.search;
+            enabled: CaptionList.find != "";
+            clicked => { CaptionList.replace-all(CaptionList.find, CaptionList.with, CaptionList.match-case, CaptionList.whole-word); }
+        }
+    }
+
+    Rectangle {
+        border-width: 1px;
+        border-color: Theme.line;
+        border-radius: Theme.r;
+        clip: true;
+        height: Math.min(list.preferred-height + 8px, 320px);
+
+        flick := Flickable {
+            x: 4px;
+            y: 4px;
+            width: parent.width - 8px;
+            height: parent.height - 8px;
+            content-height: list.preferred-height;
+
+            list := VerticalLayout {
+                width: flick.width;
+                spacing: 2px;
+                for row[index] in CaptionList.rows: CaptionListRow {
+                    caption: row;
+                    index: index;
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        Button {
+            label: I18n.t("captions.splitAtCursor");
+            glyph: Glyph.split;
+            ghost: true;
+            enabled: CaptionList.caret-row >= 0;
+            clicked => { CaptionList.split(CaptionList.caret-row, CaptionList.caret); }
+        }
+        Button {
+            label: I18n.t("captions.mergeWithNext");
+            glyph: Glyph.merge;
+            ghost: true;
+            clicked => { CaptionList.merge(CaptionList.caret-row); }
+        }
+        Button {
+            label: I18n.t("captions.keyword");
+            ghost: true;
+            enabled: CaptionList.caret-row >= 0;
+            clicked => { CaptionList.keyword(CaptionList.caret-row, CaptionList.caret); }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        Button {
+            label: I18n.t("captions.earlier");
+            glyph: Glyph.chevron-left;
+            ghost: true;
+            clicked => { CaptionList.nudge(-0.1); }
+        }
+        Button {
+            label: I18n.t("captions.later");
+            glyph: Glyph.chevron-right;
+            ghost: true;
+            clicked => { CaptionList.nudge(0.1); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Button {
+            label: I18n.t("common.delete");
+            glyph: Glyph.trash;
+            ghost: true;
+            danger: true;
+            clicked => { CaptionList.delete(); }
+        }
+    }
 }
 
 // Captions: what the tray's Captions tool opens.
@@ -62,10 +451,8 @@ export struct CaptionsSheetData {
     language: int,
     /// The model hears only English: the list is that, and not a choice.
     language-fixed: bool,
-    /// 0 Bottom, 1 Centre, 2 Top
-    placement: int,
-    /// 0 Small, 1 Medium, 2 Large
-    size: int,
+    /// How heard words are cut: 0 a short line, 1 two lines, 2 one word.
+    split: int,
     running: bool,
     /// 0..1: where the transcription surely is.
     progress: float,
@@ -89,6 +476,9 @@ export struct CaptionsSheetData {
 /// two never drift apart.
 export component CaptionsForm inherits VerticalLayout {
     in property <CaptionsSheetData> data;
+    /// The caption list under the form: for the sheet, where no inspector
+    /// is beside it to hold the list.
+    in property <bool> with-list: true;
     /// The installed transcriber models, by name.
     in property <[string]> models;
     /// "Auto-detect", then every language the transcriber knows, each by
@@ -100,8 +490,7 @@ export component CaptionsForm inherits VerticalLayout {
     callback text-edited(text: string);
     callback model-changed(index: int);
     callback language-changed(index: int);
-    callback placement-changed(index: int);
-    callback size-changed(index: int);
+    callback split-changed(index: int);
     callback begin();
     callback cancel();
     callback import-srt();
@@ -124,10 +513,65 @@ export component CaptionsForm inherits VerticalLayout {
     }
     init => { root.draft = root.data.text; }
 
-        // Where the words come from, first and in the same place whether
-        // it is on or off: on, the clip and the transcriber are under its
-        // switch; off, the script is the next group down.
+        // The words typed, first; the switch under it takes them from a
+        // voice instead, and the script folds away while it is on.
+        if !root.data.running && !root.from-voice: DialogSection {
+            first: true;
+            title: I18n.t("common.script");
+            // The switch's heading sits right under the box, as close to
+            // it as this title is above it.
+            foot: 4px;
+
+            // Scrolls past its bottom and is drawn taller by its corner.
+            script-box := ResizeBox {
+                content-height: script.preferred-height;
+                focused: script.has-focus;
+
+                script := TextInput {
+                    x: 0;
+                    y: script-box.pad-y;
+                    width: parent.width;
+                    height: Math.max(self.preferred-height, script-box.view-height);
+                    cursor-position-changed(at) => { script-box.reveal(at.y, self.font-size * 1.4); }
+                    text <=> root.draft;
+                    color: Theme.fg;
+                    font-size: Theme.fs-lg;
+                    single-line: false;
+                    wrap: char-wrap;
+                    selection-background-color: Theme.accent;
+                    selection-foreground-color: Theme.on-accent;
+                    changed has-focus => { root.typing = self.has-focus; }
+                    edited => { root.text-edited(self.text); }
+                    // Home and End are unbound in Slint on macOS and would
+                    // walk up to the window's playhead shortcuts.
+                    key-pressed(event) => {
+                        if (event.text == Key.Home) {
+                            self.set-selection-offsets(0, 0);
+                            return accept;
+                        }
+                        if (event.text == Key.End) {
+                            self.set-selection-offsets(1000000000, 1000000000);
+                            return accept;
+                        }
+                        return reject;
+                    }
+                }
+
+                if root.draft == "" && !script.has-focus: Text {
+                    x: 0;
+                    y: script-box.pad-y;
+                    text: I18n.t("captions.typeWordsPutScreen");
+                    color: Theme.fg-dim;
+                    font-size: Theme.fs-lg;
+                }
+            }
+        }
+
+        // Or the words from a voice: on, the clip and the transcriber are
+        // under its switch, with no rule between it and the script above.
         if !root.data.running: DialogSection {
+            // No rule and no gap of its own: the script's short foot is
+            // all the room between the two.
             first: true;
             title: I18n.t("captions.transcribeClipVoice");
             switchable: true;
@@ -175,97 +619,24 @@ export component CaptionsForm inherits VerticalLayout {
             }
         }
 
-        if !root.data.running && !root.from-voice: DialogSection {
-            title: I18n.t("common.script");
-
-            // Scrolls past its bottom and is drawn taller by its corner.
-            script-box := ResizeBox {
-                content-height: script.preferred-height;
-                focused: script.has-focus;
-
-                script := TextInput {
-                    x: script-box.pad-x;
-                    y: script-box.pad-y;
-                    width: parent.width - self.x - 2 * script-box.pad-x;
-                    height: Math.max(self.preferred-height, script-box.view-height);
-                    cursor-position-changed(at) => { script-box.reveal(at.y, self.font-size * 1.4); }
-                    text <=> root.draft;
-                    color: Theme.fg;
-                    font-size: Theme.fs-lg;
-                    single-line: false;
-                    wrap: char-wrap;
-                    selection-background-color: Theme.accent;
-                    selection-foreground-color: Theme.on-accent;
-                    changed has-focus => { root.typing = self.has-focus; }
-                    edited => { root.text-edited(self.text); }
-                    // Home and End are unbound in Slint on macOS and would
-                    // walk up to the window's playhead shortcuts.
-                    key-pressed(event) => {
-                        if (event.text == Key.Home) {
-                            self.set-selection-offsets(0, 0);
-                            return accept;
-                        }
-                        if (event.text == Key.End) {
-                            self.set-selection-offsets(1000000000, 1000000000);
-                            return accept;
-                        }
-                        return reject;
-                    }
-                }
-
-                if root.draft == "" && !script.has-focus: Text {
-                    x: 0;
-                    y: script-box.pad-y;
-                    text: I18n.t("captions.typeWordsPutScreen");
-                    color: Theme.fg-dim;
-                    font-size: Theme.fs-lg;
-                }
-            }
-        }
-
+        // The look first, by sight: every caption style drawn as it will
+        // be, the spoken word lit.
         if !root.data.running: DialogSection {
-            title: I18n.t("captions.captions");
+            title: I18n.t("textPanel.style");
 
-            // The look, from the Text page's presets; where it sits and
-            // how big stay the captions' own, since a style's own size
-            // and place are a title's, not a subtitle's.
-            DialogRow {
-                label: I18n.t("textPanel.style");
-                StylePicker {
-                    current: CaptionStyles.current;
-                    matches: CaptionStyles.matches;
-                    query-changed(text) => { CaptionStyles.query-changed(text); }
-                    picked(id) => { CaptionStyles.picked(id); }
-                }
-            }
-
-            DialogRow {
-                label: I18n.t("captions.placement");
-                SegmentedControl {
-                    options: [I18n.t("common.bottom"), I18n.t("captions.centre"), I18n.t("common.top")];
-                    current: root.data.placement;
-                    changed(index) => { root.placement-changed(index); }
-                }
-            }
-
-            DialogRow {
-                label: I18n.t("common.size");
-                SegmentedControl {
-                    options: [I18n.t("common.small"), I18n.t("common.medium"), I18n.t("common.large")];
-                    current: root.data.size;
-                    changed(index) => { root.size-changed(index); }
-                }
-            }
-
-            Text {
-                text: root.from-voice
-                    ? I18n.t("captions.oneTitlePerPhrase")
-                    : I18n.t("captions.oneTitlePerSentence");
-                color: Theme.fg-muted;
-                font-size: Theme.fs-prose;
-                wrap: word-wrap;
-            }
+            CaptionStyleGrid {}
         }
+
+        // How the words heard are cut into captions, a dropdown on its
+        // title; a script is cut by its sentences.
+        if !root.data.running && root.from-voice: DialogSection {
+            title: I18n.t("captions.wordsOnScreen");
+            choices: [I18n.t("captions.asTheStyle"), I18n.t("captions.splitShort"), I18n.t("captions.splitTwoLines"), I18n.t("captions.splitOneWord")];
+            choice: root.data.split;
+            chose(index) => { root.split-changed(index); }
+        }
+
+        if root.with-list && !root.data.running && CaptionList.rows.length > 0: CaptionListSection {}
 
         Rectangle {
             height: 1px;
@@ -404,8 +775,7 @@ export component CaptionsDialog inherits Modal {
     callback text-edited(text: string);
     callback model-changed(index: int);
     callback language-changed(index: int);
-    callback placement-changed(index: int);
-    callback size-changed(index: int);
+    callback split-changed(index: int);
     callback begin();
     callback cancel();
     callback import-srt();
@@ -426,8 +796,7 @@ export component CaptionsDialog inherits Modal {
         text-edited(text) => { root.text-edited(text); }
         model-changed(index) => { root.model-changed(index); }
         language-changed(index) => { root.language-changed(index); }
-        placement-changed(index) => { root.placement-changed(index); }
-        size-changed(index) => { root.size-changed(index); }
+        split-changed(index) => { root.split-changed(index); }
         begin => { root.begin(); }
         cancel => { root.cancel(); }
         import-srt => { root.import-srt(); }

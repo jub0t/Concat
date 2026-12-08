@@ -662,6 +662,10 @@ export component DialogSection inherits VerticalLayout {
     /// A hairline above the group, setting it off from the one before. Off,
     /// the groups are told apart by a gap alone, as the Settings sheet's are.
     in property <bool> ruled: true;
+    /// The body's padding under its last control. A group that a close
+    /// sibling heading follows takes the short top inset here too, so the
+    /// gap under its control matches the one over it.
+    in property <length> foot: 14px;
     /// The paragraph that would otherwise sit under the controls, moved to
     /// a question mark beside the title: read on hover, out of the way
     /// otherwise.
@@ -834,6 +838,7 @@ export component DialogSection inherits VerticalLayout {
             height: self.preferred-height;
             padding: 14px;
             padding-top: 4px;
+            padding-bottom: root.foot;
             spacing: 6px;
             @children
         }

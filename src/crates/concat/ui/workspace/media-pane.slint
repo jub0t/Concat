@@ -61,6 +61,12 @@ export struct MediaItemData {
     preparing: float,
 }
 
+export struct TemplateCardData {
+    path: string,
+    name: string,
+    dimensions: string,
+}
+
 // ── the page strip ───────────────────────────────────────────────────────────
 
 component LibraryTab inherits Rectangle {
@@ -1599,8 +1605,7 @@ export component MediaPane inherits Rectangle {
     callback captions-text-edited(text: string);
     callback captions-model-changed(index: int);
     callback captions-language-changed(index: int);
-    callback captions-placement-changed(index: int);
-    callback captions-size-changed(index: int);
+    callback captions-split-changed(index: int);
     callback captions-begin();
     callback captions-cancel();
     callback captions-import-srt();
@@ -1657,8 +1662,12 @@ export component MediaPane inherits Rectangle {
     in property <string> audition;
     /// Audio page: add a voice or room to the selected clip's sound.
     callback apply-audio(effect-id: string);
+    /// The saved templates available in the user's library.
+    in property <[TemplateCardData]> templates;
     /// Templates page: open the save-as-template flow for this project.
     callback save-template();
+    /// Create a new project from one of the saved templates.
+    callback use-template(path: string);
     /// Adjustments page: bring in `.cube` tables as looks of the user's own.
     callback import-lut();
     /// Adjustments page: lay an adjustment layer at the playhead, called
@@ -2503,6 +2512,8 @@ export component MediaPane inherits Rectangle {
                 if root.tab == 9: HorizontalLayout {
                     padding-top: 4px;
                     CaptionsForm {
+                        // The list is the inspector's while this page is up.
+                        with-list: false;
                         horizontal-stretch: 1;
                         data: root.captions;
                         models: root.caption-models;
@@ -2512,8 +2523,7 @@ export component MediaPane inherits Rectangle {
                         text-edited(text) => { root.captions-text-edited(text); }
                         model-changed(index) => { root.captions-model-changed(index); }
                         language-changed(index) => { root.captions-language-changed(index); }
-                        placement-changed(index) => { root.captions-placement-changed(index); }
-                        size-changed(index) => { root.captions-size-changed(index); }
+                        split-changed(index) => { root.captions-split-changed(index); }
                         begin => { root.captions-begin(); }
                         cancel => { root.captions-cancel(); }
                         import-srt => { root.captions-import-srt(); }
@@ -2687,8 +2697,7 @@ export component MediaPane inherits Rectangle {
                     text: I18n.t("mediaPane.noLutsYet");
                 }
 
-                // Templates: the save affordance, then the gallery of saved
-                // templates, which shows its empty state until one is saved.
+                // Templates: save a project or start a new one from a saved template.
                 if root.tab == 6: HorizontalLayout {
                     padding: 8px;
 
@@ -2699,7 +2708,66 @@ export component MediaPane inherits Rectangle {
                     }
                 }
 
-                if root.tab == 6: Empty {
+                if root.tab == 6 && root.templates.length > 0: VerticalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 8px;
+
+                    for template in root.templates: Rectangle {
+                        height: 60px;
+                        border-radius: Theme.r;
+                        background: touch.has-hover ? Theme.field-hover : Theme.field;
+
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 10px;
+
+                            Icon {
+                                glyph: Glyph.slot;
+                                size: 16px;
+                                tint: Theme.fg-muted;
+                            }
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 2px;
+
+                                Text {
+                                    text: template.name;
+                                    color: Theme.fg;
+                                    font-size: Theme.fs;
+                                    overflow: elide;
+                                }
+
+                                Text {
+                                    text: template.dimensions;
+                                    color: Theme.fg-muted;
+                                    font-size: Theme.fs-sm;
+                                }
+                            }
+
+                            Text {
+                                text: I18n.t("mediaPane.useTemplate");
+                                color: touch.has-hover ? Theme.accent : Theme.fg-muted;
+                                font-size: Theme.fs-sm;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        touch := TouchArea {
+                            x: 0;
+                            y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            mouse-cursor: pointer;
+                            clicked => { root.use-template(template.path); }
+                        }
+                    }
+                }
+
+                if root.tab == 6 && root.templates.length == 0: Empty {
                     glyph: Glyph.slot;
                     text: I18n.t("mediaPane.noTemplatesYetMark");
                 }

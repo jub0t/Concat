@@ -218,6 +218,90 @@ export component TimelineTray inherits Rectangle {
     callback fit();
     callback zoom(factor: float);
     callback meters-shown-changed(on: bool);
+    /// The More button was pressed at `x` in the tray: open the menu of
+    /// the buttons the row has no room for (hosted by the pane).
+    callback more-menu-requested(x: length);
+
+    /// A narrow tray keeps every tool: the buttons that do not fit leave
+    /// the bar from its right end and are listed in the More menu at its
+    /// end. Buttons 1 to 23 are the row's, left to right, Add track
+    /// aside (it always stays): undo 1, redo 2; split 3, the razor 4,
+    /// merge 5; delete left 6, right 7, the selection 8; the picture
+    /// verbs 9; the hand 10, trim-follow 11; snap 12, the playhead's snap
+    /// 13, magnetic 14, linkage 15; captions 16, speech 17, voiceover 18;
+    /// the preview axis 19; fit 20, zoom out 21, zoom in 22; the meters 23.
+    ///
+    /// `need[k]` is the width buttons 1 to k take, worked out from the
+    /// fixed sizes and not guessed: a button 26px, a split button and its
+    /// chevron 42, a divider 9 (one sits before 1, 3, 6, 9, 10, 12, 16, 20
+    /// and 23), the Add button 26, the stretch 0, the More button 26 while
+    /// anything is in it, 4px between every two children and 8px at each
+    /// end. A button added to the row adds a column here.
+    property <[length]> need: [76px, 119px, 149px, 192px, 222px, 252px, 295px,
+        325px, 355px, 414px, 457px, 487px, 530px, 560px, 590px, 620px, 663px,
+        693px, 723px, 769px, 812px, 842px, 872px, 885px];
+    /// The More menu's height with k buttons on the bar: 12px of padding,
+    /// a 26px row for each button off it (the preview axis has two: the
+    /// switch and its options), and a 9px rule between groups.
+    property <[length]> more-heights: [717px, 691px, 656px, 630px, 604px, 569px,
+        543px, 517px, 482px, 447px, 421px, 386px, 360px, 334px, 308px, 273px,
+        247px, 221px, 186px, 125px, 99px, 73px, 38px, 0px];
+
+    /// Whether buttons 1 to k fit, with the two things that come and go
+    /// beside them: the count of a multiple selection after 8 (16px), the
+    /// voiceover's level meter after 18 (56px).
+    pure function fits(k: int) -> bool {
+        root.width >= root.need[k]
+            + (root.selected-count > 1 && k >= 8 ? 20px : 0px)
+            + (root.recording && k >= 18 ? 60px : 0px)
+    }
+    /// How many of the 23 are on the bar.
+    out property <int> shown: (fits(1) ? 1 : 0) + (fits(2) ? 1 : 0) + (fits(3) ? 1 : 0)
+        + (fits(4) ? 1 : 0) + (fits(5) ? 1 : 0) + (fits(6) ? 1 : 0) + (fits(7) ? 1 : 0)
+        + (fits(8) ? 1 : 0) + (fits(9) ? 1 : 0) + (fits(10) ? 1 : 0) + (fits(11) ? 1 : 0)
+        + (fits(12) ? 1 : 0) + (fits(13) ? 1 : 0) + (fits(14) ? 1 : 0) + (fits(15) ? 1 : 0)
+        + (fits(16) ? 1 : 0) + (fits(17) ? 1 : 0) + (fits(18) ? 1 : 0) + (fits(19) ? 1 : 0)
+        + (fits(20) ? 1 : 0) + (fits(21) ? 1 : 0) + (fits(22) ? 1 : 0) + (fits(23) ? 1 : 0);
+    out property <length> more-height: root.more-heights[root.shown];
+    /// Where the More button is, for the menus a row of it opens.
+    property <length> more-x;
+
+    /// Whether button `k` is on the bar rather than in More.
+    public pure function shows(k: int) -> bool {
+        k <= root.shown
+    }
+
+    /// What a press of a button does, by the More menu's row id: one
+    /// definition for the button and the row, so they cannot disagree.
+    public function press(id: string) {
+        if (id == "undo") { root.undo(); }
+        else if (id == "redo") { root.redo(); }
+        else if (id == "split") { root.split(); }
+        else if (id == "razor") {
+            root.tool-changed(root.tool == TimelineTool.split
+                ? TimelineTool.select : TimelineTool.split);
+        }
+        else if (id == "merge") { root.merge(); }
+        else if (id == "delete-left") { Editor.shortcut("delete-left"); }
+        else if (id == "delete-right") { Editor.shortcut("delete-right"); }
+        else if (id == "delete") { root.delete-selected(); }
+        else if (id == "verbs") { root.transform-menu-requested(root.more-x); }
+        else if (id == "pan") { root.pan-changed(!root.pan-mode); }
+        else if (id == "trim-follow") { root.trim-follow-changed(!root.trim-follow); }
+        else if (id == "snap") { root.snap-changed(!root.snap); }
+        else if (id == "playhead-snap") { root.playhead-snap-changed(!root.playhead-snap); }
+        else if (id == "magnetic") { root.magnetic-changed(!root.magnetic); }
+        else if (id == "linkage") { root.linkage-changed(!root.linkage); }
+        else if (id == "captions") { root.captions(); }
+        else if (id == "speak") { root.speak(); }
+        else if (id == "voiceover") { root.record-voiceover(); }
+        else if (id == "axis") { root.preview-axis-changed(!root.preview-axis); }
+        else if (id == "axis-options") { root.axis-menu-requested(root.more-x); }
+        else if (id == "fit") { root.fit(); }
+        else if (id == "zoom-out") { root.zoom(1.4); }
+        else if (id == "zoom-in") { root.zoom(1 / 1.4); }
+        else if (id == "meters") { root.meters-shown-changed(!root.meters-shown); }
+    }
 
     height: 40px;
     background: Theme.panel;
@@ -241,16 +325,16 @@ export component TimelineTray inherits Rectangle {
             add-track(bottom) => { root.add-track(bottom); }
         }
 
-        Divider { }
+        if root.shows(1): Divider { }
 
-        TrayButton {
+        if root.shows(1): TrayButton {
             glyph: Glyph.undo;
             label: I18n.t1("tray.undo", Editor.keys-undo);
             icon-size: 16px;
             enabled: root.can-undo;
             clicked => { root.undo(); }
         }
-        TrayButton {
+        if root.shows(2): TrayButton {
             glyph: Glyph.redo;
             label: I18n.t1("tray.redo", Editor.keys-redo);
             icon-size: 16px;
@@ -258,12 +342,12 @@ export component TimelineTray inherits Rectangle {
             clicked => { root.redo(); }
         }
 
-        Divider { }
+        if root.shows(3): Divider { }
 
         // One way to cut: at the playhead. The razor that cut where you
         // clicked is gone - two tools for one edit, and the playhead is
         // already where you were looking.
-        TrayButton {
+        if root.shows(3): TrayButton {
             glyph: Glyph.split;
             label: I18n.t1("tray.splitAtPlayhead", Editor.keys-split);
             icon-size: 16px;
@@ -272,7 +356,7 @@ export component TimelineTray inherits Rectangle {
         // And the razor, a tool rather than a verb: on, a click on a clip
         // cuts it where the pointer is. Its key turns it on and off.
         // https://github.com/jub0t/Concat/issues/241
-        TrayButton {
+        if root.shows(4): TrayButton {
             glyph: Glyph.razor;
             label: I18n.t1("tray.splitTool", Editor.keys-split-tool);
             icon-size: 16px;
@@ -282,7 +366,7 @@ export component TimelineTray inherits Rectangle {
                     ? TimelineTool.select : TimelineTool.split);
             }
         }
-        TrayButton {
+        if root.shows(5): TrayButton {
             glyph: Glyph.merge;
             // The reason a blocked Merge is blocked rides on the button rather
             // than being spelled out beside it. This tree has no tooltip yet,
@@ -296,7 +380,7 @@ export component TimelineTray inherits Rectangle {
             clicked => { root.merge(); }
         }
 
-        Divider { }
+        if root.shows(6): Divider { }
 
         // The three deletes, a group of their own between rules. Delete
         // left and Delete right: the clip under the playhead loses what is
@@ -304,21 +388,21 @@ export component TimelineTray inherits Rectangle {
         // unless rebound), so a button and its key cannot disagree
         // (https://github.com/jub0t/Concat/issues/400). Then the selection,
         // whole.
-        TrayButton {
+        if root.shows(6): TrayButton {
             glyph: Glyph.delete-left;
             label: I18n.t("shortcuts.deleteLeft") + (Editor.keys-delete-left == "" ? ""
                 : " (" + Editor.keys-delete-left + ")");
             icon-size: 16px;
             clicked => { Editor.shortcut("delete-left"); }
         }
-        TrayButton {
+        if root.shows(7): TrayButton {
             glyph: Glyph.delete-right;
             label: I18n.t("shortcuts.deleteRight") + (Editor.keys-delete-right == "" ? ""
                 : " (" + Editor.keys-delete-right + ")");
             icon-size: 16px;
             clicked => { Editor.shortcut("delete-right"); }
         }
-        TrayButton {
+        if root.shows(8): TrayButton {
             glyph: Glyph.trash;
             label: I18n.t("tray.deleteSelected");
             danger: true;
@@ -329,7 +413,7 @@ export component TimelineTray inherits Rectangle {
 
         // The count of a multiple selection, in the accent so it reads as a
         // fact about the selection rather than another control.
-        if root.selected-count > 1: Text {
+        if root.selected-count > 1 && root.shows(8): Text {
             width: 16px;
             text: "\{root.selected-count}";
             color: Theme.accent;
@@ -338,13 +422,13 @@ export component TimelineTray inherits Rectangle {
             vertical-alignment: center;
         }
 
-        Divider { }
+        if root.shows(9): Divider { }
 
         // Freeze, mirror and rotate behind one mark: three verbs about the
         // selected clip's picture, and a tray has no room for three more
         // buttons. The mark and the chevron both open the menu, set flush
         // like the preview axis pair so they read as one control.
-        verbs := HorizontalLayout {
+        if root.shows(9): verbs := HorizontalLayout {
             spacing: 0;
 
             TrayButton {
@@ -364,9 +448,9 @@ export component TimelineTray inherits Rectangle {
             }
         }
 
-        Divider { }
+        if root.shows(10): Divider { }
 
-        TrayButton {
+        if root.shows(10): TrayButton {
             glyph: Glyph.hand;
             label: I18n.t1("tray.panTool", Editor.keys-pan);
             icon-size: 16px;
@@ -375,7 +459,7 @@ export component TimelineTray inherits Rectangle {
         }
         // Beside the hand: while an edge is dragged the playhead rides it,
         // so the monitor shows the frame the cut lands on.
-        TrayButton {
+        if root.shows(11): TrayButton {
             glyph: Glyph.trim-follow;
             label: I18n.t("tray.playerFollowsResizePlayhead");
             icon-size: 16px;
@@ -383,9 +467,9 @@ export component TimelineTray inherits Rectangle {
             clicked => { root.trim-follow-changed(!root.trim-follow); }
         }
 
-        Divider { }
+        if root.shows(12): Divider { }
 
-        TrayButton {
+        if root.shows(12): TrayButton {
             glyph: Glyph.magnet;
             label: I18n.t("common.snapToEdges");
             icon-size: 16px;
@@ -398,7 +482,7 @@ export component TimelineTray inherits Rectangle {
         // frame by default) anywhere else; off, the playhead moves
         // smoothly, exactly where the hand puts it, while the clips still
         // snap. Two switches because the two are wanted apart.
-        TrayButton {
+        if root.shows(13): TrayButton {
             glyph: Glyph.snap-playhead;
             label: I18n.t("tray.snapPlayhead");
             icon-size: 16px;
@@ -408,7 +492,7 @@ export component TimelineTray inherits Rectangle {
         // The magnetic timeline, beside the snap it is so often mistaken
         // for: snap is where a drag lands, magnetic is that a delete or a
         // trim leaves no hole. https://github.com/jub0t/Concat/issues/106
-        TrayButton {
+        if root.shows(14): TrayButton {
             glyph: Glyph.fold;
             label: I18n.t("tray.magneticTimelineDeletingTrimming");
             icon-size: 16px;
@@ -418,7 +502,7 @@ export component TimelineTray inherits Rectangle {
         // Linkage, beside the magnetic timeline it keeps in step: when the
         // main lane closes up or opens, the captions, titles, overlays and
         // sounds placed against it move with it.
-        TrayButton {
+        if root.shows(15): TrayButton {
             glyph: Glyph.link;
             label: I18n.t("tray.linkage");
             icon-size: 16px;
@@ -426,9 +510,9 @@ export component TimelineTray inherits Rectangle {
             clicked => { root.linkage-changed(!root.linkage); }
         }
 
-        Divider { }
+        if root.shows(16): Divider { }
 
-        TrayButton {
+        if root.shows(16): TrayButton {
             glyph: Glyph.text-mark;
             label: I18n.t("tray.generateCaptions");
             icon-size: 16px;
@@ -436,7 +520,7 @@ export component TimelineTray inherits Rectangle {
             checked: Editor.captions-open;
             clicked => { root.captions(); }
         }
-        TrayButton {
+        if root.shows(17): TrayButton {
             glyph: Glyph.volume;
             label: I18n.t("tray.textToSpeech");
             icon-size: 16px;
@@ -445,7 +529,7 @@ export component TimelineTray inherits Rectangle {
         }
         // A voiceover: the picture rolls from the playhead and the words go
         // onto a lane under it. The same button stops the take.
-        TrayButton {
+        if root.shows(18): TrayButton {
             glyph: root.recording ? Glyph.stop : Glyph.mic;
             label: root.recording ? I18n.t("tray.stopRecording") : I18n.t("tray.recordVoiceover");
             icon-size: 16px;
@@ -453,7 +537,7 @@ export component TimelineTray inherits Rectangle {
             checked: Editor.voiceover-open && !root.recording;
             clicked => { root.record-voiceover(); }
         }
-        if root.recording: LevelMeter {
+        if root.recording && root.shows(18): LevelMeter {
             width: 56px;
             horizontal-stretch: 0;
             value: root.record-level;
@@ -470,7 +554,7 @@ export component TimelineTray inherits Rectangle {
         // One control in two halves, set flush: the mark toggles, the
         // chevron beside it opens the menu, and no air between them so
         // they read as a split button and not as two neighbours.
-        axis := HorizontalLayout {
+        if root.shows(19): axis := HorizontalLayout {
             spacing: 0;
 
             TrayButton {
@@ -491,15 +575,15 @@ export component TimelineTray inherits Rectangle {
             }
         }
 
-        Divider { }
+        if root.shows(20): Divider { }
 
-        TrayButton {
+        if root.shows(20): TrayButton {
             glyph: Glyph.fit;
             label: I18n.t("tray.zoomToFit");
             icon-size: 15px;
             clicked => { root.fit(); }
         }
-        TrayButton {
+        if root.shows(21): TrayButton {
             glyph: Glyph.minus;
             label: I18n.t("common.zoomOut");
             icon-size: 14px;
@@ -507,23 +591,34 @@ export component TimelineTray inherits Rectangle {
             // bigger number is more seconds in the same pixel.
             clicked => { root.zoom(1.4); }
         }
-        TrayButton {
+        if root.shows(22): TrayButton {
             glyph: Glyph.plus;
             label: I18n.t("common.zoomIn");
             icon-size: 14px;
             clicked => { root.zoom(1 / 1.4); }
         }
 
-        Divider { }
+        if root.shows(23): Divider { }
 
         // The VU meters, shown or put away. Last on the row, so it sits
         // over the column it switches.
-        TrayButton {
+        if root.shows(23): TrayButton {
             glyph: Glyph.meter;
             label: root.meters-shown ? I18n.t("tray.hideMeters") : I18n.t("tray.showMeters");
             icon-size: 16px;
             checked: root.meters-shown;
             clicked => { root.meters-shown-changed(!root.meters-shown); }
+        }
+
+        // What did not fit, behind one button at the row's end.
+        if root.shown < 23: TrayButton {
+            glyph: Glyph.more;
+            label: I18n.t("trackHeader.more");
+            icon-size: 16px;
+            clicked => {
+                root.more-x = self.x;
+                root.more-menu-requested(self.x);
+            }
         }
     }
 }

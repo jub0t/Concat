@@ -109,6 +109,12 @@ impl AppDirs {
         self.config.join("effects")
     }
 
+    /// The caption styles the user installed, each in a folder of its
+    /// own holding its `caption.toml`; see `caption_styles`.
+    pub fn caption_styles(&self) -> PathBuf {
+        self.config.join("caption-styles")
+    }
+
     /// Where what the user made and cannot download again is kept - the
     /// Audio page's own sounds, the voices they cloned: in `data`.
     pub fn library(&self) -> PathBuf {

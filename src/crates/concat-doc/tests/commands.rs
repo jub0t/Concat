@@ -664,6 +664,44 @@ fn shapes_layers_and_transitions() {
     assert_eq!(h.current().revision(), rev);
 }
 
+/// Captions take the top lane while nothing is on it, and a lane of their
+/// own above it once something is.
+#[test]
+fn captions_take_an_empty_top_lane_before_making_one() {
+    let mut h = project();
+    let cue = |words: &str| Cue {
+        start: secs(0.0),
+        len: len(1.0),
+        words: words.into(),
+        times: Vec::new(),
+        heard: None,
+    };
+    let place = |h: &mut Hist, words: &str| -> LaneId {
+        created(&exec(
+            h,
+            Command::PlaceCaptions {
+                cues: vec![cue(words)],
+                look: CaptionLook::default(),
+                lane: None,
+            },
+        ))
+    };
+    let before = lanes(&h);
+    let top = *before.last().expect("a new project has lanes");
+    assert!(m(&h).items.index().on_lane(top).next().is_none(), "empty");
+    let first = place(&mut h, "first");
+    assert_eq!(first, top, "the empty top lane is used");
+    assert_eq!(lanes(&h), before, "and none is made");
+    let second = place(&mut h, "second");
+    assert_ne!(second, first);
+    assert_eq!(
+        lanes(&h).len(),
+        before.len() + 1,
+        "a lane on top once it is not empty"
+    );
+    assert_eq!(lanes(&h).last(), Some(&second));
+}
+
 #[test]
 fn captions_go_on_a_caption_lane_in_its_look() {
     let mut h = project();
@@ -675,16 +713,22 @@ fn captions_go_on_a_caption_lane_in_its_look() {
             start: secs(2.0),
             len: len(1.0),
             words: "second".into(),
+            times: Vec::new(),
+            heard: None,
         },
         Cue {
             start: secs(0.0),
             len: len(5.0),
             words: "first".into(),
+            times: Vec::new(),
+            heard: None,
         },
         Cue {
             start: secs(4.0),
             len: len(1.0),
             words: "  ".into(),
+            times: Vec::new(),
+            heard: None,
         },
     ];
     let lane: LaneId = created(&exec(
@@ -731,6 +775,85 @@ fn captions_go_on_a_caption_lane_in_its_look() {
     assert_eq!(first.picture.offset_y.value, -0.2);
     exec(&mut h, Command::SetCaptionLook { lane, look: None });
     assert!(m(&h).lanes.get(lane).unwrap().captions.is_none());
+}
+
+/// A caption keeps when each of its words is said, and an edit to its
+/// text keeps the times of the words it left alone.
+#[test]
+fn a_caption_keeps_its_timed_words_through_an_edit_and_a_restyle() {
+    use concat_doc::model::{TimedWord, WordLook, WordLooks};
+    let mut h = project();
+    let word = |start: f64, from: u32, to: u32| TimedWord {
+        start,
+        end: start + 0.3,
+        from,
+        to,
+        keyword: false,
+    };
+    let lane: LaneId = created(&exec(
+        &mut h,
+        Command::PlaceCaptions {
+            cues: vec![Cue {
+                start: secs(1.0),
+                len: len(2.0),
+                words: "we went home".into(),
+                // The last is past the words, and is left out.
+                times: vec![
+                    word(0.0, 0, 2),
+                    word(0.4, 3, 7),
+                    word(0.8, 8, 12),
+                    word(1.0, 13, 20),
+                ],
+                heard: None,
+            }],
+            look: CaptionLook::default(),
+            lane: None,
+        },
+    ));
+    let id = m(&h).items.index().on_lane(lane).next().unwrap().0;
+    let Content::Title(t) = &item(&h, id).content else {
+        panic!()
+    };
+    assert_eq!(t.words.len(), 3);
+    let mut edited = t.clone();
+    edited.content = "we all went home".into();
+    edited.words.clear();
+    exec(
+        &mut h,
+        Command::UpdateClip {
+            item: id,
+            patch: ItemPatch {
+                title: Some(edited),
+                ..ItemPatch::default()
+            },
+        },
+    );
+    let Content::Title(t) = &item(&h, id).content else {
+        panic!()
+    };
+    let kept: Vec<(f64, u32, u32)> = t.words.iter().map(|w| (w.start, w.from, w.to)).collect();
+    assert_eq!(kept, [(0.0, 0, 2), (0.4, 7, 11), (0.8, 12, 16)]);
+
+    let mut look = CaptionLook::default();
+    look.title.word_looks = Some(Box::new(WordLooks {
+        spoken: WordLook {
+            color: Some(Color::rgb(255, 214, 10)),
+            ..WordLook::default()
+        },
+        ..WordLooks::default()
+    }));
+    exec(
+        &mut h,
+        Command::SetCaptionLook {
+            lane,
+            look: Some(look),
+        },
+    );
+    let Content::Title(t) = &item(&h, id).content else {
+        panic!()
+    };
+    assert_eq!(t.words.len(), 3, "a restyle keeps the words' times");
+    assert!(t.word_looks.is_some(), "and gives the words' looks");
 }
 
 // ----- Moving and cutting -----

@@ -84,6 +84,8 @@ data class MediaItem(
     /** The picture's size, when the probe found one. */
     val width: Int = 0,
     val height: Int = 0,
+    /** A template's slot: the file a person's own replaces when the template is used. */
+    val placeholder: Boolean = false,
 )
 
 /** One lane; [captions] is a caption lane's shared look (`{style, offsetY}`), none for any other. */
@@ -197,6 +199,7 @@ data class ProjectView(
                         duration = if (it.isNull("duration")) null else it.optDouble("duration"),
                         width = it.optInt("width"),
                         height = it.optInt("height"),
+                        placeholder = it.optBoolean("placeholder"),
                     )
                 },
                 tracks = (timeline.optJSONArray("tracks") ?: JSONArray()).objects().map {
@@ -388,13 +391,53 @@ data class PackageInfo(
 }
 
 /** One stretch of speech heard in a clip, seconds into the clip's sound. */
-data class CaptionSegment(val start: Double, val end: Double, val text: String) {
+data class CaptionSegment(val start: Double, val end: Double, val text: String, val words: JSONArray? = null) {
+    /** The line for `captions.place`: its words' own times go back with it, so the engine can split and highlight by them. */
     fun toJson(): JSONObject = JSONObject().put("start", start).put("end", end).put("text", text)
+        .apply { if (words != null && words.length() > 0) put("words", words) }
 
     companion object {
         fun list(array: JSONArray?): List<CaptionSegment> = array?.objects()?.map {
-            CaptionSegment(it.optDouble("start"), it.optDouble("end"), it.optString("text"))
+            CaptionSegment(it.optDouble("start"), it.optDouble("end"), it.optString("text"), it.optJSONArray("words"))
         } ?: emptyList()
+    }
+}
+
+/**
+ * A caption style (`captions.styles`): built-in ones carry [nameKey], a
+ * hub-made one its own [name]; [preview] is the engine's own picture of it.
+ */
+data class CaptionStyleCard(
+    val id: String,
+    val name: String,
+    val nameKey: String?,
+    val preview: String?,
+    /** Its line said word by word, a frame per word. */
+    val frames: List<CaptionCardFrame> = emptyList(),
+    /** "pop", "bounce", "rise", "fade", or null for words that do not move. */
+    val motion: String? = null,
+    val motionSeconds: Double = 0.0,
+)
+
+/** One word said on a caption style's card: the caption, and for a style whose words move, the word alone with its box as fractions of the card. */
+data class CaptionCardFrame(val base: String, val word: String?, val focus: List<Float>?)
+
+/** One of a template's slots (`template.list`): the file a person's own replaces, and what kind it wants. */
+data class TemplateSlot(val mediaId: String, val name: String, val kind: String, val seconds: Double)
+
+/** A template in the library (`template.list`); [poster] is its picture, when it has one. */
+data class TemplateCard(val path: String, val name: String, val width: Int, val height: Int, val slots: List<TemplateSlot>, val poster: String?) {
+    companion object {
+        fun from(json: JSONObject) = TemplateCard(
+            path = json.optString("path"),
+            name = json.optString("name"),
+            width = json.optInt("width"),
+            height = json.optInt("height"),
+            slots = (json.optJSONArray("slots") ?: JSONArray()).objects().map {
+                TemplateSlot(it.optString("mediaId"), it.optString("name"), it.optString("kind"), it.optDouble("seconds", 0.0))
+            },
+            poster = if (json.optBoolean("hasPoster")) java.io.File(json.optString("path"), "poster.jpg").absolutePath else null,
+        )
     }
 }
 

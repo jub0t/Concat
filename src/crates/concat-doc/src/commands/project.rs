@@ -19,6 +19,7 @@ fn tidy_look(look: &CaptionLook) -> CaptionLook {
     let mut look = look.clone();
     look.title.content.clear();
     look.title.runs.clear();
+    look.title.words.clear();
     if !look.offset_y.is_finite() {
         look.offset_y = 0.0;
     }
@@ -150,9 +151,18 @@ impl Ed<'_> {
                     }
                 }
             }
+            // The top lane when nothing is on it and it is shown, so a
+            // timeline with an empty lane up there does not grow another.
             None => {
                 let sequence = self.showing()?;
-                let lane = self.new_lane(sequence, Stack::Top)?;
+                let empty_top = lanes(self.d, sequence).last().copied().filter(|lane| {
+                    self.d.lanes.get(*lane).is_some_and(|l| l.visible)
+                        && self.d.items.index().on_lane(*lane).next().is_none()
+                });
+                let lane = match empty_top {
+                    Some(lane) => lane,
+                    None => self.new_lane(sequence, Stack::Top)?,
+                };
                 let look = tidy_look(look);
                 let set = look.clone();
                 self.d.lanes.update(lane, |l| l.captions = Some(set))?;
@@ -181,10 +191,17 @@ impl Ed<'_> {
                 lane,
                 start,
                 len,
-                Content::Title(look.title_for(cue.words.clone(), Vec::new())),
+                Content::Title(look.title_for(
+                    cue.words.clone(),
+                    Vec::new(),
+                    crate::model::tidy_words(&cue.words, &cue.times),
+                )),
             );
             item.name = first_line(&cue.words);
             item.picture.offset_y.value = look.offset_y;
+            item.heard = cue
+                .heard
+                .and_then(|clip| super::heard::heard_at(self.d, clip, lane, start, len));
             self.insert_item(item)?;
         }
         self.out.created = Some(lane.any());
@@ -217,7 +234,11 @@ impl Ed<'_> {
         for id in on {
             self.update(id, |item| {
                 if let Content::Title(title) = &item.content {
-                    let restyled = look.title_for(title.content.clone(), title.runs.clone());
+                    let restyled = look.title_for(
+                        title.content.clone(),
+                        title.runs.clone(),
+                        title.words.clone(),
+                    );
                     item.content = Content::Title(restyled);
                     item.picture.offset_y.value = look.offset_y;
                 }

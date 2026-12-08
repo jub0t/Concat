@@ -255,3 +255,582 @@ bytes = 487601967
 sha256 = "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b"
 licence = "MIT"
 upstream = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small.bin"
+
+# ── Fast captions ────────────────────────────────────────────────────────
+# src/crates/concat-speech/src/parakeet.rs. NVIDIA's Parakeet TDT 0.6B v3
+# (CC-BY-4.0), the int8 ONNX export k2-fsa publishes: four files that make
+# one model, each a row since the mirror is flat.
+
+[[model]]
+id = "parakeet-tdt-0.6b-v3-int8-tokens.txt"
+family = "parakeet"
+file = "parakeet-tdt-0.6b-v3-int8-tokens.txt"
+bytes = 93939
+sha256 = "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/ed5d745623472f97cfc2e6c2916ee248798fc5a8/tokens.txt"
+
+[[model]]
+id = "parakeet-tdt-0.6b-v3-int8-joiner.int8.onnx"
+family = "parakeet"
+file = "parakeet-tdt-0.6b-v3-int8-joiner.int8.onnx"
+bytes = 6355277
+sha256 = "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/ed5d745623472f97cfc2e6c2916ee248798fc5a8/joiner.int8.onnx"
+
+[[model]]
+id = "parakeet-tdt-0.6b-v3-int8-decoder.int8.onnx"
+family = "parakeet"
+file = "parakeet-tdt-0.6b-v3-int8-decoder.int8.onnx"
+bytes = 11845274
+sha256 = "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/ed5d745623472f97cfc2e6c2916ee248798fc5a8/decoder.int8.onnx"
+
+[[model]]
+id = "parakeet-tdt-0.6b-v3-int8-encoder.int8.onnx"
+family = "parakeet"
+file = "parakeet-tdt-0.6b-v3-int8-encoder.int8.onnx"
+bytes = 652282294
+sha256 = "1afbe69c1ffdabee94755f42e4daf1d93549131a3da11356bda84fcef0f2c479"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/ed5d745623472f97cfc2e6c2916ee248798fc5a8/encoder.int8.onnx"
+
+# ── Many voices ──────────────────────────────────────────────────────────
+# src/crates/concat-speech/src/kokoro/mod.rs. hexgrad's Kokoro-82M v1.0
+# (Apache-2.0) as the full-precision ONNX export onnx-community publishes,
+# its 54 voices, and the US and British pronouncing dictionaries from hexgrad's
+# misaki (Apache-2.0): files that make one model, each a row since the
+# mirror is flat.
+
+[[model]]
+id = "kokoro-82m-v1.0-af_alloy.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-af_alloy.bin"
+bytes = 522240
+sha256 = "c4a6b876047fd7fb472edf4ebd63cfac7c3b958a7cae7c106e8f038ca6308c45"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/af_alloy.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-af_aoede.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-af_aoede.bin"
+bytes = 522240
+sha256 = "4a004c33430762e2461eedb2013fad808ef4ab3121f5300f554476caf58d8361"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/af_aoede.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-af_bella.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-af_bella.bin"
+bytes = 522240
+sha256 = "f69d836209b78eb8c66e75e3cda491e26ea838a3674257e9d4e5703cbaf55c8b"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/af_bella.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-af_heart.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-af_heart.bin"
+bytes = 522240
+sha256 = "d583ccff3cdca2f7fae535cb998ac07e9fcb90f09737b9a41fa2734ec44a8f0b"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/af_heart.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-af_jessica.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-af_jessica.bin"
+bytes = 522240
+sha256 = "a240a5e3c15b43563d6e923bdca8ef5613a23471d9b77653694012435df23bd8"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/af_jessica.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-af_kore.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-af_kore.bin"
+bytes = 522240
+sha256 = "9be5221b6a941c04b561959b8ff0b06e809444dcc4ab7e75a7b23606f691819e"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/af_kore.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-af_nicole.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-af_nicole.bin"
+bytes = 522240
+sha256 = "cd2191ab31b914ed7b318416b0e4440fdf392ddad9106a060819aa600a64f59a"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/af_nicole.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-af_nova.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-af_nova.bin"
+bytes = 522240
+sha256 = "18778272caa0d0eebaea251c35fd635f038434f9eee5e691d02a174bd328414f"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/af_nova.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-af_river.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-af_river.bin"
+bytes = 522240
+sha256 = "00a2bcf82b1d86e8f19902ede58c65ccf6c0e43b44b7d74fad54e5d8933c9c30"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/af_river.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-af_sarah.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-af_sarah.bin"
+bytes = 522240
+sha256 = "4409fbc125afabacc615d94db5398d847006a737b0247d6892b7a9a0007a2f0a"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/af_sarah.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-af_sky.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-af_sky.bin"
+bytes = 522240
+sha256 = "4435255c9744f3f31659e0d714ab7689bf65d9e77ec1cce060f083912614f0b9"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/af_sky.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-am_adam.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-am_adam.bin"
+bytes = 522240
+sha256 = "162b035ed91cfc48b6046982184c645f72edcdd1b82843347f605d7bf7b15716"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/am_adam.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-am_echo.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-am_echo.bin"
+bytes = 522240
+sha256 = "3968b92c3c4cd1c4416dbded36c13eaa388a90d5788d02a13e4d781f5f8cf3c3"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/am_echo.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-am_eric.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-am_eric.bin"
+bytes = 522240
+sha256 = "e8b5be17edd1e3636901ce7598baafe2dc8dd8ff707a0c23bf9e461add7e2832"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/am_eric.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-am_fenrir.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-am_fenrir.bin"
+bytes = 522240
+sha256 = "c27989f741f7ee34d273a39d8a595cc0837d35f5ced9a29b7cc162614616df43"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/am_fenrir.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-am_liam.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-am_liam.bin"
+bytes = 522240
+sha256 = "52403be32fd047c6a44517cb0bcd6b134f2a18baa73e70ef41651e0eab921ade"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/am_liam.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-am_michael.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-am_michael.bin"
+bytes = 522240
+sha256 = "1d1f21dd8da39c30705cd4c75d039d265e9bc4a2a93ed09bc9e1b1225eb95ba1"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/am_michael.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-am_onyx.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-am_onyx.bin"
+bytes = 522240
+sha256 = "da5d135b424164916d75a68ffb4c2abce3d7d5ccc82dd1ee6cf447ce286145e6"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/am_onyx.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-am_puck.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-am_puck.bin"
+bytes = 522240
+sha256 = "fcf73c989033e9233e0b98713eca600c8c74dcc1614b37009d5450ff4a2274a0"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/am_puck.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-am_santa.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-am_santa.bin"
+bytes = 522240
+sha256 = "61150cf726ab6c5ed7a99f90a304f91f5a72c00c592e89ec94e5df11c319227a"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/am_santa.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-bf_alice.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-bf_alice.bin"
+bytes = 522240
+sha256 = "08afa6ba24da61ea5e8efa139e5aadc938d83f0a6da5a900adaf763ac1da5573"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/bf_alice.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-bf_emma.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-bf_emma.bin"
+bytes = 522240
+sha256 = "669fe0647f9dd04fcab92f1439a40eeb4c8b4ab1f82e4996fe3d918ce4a63b73"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/bf_emma.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-bf_isabella.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-bf_isabella.bin"
+bytes = 522240
+sha256 = "3754352c4aaa46d17f27654ab7518d65b62ad6163a0f55a5f4330c2da2c4e94f"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/bf_isabella.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-bf_lily.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-bf_lily.bin"
+bytes = 522240
+sha256 = "5e0ee32ebe64a467124976b14e69590746f1c4ce41a12b587a50c862edfea335"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/bf_lily.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-bm_daniel.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-bm_daniel.bin"
+bytes = 522240
+sha256 = "6b3194bbceffb746733cbc22c8f593dd44e401a71d53895a2dca891bc595a1e8"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/bm_daniel.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-bm_fable.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-bm_fable.bin"
+bytes = 522240
+sha256 = "f889083196807b4adb15e9204252165f503b8d33d3982e681c52443c49d798f1"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/bm_fable.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-bm_george.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-bm_george.bin"
+bytes = 522240
+sha256 = "c4b235a4c1f2cd3b939fed08b899ce9385638b763f7b73a59616c4fc9bd6c9bc"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/bm_george.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-bm_lewis.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-bm_lewis.bin"
+bytes = 522240
+sha256 = "b8f671cef828c30e66fdf0b0756a76bba58f6bb3398cbbf27058642acbcedb97"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/bm_lewis.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-ef_dora.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-ef_dora.bin"
+bytes = 522240
+sha256 = "f66ec66bd295acb18372e37008533a9a3228483ccd294e7538d5d9294ac9a532"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/ef_dora.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-em_alex.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-em_alex.bin"
+bytes = 522240
+sha256 = "27809e9eafdcbcfff90a3016c697568676531de2a2c39cee29c96c7bd6b83e95"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/em_alex.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-em_santa.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-em_santa.bin"
+bytes = 522240
+sha256 = "ad43b774e1ca24d05c6161297d8aeb770ac3d29bb95daf516727af5f7d543683"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/em_santa.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-ff_siwis.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-ff_siwis.bin"
+bytes = 522240
+sha256 = "a35f5675ad08948e326ae75fd0ea16ba5d0042e4f76b5f3d1df77d0a48c54861"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/ff_siwis.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-hf_alpha.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-hf_alpha.bin"
+bytes = 522240
+sha256 = "040be6a4425411cc01fda5fd06693c76bfa78572632852bc8cda9c99232ffb56"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/hf_alpha.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-hf_beta.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-hf_beta.bin"
+bytes = 522240
+sha256 = "cd83ae0bb9b2e4e4fb92b4973bd8d1822ca0036d3c498bf4fc89aa8e33917cc7"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/hf_beta.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-hm_omega.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-hm_omega.bin"
+bytes = 522240
+sha256 = "b02d9222d9ed00ce26b302173a862c2c93f96cc40b5c422b8d14910b9ff34137"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/hm_omega.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-hm_psi.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-hm_psi.bin"
+bytes = 522240
+sha256 = "644daf88ba8aeb7bd08950bbdcd4453bb280864e49dc4df93fabc6be32e03f37"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/hm_psi.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-if_sara.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-if_sara.bin"
+bytes = 522240
+sha256 = "409b69248798fcdc2542330c76953d230710f19b057e59cb82fdc3c4cf71265c"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/if_sara.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-im_nicola.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-im_nicola.bin"
+bytes = 522240
+sha256 = "bc578e510d52a96d6940d46f12e96d7b3df00905dbea075113226d100e6e1ab0"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/im_nicola.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-jf_alpha.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-jf_alpha.bin"
+bytes = 522240
+sha256 = "56b479360aad9f367aeb8cef908f9201cf48b4555e488c5f4590c9dfcd978bb6"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/jf_alpha.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-jf_gongitsune.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-jf_gongitsune.bin"
+bytes = 522240
+sha256 = "0f1181f3772d27b7c12aaf4bcd71e31b186c4146e330d074a3dc64ee392af396"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/jf_gongitsune.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-jf_nezumi.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-jf_nezumi.bin"
+bytes = 522240
+sha256 = "13cb71eebb0b48739d444558322aa35a8c9a489b80e1e631f14d2e6aea93026b"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/jf_nezumi.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-jf_tebukuro.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-jf_tebukuro.bin"
+bytes = 522240
+sha256 = "29c6c0561b4288d59639677bebe7533c919743d5ea68d0d2ae992644beea6696"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/jf_tebukuro.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-jm_kumo.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-jm_kumo.bin"
+bytes = 522240
+sha256 = "09e959d239724c734d65661f06f14cdabcddfd476bfaaad905a937099ae9e64f"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/jm_kumo.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-pf_dora.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-pf_dora.bin"
+bytes = 522240
+sha256 = "3da7b5b2d91847ebf5646f57631af6ececae3c29a89cd300f06edf9aa6cfe9ee"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/pf_dora.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-pm_alex.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-pm_alex.bin"
+bytes = 522240
+sha256 = "0175c753f59c54e7fd5a995bedef0c5ff2fb67e0043dd3dcb2ae74ec2acbeb2a"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/pm_alex.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-pm_santa.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-pm_santa.bin"
+bytes = 522240
+sha256 = "8b012db3185778afe2e45a62cbad69db73021774fe68dda634bcc748a982eede"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/pm_santa.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-zf_xiaobei.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-zf_xiaobei.bin"
+bytes = 522240
+sha256 = "5dde6e1c9c4f12c8b327bc29c0cee361a23b52b952c04636858ba637ec66e640"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/zf_xiaobei.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-zf_xiaoni.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-zf_xiaoni.bin"
+bytes = 522240
+sha256 = "08892b62a39af0a615cd0581238db7e19e44c578e8fa0bfd0e586e93327d9cba"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/zf_xiaoni.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-zf_xiaoxiao.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-zf_xiaoxiao.bin"
+bytes = 522240
+sha256 = "03adb5d5e3ddd88b047954e974e651cb0a4b524c985057e5d872e962c7be1169"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/zf_xiaoxiao.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-zf_xiaoyi.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-zf_xiaoyi.bin"
+bytes = 522240
+sha256 = "bc1555c5c486099196ac254bae5e0bb543c121952a3092f50b7d8724f1bc36b3"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/zf_xiaoyi.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-zm_yunjian.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-zm_yunjian.bin"
+bytes = 522240
+sha256 = "de48a00bdbf3649f07162269a2b6e0513604389bfac8a2e6c75cb34b323ad6fa"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/zm_yunjian.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-zm_yunxi.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-zm_yunxi.bin"
+bytes = 522240
+sha256 = "7243892fb4e560d47014090ddf010f8b8b790f3c6b029ff82b2ac06aa4e27c8b"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/zm_yunxi.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-zm_yunxia.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-zm_yunxia.bin"
+bytes = 522240
+sha256 = "6b2b8fc15b3df19a368daebe5c581c7fabf433ee5b8a17ffd6b3d723cff8936d"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/zm_yunxia.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-zm_yunyang.bin"
+family = "kokoro"
+file = "kokoro-82m-v1.0-zm_yunyang.bin"
+bytes = 522240
+sha256 = "261e2c89470534dbbcb8fd98b8fdc495ec94063d9bb6c8277f7be43cccba3f42"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/voices/zm_yunyang.bin"
+
+[[model]]
+id = "kokoro-82m-v1.0-us_gold.json"
+family = "kokoro"
+file = "kokoro-82m-v1.0-us_gold.json"
+bytes = 3000469
+sha256 = "dc414872a49a28ae6c141463d502fd945f3b2fde040484fdc47d00cc4612686f"
+licence = "Apache-2.0"
+upstream = "https://raw.githubusercontent.com/hexgrad/misaki/fba1236595f2d2bf21d414ba6e57d25256afada3/misaki/data/us_gold.json"
+
+[[model]]
+id = "kokoro-82m-v1.0-us_silver.json"
+family = "kokoro"
+file = "kokoro-82m-v1.0-us_silver.json"
+bytes = 3099517
+sha256 = "de8f67be911bb6c659187b4a65fd966b6a30e56350e0f790d763210b053ac475"
+licence = "Apache-2.0"
+upstream = "https://raw.githubusercontent.com/hexgrad/misaki/fba1236595f2d2bf21d414ba6e57d25256afada3/misaki/data/us_silver.json"
+
+[[model]]
+id = "kokoro-82m-v1.0-gb_gold.json"
+family = "kokoro"
+file = "kokoro-82m-v1.0-gb_gold.json"
+bytes = 2838552
+sha256 = "29e62f4b60261c88f7f3c2c7811ca3825978948090b72d2b27d565b729282f71"
+licence = "Apache-2.0"
+upstream = "https://raw.githubusercontent.com/hexgrad/misaki/fba1236595f2d2bf21d414ba6e57d25256afada3/misaki/data/gb_gold.json"
+
+[[model]]
+id = "kokoro-82m-v1.0-gb_silver.json"
+family = "kokoro"
+file = "kokoro-82m-v1.0-gb_silver.json"
+bytes = 3663898
+sha256 = "48131e2d92ccc41655f4543e87e0f938e71463eb5a54be7f0693bb712ebb6bce"
+licence = "Apache-2.0"
+upstream = "https://raw.githubusercontent.com/hexgrad/misaki/fba1236595f2d2bf21d414ba6e57d25256afada3/misaki/data/gb_silver.json"
+
+[[model]]
+id = "kokoro-82m-v1.0-model.onnx"
+family = "kokoro"
+file = "kokoro-82m-v1.0-model.onnx"
+bytes = 325532232
+sha256 = "8fbea51ea711f2af382e88c833d9e288c6dc82ce5e98421ea61c058ce21a34cb"
+licence = "Apache-2.0"
+upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/onnx/model.onnx"

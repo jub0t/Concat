@@ -4,6 +4,8 @@
 package app.concat.editor.ui.editor
 
 import android.graphics.Bitmap
+import app.concat.editor.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -45,7 +47,7 @@ fun CoverPanel(
     onReset: () -> Unit,
     onClose: () -> Unit,
 ) {
-    ToolPanel("Cover", onClose = onClose, onConfirm = onClose) {
+    ToolPanel(stringResource(R.string.phoneCover_title), onClose = onClose, onConfirm = onClose) {
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(72.dp).clip(RoundedCornerShape(Radii.sm)).background(ConcatColors.raised),
@@ -53,16 +55,16 @@ fun CoverPanel(
             ) {
                 val image = remember(cover) { cover?.asImageBitmap() }
                 if (image != null) {
-                    Image(image, contentDescription = "The cover", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                    Image(image, contentDescription = stringResource(R.string.phoneCover_image), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 }
             }
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                PanelLabel(if (named) "Shown on the project's card." else "A frame early in the edit, until you choose one.")
+                PanelLabel(stringResource(if (named) R.string.phoneCover_named else R.string.phoneCover_unnamed))
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    AccentButton("This frame", onFrame, icon = ConcatIcons.Frame)
-                    GhostButton("From photos", onPicture, icon = ConcatIcons.Image)
+                    AccentButton(stringResource(R.string.phoneCover_thisFrame), onFrame, icon = ConcatIcons.Frame)
+                    GhostButton(stringResource(R.string.phoneCover_fromPhotos), onPicture, icon = ConcatIcons.Image)
                 }
-                if (named) GhostButton("Use the edit's", onReset, icon = ConcatIcons.Reset)
+                if (named) GhostButton(stringResource(R.string.phoneCover_useEdits), onReset, icon = ConcatIcons.Reset)
             }
         }
     }

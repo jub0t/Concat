@@ -1,0 +1,55 @@
+# The line fills in as it is sung: what is still to come is dimmed, and
+# each word brightens as it is said and stays so.
+format = 1
+
+[caption]
+id = "concat.karaoke"
+name_key = "captionStyle.karaoke"
+[caption.names]
+en = "Karaoke"
+
+# The line its card shows, saying what the style does, by language.
+[caption.samples]
+ar = "الكلمات تمتلئ\nمع الغناء"
+az = "Sözlər oxunduqca\ndolur"
+bn = "গাওয়ার সাথে শব্দ\nভরে ওঠে"
+de = "Wörter füllen sich\nbeim Singen"
+en = "Words fill in\nas they're sung"
+es = "Las palabras se llenan\nal cantar"
+fa = "کلمه‌ها با آواز\nپر می‌شوند"
+fr = "Les mots se remplissent\nau fil du chant"
+he = "המילים מתמלאות\nבזמן השירה"
+hi = "गाते ही शब्द\nभरते जाते हैं"
+hr = "Riječi se pune\ndok se pjeva"
+hu = "A szavak éneklés\nközben telnek meg"
+id = "Kata terisi\nsaat dinyanyikan"
+it = "Le parole si riempiono\nmentre canti"
+ja = "歌に合わせて\n文字が満ちる"
+ko = "노래에 맞춰\n글자가 채워져요"
+nl = "Woorden vullen zich\nterwijl je zingt"
+pl = "Słowa wypełniają się\nw rytm śpiewu"
+"pt-BR" = "As palavras se enchem\nao cantar"
+ru = "Слова заполняются\nпод песню"
+th = "คำค่อยๆ เติม\nตามเสียงร้อง"
+tr = "Kelimeler şarkıyla\ndoluyor"
+uk = "Слова наповнюються\nпід пісню"
+ur = "گاتے ہوئے الفاظ\nبھرتے جاتے ہیں"
+vi = "Chữ được tô dần\nkhi hát"
+"zh-Hans" = "随着歌声\n文字填满"
+"zh-TW" = "隨著歌聲\n文字填滿"
+
+[layout]
+chars_per_line = 32
+lines = 1
+max_seconds = 4.0
+
+[look]
+font_family = "Hanken Grotesk"
+font_weight = 800
+color = "#ffffff"
+outline = "#000000"
+outline_width = 0.004
+shadow = true
+
+[words.upcoming]
+opacity = 0.45

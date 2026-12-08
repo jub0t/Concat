@@ -4,6 +4,8 @@
 package app.concat.editor.ui.components
 
 import androidx.compose.foundation.background
+import app.concat.editor.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -214,7 +216,7 @@ fun ToolPanel(
             Modifier.fillMaxWidth().height(44.dp).padding(horizontal = Spacing.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconAction(ConcatIcons.Close, "Close", onClose, size = 20.dp)
+            IconAction(ConcatIcons.Close, stringResource(R.string.voiceover_close), onClose, size = 20.dp)
             Text(
                 title,
                 style = ConcatType.heading,
@@ -227,9 +229,9 @@ fun ToolPanel(
             if (onConfirm != null) {
                 Box(
                     Modifier.padding(end = Spacing.xs).size(34.dp).clip(CircleShape).background(ConcatColors.accent)
-                        .clickable(role = Role.Button, onClickLabel = "Done", onClick = onConfirm),
+                        .clickable(role = Role.Button, onClickLabel = stringResource(R.string.phoneCommon_done), onClick = onConfirm),
                     contentAlignment = Alignment.Center,
-                ) { ConcatIcon(ConcatIcons.Check, tint = ConcatColors.onAccent, size = 20.dp, label = "Done") }
+                ) { ConcatIcon(ConcatIcons.Check, tint = ConcatColors.onAccent, size = 20.dp, label = stringResource(R.string.phoneCommon_done)) }
             }
         }
         // Weighted, so a body taller than the room left scrolls (or clips)

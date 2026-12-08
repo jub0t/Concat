@@ -36,7 +36,10 @@
 //!   re-decode, and what a fade sounds like has exactly one definition: this
 //!   file's `gain_at`.
 //!
-//! - The playback clock is the audio device's own sample counter. The window
+//! - The playback clock is the audio device's own sample counter, set back
+//!   by how far the device says its speakers run behind the mix - a
+//!   buffer or two, and a quarter second over Bluetooth - so the picture,
+//!   and a caption's word, are drawn as their sound is heard. The window
 //!   reads [`Playback::position_now`], which carries it forward between the
 //!   device's buffers; there is no second clock to drift against.
 //!
@@ -553,6 +556,10 @@ struct Shared {
 /// tenth of a second is a stalled device, and the clock waits for it.
 const COAST: std::time::Duration = std::time::Duration::from_millis(100);
 
+/// The most the speakers are taken to run behind the mix: Bluetooth's
+/// quarter second and some. A device that says more is not believed.
+const MOST_AHEAD: std::time::Duration = std::time::Duration::from_millis(500);
+
 impl Shared {
     fn new() -> Self {
         Self {
@@ -565,6 +572,19 @@ impl Shared {
             peak_left: AtomicU32::new(0),
             peak_right: AtomicU32::new(0),
         }
+    }
+
+    /// Lands the clock at `heard`, the part of the timeline the speakers
+    /// are saying now, held at `floor` - where Play or a seek put the
+    /// playhead - until the sound gets there, so the picture waits for the
+    /// sound rather than stepping back to meet it.
+    fn stamp_heard(&self, heard: f64, floor: f64) {
+        let position = (heard.max(floor).max(0.0) * 1_000_000.0) as u64;
+        self.position_micros.store(position, Ordering::Relaxed);
+        self.origin_micros.store(
+            self.now_micros() - (heard * 1_000_000.0) as i64,
+            Ordering::Relaxed,
+        );
     }
 
     /// Lands the clock at `seconds`, now.
@@ -1518,7 +1538,7 @@ fn supervise_stream(
     events: Arc<dyn PlaybackEvents>,
     last_active: Arc<Mutex<Vec<ActiveClip>>>,
 ) {
-    use cpal::traits::{DeviceTrait, HostTrait};
+    use cpal::traits::HostTrait;
 
     // The callback drains this through a try-lock: uncontended in steady
     // state (the supervisor only takes it between streams), and a missed
@@ -1533,7 +1553,7 @@ fn supervise_stream(
             .default_output_device()
             .ok_or_else(|| "no audio output device".to_owned())
             .and_then(|device| {
-                let name = device.name().unwrap_or_default();
+                let name = crate::record::device_name(&device).unwrap_or_default();
                 build_stream(&device, &rx, &shared, &events, &last_active).map(|s| (s, name))
             });
 
@@ -1565,7 +1585,7 @@ fn supervise_stream(
                     }
                     let current = cpal::default_host()
                         .default_output_device()
-                        .and_then(|d| d.name().ok());
+                        .and_then(|d| crate::record::device_name(&d));
                     if let Some(current) = current
                         && current != device_name
                     {
@@ -1671,13 +1691,16 @@ where
     use cpal::traits::{DeviceTrait, StreamTrait};
 
     let channels = config.channels as usize;
-    let step = 1.0 / f64::from(config.sample_rate.0);
+    let step = 1.0 / f64::from(config.sample_rate);
 
     // Seed from the world as it is, not from zero: a stream rebuilt mid-
     // playback resumes the same clips at the shared clock's position.
     let mut clips: Vec<ActiveClip> = locked(last_active).clone();
     let mut playing = shared.playing.load(Ordering::Relaxed);
     let mut position = shared.position();
+    // Where the last Play or seek put the playhead: the clock holds there
+    // until the sound from it reaches the speakers.
+    let mut floor = position;
 
     let failed = Arc::new(AtomicBool::new(false));
     let rx = Arc::clone(rx);
@@ -1688,8 +1711,8 @@ where
 
     let stream = device
         .build_output_stream(
-            config,
-            move |data: &mut [T], _| {
+            *config,
+            move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
                 let mut sought = false;
                 // try_lock, not lock: the audio callback must never block.
                 // Contention only exists while the supervisor swaps streams,
@@ -1700,11 +1723,13 @@ where
                             Msg::SetClips(next) => clips = next,
                             Msg::Play(at) => {
                                 position = at;
+                                floor = at;
                                 playing = true;
                             }
                             Msg::Pause => playing = false,
                             Msg::Seek(at) => {
                                 position = at;
+                                floor = at;
                                 sought = true;
                             }
                         }
@@ -1724,6 +1749,7 @@ where
                 }
 
                 let silent = shared.muted.load(Ordering::Relaxed);
+                let begun = position;
                 let (mut loudest_left, mut loudest_right) = (0.0f32, 0.0f32);
                 for frame in data.chunks_mut(channels) {
                     let mut left = 0.0f32;
@@ -1785,7 +1811,15 @@ where
                     }
                 }
 
-                shared.stamp(position);
+                // The clock is what the speakers are saying: this buffer's
+                // first sample reaches them when the device says, so what
+                // is heard now is that far before it.
+                let stamp = info.timestamp();
+                let ahead = stamp
+                    .playback
+                    .duration_since(stamp.callback)
+                    .min(MOST_AHEAD);
+                shared.stamp_heard(begun - ahead.as_secs_f64(), floor);
             },
             {
                 let events = Arc::clone(events);
@@ -1858,6 +1892,27 @@ mod tests {
             (waited - (seeded + COAST.as_secs_f64())).abs() < 1e-3,
             "{waited}"
         );
+    }
+
+    /// The speakers say a buffer a fifth of a second after it is mixed:
+    /// Play at 5 s holds the clock at 5 s until its sound is heard, and
+    /// from then the clock is what is heard, not what was mixed.
+    #[test]
+    fn the_clock_is_what_the_speakers_say() {
+        let shared = Shared::new();
+        shared.driven.store(true, Ordering::Relaxed);
+        shared.playing.store(true, Ordering::Relaxed);
+        shared.stamp(5.0);
+        // The first buffer, mixed from 5 s, is heard in 0.2 s.
+        shared.stamp_heard(4.8, 5.0);
+        assert_eq!(shared.position(), 5.0, "held where Play put it");
+        assert_eq!(shared.position_now(), 5.0, "and not run on yet");
+        // A second on, the mix is at 6.2 s and the speakers at 6 s.
+        shared.stamp_heard(6.0, 5.0);
+        assert_eq!(shared.position(), 6.0);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let now = shared.position_now();
+        assert!(now > 6.015 && now < 6.0 + COAST.as_secs_f64(), "{now}");
     }
 
     #[test]

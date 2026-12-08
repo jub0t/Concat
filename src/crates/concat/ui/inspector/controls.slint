@@ -840,6 +840,9 @@ export component ColourField inherits HorizontalLayout {
     /// can be: the knob's default is the colour no colour at all.
     in property <bool> automatic: false;
     in property <bool> can-automatic: false;
+    /// Off, the row is dulled and takes no edit: for a colour that means
+    /// nothing while another value is zero, such as a stroke's.
+    in property <bool> enabled: true;
 
     callback changed(value: color);
     /// The eyedropper pressed: armed, or put down again.
@@ -886,7 +889,7 @@ export component ColourField inherits HorizontalLayout {
 
     Text {
         text: root.label;
-        color: Theme.fg-muted;
+        color: root.enabled ? Theme.fg-muted : Theme.fg-dim;
         font-size: Theme.fs;
         vertical-alignment: center;
     }
@@ -901,6 +904,7 @@ export component ColourField inherits HorizontalLayout {
         alignment: center;
 
         field := Rectangle {
+            opacity: root.enabled ? 1.0 : 0.45;
             width: 86px;
             height: 24px;
             border-radius: Theme.r-sm;
@@ -939,6 +943,7 @@ export component ColourField inherits HorizontalLayout {
                     horizontal-stretch: 1;
 
                     hover := TouchArea {
+                        enabled: root.enabled;
                         mouse-cursor: MouseCursor.text;
                         clicked => { input.focus(); }
                     }
@@ -962,6 +967,7 @@ export component ColourField inherits HorizontalLayout {
                         width: parent.width - 16px;
                         height: self.preferred-height;
                         text <=> root.draft;
+                        enabled: root.enabled;
                         color: Theme.fg;
                         font-family: Theme.font-technical;
                         font-size: Theme.fs;
@@ -1008,6 +1014,7 @@ export component ColourField inherits HorizontalLayout {
         alignment: center;
 
         swatch := Rectangle {
+            opacity: root.enabled ? 1.0 : 0.45;
             width: 24px;
             height: 24px;
             border-radius: Theme.r-sm;
@@ -1054,6 +1061,7 @@ export component ColourField inherits HorizontalLayout {
             }
 
             touch := TouchArea {
+                enabled: root.enabled;
                 mouse-cursor: pointer;
                 clicked => { popup.show(); }
             }

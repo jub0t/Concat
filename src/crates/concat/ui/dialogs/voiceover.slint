@@ -535,9 +535,9 @@ export component VoiceoverPanel inherits Rectangle {
                     focused: script.has-focus;
 
                     script := TextInput {
-                        x: script-box.pad-x;
+                        x: 0;
                         y: script-box.pad-y;
-                        width: parent.width - self.x - 2 * script-box.pad-x;
+                        width: parent.width;
                         height: Math.max(self.preferred-height, script-box.view-height);
                         cursor-position-changed(at) => { script-box.reveal(at.y, self.font-size * 1.4); }
                         visible: !root.taking;

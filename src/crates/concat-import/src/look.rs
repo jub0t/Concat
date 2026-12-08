@@ -177,6 +177,8 @@ pub(crate) fn title(
         plate_padding_y,
         plate_radius,
         runs,
+        words: Vec::new(),
+        word_looks: None,
     }
 }
 

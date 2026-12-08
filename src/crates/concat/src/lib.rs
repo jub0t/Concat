@@ -646,6 +646,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         app.global::<Speech>()
             .set_voice_details(ModelRc::from(models.speaker_details.clone()));
         app.global::<Speech>()
+            .set_languages(ModelRc::from(models.speech_languages.clone()));
+        app.global::<Speech>()
             .set_voice_avatars(ModelRc::from(models.speaker_avatars.clone()));
         app.global::<Speech>()
             .set_samples(ModelRc::from(models.speech_samples.clone()));
@@ -677,8 +679,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         editor.set_font_families(ModelRc::from(models.font_families.clone()));
         app.global::<FontSearch>()
             .set_matches(ModelRc::from(models.font_matches.clone()));
-        app.global::<crate::ui::CaptionStyles>()
-            .set_matches(ModelRc::from(models.caption_styles.clone()));
+        let styles = app.global::<crate::ui::CaptionStyles>();
+        styles.set_cards(ModelRc::from(models.caption_cards.clone()));
+        app.global::<crate::ui::CaptionList>()
+            .set_rows(ModelRc::from(models.caption_rows.clone()));
     }
 
     // Settings > About's block, gathered once: nothing in it changes while
@@ -1202,6 +1206,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_library_save_template(on_window!(|state| {
         state.save_template();
     }));
+    editor.on_library_use_template(on_window!(|state, path: SharedString| {
+        state.use_template(path.as_str());
+    }));
     // Nothing borrowed: the dialog is asked on a turn of its own, and the
     // files it answers with are imported there; see `host::after_dialog`.
     editor.on_library_import_lut(Studio::import_lut);
@@ -1703,13 +1710,67 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         .on_query_changed(on_window!(|state, text: SharedString| {
             state.font_query = text.to_string();
         }));
-    app.global::<crate::ui::CaptionStyles>()
-        .on_query_changed(on_window!(|state, text: SharedString| {
-            state.captions.style_query = text.to_string();
+    {
+        use crate::panes::captions::CaptionsMsg as M;
+        let list = app.global::<crate::ui::CaptionList>();
+        list.on_row_clicked(on_window!(
+            |state, index: i32, range: bool, toggle: bool| {
+                if let Ok(index) = usize::try_from(index) {
+                    state.handle(Msg::Captions(M::ListClicked {
+                        index,
+                        range,
+                        toggle,
+                    }));
+                }
+            }
+        ));
+        list.on_row_focused(on_window!(|state, index: i32| {
+            if let Ok(index) = usize::try_from(index) {
+                state.handle(Msg::Captions(M::ListFocused(index)));
+            }
         }));
+        list.on_text_committed(on_window!(|state, id: SharedString, text: SharedString| {
+            if let Ok(item) = id.parse() {
+                state.handle(Msg::Captions(M::ListText {
+                    item,
+                    text: text.to_string(),
+                }));
+            }
+        }));
+        list.on_replace_all(on_window!(
+            |state, find: SharedString, with: SharedString, match_case: bool, whole_word: bool| {
+                state.handle(Msg::Captions(M::ListReplace {
+                    find: find.to_string(),
+                    with: with.to_string(),
+                    match_case,
+                    whole_word,
+                }));
+            }
+        ));
+        list.on_split(on_window!(|state, row: i32, caret: i32| {
+            if let (Ok(index), Ok(caret)) = (usize::try_from(row), usize::try_from(caret)) {
+                state.handle(Msg::Captions(M::ListSplit { index, caret }));
+            }
+        }));
+        list.on_merge(on_window!(|state, caret_row: i32| {
+            let caret_row = usize::try_from(caret_row).ok();
+            state.handle(Msg::Captions(M::ListMerge { caret_row }));
+        }));
+        list.on_delete(on_window!(|state| {
+            state.handle(Msg::Captions(M::ListDelete));
+        }));
+        list.on_nudge(on_window!(|state, seconds: f32| {
+            state.handle(Msg::Captions(M::ListNudge(f64::from(seconds))));
+        }));
+        list.on_keyword(on_window!(|state, row: i32, caret: i32| {
+            if let (Ok(index), Ok(caret)) = (usize::try_from(row), usize::try_from(caret)) {
+                state.handle(Msg::Captions(M::ListKeyword { index, caret }));
+            }
+        }));
+    }
     app.global::<crate::ui::CaptionStyles>()
         .on_picked(on_window!(|state, id: SharedString| {
-            state.prefs.caption_style = Some(id.to_string());
+            state.prefs.caption_look = Some(id.to_string());
             state.prefs.save(&state.host.dirs);
         }));
     app.global::<Meters>().on_clip_cleared({
@@ -1851,6 +1912,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // ── the stage ──
     editor.on_stage_pressed(on_window!(|state, x: f32, y: f32, additive: bool| {
         state.stage_pressed(x, y, additive);
+    }));
+    editor.on_stage_double_pressed(on_window!(|state, x: f32, y: f32| {
+        state.stage_double_pressed(x, y);
     }));
     editor.on_stage_grip_pressed(on_window!(
         |state, id: SharedString, grip: i32, x: f32, y: f32| {
@@ -2549,11 +2613,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_captions_language_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Captions(CaptionsMsg::LanguageChanged(index)));
     }));
-    app.on_captions_placement_changed(on_window!(|state, index: i32| {
-        state.handle(Msg::Captions(CaptionsMsg::PlacementChanged(index)));
-    }));
-    app.on_captions_size_changed(on_window!(|state, index: i32| {
-        state.handle(Msg::Captions(CaptionsMsg::SizeChanged(index)));
+    app.on_captions_split_changed(on_window!(|state, index: i32| {
+        state.handle(Msg::Captions(CaptionsMsg::SplitChanged(index)));
     }));
     app.on_captions_begin(on_window!(|state| {
         state.handle(Msg::Captions(CaptionsMsg::Begin));
@@ -2586,11 +2647,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_captions_language_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Captions(CaptionsMsg::LanguageChanged(index)));
     }));
-    editor.on_captions_placement_changed(on_window!(|state, index: i32| {
-        state.handle(Msg::Captions(CaptionsMsg::PlacementChanged(index)));
-    }));
-    editor.on_captions_size_changed(on_window!(|state, index: i32| {
-        state.handle(Msg::Captions(CaptionsMsg::SizeChanged(index)));
+    editor.on_captions_split_changed(on_window!(|state, index: i32| {
+        state.handle(Msg::Captions(CaptionsMsg::SplitChanged(index)));
     }));
     editor.on_captions_begin(on_window!(|state| {
         state.handle(Msg::Captions(CaptionsMsg::Begin));
@@ -2618,6 +2676,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.global::<Speech>()
         .on_model_changed(on_window!(|state, index: i32| {
             state.handle(Msg::Speech(SpeechMsg::ModelChanged(index)));
+        }));
+    app.global::<Speech>()
+        .on_language_changed(on_window!(|state, index: i32| {
+            state.handle(Msg::Speech(SpeechMsg::LanguageChanged(index)));
         }));
     app.global::<Speech>()
         .on_speed_changed(on_window!(|state, value: f32| {
@@ -2707,14 +2769,12 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                         // back; the window follows below, once the studio
                         // is let go. Nothing on the launch screen, which
                         // has no monitor.
-                        "preview-full" => {
-                            if !state.on_start {
-                                state.preview_full = !state.preview_full;
-                                log::info!(
-                                    "preview: full screen {}",
-                                    if state.preview_full { "on" } else { "off" }
-                                );
-                            }
+                        "preview-full" if !state.on_start => {
+                            state.preview_full = !state.preview_full;
+                            log::info!(
+                                "preview: full screen {}",
+                                if state.preview_full { "on" } else { "off" }
+                            );
                         }
                         "magnetic" => state.handle(Msg::Timeline(TimelineMsg::MagneticToggled)),
                         "linkage" => {

@@ -45,16 +45,16 @@
       # Linux (gl, vulkan, plus skia-safe's defaults). A Slint or skia-safe
       # bump changes these; the new name is printed by skia-bindings' build
       # script as "TRYING TO DOWNLOAD AND INSTALL SKIA BINARIES: tag/key".
-      skiaVersion = "0.153.3";
+      skiaVersion = "0.157.0";
       skiaKeyFeatures = "ganesh-gl-jpegd-jpege-pdf-vulkan";
       skiaArchives = {
         x86_64-linux = {
-          key = "b7f043e0b1e2a850e702-x86_64-unknown-linux-gnu-${skiaKeyFeatures}";
-          hash = "sha256-nr5MRIzJ94m60kHL0Rc5zfdZ4n21cZwjp2NeCW1YB7M=";
+          key = "30669978c3f39a73e8a7-x86_64-unknown-linux-gnu-${skiaKeyFeatures}";
+          hash = "sha256-bj28Ad1yXTFZhRPySj60zdFh6vdTDTVYOfREfwH5T7w=";
         };
         aarch64-linux = {
-          key = "b7f043e0b1e2a850e702-aarch64-unknown-linux-gnu-${skiaKeyFeatures}";
-          hash = "sha256-gtoiVv0M6UGVJ/cspOmFihPBTSMHPaHmGNxZY5f2VWA=";
+          key = "30669978c3f39a73e8a7-aarch64-unknown-linux-gnu-${skiaKeyFeatures}";
+          hash = "sha256-l4Z79a68LFGXGZ218TVqdtQguCG+F3aj5ftpUQsWk/c=";
         };
       };
       # The URL template skia-bindings expands; {tag} and {key} are its own
@@ -118,7 +118,7 @@
         default = concat;
         concat = pkgs.rustPlatform.buildRustPackage {
           pname = "concat";
-          version = "0.2.13";
+          version = "0.2.14";
           src = self;
 
           cargoRoot = "src";

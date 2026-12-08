@@ -4,7 +4,7 @@
 
 use concat_core::Halt;
 use concat_doc::commands::MaskNumber;
-use concat_doc::model::{Ease, Key};
+use concat_doc::model::{Ease, Key, Title};
 
 use super::*;
 
@@ -1991,27 +1991,51 @@ impl Studio {
         );
         sync(&models.caption_languages, self.captions.language_rows(self));
         let captions = self.captions.data(self);
-        // The captions' style picker: the presets its search lets through,
-        // by name or by the writing they are for, and the one picked.
-        let query = self.captions.style_query.trim().to_lowercase();
-        sync(
-            &models.caption_styles,
-            self.text_presets
-                .iter()
-                .filter(|preset| {
-                    query.is_empty()
-                        || preset.name.to_lowercase().contains(&query)
-                        || preset.language.to_lowercase().contains(&query)
-                })
-                .map(preset_card)
-                .collect(),
-        );
-        let picked = crate::panes::captions::caption_style_id(self);
-        if let Some(preset) = self.text_presets.iter().find(|preset| preset.id == picked) {
-            let styles = app.global::<crate::ui::CaptionStyles>();
-            if styles.get_current().id != preset.id.as_str() {
-                styles.set_current(preset_card(preset));
+        // The caption list, while the panel showing it is up.
+        if self.captions.shown || self.captions.open {
+            sync(&models.caption_rows, self.captions.list_data(self));
+        }
+        // The inspector is the captions' own while the Library's Captions
+        // page is up, with nothing selected or a caption.
+        {
+            let list = app.global::<crate::ui::CaptionList>();
+            if list.get_inspecting() != self.captions.shown {
+                list.set_inspecting(self.captions.shown);
             }
+            let doc = self.doc();
+            let on_caption = self
+                .sole_selection()
+                .and_then(|id| {
+                    doc.items
+                        .get(crate::doc_view::parse::<concat_doc::model::ItemId>(&id)?)
+                })
+                .and_then(|item| doc.lanes.get(item.lane))
+                .is_some_and(|lane| lane.captions.is_some());
+            if list.get_on_caption() != on_caption {
+                list.set_on_caption(on_caption);
+            }
+        }
+        // The captions' look: the caption styles as cards, built-in and
+        // installed, the same list the phone offers.
+        let styles = concat_host::caption_styles::all(&self.host.dirs);
+        let language = crate::i18n::current();
+        let cards: Vec<crate::ui::CaptionStyleCard> = {
+            let mut painted = self.captions.cards.borrow_mut();
+            styles
+                .iter()
+                .map(|style| {
+                    painted
+                        .entry(format!("{}|{language}", style.id))
+                        .or_insert_with(|| caption_style_card(self, style, &language))
+                        .clone()
+                })
+                .collect()
+        };
+        sync(&models.caption_cards, cards);
+        let picked = crate::panes::captions::caption_style_id(self);
+        let styles_global = app.global::<crate::ui::CaptionStyles>();
+        if styles_global.get_picked_id().as_str() != picked {
+            styles_global.set_picked_id(picked.into());
         }
         let editor = app.global::<Editor>();
         set_changed(
@@ -2037,6 +2061,7 @@ impl Studio {
         );
         sync(&models.speakers, self.speech.speaker_rows());
         sync(&models.speaker_details, self.speech.speaker_detail_rows());
+        sync(&models.speech_languages, self.speech.language_rows());
         sync(&models.speaker_avatars, self.speech.speaker_avatar_rows());
         sync(&models.speech_samples, self.speech.sample_rows(self));
         sync(
@@ -2465,6 +2490,7 @@ impl Studio {
             MenuRow::Action => 26.0,
             MenuRow::Label => 24.0,
             MenuRow::Separator => 9.0,
+            MenuRow::Hidden => 0.0,
         };
         rows.iter().map(|row| metrics(row.kind)).sum::<f32>() + 12.0
     }
@@ -2920,24 +2946,98 @@ impl Studio {
 /// A text preset as its card draws it: enough of the look to set its
 /// sample in. The Text page's shelves and the captions' style picker.
 pub(crate) fn preset_card(preset: &TextPreset) -> TextPresetData {
-    let plate = preset
-        .style
+    look_card(
+        &preset.id,
+        &preset.name,
+        &preset.language,
+        &preset.sample,
+        &preset.style,
+    )
+}
+
+/// A caption style's card: its still, and the frames that play its line
+/// word by word while it is pointed at, painted in `language`.
+fn caption_style_card(
+    studio: &Studio,
+    style: &concat_host::caption_styles::CaptionPackage,
+    language: &str,
+) -> crate::ui::CaptionStyleCard {
+    let load = |path: &std::path::Path| slint::Image::load_from_path(path).unwrap_or_default();
+    let line = style
+        .sample(language)
+        .unwrap_or(concat_host::titles::CARD_LINE);
+    let card = studio.host.titles.caption_card(style, line).ok();
+    let motion = style
+        .look
+        .word_looks
+        .as_ref()
+        .and_then(|looks| looks.motion.as_ref());
+    let frames: Vec<crate::ui::CaptionCardFrame> = card
+        .as_ref()
+        .map(|card| {
+            card.frames
+                .iter()
+                .map(|frame| {
+                    let focus = frame.focus.unwrap_or([0.0, 0.0, 0.0, 0.0]);
+                    crate::ui::CaptionCardFrame {
+                        base: load(&frame.base),
+                        word: frame.word.as_deref().map(load).unwrap_or_default(),
+                        moving: frame.word.is_some(),
+                        fx: focus[0] as f32,
+                        fy: focus[1] as f32,
+                        fw: focus[2] as f32,
+                        fh: focus[3] as f32,
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    crate::ui::CaptionStyleCard {
+        id: style.id.as_str().into(),
+        name: caption_style_name(style).into(),
+        preview: card
+            .as_ref()
+            .map(|card| load(&card.still))
+            .unwrap_or_default(),
+        frames: slint::ModelRc::new(slint::VecModel::from(frames)),
+        motion: match motion.map(|motion| &motion.kind) {
+            Some(concat_doc::model::WordMotionKind::Pop) => "pop",
+            Some(concat_doc::model::WordMotionKind::Bounce) => "bounce",
+            Some(concat_doc::model::WordMotionKind::Rise) => "rise",
+            Some(concat_doc::model::WordMotionKind::Fade) => "fade",
+            _ => "",
+        }
+        .into(),
+        motion_seconds: motion.map_or(0.0, |motion| motion.seconds as f32),
+    }
+}
+
+/// A caption style's name in the window's language.
+fn caption_style_name(style: &concat_host::caption_styles::CaptionPackage) -> String {
+    match &style.name_key {
+        Some(key) => crate::i18n::t(key),
+        None => style.name(&crate::i18n::current()).to_owned(),
+    }
+}
+
+fn look_card(id: &str, name: &str, language: &str, sample: &str, style: &Title) -> TextPresetData {
+    let plate = style
         .plate
         .map_or(slint::Color::from_argb_u8(0, 0, 0, 0), doc_view::to_slint);
     TextPresetData {
-        id: preset.id.as_str().into(),
-        name: preset.name.as_str().into(),
-        language: preset.language.as_str().into(),
-        sample: preset.sample.as_str().into(),
-        family: preset.style.font_family.trim_matches('"').into(),
-        weight: preset.style.font_weight.round() as i32,
-        italic: preset.style.italic,
-        fill: doc_view::to_slint(preset.style.color),
+        id: id.into(),
+        name: name.into(),
+        language: language.into(),
+        sample: sample.into(),
+        family: style.font_family.trim_matches('"').into(),
+        weight: style.font_weight.round() as i32,
+        italic: style.italic,
+        fill: doc_view::to_slint(style.color),
         plate,
         plated: plate.alpha() > 0,
-        stroke: doc_view::to_slint(preset.style.stroke_color),
-        stroke_width: preset.style.stroke_width as f32,
-        align: align_of(&preset.style.align),
+        stroke: doc_view::to_slint(style.stroke_color),
+        stroke_width: style.stroke_width as f32,
+        align: align_of(&style.align),
     }
 }
 
