@@ -146,13 +146,19 @@ pub struct Track {
 
 impl Track {
     /// A track through these keys, sorted.
+    ///
+    /// Keys outside the clip, as the halves of a split clip carry, are not
+    /// pulled onto its ends: the clip plays the part of the ride it covers,
+    /// as [`Track::slice`] cuts it. Pulled in, every key before the start
+    /// would stack at zero and the first frame would show the earliest.
     pub fn new(mut keys: Vec<Key>) -> Track {
         keys.retain(|key| key.at.is_finite() && key.value.is_finite());
-        for key in &mut keys {
-            key.at = key.at.clamp(0.0, 1.0);
-        }
         keys.sort_by(|a, b| a.at.total_cmp(&b.at));
-        Track { keys }
+        let track = Track { keys };
+        if track.keys.iter().all(|key| (0.0..=1.0).contains(&key.at)) {
+            return track;
+        }
+        track.slice(0.0, 1.0)
     }
 
     /// The keys, sorted.
@@ -492,6 +498,30 @@ mod tests {
 
     fn key(at: f64, value: f64, ease: Ease) -> Key {
         Key { at, value, ease }
+    }
+
+    #[test]
+    fn keys_outside_the_clip_play_the_part_of_the_ride_it_covers() {
+        // The right half of a clip split at its middle: a key at the
+        // original start and one just before the cut sit before this one.
+        let track = Track::new(vec![
+            key(-1.0, 1.0, Ease::LINEAR),
+            key(-0.1, 2.27, Ease::LINEAR),
+            key(1.5, 1.0, Ease::LINEAR),
+        ]);
+        let ride = |x: f64| 2.27 + (1.0 - 2.27) * (x + 0.1) / 1.6;
+        for x in [0.0, 0.001, 0.5, 1.0] {
+            let (a, b) = (track.value_at(x, 7.0), ride(x));
+            assert!((a - b).abs() < 1e-9, "{x}: {a} vs {b}");
+        }
+        assert!(track.keys().iter().all(|key| (0.0..=1.0).contains(&key.at)));
+
+        let before = Track::new(vec![
+            key(-0.5, 0.0, Ease::LINEAR),
+            key(-0.2, 3.0, Ease::LINEAR),
+        ]);
+        assert_eq!(before.value_at(0.0, 7.0), 3.0);
+        assert_eq!(before.value_at(1.0, 7.0), 3.0);
     }
 
     #[test]
