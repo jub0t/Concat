@@ -72,6 +72,17 @@ fn open_log(files: Option<&str>) {
     if let Err(error) = opened {
         log::warn!("log: no file for this run's log ({error}); it goes to logcat only");
     }
+    // A driver that crashed the last run is not handed this one (#906).
+    if let Ok(dirs) = concat_host::AppDirs::locate() {
+        let rung = crate::gpu_guard::start(&dirs.data);
+        crate::render::set_floor(rung);
+        if rung > 0 {
+            // The compositor - exports, thumbnails - reads this as OpenGL
+            // ES first on a phone (concat-render's rungs_for).
+            // SAFETY: as above, before the engine starts a thread.
+            unsafe { std::env::set_var("CONCAT_GPU", "software") };
+        }
+    }
 }
 
 /// A Java string's characters, or None for null.

@@ -227,6 +227,68 @@ impl Track {
     }
 }
 
+impl Track {
+    /// The part of the ride from `from` to `to`, fractions of the clip, as
+    /// a ride over a clip that is just that part: what it plays when the
+    /// clip is cut into pieces in time, each played on its own. Eased
+    /// stretches are walked in straight steps first (see
+    /// [`Track::resample`]), so a cut through one bends as the whole did.
+    /// No keys, none; a part of no length, the value there.
+    pub fn slice(&self, from: f64, to: f64) -> Track {
+        if self.keys.is_empty() {
+            return Track::default();
+        }
+        let walked = self.resample(8);
+        let span = to - from;
+        if span.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+            return Track::new(vec![Key {
+                at: 0.0,
+                value: walked.value_at(from, 0.0),
+                ease: Ease::LINEAR,
+            }]);
+        }
+        let mut keys = vec![Key {
+            at: 0.0,
+            value: walked.value_at(from, 0.0),
+            ease: Ease::LINEAR,
+        }];
+        keys.extend(
+            walked
+                .keys
+                .iter()
+                .filter(|key| key.at > from && key.at < to)
+                .map(|key| Key {
+                    at: (key.at - from) / span,
+                    ..*key
+                }),
+        );
+        keys.push(Key {
+            at: 1.0,
+            value: walked.value_at(to, 0.0),
+            ease: Ease::LINEAR,
+        });
+        Track::new(keys)
+    }
+}
+
+impl MaskTracks {
+    /// Every number's ride from `from` to `to`; see [`Track::slice`].
+    pub fn slice(&self, from: f64, to: f64) -> MaskTracks {
+        MaskTracks {
+            x: self.x.slice(from, to),
+            y: self.y.slice(from, to),
+            width: self.width.slice(from, to),
+            height: self.height.slice(from, to),
+            rotation: self.rotation.slice(from, to),
+            roundness: self.roundness.slice(from, to),
+            feather: self.feather.slice(from, to),
+            scale: self.scale.slice(from, to),
+            opacity: self.opacity.slice(from, to),
+            expand: self.expand.slice(from, to),
+        }
+    }
+}
+
 /// Every animatable property's keys.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Animation {
@@ -399,6 +461,34 @@ impl Animation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slice_plays_the_part_of_the_ride_it_was_cut_from() {
+        let track = Track::new(vec![
+            Key {
+                at: 0.0,
+                value: 0.0,
+                ease: Ease::LINEAR,
+            },
+            Key {
+                at: 0.5,
+                value: 10.0,
+                ease: Ease::LINEAR,
+            },
+            Key {
+                at: 1.0,
+                value: 0.0,
+                ease: Ease::LINEAR,
+            },
+        ]);
+        let part = track.slice(0.25, 0.75);
+        for (x, whole) in [(0.0, 0.25), (0.5, 0.5), (1.0, 0.75), (0.25, 0.375)] {
+            let (a, b) = (part.value_at(x, 0.0), track.value_at(whole, 0.0));
+            assert!((a - b).abs() < 1e-9, "{x}: {a} vs {b}");
+        }
+        assert!(Track::default().slice(0.0, 0.5).is_empty());
+        assert_eq!(track.slice(0.5, 0.5).value_at(0.3, 0.0), 10.0);
+    }
 
     fn key(at: f64, value: f64, ease: Ease) -> Key {
         Key { at, value, ease }

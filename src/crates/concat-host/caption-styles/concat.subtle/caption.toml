@@ -1,0 +1,54 @@
+# Two lines on a dark plate, quiet; the line not being said is dimmed so
+# the eye follows the speaker.
+format = 1
+
+[caption]
+id = "concat.subtle"
+name_key = "captionStyle.subtle"
+[caption.names]
+en = "Subtle"
+
+# The line its card shows, saying what the style does, by language.
+[caption.samples]
+ar = "هادئ وبسيط\nوسهل القراءة"
+az = "Sakit, yumşaq\nvə oxunaqlı"
+bn = "শান্ত, সাদামাটা\nআর সহজে পড়া যায়"
+de = "Ruhig, dezent\nund gut lesbar"
+en = "Quiet, calm\nand easy to read"
+es = "Tranquilo, sobrio\ny fácil de leer"
+fa = "آرام، ساده\nو خوانا"
+fr = "Calme, discret\net facile à lire"
+he = "שקט, עדין\nוקל לקריאה"
+hi = "शांत, सादा\nऔर पढ़ने में आसान"
+hr = "Mirno, nenametljivo\ni čitljivo"
+hu = "Nyugodt, visszafogott\nés jól olvasható"
+id = "Tenang, lembut\ndan mudah dibaca"
+it = "Calmo, discreto\ne facile da leggere"
+ja = "控えめで\n読みやすい"
+ko = "차분하고\n읽기 쉬워요"
+nl = "Rustig, ingetogen\nen goed leesbaar"
+pl = "Spokojnie, dyskretnie\ni czytelnie"
+"pt-BR" = "Calmo, discreto\ne fácil de ler"
+ru = "Спокойно, сдержанно\nи легко читать"
+th = "เรียบ สงบ\nอ่านง่าย"
+tr = "Sakin, sade\nve kolay okunur"
+uk = "Спокійно, стримано\nй легко читати"
+ur = "پرسکون، سادہ\nاور پڑھنے میں آسان"
+vi = "Nhẹ nhàng, tinh tế\nvà dễ đọc"
+"zh-Hans" = "安静低调\n易于阅读"
+"zh-TW" = "安靜低調\n易於閱讀"
+
+[layout]
+chars_per_line = 38
+lines = 2
+max_seconds = 6.0
+
+[look]
+font_family = "Hanken Grotesk"
+font_weight = 500
+size = 0.85
+color = "#ffffff"
+plate = "#00000099"
+
+[words.other_line]
+opacity = 0.55

@@ -25,6 +25,25 @@ fn shifted_starts(starts: &[Tick], shift: TickDur) -> Vec<Tick> {
     starts.iter().map(|start| *start + shift).collect()
 }
 
+/// How far, on screen, a clip dragged into a neighbour still rests against
+/// it on the lane under the pointer before it is lifted to the lane above.
+const REST_PIXELS: f32 = 24.0;
+
+/// How near a lifted clip must come back before it rests on the lane again:
+/// less than `REST_PIXELS`, so the edge between the two cannot flicker.
+const SETTLE_PIXELS: f32 = 12.0;
+
+/// Where a dragged clip whose span on its lane is taken rests instead: at
+/// `free`, the nearest start there that fits, when that is within reach of
+/// where the pointer `wanted` it, measured on screen. `None` when it is too
+/// far, and the clip is lifted to the lane above by the document's rule.
+/// A clip pushed a hair into its neighbour stays on its lane (#943, #961).
+fn resting_start(wanted: Tick, free: Tick, seconds_per_pixel: f32, lifted: bool) -> Option<Tick> {
+    let away = doc_view::dur_secs(free - wanted).abs() as f32 / seconds_per_pixel.max(f32::EPSILON);
+    let reach = if lifted { SETTLE_PIXELS } else { REST_PIXELS };
+    (away <= reach).then_some(free)
+}
+
 impl Studio {
     // ── gestures ──
 
@@ -113,6 +132,7 @@ impl Studio {
             origins,
             lanes: self.lane_heights(),
             started: false,
+            lifted: false,
         };
     }
 
@@ -136,11 +156,13 @@ impl Studio {
             }
             *started = true;
         }
+        let mut now_lifted = None;
         match &gesture {
             Gesture::Move {
                 primary,
                 origins,
                 lanes,
+                lifted,
                 ..
             } => {
                 let Some(anchor) = origins.iter().find(|origin| &origin.clip == primary) else {
@@ -172,7 +194,7 @@ impl Studio {
                 let count = doc_view::lanes(self.committed()).len() as i32;
                 let starts: Vec<Tick> = before.iter().map(|(_, item)| item.start).collect();
                 let landed_at = shifted_starts(&starts, doc_view::dur(f64::from(shift)));
-                let moves: Vec<ClipMove> = before
+                let mut moves: Vec<ClipMove> = before
                     .iter()
                     .zip(landed_at)
                     .map(|((id, item), start)| {
@@ -189,6 +211,29 @@ impl Studio {
                     })
                     .collect();
                 let ids: Vec<ItemId> = before.iter().map(|(id, _)| *id).collect();
+                // One clip pushed into a neighbour rests against it on the
+                // lane under the pointer, and is lifted to the lane above
+                // only once pushed well in. A group keeps its shape and
+                // goes by the document's rule alone.
+                if let ([only], [(_, item)]) = (moves.as_mut_slice(), before.as_slice())
+                    && let Some(lane) = only.lane
+                {
+                    let doc = self.committed();
+                    if doc_view::is_free(doc, lane, only.start, item.len, &ids) {
+                        now_lifted = Some(false);
+                    } else {
+                        let free =
+                            doc_view::nearest_free_start(doc, lane, only.start, item.len, &ids);
+                        match resting_start(only.start, free, self.lanes.seconds_per_pixel, *lifted)
+                        {
+                            Some(rest) => {
+                                only.start = rest;
+                                now_lifted = Some(false);
+                            }
+                            None => now_lifted = Some(true),
+                        }
+                    }
+                }
                 let command =
                     doc_view::sweep_strays(&self.document, Command::MoveClips { moves }, &ids);
                 // The echo shows where the clips will land by the
@@ -277,6 +322,9 @@ impl Studio {
             | Gesture::TextHeight { .. }
             | Gesture::StageMask { .. }
             | Gesture::Paint { .. } => {}
+        }
+        if let (Some(now), Gesture::Move { lifted, .. }) = (now_lifted, &mut gesture) {
+            *lifted = now;
         }
         self.gesture = gesture;
     }
@@ -391,7 +439,21 @@ impl Studio {
 
 #[cfg(test)]
 mod tests {
-    use super::{in_dead_zone, shifted_starts};
+    use super::{in_dead_zone, resting_start, shifted_starts};
+
+    /// #943, #961: at 0.01 s a pixel, a clip pushed 10 px into its
+    /// neighbour rests against it; 30 px in, it is lifted; once lifted it
+    /// comes down only within 12 px, so 20 px keeps it up.
+    #[test]
+    fn a_clip_pushed_a_little_into_a_neighbour_rests_against_it() {
+        let free = tick(5.0);
+        assert_eq!(resting_start(tick(4.9), free, 0.01, false), Some(free));
+        assert_eq!(resting_start(tick(4.7), free, 0.01, false), None);
+        assert_eq!(resting_start(tick(4.8), free, 0.01, true), None);
+        assert_eq!(resting_start(tick(4.9), free, 0.01, true), Some(free));
+        // The same 10 px is a longer time zoomed out, and still rests.
+        assert_eq!(resting_start(tick(4.0), free, 0.1, false), Some(free));
+    }
     use crate::doc_view::{dur, tick};
 
     #[test]

@@ -1403,6 +1403,42 @@ impl Kokoro {
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(f32),
     ) -> Result<Vec<f32>, ReadError> {
+        self.read(phonemes, voice, speed, cancel, progress, false)
+            .map(|(samples, _)| samples)
+    }
+
+    /// [`Self::speak`], with each word read timed in the samples: the
+    /// model says how long it holds each sound, so a word starts where its
+    /// first sound does and ends where its last does - exact, not heard.
+    /// Empty where the network does not say.
+    pub fn speak_timed(
+        &self,
+        text: &str,
+        voice: &Voice,
+        speed: f32,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(f32),
+    ) -> Result<(Vec<f32>, Vec<SpokenWord>), ReadError> {
+        if !voice.language.readable() {
+            return Err(ReadError::Other(format!(
+                "reading {} is not part of this build",
+                voice.language.code()
+            )));
+        }
+        let phonemes = phonemize(voice.language, text, &self.lexicons)?;
+        self.read(&phonemes, voice, speed, cancel, progress, true)
+    }
+
+    fn read(
+        &self,
+        phonemes: &str,
+        voice: &Voice,
+        speed: f32,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(f32),
+        timed: bool,
+    ) -> Result<(Vec<f32>, Vec<SpokenWord>), ReadError> {
+        let mut words = Vec::new();
         let pieces = pieces(phonemes, PIECE);
         if pieces.is_empty() {
             return Err(ReadError::Other(
@@ -1428,7 +1464,7 @@ impl Kokoro {
             input.push(0);
             input.extend_from_slice(&tokens);
             input.push(0);
-            let spoken = lock(&self.model)?
+            let (spoken, held) = lock(&self.model)?
                 .run(|session| {
                     let fail = |error: concat_infer::ort::Error| format!("speech: {error}");
                     let outputs = session
@@ -1440,11 +1476,28 @@ impl Kokoro {
                             "speed" => Tensor::from_array(([1usize], vec![speed])).map_err(fail)?,
                         ])
                         .map_err(fail)?;
-                    Ok(outputs[0]
+                    let samples = outputs[0]
                         .try_extract_tensor::<f32>()
                         .map_err(fail)?
                         .1
-                        .to_vec())
+                        .to_vec();
+                    // How long each symbol is held, in the network's own
+                    // frames, where it says.
+                    let held: Option<Vec<f64>> = timed
+                        .then(|| outputs.get("duration"))
+                        .flatten()
+                        .and_then(|value| {
+                            value
+                                .try_extract_tensor::<i64>()
+                                .map(|(_, d)| d.iter().map(|&x| x as f64).collect())
+                                .or_else(|_| {
+                                    value
+                                        .try_extract_tensor::<f32>()
+                                        .map(|(_, d)| d.iter().map(|&x| f64::from(x)).collect())
+                                })
+                                .ok()
+                        });
+                    Ok((samples, held))
                 })
                 .map_err(ReadError::Runtime)?;
             // A network that overflowed answers in NaNs: silence, said.
@@ -1453,12 +1506,83 @@ impl Kokoro {
                     "the model produced no sound for part of this text".into(),
                 ));
             }
+            if let Some(held) = held.filter(|held| held.len() == input.len()) {
+                let at = samples.len() as f64 / f64::from(SAMPLE_RATE);
+                words.extend(piece_words(piece, &held, spoken.len(), at));
+            }
             samples.extend(spoken);
             done += weight;
             progress(done as f32 / total);
         }
-        Ok(samples)
+        Ok((samples, words))
     }
+}
+
+/// A word read aloud, timed in what was read.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpokenWord {
+    /// The word as the model's symbols spell it.
+    pub phonemes: String,
+    /// Seconds from the start of what was read.
+    pub start: f64,
+    /// Seconds from the start of what was read.
+    pub end: f64,
+}
+
+/// The words of `piece`, read as `count` samples starting `at` seconds in,
+/// where `held` is how long each symbol read was held - the pad either
+/// side included, in the network's frames: a word is a run of symbols
+/// between spaces and stops, from its first symbol's start to its last
+/// one's end.
+fn piece_words(piece: &str, held: &[f64], count: usize, at: f64) -> Vec<SpokenWord> {
+    let total: f64 = held.iter().sum();
+    if total <= 0.0 {
+        return Vec::new();
+    }
+    let per = count as f64 / total / f64::from(SAMPLE_RATE);
+    // Where each symbol starts, in seconds: symbol k is input k + 1.
+    let mut starts = Vec::with_capacity(held.len() + 1);
+    let mut sum = 0.0;
+    for frames in held {
+        starts.push(at + sum * per);
+        sum += frames;
+    }
+    starts.push(at + sum * per);
+    let parts = |c: char| c.is_whitespace() || ".,!?;:…—\"'()«»¿¡".contains(c);
+    let mut words = Vec::new();
+    let mut current: Option<(String, usize, usize)> = None;
+    let mut index = 0usize;
+    for c in piece.chars() {
+        if symbol_id(c).is_none() {
+            continue;
+        }
+        index += 1;
+        if parts(c) {
+            if let Some((phonemes, first, last)) = current.take() {
+                words.push(SpokenWord {
+                    phonemes,
+                    start: starts[first],
+                    end: starts[last + 1],
+                });
+            }
+            continue;
+        }
+        match &mut current {
+            Some((phonemes, _, last)) => {
+                phonemes.push(c);
+                *last = index;
+            }
+            None => current = Some((c.to_string(), index, index)),
+        }
+    }
+    if let Some((phonemes, first, last)) = current {
+        words.push(SpokenWord {
+            phonemes,
+            start: starts[first],
+            end: starts[last + 1],
+        });
+    }
+    words
 }
 
 #[cfg(test)]
@@ -1578,6 +1702,230 @@ pub(crate) mod tests {
         to watch the fishing boats leave the harbour. He had done this for forty years, \
         through storms and calm seas alike, and he knew each captain by the shape of \
         their sails. Today the water was still, and the sky was the colour of pearls.";
+
+    /// How far each transcriber's word times are from when the words were
+    /// said: a paragraph read by the model, which says exactly when each
+    /// word starts, heard back by every transcriber installed (or those in
+    /// `CONCAT_TIMING_MODELS`, comma-separated), each heard word matched
+    /// to the word read and its start compared. Positive is late: the
+    /// caption lights the word after it is said.
+    #[test]
+    #[ignore = "needs the downloaded models"]
+    fn heard_words_are_timed_as_they_were_read() {
+        let dir = installed_dir();
+        // A network that says how long it holds each sound, where the one
+        // downloaded does not: `CONCAT_TIMING_NETWORK`.
+        let kokoro = match std::env::var_os("CONCAT_TIMING_NETWORK") {
+            Some(network) => Kokoro::with_network(&dir, Path::new(&network), OPTIONS),
+            None => Kokoro::open(&dir, &mut || {}),
+        }
+        .expect("installed");
+        let go = AtomicBool::new(false);
+        let voice = default_voice(Language::EnglishUs);
+        let text = format!(
+            "{PARAGRAPH} When the evening came, he lit the great lamp and sat by the window \
+             with a cup of tea, listening to the waves break against the rocks below. \
+             Nobody in the village could remember a night when the light had failed."
+        );
+        let (mut samples, read) = kokoro
+            .speak_timed(&text, &voice, 1.0, &go, &mut |_| {})
+            .expect("read");
+        // Where the sound of a word after a pause begins, against where
+        // the network says it put the word: the edge a listener hears.
+        let hop = SAMPLE_RATE as usize / 200;
+        let loud = |at: usize| {
+            let piece = &samples[at.min(samples.len())..(at + 4 * hop).min(samples.len())];
+            10.0 * (piece
+                .iter()
+                .map(|s| f64::from(*s) * f64::from(*s))
+                .sum::<f64>()
+                / piece.len().max(1) as f64
+                + 1e-10)
+                .log10()
+        };
+        let mut levels: Vec<f64> = (0..samples.len() / hop).map(|i| loud(i * hop)).collect();
+        levels.sort_by(f64::total_cmp);
+        let quiet = levels[levels.len() * 95 / 100] - 28.0;
+        let rate = f64::from(SAMPLE_RATE);
+        let edges: Vec<f64> = (1..read.len())
+            .filter(|&r| read[r].start - read[r - 1].end >= 0.1)
+            .filter_map(|r| {
+                let from = ((read[r].start - 0.15) * rate) as usize;
+                let to = ((read[r].start + 0.1) * rate) as usize;
+                (from..to)
+                    .step_by(hop)
+                    .find(|&at| loud(at) >= quiet)
+                    .map(|at| (at as f64 + 2.0 * hop as f64) / rate - read[r].start)
+            })
+            .collect();
+        if !edges.is_empty() {
+            println!(
+                "sound begins {:+.0} ms from the network's mark, over {} words after a pause",
+                edges.iter().sum::<f64>() / edges.len() as f64 * 1000.0,
+                edges.len()
+            );
+        }
+        // Room noise under the voice, so many decibels below it:
+        // `CONCAT_TIMING_NOISE`.
+        if let Some(below) = std::env::var("CONCAT_TIMING_NOISE")
+            .ok()
+            .and_then(|v| v.parse::<f64>().ok())
+        {
+            let power = samples
+                .iter()
+                .map(|s| f64::from(*s) * f64::from(*s))
+                .sum::<f64>()
+                / samples.len() as f64;
+            let level = (power / 10f64.powf(below / 10.0)).sqrt() * 3f64.sqrt();
+            let mut seed = 0x2545_f491_4f6c_dd1du64;
+            for sample in &mut samples {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                *sample +=
+                    ((seed >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0) as f32 * level as f32;
+            }
+        }
+        let said: Vec<String> = text.split_whitespace().map(normal).collect();
+        assert!(
+            !read.is_empty(),
+            "the network says how long it holds each sound"
+        );
+        assert_eq!(read.len(), said.len(), "a timed word a word: {read:?}");
+        let scratch = std::env::temp_dir().join(format!("concat-timing-{}", std::process::id()));
+        std::fs::create_dir_all(&scratch).expect("scratch");
+        let wav = scratch.join("read.wav");
+        std::fs::write(&wav, crate::tts::wav_bytes(&samples, SAMPLE_RATE)).expect("written");
+        let dirs = concat_host::AppDirs::locate().expect("the app's folders");
+        let models: Vec<String> = match std::env::var("CONCAT_TIMING_MODELS") {
+            Ok(list) => list.split(',').map(str::to_owned).collect(),
+            Err(_) => vec![
+                crate::parakeet::ID.to_owned(),
+                "tiny.en".to_owned(),
+                "base.en".to_owned(),
+                "small.en".to_owned(),
+            ],
+        };
+        let transcriber = crate::transcribe::Transcriber::new();
+        for model in models {
+            let heard = transcriber.transcribe(
+                &dirs,
+                &crate::transcribe::TranscribeRequest {
+                    path: wav.to_string_lossy().into_owned(),
+                    audio_stream: None,
+                    source_start: 0.0,
+                    window: samples.len() as f64 / f64::from(SAMPLE_RATE) + 1.0,
+                    model_id: model.clone(),
+                    language: None,
+                },
+                |_| {},
+            );
+            let Ok(heard) = heard else {
+                println!("{model}: not heard ({:?})", heard.err());
+                continue;
+            };
+            let words: Vec<(String, f64, f64)> = heard
+                .iter()
+                .flat_map(|segment| segment.words.iter())
+                .map(|word| (normal(&word.text), word.start, word.end))
+                .collect();
+            let pairs = matched(
+                &said,
+                &words.iter().map(|w| w.0.clone()).collect::<Vec<_>>(),
+            );
+            let mut starts: Vec<f64> = pairs
+                .iter()
+                .map(|&(r, h)| words[h].1 - read[r].start)
+                .collect();
+            let mut ends: Vec<f64> = pairs
+                .iter()
+                .map(|&(r, h)| words[h].2 - read[r].end)
+                .collect();
+            let report = |name: &str, errors: &mut Vec<f64>| {
+                if errors.is_empty() {
+                    return;
+                }
+                let mean = errors.iter().sum::<f64>() / errors.len() as f64;
+                errors.sort_by(f64::total_cmp);
+                let median = errors[errors.len() / 2];
+                let mut off: Vec<f64> = errors.iter().map(|e| e.abs()).collect();
+                off.sort_by(f64::total_cmp);
+                let p90 = off[(off.len() * 9 / 10).min(off.len() - 1)];
+                let within = |s: f64| {
+                    off.iter().filter(|e| **e <= s).count() as f64 / off.len() as f64 * 100.0
+                };
+                println!(
+                    "  {name}: mean {:+5.0} ms  median {:+5.0} ms  p90 |{:4.0}| ms  within 50 ms {:3.0}%  100 ms {:3.0}%",
+                    mean * 1000.0,
+                    median * 1000.0,
+                    p90 * 1000.0,
+                    within(0.05),
+                    within(0.1)
+                );
+            };
+            println!("{model}: {} of {} words matched", pairs.len(), said.len());
+            if std::env::var_os("CONCAT_TIMING_WORDS").is_some() {
+                for &(r, h) in &pairs {
+                    let gap = if r == 0 {
+                        read[r].start
+                    } else {
+                        read[r].start - read[r - 1].end
+                    };
+                    println!(
+                        "    {:<12} read {:6.2}-{:6.2}  heard {:6.2}-{:6.2}  start {:+5.0} ms  end {:+5.0} ms  pause before {:4.0} ms",
+                        said[r],
+                        read[r].start,
+                        read[r].end,
+                        words[h].1,
+                        words[h].2,
+                        (words[h].1 - read[r].start) * 1000.0,
+                        (words[h].2 - read[r].end) * 1000.0,
+                        gap * 1000.0
+                    );
+                }
+            }
+            report("start", &mut starts);
+            report("end  ", &mut ends);
+        }
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    /// A word as it is compared: lower case, letters and digits alone.
+    fn normal(word: &str) -> String {
+        word.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    }
+
+    /// The pairs of `read` and `heard` words that the longest run of the
+    /// same words in both order matches, by index.
+    fn matched(read: &[String], heard: &[String]) -> Vec<(usize, usize)> {
+        let (n, m) = (read.len(), heard.len());
+        let mut best = vec![vec![0u32; m + 1]; n + 1];
+        for i in (0..n).rev() {
+            for j in (0..m).rev() {
+                best[i][j] = if read[i] == heard[j] && !read[i].is_empty() {
+                    best[i + 1][j + 1] + 1
+                } else {
+                    best[i + 1][j].max(best[i][j + 1])
+                };
+            }
+        }
+        let (mut i, mut j, mut out) = (0, 0, Vec::new());
+        while i < n && j < m {
+            if read[i] == heard[j] && !read[i].is_empty() {
+                out.push((i, j));
+                i += 1;
+                j += 1;
+            } else if best[i + 1][j] >= best[i][j + 1] {
+                i += 1;
+            } else {
+                j += 1;
+            }
+        }
+        out
+    }
 
     /// One sentence per language the build reads, with the real model,
     /// written beside the model as `check-<code>.wav` to be listened to,

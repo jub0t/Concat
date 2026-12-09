@@ -292,7 +292,51 @@ pub fn run(draft: &mut Draft<Model>, op: &Op) {
                 lane,
                 quarters(i64::from(*start)),
                 quarter_len(*len),
-                Content::Title(Title::default()),
+                // Timed words and their looks, as a caption heard has.
+                Content::Title(Title {
+                    words: vec![
+                        concat_doc::model::TimedWord {
+                            start: 0.0,
+                            end: 0.25,
+                            from: 0,
+                            to: 4,
+                            keyword: false,
+                        },
+                        concat_doc::model::TimedWord {
+                            start: 0.5,
+                            end: 0.75,
+                            from: 5,
+                            to: 9,
+                            keyword: true,
+                        },
+                    ],
+                    word_looks: Some(Box::new(concat_doc::model::WordLooks {
+                        spoken: concat_doc::model::WordLook {
+                            color: Some(concat_doc::model::Color::rgb(255, 214, 10)),
+                            scale: Some(1.15),
+                            ..concat_doc::model::WordLook::default()
+                        },
+                        upcoming: concat_doc::model::WordLook {
+                            opacity: Some(0.5),
+                            ..concat_doc::model::WordLook::default()
+                        },
+                        keyword: concat_doc::model::WordLook {
+                            font_weight: Some(900.0),
+                            stroke_color: Some(concat_doc::model::Color::rgb(0, 0, 0)),
+                            ..concat_doc::model::WordLook::default()
+                        },
+                        motion: Some(concat_doc::model::WordMotion {
+                            kind: concat_doc::model::WordMotionKind::Pop,
+                            seconds: 0.2,
+                        }),
+                        variety: Some(concat_doc::model::WordVariety {
+                            colors: vec![concat_doc::model::Color::rgb(0, 200, 255)],
+                            order: concat_doc::model::VarietyOrder::Shuffle,
+                        }),
+                        ..concat_doc::model::WordLooks::default()
+                    })),
+                    ..Title::default()
+                }),
             );
             let id: ItemId = draft.mint().unwrap();
             draft.items.insert(id, item).unwrap();

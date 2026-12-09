@@ -508,7 +508,10 @@ fn special(piece: &str) -> bool {
 /// The words `tokens` spell, timed: pieces joined on [`WORD_START`], each
 /// word from its first token's frame to its last token's frame plus that
 /// token's duration (one frame at least), and never past the next word's
-/// start. A word's confidence is the geometric mean of its tokens'
+/// start. A frame is timed at its middle: a token heard in a frame was
+/// said somewhere in its 80 ms, and timed at the frame's start every word
+/// came up early - by 75 ms against read speech whose every word's time
+/// was known. A word's confidence is the geometric mean of its tokens'
 /// probabilities. `offset` is added to every time.
 pub fn words_of(tokens: &[Token], vocab: &[String], offset: f64) -> Vec<Word> {
     struct Building {
@@ -556,10 +559,11 @@ pub fn words_of(tokens: &[Token], vocab: &[String], offset: f64) -> Vec<Word> {
                 last = last.min(next.max(word.first + 1));
             }
             Word {
-                start: offset + word.first as f64 * FRAME_SECONDS,
-                end: offset + last as f64 * FRAME_SECONDS,
+                start: offset + (word.first as f64 + 0.5) * FRAME_SECONDS,
+                end: offset + (last as f64 + 0.5) * FRAME_SECONDS,
                 text: word.text.trim().to_owned(),
                 confidence: (word.log_prob / word.count as f32).exp().clamp(0.0, 1.0),
+                keyword: false,
             }
         })
         .collect()
@@ -1030,11 +1034,11 @@ mod tests {
         let words = words_of(&tokens, &vocab, 1.0);
         let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
         assert_eq!(texts, ["Hello,", "world."]);
-        assert!((words[0].start - (1.0 + 2.0 * 0.08)).abs() < 1e-9);
+        assert!((words[0].start - (1.0 + 2.5 * 0.08)).abs() < 1e-9);
         // The comma lasts no frames: the word ends a frame after it began.
-        assert!((words[0].end - (1.0 + 5.0 * 0.08)).abs() < 1e-9);
-        assert!((words[1].start - (1.0 + 10.0 * 0.08)).abs() < 1e-9);
-        assert!((words[1].end - (1.0 + 15.0 * 0.08)).abs() < 1e-9);
+        assert!((words[0].end - (1.0 + 5.5 * 0.08)).abs() < 1e-9);
+        assert!((words[1].start - (1.0 + 10.5 * 0.08)).abs() < 1e-9);
+        assert!((words[1].end - (1.0 + 15.5 * 0.08)).abs() < 1e-9);
         assert!((words[0].confidence - (-0.1f32).exp()).abs() < 1e-6);
     }
 

@@ -142,7 +142,8 @@ impl Ed<'_> {
     ) -> Result<ItemId, CommandError> {
         let start = floor_zero(start);
         let len = len.unwrap_or(TITLE_LEN);
-        let title = title.cloned().unwrap_or_default();
+        let mut title = title.cloned().unwrap_or_default();
+        title.words = crate::model::tidy_words(&title.content, &title.words);
         let lane = self.lane_for(lane, above, start, len)?;
         let name = first_line(&title.content);
         let mut item = Item::new(lane, start, len, Content::Title(title));

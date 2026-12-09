@@ -185,6 +185,13 @@
 //!     sixteenth to sixteen times; and its span is within the range.
 //!     *a_broken_speed_graph_is_refused*
 //!
+//! **Heard captions**
+//!
+//! 51. A caption heard in a clip names an item of its own sequence that
+//!     cuts a file, and not itself. *a_caption_heard_in_nothing_is_refused*
+//! 52. Each caption a clip keeps hidden is a title heard in that clip.
+//!     *a_hidden_caption_of_another_clip_is_refused*
+//!
 //! The empty document keeps every rule (*an_empty_document_is_valid*).
 //! A random run of edits is checked two ways, by what changed and by
 //! reading the whole result as a file is read, and the two always agree
@@ -232,13 +239,14 @@ pub use ids::{
 };
 pub use index::{Derive, Indexed, ItemIndex, Items, LaneIndex, Lanes, SequenceIndex, Sequences};
 pub use item::{
-    Blend, BrushTool, Content, Crop, CutIn, Cutout, CutoutMode, Enhanced, Item, Link, LinkKind,
-    Loop, MediaCut, Motion, Move, Nest, Picture, Sound, Stabilize, Stroke, Subject, Take,
+    Blend, BrushTool, Content, Crop, CutIn, Cutout, CutoutMode, Enhanced, Heard, Item, Link,
+    LinkKind, Loop, MediaCut, Motion, Move, Nest, Picture, Sound, Stabilize, Stroke, Subject, Take,
     VoiceKind, VoiceMix,
 };
 pub use look::{
     CaptionLook, Gradient, LineHead, ShapeKind, ShapeShadow, ShapeStyle, StrokeAlign, StrokeDash,
-    TextAlign, TextCase, TextRun, Title,
+    TextAlign, TextCase, TextRun, TimedWord, Title, VarietyOrder, WordLook, WordLooks, WordMotion,
+    WordMotionKind, WordTime, WordVariety, realign_words, tidy_words, word_spans,
 };
 pub use media::{
     BeatMarks, ColorRange, ColorSpace, Media, MediaKind, MediaOrigin, Size, SoundStream,

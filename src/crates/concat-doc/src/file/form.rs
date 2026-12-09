@@ -31,12 +31,14 @@ use crate::id::TypedId;
 use crate::model::{
     Animated, Background, BeatMarks, Blend, BrushTool, CaptionLook, Color, ColorRange, ColorSpace,
     Content, Cover, Crop, CutIn, Cutout, CutoutMode, Derived, Ease, Effect, EffectId, Enhanced,
-    Entry, Font, Frame, Gradient, GraphFault, HeldId, Item, ItemId, Key, Lane, LaneId, LineHead,
-    Link, LinkKind, Loop, Marker, MarkerId, Mask, MaskId, MaskMode, MaskShape, MaskSource, Media,
-    MediaCut, MediaId, MediaKind, MediaOrigin, Motion, Move, Nest, OrderKey, Param, Picture, Raw,
-    Residual, Sequence, SequenceId, ShapeKind, ShapeShadow, ShapeStyle, Size, Sound, SoundStream,
-    Speed, SpeedGraph, SpeedPoint, Stabilize, Stroke, StrokeAlign, StrokeDash, Subject, Take,
-    TextAlign, TextCase, TextRun, TimeCurve, TimeMap, TimePoint, Title, VoiceKind, VoiceMix,
+    Entry, Font, Frame, Gradient, GraphFault, Heard, HeldId, Item, ItemId, Key, Lane, LaneId,
+    LineHead, Link, LinkKind, Loop, Marker, MarkerId, Mask, MaskId, MaskMode, MaskShape,
+    MaskSource, Media, MediaCut, MediaId, MediaKind, MediaOrigin, Motion, Move, Nest, OrderKey,
+    Param, Picture, Raw, Residual, Sequence, SequenceId, ShapeKind, ShapeShadow, ShapeStyle, Size,
+    Sound, SoundStream, Speed, SpeedGraph, SpeedPoint, Stabilize, Stroke, StrokeAlign, StrokeDash,
+    Subject, Take, TextAlign, TextCase, TextRun, TimeCurve, TimeMap, TimePoint, TimedWord, Title,
+    VarietyOrder, VoiceKind, VoiceMix, WordLook, WordLooks, WordMotion, WordMotionKind,
+    WordVariety,
 };
 use crate::time::{Rate, Tick, TickDur, TickLen};
 
@@ -357,6 +359,18 @@ impl<T: Form> Form for Option<T> {
     }
 }
 
+impl<T: Form> Form for Box<T> {
+    fn put<'d>(&'d self, out: &mut Out<'d>) {
+        (**self).put(out);
+    }
+    fn get(node: &Node<'_>, cx: &mut Cx) -> R<Self> {
+        T::get(node, cx).map(Box::new)
+    }
+    fn step(&self, index: usize) -> String {
+        (**self).step(index)
+    }
+}
+
 /// A list: each element named by its step, then text set aside from it.
 pub(crate) fn put_items<'d, T: Form>(out: &mut Out<'d>, items: &'d [T], after: &[&Raw]) {
     out.text.push('[');
@@ -485,6 +499,8 @@ names!(MaskShape {
     Heart = "heart",
     Star = "star",
 });
+names!(WordMotionKind { Pop = "pop", Bounce = "bounce", Rise = "rise", Fade = "fade" });
+names!(VarietyOrder { Sequence = "sequence", Shuffle = "shuffle" });
 names!(TextAlign { Left = "left", Center = "center", Right = "right" });
 names!(TextCase { Upper = "upper", Lower = "lower", Sentence = "sentence", Original = "original" });
 names!(ShapeKind {
@@ -1077,6 +1093,7 @@ part!(VoiceMix {
 });
 part!(CutIn { effect, len });
 part!(Link { to, kind });
+part!(Heard { clip, from, to });
 part!(Enhanced {
     copy,
     copy_start,
@@ -1112,6 +1129,35 @@ part!(TextRun {
     strikethrough = None,
     stroke_color = None,
 });
+part!(TimedWord {
+    start,
+    end,
+    from,
+    to,
+    keyword = false,
+});
+part!(WordLook {
+    color = None,
+    plate = None,
+    scale = None,
+    opacity = None,
+    stroke_color = None,
+    font_weight = None,
+});
+part!(WordLooks {
+    upcoming = WordLook::default(),
+    spoken = WordLook::default(),
+    said = WordLook::default(),
+    keyword = WordLook::default(),
+    other_line = WordLook::default(),
+    motion = None,
+    variety = None,
+});
+part!(WordMotion { kind, seconds });
+part!(WordVariety {
+    colors,
+    order = VarietyOrder::Sequence,
+});
 part!(SoundStream {
     index,
     channels = 0,
@@ -1129,7 +1175,8 @@ over!(Picture = Picture::default();
 over!(Title = Title::default();
     content, font_family, font_size, font_weight, italic, underline, strikethrough, color,
     opacity, align, case, line_height, tracking, max_width, max_height, stroke_color,
-    stroke_width, shadow, plate, plate_padding_x, plate_padding_y, plate_radius, runs);
+    stroke_width, shadow, plate, plate_padding_x, plate_padding_y, plate_radius, runs, words,
+    word_looks);
 over!(ShapeStyle = ShapeStyle::default();
     kind, width, height, corner_radius, sides, points, inner_radius, fill, gradient, stroke,
     stroke_width, stroke_align, dash, trim_start, trim_end, start_head, end_head, shadow);
@@ -1536,10 +1583,13 @@ impl Form for Lane {
         // The words are each caption's; a look that has some is a look
         // written wrong, and the words are no caption's.
         if let Some(look) = &mut lane.captions
-            && (!look.title.content.is_empty() || !look.title.runs.is_empty())
+            && (!look.title.content.is_empty()
+                || !look.title.runs.is_empty()
+                || !look.title.words.is_empty())
         {
             look.title.content.clear();
             look.title.runs.clear();
+            look.title.words.clear();
             cx.note("its caption look had words of its own, which were taken out");
         }
         Ok(lane)
@@ -1568,6 +1618,8 @@ impl Form for Item {
         entries_field(out, obj, "markers", &self.markers);
         field(out, obj, "cut_in", &self.cut_in, &None);
         field(out, obj, "link", &self.link, &None);
+        field(out, obj, "heard", &self.heard, &None);
+        field(out, obj, "unheard", &self.unheard, &Vec::new());
         out.end(rec);
     }
     fn get(node: &Node<'_>, cx: &mut Cx) -> R<Self> {
@@ -1578,7 +1630,8 @@ impl Form for Item {
         let mut sound = Sound::default();
         let (mut effects, mut filters, mut masks, mut markers) =
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        let (mut cut_in, mut link) = (None, None);
+        let (mut cut_in, mut link, mut heard) = (None, None, None);
+        let mut unheard = Vec::new();
         let (own, derived) = record(node, cx, |key, node, cx| {
             match key {
                 "lane" => lane = Some(LaneId::get(node, cx)?),
@@ -1595,6 +1648,8 @@ impl Form for Item {
                 "markers" => markers = get_entries(node, cx, "a marker")?,
                 "cut_in" => cut_in = Option::get(node, cx)?,
                 "link" => link = Option::get(node, cx)?,
+                "heard" => heard = Option::get(node, cx)?,
+                "unheard" => unheard = Vec::get(node, cx)?,
                 _ => return Ok(false),
             }
             Ok(true)
@@ -1614,6 +1669,8 @@ impl Form for Item {
             markers,
             cut_in,
             link,
+            heard,
+            unheard,
             residual: Residual {
                 fields: own,
                 derived: None,

@@ -13,8 +13,9 @@ use schemars::{JsonSchema, SchemaGenerator, generate::SchemaSettings};
 use serde_json::{Map, Value, json};
 
 use crate::message::{
-    API_VERSION, ApiError, ClipBounds, Done, ErrorCode, Event, JobStatus, ModelsInfo, PackageInfo,
-    PeaksInfo, Picture, Request, ShapeCard, Started, VersionInfo, Written,
+    API_VERSION, ApiError, CaptionInfo, CaptionStyleInfo, CaptionsEdited, ClipBounds, Done,
+    ErrorCode, Event, JobStatus, ModelsInfo, PackageInfo, PeaksInfo, Picture, Request, ShapeCard,
+    Started, VersionInfo, Written,
 };
 
 /// Where the published document lives: the website (ConcatApp/website)
@@ -75,6 +76,7 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "media.import"
         | "template.instantiate"
         | "captions.place"
+        | "captions.import"
         | "clips.freeze"
         | "clips.replace"
         | "clips.useReversed" => of::<EditorView>(generator),
@@ -97,6 +99,9 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "clips.reverse" => of::<Started>(generator),
         "models.list" => of::<ModelsInfo>(generator),
         "shapes.list" => of::<Vec<ShapeCard>>(generator),
+        "captions.styles" => of::<Vec<CaptionStyleInfo>>(generator),
+        "captions.list" => of::<Vec<CaptionInfo>>(generator),
+        "captions.edit" => of::<CaptionsEdited>(generator),
         "clips.bounds" => of::<Vec<ClipBounds>>(generator),
         "media.filmstrip" => of::<Picture>(generator),
         "media.peaks" => of::<PeaksInfo>(generator),
@@ -150,8 +155,17 @@ mod tests {
             .expect("one alternative per method");
         assert_eq!(replies.len(), variants.len(), "every method is named");
         assert!(replies.contains_key("edit.apply") && replies.contains_key("preview.frame"));
+        assert!(replies.contains_key("captions.styles"));
         let defs = contract["$defs"].as_object().expect("defs");
-        for name in ["Command", "EditorView", "ShapeStyle", "Event"] {
+        for name in [
+            "Command",
+            "EditorView",
+            "ShapeStyle",
+            "Event",
+            "CaptionStyleInfo",
+            "WordLooks",
+            "CaptionLayoutChange",
+        ] {
             assert!(defs.contains_key(name), "{name} is defined");
         }
         let text = contract.to_string();

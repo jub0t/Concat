@@ -5087,6 +5087,95 @@ mod tests {
         let _ = std::fs::remove_file(&source);
     }
 
+    /// A wide clip scaled up on a tall frame keeps the detail its file has
+    /// (#989): 2-pixel stripes on a 384-wide source, fitted 108 wide and
+    /// scaled back to one to one, come out as stripes, not the grey they
+    /// become when the picture is decoded at its fitted size and blown up.
+    #[test]
+    fn a_clip_scaled_up_keeps_its_files_detail() {
+        use concat_core::frame::Frame;
+        use concat_media::{EncodeOptions, Encoder, FrameSink};
+
+        let dir = std::env::temp_dir().join(format!(
+            "concat-export-scaled-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_nanos())
+        ));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let source = dir.join("stripes.mp4");
+        let options = EncodeOptions {
+            crf: 4,
+            ..EncodeOptions::default()
+        };
+        let Ok(mut encoder) = Encoder::create(&source, 384, 216, FrameRate::THIRTY, &options)
+        else {
+            return; // no ffmpeg here
+        };
+        let mut pixels = Vec::with_capacity(384 * 216 * 4);
+        for _ in 0..216 {
+            for x in 0..384u32 {
+                let value = if (x / 2) % 2 == 0 { 235 } else { 16 };
+                pixels.extend_from_slice(&[value, value, value, 255]);
+            }
+        }
+        let stripes = Frame::from_rgba(384, 216, pixels).expect("a frame");
+        for _ in 0..3 {
+            encoder.write_frame(&stripes).expect("writes");
+        }
+        encoder.finish().expect("finishes");
+
+        let mut footage = clip("video", 0, 0.0, 0.1, 0.0);
+        footage.path = source.to_string_lossy().into_owned();
+        footage.media_width = Some(384);
+        footage.media_height = Some(216);
+        footage.scale = 384.0 / 108.0;
+        let output = dir.join("tall.mp4");
+        let request = ExportRequest {
+            canvas: [0, 0, 0, 255],
+            output: output.to_string_lossy().into_owned(),
+            width: 108,
+            height: 192,
+            rate_num: 30,
+            rate_den: 1,
+            crf: 4,
+            preset: "ultrafast".into(),
+            codec: VideoCodec::H264,
+            ten_bit: false,
+            rate_mode: RateMode::Vbr,
+            bitrate_kbps: 0,
+            color_range: concat_media::ColorRange::Limited,
+            color_space: ColorSpace::Sdr,
+            hdr: false,
+            effect_time_offset: 0.0,
+            clips: vec![footage],
+            resume: None,
+        };
+        let cancel = AtomicBool::new(false);
+        let mut progress = |_: i64, _: i64, _: &'static str| {};
+        let reporter = Reporter {
+            progress: &mut progress,
+            cancel: &cancel,
+        };
+        let Ok(written) = render_on(&request, None, reporter) else {
+            let _ = std::fs::remove_dir_all(&dir);
+            return; // nothing here draws frames
+        };
+        let mut decoder = Decoder::open(&written, &DecodeOptions::default()).expect("opens");
+        let frame = decoder.next_frame().expect("decodes").expect("a frame");
+        let row: Vec<u8> = (10..98)
+            .map(|x| frame.pixel(x, 96).expect("a pixel")[0])
+            .collect();
+        let (low, high) = (row.iter().min().copied(), row.iter().max().copied());
+        let _ = std::fs::remove_dir_all(&dir);
+        let spread = high.unwrap_or(0) - low.unwrap_or(0);
+        assert!(
+            spread > 120,
+            "the stripes are there, light to dark {spread}: {row:?}"
+        );
+    }
+
     /// A compositor that fails a frame - one the device refused, or did not
     /// finish within `DEVICE_WAIT` - does not hang the export or end it:
     /// the frame is drawn again on a fresh device and the file is written

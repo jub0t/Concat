@@ -51,11 +51,15 @@ CRATE = ROOT / "src" / "crates" / "concat"
 LOCALES = CRATE / "locales"
 I18N = CRATE / "src" / "i18n.rs"
 DOCS = ROOT / "docs"
+# The Android app (Compose), whose words are R.string.<area>_<name>: the
+# same keys, `.` written `_`, made into its resources at build time.
+ANDROID = ROOT / "android-native" / "app" / "src"
 
 # A Rust or Slint string literal, with its escapes.
 LITERAL = r'"((?:[^"\\]|\\.)*)"'
 SLINT_CALL = re.compile(r"I18n\.(?:t[12]?|upper)\(\s*" + LITERAL)
 RUST_CALL = re.compile(r"(?<![A-Za-z_])(?:i18n::)?tf?\(\s*" + LITERAL)
+KOTLIN_REF = re.compile(r"R\.string\.([a-z][A-Za-z0-9]*(?:_[a-z][A-Za-z0-9]*)+)")
 KEY = re.compile(r"^[a-z][A-Za-z0-9]*(\.[a-z][A-Za-z0-9]*)+$")
 INLINE_TESTS = re.compile(r"#\[cfg\(test\)\]\s*(?:pub(?:\([a-z]+\))?\s+)?mod\s+\w+\s*\{")
 # Files outside the window's crate that hold keys as data, for the window to
@@ -113,6 +117,10 @@ def code_keys() -> set[str]:
         out.update(unescape(m.group(1)) for m in SLINT_CALL.finditer(live(path.read_text(encoding="utf-8"), False)))
     for path in (CRATE / "src").rglob("*.rs"):
         out.update(unescape(m.group(1)) for m in RUST_CALL.finditer(live(path.read_text(encoding="utf-8"), True)))
+    for path in ANDROID.rglob("*.kt"):
+        if "uniffi" in path.parts or "test" in path.parts or "androidTest" in path.parts:
+            continue
+        out.update(m.group(1).replace("_", ".") for m in KOTLIN_REF.finditer(live(path.read_text(encoding="utf-8"), False)))
     for table in KEY_TABLES:
         text = live((ROOT / table).read_text(encoding="utf-8"), True)
         out.update(unescape(m.group(1)) for m in re.finditer(LITERAL, text) if KEY.match(unescape(m.group(1))))

@@ -1605,8 +1605,7 @@ export component MediaPane inherits Rectangle {
     callback captions-text-edited(text: string);
     callback captions-model-changed(index: int);
     callback captions-language-changed(index: int);
-    callback captions-placement-changed(index: int);
-    callback captions-size-changed(index: int);
+    callback captions-split-changed(index: int);
     callback captions-begin();
     callback captions-cancel();
     callback captions-import-srt(update-track: bool);
@@ -2513,6 +2512,8 @@ export component MediaPane inherits Rectangle {
                 if root.tab == 9: HorizontalLayout {
                     padding-top: 4px;
                     CaptionsForm {
+                        // The list is the inspector's while this page is up.
+                        with-list: false;
                         horizontal-stretch: 1;
                         data: root.captions;
                         models: root.caption-models;
@@ -2522,8 +2523,7 @@ export component MediaPane inherits Rectangle {
                         text-edited(text) => { root.captions-text-edited(text); }
                         model-changed(index) => { root.captions-model-changed(index); }
                         language-changed(index) => { root.captions-language-changed(index); }
-                        placement-changed(index) => { root.captions-placement-changed(index); }
-                        size-changed(index) => { root.captions-size-changed(index); }
+                        split-changed(index) => { root.captions-split-changed(index); }
                         begin => { root.captions-begin(); }
                         cancel => { root.captions-cancel(); }
                         import-srt(update-track) => { root.captions-import-srt(update-track); }

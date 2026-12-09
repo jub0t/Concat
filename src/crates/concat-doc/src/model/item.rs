@@ -58,6 +58,15 @@ pub struct Item {
     pub cut_in: Option<CutIn>,
     /// What it is tied to, if anything.
     pub link: Option<Link>,
+    /// For a caption placed from what a clip said: the clip, and the
+    /// moments of its source the caption covers, so it stays with them
+    /// as the clip is moved, trimmed, split or played at another speed.
+    /// `None` for a caption laid by hand, from a script or from a file.
+    pub heard: Option<Heard>,
+    /// For a clip: the captions heard in it whose moments its window no
+    /// longer shows, kept off the lane until a trim shows them again.
+    /// Each is as it was on its lane, heard in this clip.
+    pub unheard: Vec<Item>,
     /// Fields this build does not know.
     pub residual: Residual,
 }
@@ -81,6 +90,8 @@ impl Item {
             markers: Vec::new(),
             cut_in: None,
             link: None,
+            heard: None,
+            unheard: Vec::new(),
             residual: Residual::default(),
         }
     }
@@ -152,9 +163,14 @@ impl Item {
     /// what the file marked as derived from the item or from anything in
     /// it, which is the original's and not the copy's. Fields it does not
     /// know are kept, as they are on any edit.
+    ///
+    /// Where it was heard and the captions it keeps hidden are left behind
+    /// too: they are the original's.
     pub fn with_new_ids(&self, draft: &mut Draft<Model>) -> Result<Item, MintError> {
         let mut copy = self.clone();
         copy.residual.derived = None;
+        copy.heard = None;
+        copy.unheard.clear();
         copy.effects.retain(|entry| entry.known().is_some());
         copy.filters.retain(|entry| entry.known().is_some());
         copy.masks.retain(|entry| entry.known().is_some());
@@ -571,6 +587,20 @@ pub struct Link {
     pub kind: LinkKind,
 }
 
+/// Where a caption was heard: the clip, and the source ticks of the
+/// clip's file at the start and at the end of the caption's whole content,
+/// as it was placed. A trim of the clip shows less of the caption; the
+/// span stays the caption's whole.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Heard {
+    /// The clip: an item of the caption's sequence that cuts a file.
+    pub clip: ItemId,
+    /// The source tick at the caption's content zero.
+    pub from: Tick,
+    /// The source tick at the end of its whole content.
+    pub to: Tick,
+}
+
 /// How one item is tied to another.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum LinkKind {
@@ -647,6 +677,7 @@ impl Weigh for Item {
                 std::mem::size_of::<Mask>() + mask.name.len()
             })
             + entry_weight(&self.markers, |marker| 96 + marker.name.len())
+            + self.unheard.iter().map(Weigh::weight).sum::<usize>()
             + self.residual.weight()
     }
 }

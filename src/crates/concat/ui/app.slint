@@ -79,7 +79,7 @@ import { ParamFormat } from "inspector/controls.slint";
 import { ToastData, ToastLayer } from "primitives/toast.slint";
 import { TooltipLayer } from "primitives/tooltip.slint";
 import { FontSearch } from "inspector/font-picker.slint";
-import { CaptionStyles } from "dialogs/captions.slint";
+import { CaptionCardFrame, CaptionList, CaptionRowData, CaptionStyleCard, CaptionStyles } from "dialogs/captions.slint";
 import { Meters } from "timeline/vu-meter.slint";
 import { MotionPose, MotionTile, MotionTiles } from "inspector/motion-picker.slint";
 import { Workspace } from "workspace/workspace.slint";
@@ -135,6 +135,10 @@ export {
     SeatBox,
     EffectData,
     FontSearch,
+    CaptionList,
+    CaptionRowData,
+    CaptionCardFrame,
+    CaptionStyleCard,
     CaptionStyles,
     Meters,
     MotionPose,
@@ -455,8 +459,7 @@ export component App inherits Window {
     callback captions-text-edited(text: string);
     callback captions-model-changed(index: int);
     callback captions-language-changed(index: int);
-    callback captions-placement-changed(index: int);
-    callback captions-size-changed(index: int);
+    callback captions-split-changed(index: int);
     callback captions-begin();
     callback captions-cancel();
     callback captions-import-srt(update-track: bool);
@@ -846,8 +849,7 @@ export component App inherits Window {
             text-edited(text) => { root.captions-text-edited(text); }
             model-changed(index) => { root.captions-model-changed(index); }
             language-changed(index) => { root.captions-language-changed(index); }
-            placement-changed(index) => { root.captions-placement-changed(index); }
-            size-changed(index) => { root.captions-size-changed(index); }
+            split-changed(index) => { root.captions-split-changed(index); }
             begin => { root.captions-begin(); }
             cancel => { root.captions-cancel(); }
             import-srt(update-track) => { root.captions-import-srt(update-track); }

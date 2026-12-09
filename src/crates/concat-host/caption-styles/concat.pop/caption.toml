@@ -1,0 +1,69 @@
+# Three words at a time in capitals; each word pops in as it is said, in a
+# colour that changes from one caption to the next.
+format = 1
+
+[caption]
+id = "concat.pop"
+name_key = "captionStyle.pop"
+[caption.names]
+en = "Pop"
+
+# The line its card shows, saying what the style does, by language.
+[caption.samples]
+ar = "كل كلمة\nتقفز"
+az = "Hər söz\nsıçrayır"
+bn = "প্রতিটি শব্দ\nলাফিয়ে আসে"
+de = "Jedes Wort\nspringt hervor"
+en = "Every word\npops in"
+es = "Cada palabra\nsalta"
+fa = "هر کلمه\nمی‌پرد"
+fr = "Chaque mot\njaillit"
+he = "כל מילה\nקופצת"
+hi = "हर शब्द\nउछल कर आता है"
+hr = "Svaka riječ\niskoči"
+hu = "Minden szó\nelőugrik"
+id = "Setiap kata\nmelompat muncul"
+it = "Ogni parola\nsalta fuori"
+ja = "一語ずつ\n弾ける"
+ko = "단어마다\n톡 튀어나와요"
+nl = "Elk woord\nspringt eruit"
+pl = "Każde słowo\nwyskakuje"
+"pt-BR" = "Cada palavra\nsalta"
+ru = "Каждое слово\nвыпрыгивает"
+th = "ทุกคำ\nเด้งขึ้นมา"
+tr = "Her kelime\nfırlıyor"
+uk = "Кожне слово\nвистрибує"
+ur = "ہر لفظ\nاچھل کر آتا ہے"
+vi = "Mỗi từ\nbật lên"
+"zh-Hans" = "每个词\n跳出来"
+"zh-TW" = "每個詞\n跳出來"
+
+[layout]
+chars_per_line = 24
+lines = 1
+words_per_line = 3
+max_seconds = 2.5
+
+[look]
+font_family = "Hanken Grotesk"
+font_weight = 900
+size = 1.15
+case = "upper"
+color = "#ffffff"
+outline = "#000000"
+outline_width = 0.007
+shadow = true
+
+[words.spoken]
+color = "#36e26b"
+
+[words.keyword]
+color = "#ffd60a"
+
+[motion]
+kind = "pop"
+seconds = 0.18
+
+[variety]
+spoken_colors = ["#36e26b", "#ffd60a", "#5ee0ff", "#ff5ca8"]
+order = "shuffle"

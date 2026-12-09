@@ -1,0 +1,51 @@
+# The plain caption: white, bold, outlined, one short line at a time.
+format = 1
+
+[caption]
+id = "concat.classic"
+name_key = "captionStyle.classic"
+[caption.names]
+en = "Classic"
+
+# The line its card shows, saying what the style does, by language.
+[caption.samples]
+ar = "واضح وقوي،\nسطرًا بسطر"
+az = "Sadə və qalın,\nsətir-sətir"
+bn = "পরিষ্কার ও গাঢ়,\nলাইন ধরে ধরে"
+de = "Klar und kräftig,\nZeile für Zeile"
+en = "Clean and bold,\nline by line"
+es = "Limpio y firme,\nlínea a línea"
+fa = "واضح و پررنگ،\nسطر به سطر"
+fr = "Net et affirmé,\nligne par ligne"
+he = "נקי ובולט,\nשורה אחר שורה"
+hi = "साफ़ और गाढ़ा,\nपंक्ति दर पंक्ति"
+hr = "Čisto i snažno,\nred po red"
+hu = "Tiszta és erős,\nsorról sorra"
+id = "Bersih dan tegas,\nbaris demi baris"
+it = "Pulito e deciso,\nriga per riga"
+ja = "くっきり太字で\n一行ずつ"
+ko = "깔끔하고 굵게,\n한 줄씩"
+nl = "Strak en krachtig,\nregel voor regel"
+pl = "Czysto i wyraźnie,\nlinijka po linijce"
+"pt-BR" = "Limpo e forte,\nlinha por linha"
+ru = "Чётко и ярко,\nстрока за строкой"
+th = "ชัดและหนา\nทีละบรรทัด"
+tr = "Sade ve güçlü,\nsatır satır"
+uk = "Чітко й яскраво,\nрядок за рядком"
+ur = "صاف اور نمایاں،\nسطر بہ سطر"
+vi = "Rõ ràng, đậm nét,\ntừng dòng một"
+"zh-Hans" = "清晰醒目，\n一行一行"
+"zh-TW" = "清晰醒目，\n一行一行"
+
+[layout]
+chars_per_line = 32
+lines = 1
+max_seconds = 3.0
+
+[look]
+font_family = "Hanken Grotesk"
+font_weight = 700
+color = "#ffffff"
+outline = "#000000"
+outline_width = 0.005
+shadow = true

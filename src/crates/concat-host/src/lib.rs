@@ -22,6 +22,7 @@
 pub mod awake;
 pub mod brush;
 pub mod capcut;
+pub mod caption_styles;
 pub mod captions;
 pub mod cards;
 pub mod consolidate;
@@ -52,6 +53,7 @@ pub mod reverse;
 mod route;
 pub mod session;
 pub mod sounds;
+pub mod srt;
 pub mod stabilize;
 pub mod templates;
 #[cfg(test)]
