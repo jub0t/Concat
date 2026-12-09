@@ -535,6 +535,9 @@ struct MediaFacts {
     /// [`crate::VideoStream::keyframes`]. Empty for a still and for a
     /// container with no index.
     keyframes: Arc<[Rational]>,
+    /// The picture has an alpha channel, which no proxy keeps; see
+    /// [`crate::VideoStream::alpha`].
+    alpha: bool,
 }
 
 impl MediaFacts {
@@ -923,6 +926,7 @@ impl ReaderPool {
                     frames: None,
                     size: None,
                     keyframes: Arc::from([]),
+                    alpha: false,
                 }),
             );
         }
@@ -962,6 +966,7 @@ impl ReaderPool {
                     frames: None,
                     size: None,
                     keyframes: Arc::from([]),
+                    alpha: false,
                 })
             });
         }
@@ -1078,10 +1083,17 @@ impl ReaderPool {
     }
 
     /// The file a request reads: its proxy when it asks for one and the
-    /// file has one, the file itself otherwise.
+    /// file has one, the file itself otherwise. Never the proxy of a file
+    /// with an alpha channel: the proxy has none, so the clear parts of
+    /// its picture would cover the lanes below in black while it plays.
+    /// None is written for such a file now; this passes over the ones
+    /// earlier builds wrote.
     fn path_for(&self, request: &FrameRequest) -> PathBuf {
         if request.proxy
             && let Some(proxy) = self.proxy_of(&request.path)
+            && !self
+                .facts_for(&request.path, request.still)
+                .is_ok_and(|facts| facts.alpha)
         {
             return proxy;
         }
@@ -1653,6 +1665,7 @@ impl ReaderPool {
                     frames: None,
                     size: None,
                     keyframes: Arc::from([]),
+                    alpha: false,
                 }
             } else {
                 let info = probe::probe(path)?;
@@ -1685,6 +1698,7 @@ impl ReaderPool {
                         .video
                         .as_ref()
                         .map_or_else(|| Arc::from([]), |video| Arc::clone(&video.keyframes)),
+                    alpha: info.video.as_ref().is_some_and(|video| video.alpha),
                 }
             }
         };
@@ -2350,6 +2364,30 @@ pub(crate) mod tests {
             "the dead proxy is forgotten"
         );
         let _ = std::fs::remove_file(&path);
+    }
+
+    /// A file with an alpha channel is read itself even when a request
+    /// asks for its proxy: the proxy is opaque, and would cover the lanes
+    /// below in black where the file is clear.
+    #[test]
+    fn a_proxy_is_not_read_for_a_file_with_alpha() {
+        let original = format!("{}/fixtures/alpha-vp9.webm", env!("CARGO_MANIFEST_DIR"));
+        let original = PathBuf::from(original);
+        let proxy = counting_video("opaque-proxy", 32, 30);
+        let pool = ReaderPool::new(64 * 1024 * 1024, 4);
+        pool.adopt_proxy(&original, proxy.clone());
+        let request = FrameRequest::new(&original, Rational::ZERO, 16, 16).from_proxy(true);
+        let frame = pool.source(&request).expect("decodes");
+        let clear = frame
+            .pixels()
+            .chunks_exact(4)
+            .filter(|pixel| pixel[3] < 8)
+            .count();
+        assert!(
+            clear > frame.pixels().len() / 8,
+            "the file's clear ground, not the proxy's opaque one"
+        );
+        let _ = std::fs::remove_file(&proxy);
     }
 
     /// A request that says so reads the adopted proxy, under its own key;
