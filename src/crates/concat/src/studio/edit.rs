@@ -219,6 +219,107 @@ impl Studio {
             .map_or(TrackSize::Auto, |view| view.size)
     }
 
+    /// What a lane holds, for the height a new one starts at; see
+    /// [`crate::panes::timeline::lane_class`].
+    pub(super) fn lane_class(&self, lane: LaneId) -> Option<&'static str> {
+        crate::panes::timeline::lane_class(
+            doc_view::on_lane(self.doc(), lane).map(|(_, item)| self.kind(item)),
+        )
+    }
+
+    /// A lane's height written into the settings for the open project;
+    /// Auto takes it out. The caller saves.
+    pub(super) fn keep_lane_size(&mut self, track_id: &str, size: TrackSize) {
+        let Some(project) = self
+            .session
+            .as_ref()
+            .map(|session| session.path().to_string())
+        else {
+            return;
+        };
+        let kept = self.prefs.lane_sizes.entry(project.clone()).or_default();
+        match crate::panes::timeline::size_name(size) {
+            Some(name) => {
+                kept.insert(track_id.to_owned(), name.to_owned());
+            }
+            None => {
+                kept.remove(track_id);
+            }
+        }
+        if kept.is_empty() {
+            self.prefs.lane_sizes.remove(&project);
+        }
+    }
+
+    /// The heights kept for the project just opened put back on its lanes.
+    /// A lane with something on it, or a height of its own, is known from
+    /// here: only one that is not starts at its kind's height.
+    pub(super) fn restore_lane_sizes(&mut self) {
+        let Some(project) = self
+            .session
+            .as_ref()
+            .map(|session| session.path().to_string())
+        else {
+            return;
+        };
+        if let Some(kept) = self.prefs.lane_sizes.get(&project) {
+            for (track_id, name) in kept {
+                if let Some(size) = crate::panes::timeline::size_named(name) {
+                    self.lanes
+                        .lane_view
+                        .entry(track_id.clone())
+                        .or_default()
+                        .size = size;
+                    self.lanes.known_lanes.insert(track_id.clone());
+                }
+            }
+        }
+        let filled: Vec<String> = self
+            .doc()
+            .lanes
+            .ids()
+            .filter(|&lane| doc_view::on_lane(self.doc(), lane).next().is_some())
+            .map(|lane| lane.to_string())
+            .collect();
+        self.lanes.known_lanes.extend(filled);
+    }
+
+    /// A lane that has just had something laid on it for the first time
+    /// starts at the height last picked for a lane of its kind, and keeps
+    /// it for the project.
+    pub(super) fn size_new_lanes(&mut self) {
+        let fresh: Vec<(LaneId, &'static str)> = self
+            .doc()
+            .lanes
+            .ids()
+            .filter(|lane| !self.lanes.known_lanes.contains(&lane.to_string()))
+            .filter_map(|lane| Some((lane, self.lane_class(lane)?)))
+            .collect();
+        let mut kept = false;
+        for (lane, class) in fresh {
+            let track_id = lane.to_string();
+            self.lanes.known_lanes.insert(track_id.clone());
+            let Some(size) = self
+                .prefs
+                .new_lane_sizes
+                .get(class)
+                .and_then(|name| crate::panes::timeline::size_named(name))
+            else {
+                continue;
+            };
+            self.lanes
+                .lane_view
+                .entry(track_id.clone())
+                .or_default()
+                .size = size;
+            self.keep_lane_size(&track_id, size);
+            kept = true;
+        }
+        if kept {
+            self.prefs.save(&self.host.dirs);
+        }
+    }
+
     /// How tall one lane is drawn: a lane takes the height of the tallest
     /// thing on it, without the lanes having to be typed. An empty one takes
     /// the middle size.
@@ -519,6 +620,7 @@ impl Studio {
     fn after_change(&mut self) {
         self.dirty = true;
         self.revision += 1;
+        self.size_new_lanes();
         self.assign_media_rows();
         let survivors: HashSet<String> = self.clips().into_iter().map(|(id, _)| id).collect();
         self.selection.retain(|id| survivors.contains(id));
