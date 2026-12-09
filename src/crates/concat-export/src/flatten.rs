@@ -766,4 +766,40 @@ mod tests {
         );
         assert!((clip.speed - 1.5).abs() < 0.01);
     }
+
+    #[test]
+    fn the_tail_of_a_split_starts_at_the_scale_it_was_cut_at() {
+        let (mut document, _) = one_clip();
+        let item = document.items.ids().next().expect("an item");
+        let second = |s| Tick::from_whole_seconds(s).expect("a tick");
+        for (at, value) in [(0, 1.0), (4, 2.27)] {
+            run(
+                &mut document,
+                Command::SetClipKey {
+                    item,
+                    property: commands::KeyProperty::Scale,
+                    at: second(at),
+                    value,
+                    ease: Ease::LINEAR,
+                },
+            );
+        }
+        // The clip starts at two seconds: the cut is five into its file.
+        run(
+            &mut document,
+            Command::SplitClips {
+                items: vec![item],
+                at: second(7),
+            },
+        );
+        let tail = document
+            .items
+            .ids()
+            .find(|id| *id != item)
+            .and_then(|id| document.items.get(id))
+            .expect("the tail");
+        let animation = crate::resolve::animation_of(&keys(tail)).expect("keyed");
+        let first = animation.scale.value_at(0.0, 1.0);
+        assert!((first - 2.27).abs() < 1e-9, "{first}");
+    }
 }
