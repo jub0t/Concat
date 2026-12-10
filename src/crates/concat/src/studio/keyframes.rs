@@ -2110,6 +2110,10 @@ impl Studio {
         sync(&models.bar, bar);
         app.set_app_menu_token(self.menu_bar_token);
         app.set_open_menu(self.open_menu);
+
+        app.set_account(self.account.data());
+        app.set_signed_in(self.account.signed_in());
+        app.set_account_avatar(self.account.avatar());
     }
 
     /// Asks the workers for anything the launch screen or the bin is
@@ -2772,6 +2776,39 @@ impl Studio {
                     true,
                 ),
             ],
+            // The account button's: who it is, their page, and the way out.
+            3 => {
+                let Some((name, username)) = self.account.names() else {
+                    return Vec::new();
+                };
+                let who = if name.trim().is_empty() {
+                    username
+                } else {
+                    name
+                };
+                vec![
+                    MenuItemData {
+                        label: who.into(),
+                        kind: MenuRow::Label,
+                        ..Default::default()
+                    },
+                    row(
+                        "account-profile",
+                        t("account.hubPage"),
+                        Glyph::Link,
+                        "",
+                        true,
+                    ),
+                    rule(),
+                    row(
+                        "account-sign-out",
+                        t("account.signOut"),
+                        Glyph::None,
+                        "",
+                        true,
+                    ),
+                ]
+            }
             _ => Vec::new(),
         }
     }

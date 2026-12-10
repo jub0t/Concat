@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Glyph } from "../icons.slint";
+import { ActionPair, Button, Modal } from "../primitives/modal.slint";
+
+export enum AccountPhase {
+    /// The Hub is being asked for a code.
+    asking,
+    /// The code is up, and the Hub is waiting for the person to approve it.
+    waiting,
+    /// It ended without a sign-in; `message` says how.
+    failed,
+}
+
+/// Signing in to the Hub. The person never types a password here: Concat
+/// shows a code, the browser opens on the Hub with the code filled in, and
+/// the person approves it there. Rust runs it and fills this.
+export struct AccountSheetData {
+    open: bool,
+    phase: AccountPhase,
+    /// The code as it is read, `ABCD-2345`.
+    code: string,
+    /// The page the code is typed into, for someone on another device,
+    /// with no `https://` on it.
+    page: string,
+    /// Why it ended, when it failed.
+    message: string,
+}
+
+export component AccountDialog inherits Modal {
+    in property <AccountSheetData> data;
+
+    callback dismissed();
+    /// Open the Hub's page again: the first time it opens by itself.
+    callback open-browser();
+    callback retry();
+
+    open: root.data.open;
+    title: I18n.t("account.signInTitle");
+    glyph: Glyph.user;
+    surface-width: 400px;
+
+    closed => { root.dismissed(); }
+
+    changed open => {
+        if (root.open) {
+            keys.focus();
+        }
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.dismissed();
+                return accept;
+            }
+            if (event.text == Key.Return) {
+                if (root.data.phase == AccountPhase.waiting) {
+                    root.open-browser();
+                } else if (root.data.phase == AccountPhase.failed) {
+                    root.retry();
+                }
+                return accept;
+            }
+            reject
+        }
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 14px;
+
+            if root.data.phase == AccountPhase.asking: Text {
+                text: I18n.t("account.asking");
+                color: Theme.fg-muted;
+                font-size: Theme.fs;
+                wrap: word-wrap;
+            }
+
+            if root.data.phase == AccountPhase.waiting: Text {
+                text: I18n.t("account.approve");
+                color: Theme.fg;
+                font-size: Theme.fs;
+                wrap: word-wrap;
+            }
+
+            // The code, large enough to read across a desk and to type on
+            // a phone without looking twice, with its copy button on the
+            // box it copies.
+            if root.data.phase == AccountPhase.waiting: Rectangle {
+                height: 64px;
+                border-radius: Theme.r-sm;
+                background: Theme.field;
+                border-width: 1px;
+                border-color: Theme.line;
+
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: root.data.code;
+                    color: Theme.fg;
+                    font-size: 26px;
+                    font-weight: 600;
+                    letter-spacing: 3px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                copy := Button {
+                    // Sized by hand: outside a layout a button takes its
+                    // parent's whole width, and its picture the middle.
+                    width: self.min-width;
+                    height: self.min-height;
+                    x: parent.width - self.width - 10px;
+                    y: (parent.height - self.height) / 2;
+                    ghost: true;
+                    square: true;
+                    label: I18n.t("account.copyCode");
+                    glyph: copy.copied ? Glyph.check : Glyph.copy;
+                    property <bool> copied;
+                    clicked => {
+                        held.select-all();
+                        held.copy();
+                        copy.copied = true;
+                    }
+                }
+
+                // The clipboard takes text from a text element's own
+                // selection and from nowhere else, so the code is held in
+                // one nobody sees. Not in a layout, where it would ask for
+                // a line's height.
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: 0px;
+                    height: 0px;
+                    clip: true;
+                    held := TextInput {
+                        text: root.data.code;
+                        read-only: true;
+                    }
+                }
+            }
+
+            if root.data.phase == AccountPhase.waiting: Text {
+                text: I18n.t1("account.elsewhere", root.data.page);
+                color: Theme.fg-muted;
+                font-size: Theme.fs;
+                wrap: word-wrap;
+            }
+
+            if root.data.phase == AccountPhase.failed: Text {
+                text: root.data.message;
+                color: Theme.fg;
+                font-size: Theme.fs;
+                wrap: word-wrap;
+            }
+
+            // Said on every face of the sheet: nobody should think the
+            // editor is waiting on this.
+            Text {
+                text: I18n.t("account.optional");
+                color: Theme.fg-dim;
+                font-size: Theme.fs-sm;
+                wrap: word-wrap;
+            }
+
+            if root.data.phase == AccountPhase.asking: HorizontalLayout {
+                alignment: end;
+                Button {
+                    label: I18n.t("common.cancel");
+                    clicked => { root.dismissed(); }
+                }
+            }
+
+            if root.data.phase == AccountPhase.waiting: ActionPair {
+                action-label: I18n.t("account.openBrowser");
+                cancel => { root.dismissed(); }
+                act => { root.open-browser(); }
+            }
+
+            if root.data.phase == AccountPhase.failed: ActionPair {
+                action-label: I18n.t("account.tryAgain");
+                cancel => { root.dismissed(); }
+                act => { root.retry(); }
+            }
+        }
+    }
+}

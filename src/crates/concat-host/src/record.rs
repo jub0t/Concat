@@ -338,8 +338,9 @@ fn run(
         });
         let device = match named {
             Some(device) => device,
-            None => default_microphone(&host)
-                .ok_or_else(|| "no microphone was found".to_owned())?,
+            None => {
+                default_microphone(&host).ok_or_else(|| "no microphone was found".to_owned())?
+            }
         };
         let supported = device
             .default_input_config()

@@ -5,6 +5,8 @@ import { I18n } from "i18n.slint";
 import { Theme } from "theme/theme.slint";
 import { Glyph, Icon } from "icons.slint";
 import { AddPaneButton, PaneKind } from "workspace/pane-switcher.slint";
+import { Avatar, AvatarData } from "primitives/avatar.slint";
+import { Tip } from "primitives/tooltip.slint";
 
 // The custom title bar.
 //
@@ -156,6 +158,14 @@ export component TitleBar inherits Rectangle {
     in property <int> keyboard-menu: -1;
     in property <int> keyboard-token;
     callback open-settings();
+    /// Somebody is signed in to the Hub: the account button is their
+    /// letter in its circle, and opens their menu. Nobody: a head and
+    /// shoulders, and it opens the sign-in.
+    in property <bool> signed-in;
+    in property <AvatarData> account-avatar;
+    /// The account button was pressed; where it starts in the strip, for
+    /// the menu to hang from.
+    callback account-clicked(at-x: length);
     /// A view was picked from the add-panel list.
     callback add-pane(kind: PaneKind);
     callback export-clicked();
@@ -268,6 +278,47 @@ export component TitleBar inherits Rectangle {
             alignment: center;
             AddPaneButton {
                 added(kind) => { root.add-pane(kind); }
+            }
+        }
+
+        // Who is using the window, beside what the window is set to. On
+        // both screens, like Settings: an account is a fact about the
+        // person, not about a project.
+        if !root.covered: VerticalLayout {
+            alignment: center;
+            account := Rectangle {
+                width: 24px;
+                height: 24px;
+                border-radius: Theme.r-sm;
+                background: account-touch.has-hover ? Theme.field : Colors.transparent;
+
+                animate background { duration: 100ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
+
+                if !root.signed-in: Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    glyph: Glyph.user;
+                    size: 14px;
+                    tint: account-touch.has-hover ? Theme.fg : Theme.fg-muted;
+                }
+                if root.signed-in: Avatar {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    data: root.account-avatar;
+                    size: 18px;
+                }
+
+                account-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.account-clicked(account.absolute-position.x - root.absolute-position.x);
+                    }
+                }
+
+                Tip {
+                    text: root.signed-in ? I18n.t("account.account") : I18n.t("account.signIn");
+                    active: account-touch.has-hover;
+                }
             }
         }
 

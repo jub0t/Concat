@@ -1473,7 +1473,7 @@ pub(crate) fn language_for_locale<'a>(locale: &str, codes: &[&'a str]) -> Option
 }
 
 /// The letter a voice's avatar shows: the first of its first name.
-fn avatar_letter(name: &str) -> String {
+pub(crate) fn avatar_letter(name: &str) -> String {
     name.split_whitespace()
         .next()
         .and_then(|first| first.chars().next())
@@ -1483,7 +1483,7 @@ fn avatar_letter(name: &str) -> String {
 
 /// Which of the avatar palette's eight hues a voice's name picks: a hash
 /// of the name (FNV-1a), so a voice keeps its colour from run to run.
-fn avatar_hue(name: &str) -> i32 {
+pub(crate) fn avatar_hue(name: &str) -> i32 {
     let hash = name
         .to_lowercase()
         .bytes()

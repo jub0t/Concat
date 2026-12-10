@@ -191,7 +191,13 @@ impl Hub {
                     publishes: me.features.iter().any(|feature| feature == "publish"),
                 }))
             }
-            Err(Refusal::Said { status: 401, .. }) => Ok(None),
+            // Only the Hub's own word ends a sign-in. A 401 from something
+            // standing in front of it - a gateway while the Hub is down, a
+            // network's sign-in page - says nothing about this one, and
+            // must not sign everybody out.
+            Err(Refusal::Said {
+                status: 401, body, ..
+            }) if signed_out(&body) => Ok(None),
             Err(Refusal::Said { status, body, .. }) => Err(format!(
                 "the Hub would not say who is signed in ({status}): {}",
                 said(&body)
@@ -281,6 +287,12 @@ fn refusal(failure: Box<Failure>) -> Refusal {
     }
 }
 
+/// Whether a 401's body is the Hub saying the sign-in no longer works.
+fn signed_out(body: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(body)
+        .is_ok_and(|value| value["error"] == "invalid_token")
+}
+
 /// What the Hub said went wrong, out of a refusal's body.
 fn said(body: &str) -> String {
     let value: serde_json::Value = serde_json::from_str(body).unwrap_or_default();
@@ -352,7 +364,9 @@ pub enum Answer {
 /// Who is signed in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Person {
+    /// Their name, as they wrote it.
     pub name: String,
+    /// Their name on the Hub, as its addresses spell it.
     pub username: String,
     /// Their picture's address, when they have one.
     pub picture: Option<String>,
@@ -786,7 +800,10 @@ mod tests {
 
     fn store() -> (Store, tempfile::TempDir) {
         let folder = tempfile::tempdir().expect("a folder");
-        (Store::File(folder.path().join("deep").join("hub-sign-in")), folder)
+        (
+            Store::File(folder.path().join("deep").join("hub-sign-in")),
+            folder,
+        )
     }
 
     #[test]
@@ -816,7 +833,11 @@ mod tests {
             (400, "", r#"{"error":"expired_token"}"#),
             (400, "", r#"{"error":"invalid_grant"}"#),
             (403, "", r#"{"code":"ACCOUNT_SUSPENDED"}"#),
-            (200, "", r#"{"access_token":"tok","token_type":"Bearer","expires_in":1}"#),
+            (
+                200,
+                "",
+                r#"{"access_token":"tok","token_type":"Bearer","expires_in":1}"#,
+            ),
             (500, "", r#"{"message":"broken"}"#),
         ]);
         let code = hub.ask().expect("a code");
@@ -830,11 +851,17 @@ mod tests {
         assert_eq!(hub.answer(&code), Ok(Answer::Suspended));
         assert_eq!(hub.answer(&code), Ok(Answer::SignedIn("tok".to_owned())));
         let failed = hub.answer(&code).expect_err("a failure");
-        assert!(failed.contains("500") && failed.contains("broken"), "{failed}");
+        assert!(
+            failed.contains("500") && failed.contains("broken"),
+            "{failed}"
+        );
         let asked = asked.lock().expect("the list");
         let sent: serde_json::Value = serde_json::from_str(&asked[1].body).expect("json");
         assert_eq!(sent["device_code"], "secret");
-        assert_eq!(sent["grant_type"], "urn:ietf:params:oauth:grant-type:device_code");
+        assert_eq!(
+            sent["grant_type"],
+            "urn:ietf:params:oauth:grant-type:device_code"
+        );
     }
 
     #[test]
@@ -852,7 +879,9 @@ mod tests {
         })
         .expect("a thread");
         let wait = Duration::from_secs(20);
-        assert!(matches!(rx.recv_timeout(wait), Ok(Progress::Code(code)) if code.code == "ABCD-2345"));
+        assert!(
+            matches!(rx.recv_timeout(wait), Ok(Progress::Code(code)) if code.code == "ABCD-2345")
+        );
         let Ok(Progress::SignedIn(person)) = rx.recv_timeout(wait) else {
             panic!("no sign-in");
         };
@@ -868,7 +897,10 @@ mod tests {
 
     #[test]
     fn a_denied_code_ends_the_sign_in_and_keeps_nothing() {
-        let (hub, _) = hub(vec![(200, "", CODE), (400, "", r#"{"error":"access_denied"}"#)]);
+        let (hub, _) = hub(vec![
+            (200, "", CODE),
+            (400, "", r#"{"error":"access_denied"}"#),
+        ]);
         let (store, _folder) = store();
         let (tx, rx) = mpsc::channel();
         let _running = sign_in(hub, store.clone(), move |progress| {
@@ -939,6 +971,68 @@ mod tests {
         assert_eq!(asked[0].bearer.as_deref(), Some("Bearer tok"));
     }
 
+    /// The Hub is not Concat's to count on: down, half up, or answering
+    /// with a page that is not its own, every call comes back as an error
+    /// to show, and nothing is forgotten on its say-so.
+    #[test]
+    fn a_hub_that_is_down_or_talks_nonsense_fails_the_call_and_keeps_the_sign_in() {
+        let page = "<!doctype html><title>502 Bad Gateway</title>";
+        let (store, _folder) = store();
+
+        // Nothing listening at all.
+        let nobody = Hub::at("http://127.0.0.1:9");
+        assert!(nobody.ask().is_err());
+        store.save("good").expect("kept");
+        assert!(signed_in(&nobody, &store).is_err());
+        assert_eq!(store.load().as_deref(), Some("good"));
+
+        // A gateway's pages where the Hub's JSON should be, as a yes and
+        // as every kind of no.
+        let (hub, _) = hub(vec![
+            (200, "", page),
+            (200, "", CODE),
+            (200, "", page),
+            (502, "", page),
+            (200, "", page),
+            (401, "", page),
+            (401, "", r#"{"message":"Sign in to the network"}"#),
+            (403, "", page),
+        ]);
+        assert!(hub.ask().is_err());
+        let code = hub.ask().expect("a code");
+        assert!(hub.answer(&code).is_err());
+        assert!(hub.answer(&code).is_err());
+        for _ in 0..4 {
+            assert!(signed_in(&hub, &store).is_err());
+            assert_eq!(store.load().as_deref(), Some("good"));
+        }
+
+        // Signing out still signs out here when the Hub cannot be told.
+        sign_out(&nobody, &store);
+        assert_eq!(store.load(), None);
+    }
+
+    /// A sign-in under way gives up by itself when the Hub stops answering,
+    /// with a reason, instead of waiting on it for the code's ten minutes.
+    #[test]
+    fn a_sign_in_ends_when_the_hub_goes_away_under_it() {
+        // One answer, the code; after it nothing is listening.
+        let (hub, _) = hub(vec![(200, "", CODE)]);
+        let (store, _folder) = store();
+        let (tx, rx) = mpsc::channel();
+        let _running = sign_in(hub, store.clone(), move |progress| {
+            let _ = tx.send(progress);
+        })
+        .expect("a thread");
+        let wait = Duration::from_secs(60);
+        assert!(matches!(rx.recv_timeout(wait), Ok(Progress::Code(_))));
+        assert!(matches!(
+            rx.recv_timeout(wait),
+            Ok(Progress::Ended(Ending::Failed(_)))
+        ));
+        assert_eq!(store.load(), None);
+    }
+
     #[cfg(unix)]
     #[test]
     fn the_file_kept_is_readable_by_this_account_alone() {
@@ -949,7 +1043,10 @@ mod tests {
         let Store::File(path) = &store else {
             panic!("a file store");
         };
-        let mode = std::fs::metadata(path).expect("the file").permissions().mode();
+        let mode = std::fs::metadata(path)
+            .expect("the file")
+            .permissions()
+            .mode();
         assert_eq!(mode & 0o777, 0o600);
         assert_eq!(store.load().as_deref(), Some("second"));
     }
