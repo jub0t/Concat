@@ -79,6 +79,7 @@ mod inspector;
 mod keyboard;
 mod keyframes;
 mod menus;
+mod paste_settings;
 #[cfg(test)]
 mod merge_words_tests;
 mod monitor;
@@ -1119,6 +1120,10 @@ pub struct Studio {
     hover_hush: slint::Timer,
     /// One clip, held for Paste.
     pub clipboard: Vec<Held>,
+    /// The clip whose settings Copy Settings took, as it was then: what
+    /// Paste Settings gives other clips. Apart from the clipboard, so
+    /// copying settings never drops the clips copied.
+    pub settings_held: Option<Item>,
     /// The monitor: its frame, and the requests for the next.
     pub monitor: crate::panes::monitor::MonitorPane,
 
@@ -2999,6 +3004,7 @@ impl Studio {
             hover: None,
             hover_hush: slint::Timer::default(),
             clipboard: Vec::new(),
+            settings_held: None,
             monitor: crate::panes::monitor::MonitorPane::default(),
             export: Default::default(),
             settings: crate::panes::settings::SettingsPane::default(),

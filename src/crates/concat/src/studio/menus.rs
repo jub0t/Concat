@@ -68,7 +68,7 @@ pub(super) fn delete_to_playhead(
 /// An effect as a copy holds it: its keys moved by `shift` onto the
 /// copy's content time. It is given a new id by the edit it goes in, so
 /// a tie to one of the source's masks cannot follow it and is let go.
-fn shifted_effect(effect: &model::Effect, shift: TickDur) -> model::Effect {
+pub(super) fn shifted_effect(effect: &model::Effect, shift: TickDur) -> model::Effect {
     let mut effect = effect.clone();
     effect.mask = None;
     for param in effect.params.values_mut() {
@@ -80,7 +80,7 @@ fn shifted_effect(effect: &model::Effect, shift: TickDur) -> model::Effect {
 }
 
 /// A mask as a copy holds it, its keys moved by `shift`.
-fn shifted_mask(mask: &model::Mask, shift: TickDur) -> model::Mask {
+pub(super) fn shifted_mask(mask: &model::Mask, shift: TickDur) -> model::Mask {
     let mut mask = mask.clone();
     let each = |number: &mut model::Animated<f64>| {
         for key in &mut number.keys {

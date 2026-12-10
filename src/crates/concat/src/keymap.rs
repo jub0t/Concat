@@ -89,6 +89,15 @@ pub const ACTIONS: &[Action] = &[
         id: "duplicate",
         defaults: &["ctrl+d"],
     },
+    // One clip's settings onto others: the chords other editors give it.
+    Action {
+        id: "copy-settings",
+        defaults: &["ctrl+alt+c"],
+    },
+    Action {
+        id: "paste-settings",
+        defaults: &["ctrl+alt+v"],
+    },
     Action {
         id: "split",
         defaults: &["ctrl+b"],
@@ -213,6 +222,8 @@ pub fn name(id: &str) -> String {
         "copy" => i18n::t("common.copy"),
         "paste" => i18n::t("studio.paste"),
         "duplicate" => i18n::t("studio.duplicate"),
+        "copy-settings" => i18n::t("studio.copySettings"),
+        "paste-settings" => i18n::t("studio.pasteSettings"),
         "split" => i18n::t("studio.splitAtPlayhead"),
         "delete" => i18n::t("common.delete"),
         "ripple-delete" => i18n::t("shortcuts.rippleDelete"),

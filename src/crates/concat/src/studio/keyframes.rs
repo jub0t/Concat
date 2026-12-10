@@ -2218,6 +2218,21 @@ impl Studio {
             ),
             rule(),
             action(
+                "copy-settings",
+                t("studio.copySettings"),
+                Glyph::None,
+                &keymap::label(&self.prefs, "copy-settings"),
+                true,
+            ),
+            action(
+                "paste-settings",
+                t("studio.pasteSettings"),
+                Glyph::None,
+                &keymap::label(&self.prefs, "paste-settings"),
+                self.settings_held.is_some() && !locked,
+            ),
+            rule(),
+            action(
                 "split",
                 t("studio.splitAtPlayhead"),
                 Glyph::Split,
