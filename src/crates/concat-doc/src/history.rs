@@ -164,6 +164,11 @@ pub struct Step<S, C, Sel, K = ()> {
 }
 
 impl<S, C, Sel, K> Step<S, C, Sel, K> {
+    /// What the step may be joined as, when it may: see [`Coalesce`].
+    pub fn key(&self) -> Option<&K> {
+        self.key.as_ref()
+    }
+
     /// The document before the change.
     pub fn before(&self) -> &Document<S> {
         &self.before
@@ -476,6 +481,17 @@ impl<S: Schema, C, Sel: Clone, K: PartialEq> History<S, C, Sel, K> {
         let restored = self.restore(&step.before, &step.selection_before, step);
         self.cursor -= 1;
         Some(self.make_current(restored))
+    }
+
+    /// Lets go of every step taken back, so none can be made again: what
+    /// any change does. For a caller that took a step back to make it
+    /// anew and found the new one changes nothing.
+    pub fn drop_redo(&mut self) {
+        while self.steps.len() > self.cursor {
+            if let Some(dropped) = self.steps.pop_back() {
+                self.bytes = self.bytes.saturating_sub(dropped.cost);
+            }
+        }
     }
 
     /// Makes the last step taken back happen again.

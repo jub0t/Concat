@@ -315,9 +315,39 @@ impl Session {
         gesture: Option<&str>,
         command: &Command,
     ) -> Result<Change, String> {
-        let outcome = commands::run(self.history.current(), command, ORIGIN)
-            .map_err(|error| error.to_string())?;
+        // A move of a gesture already under way is made on the document
+        // as it was when the gesture began, not on the last move: its
+        // commands set values, and made one on another they kept what each
+        // did on the way. A speed dragged down pushed the next clip along
+        // to make room, and dragged back up left it pushed, the lane
+        // emptied behind it (#967). Taken back first, the step is made
+        // again whole; a move the rules refuse puts it back.
+        let rebased = gesture.is_some_and(|name| {
+            !self.history.can_redo()
+                && self.history.next_undo().is_some_and(|step| {
+                    step.origin() == ORIGIN
+                        && step
+                            .key()
+                            .is_some_and(|(key, at)| key == name && *at == self.gesture)
+                })
+        });
+        if rebased {
+            self.history.undo();
+        }
+        let outcome = match commands::run(self.history.current(), command, ORIGIN) {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                if rebased {
+                    self.history.redo();
+                }
+                return Err(error.to_string());
+            }
+        };
         let Some(commit) = outcome.commit else {
+            // Back where the gesture began: no step, and not one to redo.
+            if rebased {
+                self.history.drop_redo();
+            }
             return Ok(self.change(outcome.applied, None));
         };
         let changes = commit.changes().clone();
@@ -744,6 +774,44 @@ mod tests {
             .expect("unmutes");
         assert!(session.undo().is_some(), "the second gesture");
         assert!(session.undo().is_some(), "the first, whole");
+        assert!(session.undo().is_none());
+    }
+
+    /// A gesture's moves are each made on the document as the gesture
+    /// found it: a lane muted and unmuted in one drag is no step at all,
+    /// with nothing to redo, and the last move is the only one kept
+    /// (#967). The second gesture, one step of its own, leaves the first's
+    /// intact beneath it.
+    #[test]
+    fn a_gesture_ends_as_its_last_move_made_once() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let mut session = Session::open_info(&made(scratch.path())).expect("opens");
+        let lane = a_lane(&session);
+        let before = session.document();
+        let mute = |session: &mut Session, value: bool| {
+            session
+                .apply_within(
+                    Some("mute"),
+                    &Command::SetTrackFlag {
+                        lane,
+                        flag: LaneFlag::Muted,
+                        value,
+                    },
+                )
+                .expect("mutes")
+        };
+        mute(&mut session, true);
+        let back = mute(&mut session, false);
+        assert!(!back.can_undo && !back.can_redo, "no step, none to redo");
+        assert!(session.document().same_content(&before));
+        mute(&mut session, true);
+        session.end_gesture();
+        session
+            .apply_within(Some("track"), &Command::AddTrack { bottom: true })
+            .expect("adds a lane");
+        assert!(session.undo().is_some(), "the lane");
+        assert!(session.undo().is_some(), "the mute");
+        assert!(session.document().same_content(&before));
         assert!(session.undo().is_none());
     }
 
