@@ -21,8 +21,24 @@ pub struct FontCache {
 
 impl Default for FontCache {
     fn default() -> Self {
-        Self { font_mgr: skia_safe::FontMgr::new(), fonts: CLruCache::new(FONT_CACHE_CAPACITY) }
+        Self { font_mgr: typeface_maker(), fonts: CLruCache::new(FONT_CACHE_CAPACITY) }
     }
+}
+
+// Concat: the manager here only ever makes a typeface from a font's bytes,
+// which the text layout has already found and read. On Linux the system
+// manager is fontconfig's, and making it lists every family of every
+// installed font on the thread that draws the window's first frame: with a
+// few thousand fonts the window never appeared. The manager with no fonts of
+// its own makes the same typefaces and lists nothing.
+fn typeface_maker() -> skia_safe::FontMgr {
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(manager) = skia_safe::FontMgr::custom_empty() {
+            return manager;
+        }
+    }
+    skia_safe::FontMgr::new()
 }
 
 impl FontCache {

@@ -37,6 +37,16 @@ And one for Android, marked the same way:
   opened. On Android the wgpu surface is tried first and OpenGL ES after
   it, the way `create_default_surface` falls back on every other platform.
 
+And one for Linux, marked the same way:
+
+- `font_cache.rs`, `typeface_maker`: the cache's font manager only makes
+  typefaces from bytes the text layout has already read, but on Linux
+  making the system manager lists every family of every installed font
+  through fontconfig, on the thread drawing the window's first frame. With
+  a few thousand fonts the window never appeared (jub0t/concat#1009). On
+  Linux the cache takes the manager with no fonts of its own, which makes
+  the same typefaces and lists nothing.
+
 Nothing else differs from the published crate.
 
 ## whisper-rs-sys 0.15.0
