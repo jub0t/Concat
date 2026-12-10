@@ -381,6 +381,7 @@ impl MonitorPane {
             width,
             height,
             moving,
+            source_monitor: studio.source.is_some(),
             // A scrub reads the proxies at every quality: their every frame
             // is a keyframe, so the picture under the hand is one decode
             // away, where the file's own is a walk from a keyframe a second

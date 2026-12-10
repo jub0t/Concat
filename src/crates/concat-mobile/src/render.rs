@@ -394,6 +394,7 @@ fn spec(doc: &Doc, at: f64, size: (u32, u32), moving: bool) -> concat_host::prev
         height: size.1,
         moving,
         proxy: false,
+        source_monitor: false,
         color_space: concat_export::ColorSpace::of(&doc.frame.color),
         canvas: [canvas.r, canvas.g, canvas.b, canvas.a],
         nearest: false,
