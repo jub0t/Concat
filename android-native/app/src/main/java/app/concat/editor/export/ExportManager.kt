@@ -3,6 +3,7 @@
 
 package app.concat.editor.export
 
+import kotlin.math.pow
 import android.content.ContentValues
 import app.concat.editor.R
 import android.content.Context
@@ -25,11 +26,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** How a file comes out: smaller and quicker, the default, or finer and bigger. */
-enum class ExportQuality(val crf: Int, val preset: String, @StringRes val label: Int, val bitsPerPixel: Double) {
-    Smaller(24, "veryfast", R.string.phoneExport_smaller, 0.06),
-    Recommended(20, "medium", R.string.phoneExport_recommended, 0.11),
-    Higher(17, "slow", R.string.phoneExport_higher, 0.19),
+/** How a file comes out: smaller and quicker, the recommended default, or finer and bigger. */
+enum class ExportQuality(val crf: Int, val preset: String, @StringRes val label: Int) {
+    Smaller(24, "veryfast", R.string.phoneExport_smaller),
+    Recommended(20, "medium", R.string.phoneExport_recommended),
+    Higher(17, "slow", R.string.phoneExport_higher),
 }
 
 /**
@@ -37,11 +38,18 @@ enum class ExportQuality(val crf: Int, val preset: String, @StringRes val label:
  * shape kept), the frame rate (null for the timeline's own), and the quality.
  */
 data class ExportChoice(val shortSide: Int, val fps: Int?, val quality: ExportQuality) {
-    /** About how big the file comes out, in bytes, for [duration] seconds of a [width] x [height] timeline at [timelineFps]. */
+    /**
+     * About how big the file comes out, in bytes, for [duration] seconds of a [width] x [height]
+     * timeline at [timelineFps]. A phone's encoder is steered by a bitrate, and the engine sets it
+     * from the quality by its own rule: 16 Mb/s for H.264 at 1080p30 and quality 16, halving every
+     * five steps, scaled by the pixels and the rate. The same rule here, so the size the sheet
+     * promises is the size written.
+     */
     fun estimate(width: Int, height: Int, timelineFps: Double, duration: Double): Long {
         val (w, h) = ExportManager.sized(width, height, shortSide)
         val rate = fps?.toDouble() ?: timelineFps.coerceAtLeast(1.0)
-        val videoBits = w.toDouble() * h * rate * quality.bitsPerPixel * duration
+        val mbps = 16.0 * 2.0.pow((16 - quality.crf) / 5.0) * (w.toDouble() * h / (1920.0 * 1080.0)) * (rate / 30.0)
+        val videoBits = (mbps * 1_000_000.0).coerceIn(500_000.0, 200_000_000.0) * duration
         val audioBits = 192_000.0 * duration
         return ((videoBits + audioBits) / 8).toLong()
     }
