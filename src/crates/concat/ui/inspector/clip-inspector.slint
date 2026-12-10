@@ -1479,6 +1479,22 @@ export component SpeedPanel inherits VerticalLayout {
                 default-value: 1;
                 fmt: ParamFormat.rate;
                 unit: "x";
+                // The rates people come back to: a drag passing near one
+                // stops on it for a few pixels (#968). Each reach is wider
+                // than a step, or the drag would skip over it.
+                rests: true;
+                rest(v) => {
+                    return Math.abs(v - 1) < 0.075 ? 1
+                        : Math.abs(v - 0.25) < 0.035 ? 0.25
+                        : Math.abs(v - 0.5) < 0.045 ? 0.5
+                        : Math.abs(v - 0.75) < 0.045 ? 0.75
+                        : Math.abs(v - 1.25) < 0.06 ? 1.25
+                        : Math.abs(v - 1.5) < 0.075 ? 1.5
+                        : Math.abs(v - 2) < 0.1 ? 2
+                        : Math.abs(v - 3) < 0.125 ? 3
+                        : Math.abs(v - 4) < 0.15 ? 4
+                        : v;
+                }
                 changed(v) => { root.set(ClipField.speed, v); root.commit(); }
             }
         }

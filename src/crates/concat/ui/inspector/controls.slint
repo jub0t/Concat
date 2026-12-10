@@ -3,7 +3,7 @@
 
 import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
-import { Fmt, Focus } from "../util.slint";
+import { Fmt, Focus, Gesture } from "../util.slint";
 import { Glyph, Icon } from "../icons.slint";
 import { NumberField } from "../primitives/number-field.slint";
 import { ColorPicker } from "../primitives/color-picker.slint";
@@ -231,7 +231,11 @@ export component Rail inherits Rectangle {
         pointer-event(event) => {
             if (event.kind == PointerEventKind.down
                 && event.button == PointerEventButton.left) {
+                Gesture.held(true);
                 root.apply-at(self.mouse-x);
+            } else if (event.kind == PointerEventKind.up
+                || event.kind == PointerEventKind.cancel) {
+                Gesture.held(false);
             }
         }
         moved => {
@@ -422,6 +426,9 @@ export component Param inherits VerticalLayout {
     in property <string> help;
 
     callback changed(value: float);
+    /// See NumberField: values a scrub of this row rests on.
+    in property <bool> rests: false;
+    pure callback rest(value: float) -> float;
 
     padding-left: Theme.pad;
     padding-right: Theme.pad;
@@ -476,6 +483,8 @@ export component Param inherits VerticalLayout {
             precision: InspectorFmt.precision-of(root.step);
             enabled: root.enabled;
             unit: root.unit;
+            rests: root.rests;
+            rest(v) => { return root.rest(v); }
             // Shown scaled, typed scaled, held as is.
             format(v) => {
                 return Fmt.round-to(v * root.unit-scale,
@@ -524,6 +533,8 @@ export component Param inherits VerticalLayout {
             precision: InspectorFmt.precision-of(root.step);
             enabled: root.enabled;
             unit: root.unit;
+            rests: root.rests;
+            rest(v) => { return root.rest(v); }
             format(v) => {
                 return Fmt.round-to(v * root.unit-scale,
                     InspectorFmt.precision-of(root.step * root.unit-scale));

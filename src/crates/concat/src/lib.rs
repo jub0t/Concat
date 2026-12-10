@@ -2042,6 +2042,11 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // A field that is done being typed into - Enter, Escape - releases the
     // focus the same way, rather than clearing it: a cleared focus is a
     // window where no key reaches anything. See Focus in util.slint.
+    // Published, since a release can land the drag's last move.
+    app.global::<crate::ui::Gesture>()
+        .on_held(on_window!(|state, on: bool| {
+            state.pointer_held(on);
+        }));
     app.global::<Focus>()
         .on_release(|| Shell::with(|_, app| app.invoke_blur()));
     editor.on_shortcut(move |action: SharedString| match action.as_str() {

@@ -287,31 +287,45 @@ impl Studio {
     /// when nothing is in reach. A drag used to snap only the dragged
     /// clip's start, so an end never met the next clip (reported on
     /// Reddit), and a group could snap to where its own clips had been.
-    pub fn snap_shift(&self, edges: &[f32], threshold: f32, moving: &[&str]) -> f32 {
+    ///
+    /// Each edge says the lane its clip lands on, and an edge of a clip on
+    /// that lane is taken before anything else in reach: a clip pushed up
+    /// to its neighbour meets it, rather than stopping short on a nearer
+    /// edge on another lane and leaving a gap that plays as silence
+    /// (#985). In seconds of double precision, so a snap on an hour-long
+    /// timeline lands on the neighbour's tick, not a sample beside it.
+    pub fn snap_shift(&self, edges: &[(f64, LaneId)], threshold: f64, moving: &[&str]) -> f64 {
         if !self.lanes.snap {
             return 0.0;
         }
-        let mut targets = vec![0.0, self.playhead];
+        let mut targets: Vec<(f64, Option<LaneId>)> =
+            vec![(0.0, None), (f64::from(self.playhead), None)];
         let moving: Vec<ItemId> = moving.iter().filter_map(|id| doc_view::parse(id)).collect();
         for (id, item) in doc_view::items(self.doc()) {
             if moving.contains(&id) {
                 continue;
             }
-            targets.push(doc_view::start_s(item) as f32);
-            targets.push(doc_view::end_s(item) as f32);
+            targets.push((doc_view::start_s(item), Some(item.lane)));
+            targets.push((doc_view::end_s(item), Some(item.lane)));
         }
-        let mut best = 0.0;
-        let mut best_distance = threshold;
-        for &edge in edges {
-            for &target in &targets {
-                let distance = (target - edge).abs();
-                if distance < best_distance {
-                    best = target - edge;
-                    best_distance = distance;
+        let nearest = |same_lane: bool| {
+            let mut best = None;
+            let mut best_distance = threshold;
+            for &(edge, lane) in edges {
+                for &(target, on) in &targets {
+                    if same_lane && on != Some(lane) {
+                        continue;
+                    }
+                    let distance = (target - edge).abs();
+                    if distance < best_distance {
+                        best = Some(target - edge);
+                        best_distance = distance;
+                    }
                 }
             }
-        }
-        best
+            best
+        };
+        nearest(true).or_else(|| nearest(false)).unwrap_or(0.0)
     }
 
     /// Where a scrub asked for `time` lands while the toolbar's playhead
@@ -427,6 +441,38 @@ impl Studio {
         // commit path sets `last_commit` again right after calling here.
         self.last_commit = None;
         self.apply_as(None, command, words)
+    }
+
+    /// Whether an edit of `key` now is a move of the gesture the last
+    /// commit belongs to: the same thing changed, while the pointer that
+    /// drags it is down, or within a moment of the last move when no
+    /// pointer says when a gesture ends (a wheel, the arrow keys). Starts
+    /// a new gesture when it is not.
+    pub(super) fn continue_gesture(&mut self, key: &str, now: std::time::Instant) -> bool {
+        let continues = self.last_commit.as_ref().is_some_and(|(last, at)| {
+            last == key && (self.held || now.duration_since(*at).as_millis() < 900)
+        });
+        if !continues && let Some(session) = self.session.as_mut() {
+            session.end_gesture();
+        }
+        continues
+    }
+
+    /// A control's pointer went down or came up. Either way the gesture
+    /// before it is over: a press starts the drag's own step, and a
+    /// release ends it, so the next drag of the same knob is another
+    /// (#968).
+    pub fn pointer_held(&mut self, on: bool) {
+        // A commit still waiting on its timer is the last move of what
+        // came before, and lands in that step first.
+        self.flush_commit();
+        if on || self.held {
+            self.last_commit = None;
+            if let Some(session) = self.session.as_mut() {
+                session.end_gesture();
+            }
+        }
+        self.held = on;
     }
 
     /// [`Studio::apply`] as one move of an inspector gesture: the same

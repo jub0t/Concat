@@ -521,6 +521,9 @@ pub enum Gesture {
         duration: f32,
         /// The pointer has left the dead zone around the press.
         started: bool,
+        /// The rest of the selection, trimmed at the same end by as much
+        /// as the pressed clip, each stopped at its own limits (#965).
+        with: Vec<String>,
     },
     /// Dragging a transition's duration handle on the timeline.
     TransitionResize {
@@ -1281,6 +1284,10 @@ pub struct Studio {
     /// step of its own; a commit that changes the same thing as the last
     /// one, within a moment of it, replaces it in the history instead.
     last_commit: Option<(String, std::time::Instant)>,
+    /// A control is being dragged with the pointer down (see
+    /// [`Studio::pointer_held`]): its commits are one step however long
+    /// they pause.
+    held: bool,
     /// Each title's painted block in frame pixels, by clip id, as of the
     /// last time the monitor asked for a frame. What the stage box for a
     /// text clip is drawn from; see `footprint`.
@@ -3048,6 +3055,7 @@ impl Studio {
             packages_seen: 0,
             packages_pending: None,
             last_commit: None,
+            held: false,
             title_blocks: HashMap::new(),
             drop: None,
             project_sheet: crate::panes::project::ProjectPane::default(),

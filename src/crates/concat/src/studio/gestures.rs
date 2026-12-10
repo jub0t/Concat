@@ -25,6 +25,15 @@ fn shifted_starts(starts: &[Tick], shift: TickDur) -> Vec<Tick> {
     starts.iter().map(|start| *start + shift).collect()
 }
 
+/// One command as itself, several as one batch: one undo step either way.
+fn one_or_batch(mut commands: Vec<Command>) -> Command {
+    if commands.len() == 1 {
+        commands.remove(0)
+    } else {
+        Command::Batch { commands }
+    }
+}
+
 /// How far, on screen, a clip dragged into a neighbour still rests against
 /// it on the lane under the pointer before it is lifted to the lane above.
 const REST_PIXELS: f32 = 24.0;
@@ -97,13 +106,30 @@ impl Studio {
         };
 
         self.begin_echo();
-        if edge >= 0 && self.selection.len() <= 1 {
+        // An edge trims. Pressed on a clip in a selection of several, it
+        // trims them all at that end, as far as the pressed one goes: it
+        // used to move the selection instead (#965).
+        if edge >= 0 {
+            let with = if self.selection.iter().any(|held| held == id) {
+                self.selection
+                    .iter()
+                    .filter(|held| held.as_str() != id)
+                    .filter(|held| {
+                        self.clip(held)
+                            .is_some_and(|other| !self.lane_locked(other.lane))
+                    })
+                    .cloned()
+                    .collect()
+            } else {
+                Vec::new()
+            };
             self.gesture = Gesture::Trim {
                 clip: id.to_owned(),
                 edge: if edge == 0 { Edge::Start } else { Edge::End },
                 start: doc_view::start_s(&clip) as f32,
                 duration: doc_view::len_s(&clip) as f32,
                 started: false,
+                with,
             };
             return;
         }
@@ -169,7 +195,7 @@ impl Studio {
                     self.gesture = gesture;
                     return;
                 };
-                let threshold = 8.0 * self.lanes.seconds_per_pixel;
+                let threshold = 8.0 * f64::from(self.lanes.seconds_per_pixel);
                 // Where each clip was at the press, exactly: the echo
                 // already holds the last move.
                 let before: Vec<(ItemId, Item)> = origins
@@ -179,35 +205,41 @@ impl Studio {
                         Some((id, doc_view::item(self.committed(), id)?.clone()))
                     })
                     .collect();
+                let rows = nearest_row(lanes, row_top(lanes, anchor.row) + pixels) - anchor.row;
+                let count = doc_view::lanes(self.committed()).len() as i32;
+                // The lane each clip lands on: the pointer's rows away from
+                // its own, or its own when that one is locked.
+                let lands_on: Vec<LaneId> = before
+                    .iter()
+                    .map(|(_, item)| {
+                        let row = (self.row_of_lane(item.lane) + rows).clamp(0, count - 1);
+                        self.row_track(row)
+                            .filter(|lane| !self.lane_locked(*lane))
+                            .unwrap_or(item.lane)
+                    })
+                    .collect();
                 // Every moving clip's two edges, where the pointer would
                 // put them, and the shift that lands the nearest on a target.
                 let moving: Vec<&str> = origins.iter().map(|origin| origin.clip.as_str()).collect();
-                let edges: Vec<f32> = before
+                let edges: Vec<(f64, LaneId)> = before
                     .iter()
-                    .flat_map(|(_, item)| {
-                        let start = doc_view::start_s(item) as f32 + seconds;
-                        [start, start + doc_view::len_s(item) as f32]
+                    .zip(&lands_on)
+                    .flat_map(|((_, item), lane)| {
+                        let start = doc_view::start_s(item) + f64::from(seconds);
+                        [(start, *lane), (start + doc_view::len_s(item), *lane)]
                     })
                     .collect();
-                let shift = seconds + self.snap_shift(&edges, threshold, &moving);
-                let rows = nearest_row(lanes, row_top(lanes, anchor.row) + pixels) - anchor.row;
-                let count = doc_view::lanes(self.committed()).len() as i32;
+                let shift = f64::from(seconds) + self.snap_shift(&edges, threshold, &moving);
                 let starts: Vec<Tick> = before.iter().map(|(_, item)| item.start).collect();
-                let landed_at = shifted_starts(&starts, doc_view::dur(f64::from(shift)));
+                let landed_at = shifted_starts(&starts, doc_view::dur(shift));
                 let mut moves: Vec<ClipMove> = before
                     .iter()
                     .zip(landed_at)
-                    .map(|((id, item), start)| {
-                        let row = (self.row_of_lane(item.lane) + rows).clamp(0, count - 1);
-                        let lane = self
-                            .row_track(row)
-                            .filter(|lane| !self.lane_locked(*lane))
-                            .unwrap_or(item.lane);
-                        ClipMove {
-                            item: *id,
-                            start,
-                            lane: Some(lane),
-                        }
+                    .zip(lands_on)
+                    .map(|(((id, _), start), lane)| ClipMove {
+                        item: *id,
+                        start,
+                        lane: Some(lane),
                     })
                     .collect();
                 let ids: Vec<ItemId> = before.iter().map(|(id, _)| *id).collect();
@@ -246,6 +278,7 @@ impl Studio {
                 edge,
                 start,
                 duration,
+                with,
                 ..
             } => {
                 let (id, edge) = (clip.clone(), *edge);
@@ -266,17 +299,20 @@ impl Studio {
                     let at = self.snapped(start + duration + seconds, threshold, &id);
                     (TrimEdge::Tail, at - (start + duration))
                 };
-                let command = doc_view::sweep_strays(
-                    &self.document,
-                    Command::TrimClip {
-                        item,
+                let items: Vec<ItemId> = std::iter::once(item)
+                    .chain(with.iter().filter_map(|other| doc_view::parse::<ItemId>(other)))
+                    .collect();
+                let trims = items
+                    .iter()
+                    .map(|item| Command::TrimClip {
+                        item: *item,
                         edge: trim_edge,
                         delta: doc_view::dur(f64::from(delta)),
                         // Magnetic: the lane closes behind the edge.
                         ripple: self.prefs.magnetic,
-                    },
-                    &[item],
-                );
+                    })
+                    .collect();
+                let command = doc_view::sweep_strays(&self.document, one_or_batch(trims), &items);
                 self.preview_edit(&command);
                 // Trim follow: the playhead on the new first frame, or on
                 // the new last frame - one frame inside the edge, since at
@@ -361,27 +397,32 @@ impl Studio {
                     self.apply(command);
                 }
             }
-            Gesture::Trim { clip, edge, .. } => {
-                let Some(id) = doc_view::parse::<ItemId>(&clip) else {
-                    return;
-                };
-                let (Some(after), Some(before)) = (
-                    doc_view::item(&echo, id),
-                    doc_view::item(self.committed(), id),
-                ) else {
-                    return;
-                };
-                // The window moves with a head trim whatever closes up
-                // behind it; a tail trim is the length alone.
-                let delta = match edge {
-                    Edge::Start => after.offset - before.offset,
-                    Edge::End => after.len.dur() - before.len.dur(),
-                };
-                if delta != TickDur::ZERO {
-                    let command = doc_view::sweep_strays(
-                        &self.document,
-                        Command::TrimClip {
-                            item: id,
+            Gesture::Trim {
+                clip, edge, with, ..
+            } => {
+                // Each clip's own trim, read off the echo: the pressed one
+                // and the rest of the selection went as far as each could.
+                let trims: Vec<(ItemId, TickDur)> = std::iter::once(&clip)
+                    .chain(with.iter())
+                    .filter_map(|id| {
+                        let id = doc_view::parse::<ItemId>(id)?;
+                        let after = doc_view::item(&echo, id)?;
+                        let before = doc_view::item(self.committed(), id)?;
+                        // The window moves with a head trim whatever closes
+                        // up behind it; a tail trim is the length alone.
+                        let delta = match edge {
+                            Edge::Start => after.offset - before.offset,
+                            Edge::End => after.len.dur() - before.len.dur(),
+                        };
+                        (delta != TickDur::ZERO).then_some((id, delta))
+                    })
+                    .collect();
+                if !trims.is_empty() {
+                    let items: Vec<ItemId> = trims.iter().map(|(id, _)| *id).collect();
+                    let commands = trims
+                        .into_iter()
+                        .map(|(item, delta)| Command::TrimClip {
+                            item,
                             edge: match edge {
                                 Edge::Start => TrimEdge::Head,
                                 Edge::End => TrimEdge::Tail,
@@ -390,9 +431,10 @@ impl Studio {
                             // Magnetic: the lane closes behind the edge.
                             // https://github.com/jub0t/Concat/issues/106
                             ripple: self.prefs.magnetic,
-                        },
-                        &[id],
-                    );
+                        })
+                        .collect();
+                    let command =
+                        doc_view::sweep_strays(&self.document, one_or_batch(commands), &items);
                     self.apply(command);
                     // Trim follow: a magnetic head trim slides the clip back
                     // into the gap, and the playhead goes with its first

@@ -290,13 +290,7 @@ impl Studio {
     fn apply_knob(&mut self, key: String, command: Command) {
         self.flush_commit();
         let now = std::time::Instant::now();
-        let continues = self
-            .last_commit
-            .as_ref()
-            .is_some_and(|(last, at)| *last == key && now.duration_since(*at).as_millis() < 900);
-        if !continues && let Some(session) = self.session.as_mut() {
-            session.end_gesture();
-        }
+        self.continue_gesture(&key, now);
         self.apply_within(&key, command);
         self.last_commit = Some((key, now));
     }

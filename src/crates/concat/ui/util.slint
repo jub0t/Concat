@@ -160,3 +160,11 @@ export global Geom {
 export global Focus {
     callback release();
 }
+
+/// A control dragged with the pointer held: the scrub of a number field,
+/// a rail's dragger. Pressed and let go, it says so, and everything the
+/// drag changed in between is one undo step however long it paused
+/// (#968). Without it a pause mid-drag read as a new gesture.
+export global Gesture {
+    callback held(on: bool);
+}

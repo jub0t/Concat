@@ -420,13 +420,7 @@ impl Studio {
         // gesture on the same knob.
         let key = format!("{}:{}", ids.join("+"), commit_key(&commands));
         let now = std::time::Instant::now();
-        let continues = self
-            .last_commit
-            .as_ref()
-            .is_some_and(|(last, at)| *last == key && now.duration_since(*at).as_millis() < 900);
-        if !continues && let Some(session) = self.session.as_mut() {
-            session.end_gesture();
-        }
+        self.continue_gesture(&key, now);
         let command = match commands.len() {
             1 => commands.remove(0),
             _ => Command::Batch { commands },
