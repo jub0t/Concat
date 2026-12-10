@@ -1180,6 +1180,16 @@ fn open_video(
         if encoder_name != "libsvtav1" {
             video.set_max_bit_rate(kbps as usize * 1500);
         }
+        // Media Foundation reads its buffer off the context alone: two
+        // seconds of the target, as the GPUs' encoders are given.
+        if family == Family::MediaFoundation {
+            // SAFETY: `video` owns a live AVCodecContext, and
+            // `rc_buffer_size` is a plain field the encoder reads at open.
+            unsafe {
+                (*video.as_mut_ptr()).rc_buffer_size =
+                    i32::try_from(u64::from(kbps) * 2000).unwrap_or(i32::MAX);
+            }
+        }
     }
     let bitrate = format!("{}k", options.bitrate_kbps);
     // The average's ceiling, half again the target, and a buffer of two
@@ -1298,9 +1308,19 @@ fn open_video(
                 "codec_name" => component,
             },
         },
-        // Microsoft's software encoder, through Media Foundation.
+        // Microsoft's software encoder, through Media Foundation. An
+        // average is held as a peak-constrained VBR: the target, the
+        // ceiling and the buffer on the context (above) are what it keeps
+        // to. Unconstrained VBR, the mode it had, ignores the ceiling and
+        // the buffer by definition, and holds to the target only loosely.
         _ if family == Family::MediaFoundation => ffmpeg::dict! {
-            "rate_control" => if cbr { "cbr" } else { "u_vbr" },
+            "rate_control" => if cbr {
+                "cbr"
+            } else if average {
+                "pc_vbr"
+            } else {
+                "u_vbr"
+            },
         },
         // The GPUs' own. Each is told the CRF as its own constant quality
         // in VBR - NVENC's CQ, Quick Sync's ICQ and AMF's QP all run on
