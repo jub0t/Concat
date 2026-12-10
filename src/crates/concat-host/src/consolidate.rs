@@ -134,7 +134,9 @@ impl Consolidation {
             height: self.frame.height.get(),
             rate_num: i64::from(self.frame.rate.num()),
             rate_den: i64::from(self.frame.rate.den()),
-            crf: 16,
+            // The merged clip stands in for its pieces from here on, and is
+            // encoded again on export: a quality nothing is lost through.
+            crf: concat_media::KEEP_CRF,
             preset: "fast".into(),
             codec: if hdr {
                 crate::export::VideoCodec::Hevc

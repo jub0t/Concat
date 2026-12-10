@@ -421,11 +421,12 @@ fn footage(
         rate,
         &EncodeOptions {
             codec: VideoCodec::H264,
-            // A copy the timeline reads for as long as the project lives:
-            // near-transparent quality, on the machine's own encoder as an
-            // export is, which leaves the CPU to the model.
+            // A copy the timeline reads for as long as the project lives,
+            // and the export encodes again: at a quality nothing is lost
+            // through, on the machine's own encoder as an export is, which
+            // leaves the CPU to the model.
             preset: "medium".to_owned(),
-            crf: 16,
+            crf: concat_media::KEEP_CRF,
             rate_mode: RateMode::Vbr,
             bitrate_kbps: 0,
             ten_bit: false,

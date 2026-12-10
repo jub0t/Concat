@@ -358,7 +358,7 @@ fn segment_options() -> EncodeOptions {
     EncodeOptions {
         codec: VideoCodec::WORKING,
         preset: "ultrafast".to_owned(),
-        crf: 8,
+        crf: concat_media::KEEP_CRF,
         rate_mode: RateMode::Vbr,
         bitrate_kbps: 0,
         ten_bit: false,
@@ -369,15 +369,15 @@ fn segment_options() -> EncodeOptions {
     }
 }
 
-/// The copy the timeline reads for as long as the project lives:
-/// near-transparent quality, as the enhanced copy is written, on the
-/// machine's own encoder as an export is - several times x264's speed at
-/// the same picture.
+/// The copy the timeline reads for as long as the project lives, and the
+/// export encodes again: at a quality nothing is lost through, as the
+/// enhanced copy is written, on the machine's own encoder as an export
+/// is - several times x264's speed at the same picture.
 fn copy_options() -> EncodeOptions {
     EncodeOptions {
         codec: VideoCodec::H264,
         preset: "medium".to_owned(),
-        crf: 16,
+        crf: concat_media::KEEP_CRF,
         rate_mode: RateMode::Vbr,
         bitrate_kbps: 0,
         ten_bit: false,
