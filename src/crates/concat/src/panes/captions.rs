@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use concat_core::Halt;
 use concat_doc::commands::{CaptionEdit, Command, Cue};
-use concat_doc::model::{ItemId, LaneId, Title};
+use concat_doc::model::{ItemId, LaneId, MediaId, Title};
 use concat_host::captions::{
     CAPTION_OFFSETS, CAPTION_SIZES, CaptionRow, Heard, HeardWord, caption_rows, heard_cues,
     place_captions,
@@ -33,7 +33,7 @@ use concat_host::caption_styles::CaptionPackage;
 use concat_host::captions::{Layout, LayoutChange};
 use concat_speech::JobStage;
 use concat_speech::transcribe::Segment;
-use concat_speech::words::captions;
+use concat_speech::words::captions_with_limits;
 
 use crate::host::{on_ui_in_project, spawn_long_in_project};
 use crate::i18n::{t, tf};
@@ -70,6 +70,10 @@ pub enum CaptionsMsg {
     LanguageChanged(i32),
     /// Row in the words-on-screen choice: see [`CaptionsPane::split`].
     SplitChanged(i32),
+    /// The caption's soft lower word-count target.
+    MinimumWordsChanged(i32),
+    /// The caption's hard upper word-count limit.
+    MaximumWordsChanged(i32),
     /// Run the pass the sheet describes.
     Begin,
     Cancel,
@@ -198,6 +202,10 @@ pub struct CaptionsPane {
     /// How heard words are laid on screen: 0 as the style lays them, 1 a
     /// short line, 2 two lines, 3 one word.
     pub split: usize,
+    /// The preferred minimum words in each generated caption.
+    pub minimum_words: usize,
+    /// The maximum words allowed in each generated caption.
+    pub maximum_words: usize,
     pub running: bool,
     /// How far the running transcription looks.
     pub pace: Pace,
@@ -218,6 +226,18 @@ pub struct CaptionsPane {
 }
 
 impl CaptionsPane {
+    /// The effective word-count limits shown by the sheet and used for a run.
+    /// Zero is the pane's unset value: it means the defaults, 1 and 3.
+    fn word_limits(&self) -> (usize, usize) {
+        let minimum = self.minimum_words.clamp(1, 50);
+        let maximum = if self.maximum_words == 0 {
+            3
+        } else {
+            self.maximum_words.clamp(minimum, 50)
+        };
+        (minimum, maximum.max(minimum))
+    }
+
     /// Applies one message. The studio is the rest of the window; while
     /// this runs the studio's copy of the pane is a blank it must not read.
     pub fn update(&mut self, msg: CaptionsMsg, studio: &mut Studio) {
@@ -286,6 +306,15 @@ impl CaptionsPane {
                 studio.prefs.save(&studio.host.dirs);
             }
             CaptionsMsg::SplitChanged(index) => self.split = (index.max(0) as usize).min(3),
+            CaptionsMsg::MinimumWordsChanged(value) => {
+                let (_, maximum) = self.word_limits();
+                self.minimum_words = usize::try_from(value).unwrap_or(1).clamp(1, 50);
+                self.maximum_words = maximum.max(self.minimum_words);
+            }
+            CaptionsMsg::MaximumWordsChanged(value) => {
+                let (minimum, _) = self.word_limits();
+                self.maximum_words = usize::try_from(value).unwrap_or(3).clamp(minimum, 50);
+            }
             CaptionsMsg::Begin => {
                 if self.from_voice {
                     self.run_sound(studio);
@@ -316,24 +345,26 @@ impl CaptionsPane {
                         // Each caption with its words timed, where they
                         // were heard.
                         let layout = caption_layout(studio, self.split);
-                        let heard: Vec<Heard> = in_split(segments, layout)
-                            .into_iter()
-                            .map(|segment| Heard {
-                                start: segment.start,
-                                end: segment.end,
-                                text: segment.text,
-                                words: segment
-                                    .words
-                                    .into_iter()
-                                    .map(|word| HeardWord {
-                                        start: word.start,
-                                        end: word.end,
-                                        text: word.text,
-                                        keyword: word.keyword,
-                                    })
-                                    .collect(),
-                            })
-                            .collect();
+                        let (minimum_words, maximum_words) = self.word_limits();
+                        let heard: Vec<Heard> =
+                            in_split(segments, layout, minimum_words, maximum_words)
+                                .into_iter()
+                                .map(|segment| Heard {
+                                    start: segment.start,
+                                    end: segment.end,
+                                    text: segment.text,
+                                    words: segment
+                                        .words
+                                        .into_iter()
+                                        .map(|word| HeardWord {
+                                            start: word.start,
+                                            end: word.end,
+                                            text: word.text,
+                                            keyword: word.keyword,
+                                        })
+                                        .collect(),
+                                })
+                                .collect();
                         let cues: Vec<Cue> =
                             heard_cues(&heard, subject.clip, subject.start, subject.speed);
                         let count = cues.len();
@@ -690,6 +721,16 @@ impl CaptionsPane {
         let sources = sources(studio);
         let sounding = clip.filter(|id| sources.iter().any(|source| &source.id == id));
         let from_voice = voice || sounding.is_some();
+        let minimum_words = if self.minimum_words == 0 {
+            1
+        } else {
+            self.minimum_words.clamp(1, 50)
+        };
+        let maximum_words = if self.maximum_words == 0 {
+            3
+        } else {
+            self.maximum_words.clamp(minimum_words, 50)
+        };
         let clip = sounding.or_else(|| {
             from_voice
                 .then(|| sources.first().map(|source| source.id.clone()))
@@ -699,6 +740,8 @@ impl CaptionsPane {
             open: true,
             from_voice,
             clip,
+            minimum_words,
+            maximum_words,
             chosen_with: studio.sole_selection(),
             model,
             // A code the list no longer has is heard instead.
@@ -790,10 +833,37 @@ impl CaptionsPane {
             _ => None,
         };
         let speed = doc_view::speed(&clip);
-        let window = doc_view::covered(&clip).map_or_else(
+        let single_window = doc_view::covered(&clip).map_or_else(
             || doc_view::len_s(&clip) * speed.abs(),
             |(_, span)| doc_view::dur_secs(span).abs(),
         );
+        let chain = heard_in
+            .as_deref()
+            .and_then(doc_view::parse::<ItemId>)
+            .map(|id| caption_source_chain(&caption_source_parts(studio), id))
+            .unwrap_or_default();
+        let (source_start, window, caption_start) = if chain.len() > 1 {
+            let first = &chain[0];
+            let window: f64 = chain
+                .iter()
+                .map(|part| part.source_end - part.source_start)
+                .sum();
+            log::info!(
+                "captions: joining {} adjacent pieces of the same source for transcription",
+                chain.len()
+            );
+            (first.source_start, window, first.timeline_start)
+        } else {
+            (
+                doc_view::in_point_s(&clip),
+                single_window,
+                doc_view::start_s(&clip),
+            )
+        };
+        if !window.is_finite() || window <= 0.0 {
+            self.message = t("captions.clipHasNoFile");
+            return;
+        }
         let Some((model, megabytes)) = installed(&studio.settings.transcribers)
             .get(self.model)
             .map(|model| (model.id.clone(), model.megabytes))
@@ -804,7 +874,7 @@ impl CaptionsPane {
         let request = concat_speech::transcribe::TranscribeRequest {
             path: media.path.clone(),
             audio_stream: stream,
-            source_start: doc_view::in_point_s(&clip),
+            source_start,
             window,
             model_id: model.clone(),
             language: (!concat_speech::transcribe::english_only(&model))
@@ -841,7 +911,7 @@ impl CaptionsPane {
         ]);
         self.subject = Some(Subject {
             clip: heard_in.and_then(|id| id.parse().ok()),
-            start: doc_view::start_s(&clip),
+            start: caption_start,
             speed,
             look: self.look(),
             model,
@@ -917,6 +987,7 @@ impl CaptionsPane {
             .map(|source| source.label.into())
             .collect();
         let english_only = self.english_only(studio);
+        let (minimum_words, maximum_words) = self.word_limits();
         CaptionsSheetData {
             open: self.open,
             from_voice: self.from_voice,
@@ -931,6 +1002,8 @@ impl CaptionsPane {
             },
             language_fixed: english_only,
             split: self.split as i32,
+            minimum_words: minimum_words as f32,
+            maximum_words: maximum_words as f32,
             running: self.running,
             progress: self.pace.floor,
             ceiling: self.pace.ceiling,
@@ -1097,6 +1170,102 @@ fn source_label(name: &str, start: f64) -> String {
     }
 }
 
+/// A constant-speed piece of a file on the timeline. These are the only
+/// pieces eligible to be joined for one transcription: speed curves and
+/// reverse playback keep the established single-clip path.
+#[derive(Clone, Copy, Debug)]
+struct CaptionSourcePart {
+    id: ItemId,
+    lane: LaneId,
+    media: MediaId,
+    stream: Option<u32>,
+    speed: f64,
+    timeline_start: f64,
+    timeline_end: f64,
+    source_start: f64,
+    source_end: f64,
+}
+
+/// Adjacent pieces may differ by a tick after conversion to seconds, but
+/// may not contain a real gap or overlap.
+const CAPTION_SOURCE_JOIN_EPSILON: f64 = 1e-6;
+
+/// The constant-speed media pieces of the showing sequence, with both
+/// their timeline and source ranges.
+fn caption_source_parts(studio: &Studio) -> Vec<CaptionSourcePart> {
+    doc_view::items(studio.doc())
+        .into_iter()
+        .filter_map(|(id, item)| {
+            let concat_doc::model::Content::Media(cut) = &item.content else {
+                return None;
+            };
+            let speed = doc_view::constant_speed(item)?.display();
+            if !speed.is_finite() || speed <= 0.0 {
+                return None;
+            }
+            let (_, span) = doc_view::covered(item)?;
+            let source_span = doc_view::dur_secs(span);
+            let source_start = doc_view::in_point_s(item);
+            let timeline_start = doc_view::start_s(item);
+            let timeline_end = doc_view::end_s(item);
+            if !source_span.is_finite()
+                || source_span <= 0.0
+                || !source_start.is_finite()
+                || !timeline_start.is_finite()
+                || !timeline_end.is_finite()
+            {
+                return None;
+            }
+            Some(CaptionSourcePart {
+                id,
+                lane: item.lane,
+                media: cut.media,
+                stream: cut.stream,
+                speed,
+                timeline_start,
+                timeline_end,
+                source_start,
+                source_end: source_start + source_span,
+            })
+        })
+        .collect()
+}
+
+/// The contiguous run containing `selected`: same lane, file, audio
+/// stream and forward constant speed, touching in both timeline and source
+/// time. It works from any piece in the run, not only its first one.
+fn caption_source_chain(parts: &[CaptionSourcePart], selected: ItemId) -> Vec<CaptionSourcePart> {
+    let Some(chosen) = parts.iter().find(|part| part.id == selected).copied() else {
+        return Vec::new();
+    };
+    let mut matching: Vec<CaptionSourcePart> = parts
+        .iter()
+        .filter(|part| {
+            part.lane == chosen.lane
+                && part.media == chosen.media
+                && part.stream == chosen.stream
+                && (part.speed - chosen.speed).abs() <= 1e-9
+        })
+        .copied()
+        .collect();
+    matching.sort_by(|left, right| left.timeline_start.total_cmp(&right.timeline_start));
+    let Some(mut first) = matching.iter().position(|part| part.id == selected) else {
+        return Vec::new();
+    };
+    let mut last = first;
+    let touches = |left: &CaptionSourcePart, right: &CaptionSourcePart| {
+        (left.timeline_end - right.timeline_start).abs() <= CAPTION_SOURCE_JOIN_EPSILON
+            && (left.source_end - right.source_start).abs() <= CAPTION_SOURCE_JOIN_EPSILON
+    };
+    while first > 0 && touches(&matching[first - 1], &matching[first]) {
+        first -= 1;
+    }
+    while last + 1 < matching.len() && touches(&matching[last], &matching[last + 1]) {
+        last += 1;
+    }
+    matching[first..=last].to_vec()
+}
+
 /// The look captions are set in, before their own size and place: the
 /// picked caption style's, with its words' looks, and the style's own
 /// size as a multiple of the middle one.
@@ -1124,18 +1293,28 @@ fn caption_layout(studio: &Studio, row: usize) -> Layout {
 /// The lines heard laid out afresh in `layout`: each run of lines that
 /// carry their words cut again from the words, any line without kept as
 /// it is.
-fn in_split(segments: Vec<Segment>, split: Layout) -> Vec<Segment> {
+fn in_split(
+    segments: Vec<Segment>,
+    split: Layout,
+    min_words: usize,
+    max_words: usize,
+) -> Vec<Segment> {
     let mut out = Vec::new();
     let mut words = Vec::new();
     for segment in segments {
         if segment.words.is_empty() {
-            out.extend(captions(&std::mem::take(&mut words), split));
+            out.extend(captions_with_limits(
+                &std::mem::take(&mut words),
+                split,
+                min_words,
+                max_words,
+            ));
             out.push(segment);
         } else {
             words.extend(segment.words);
         }
     }
-    out.extend(captions(&words, split));
+    out.extend(captions_with_limits(&words, split, min_words, max_words));
     out
 }
 
@@ -1289,7 +1468,98 @@ fn caption_time(seconds: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{script_captions, source_label};
+    use super::{CaptionSourcePart, caption_source_chain, script_captions, source_label};
+
+    fn source_part(
+        id: &str,
+        lane: &str,
+        media: &str,
+        stream: Option<u32>,
+        speed: f64,
+        timeline_start: f64,
+        source_start: f64,
+        duration: f64,
+    ) -> CaptionSourcePart {
+        CaptionSourcePart {
+            id: crate::doc_view::parse(id).unwrap(),
+            lane: crate::doc_view::parse(lane).unwrap(),
+            media: crate::doc_view::parse(media).unwrap(),
+            stream,
+            speed,
+            timeline_start,
+            timeline_end: timeline_start + duration,
+            source_start,
+            source_end: source_start + duration * speed,
+        }
+    }
+
+    #[test]
+    fn a_split_clip_transcribes_the_whole_contiguous_source_chain_from_any_piece() {
+        let parts = [
+            source_part("c1", "t1", "m1", Some(0), 1.0, 0.0, 0.0, 5.0),
+            source_part("c2", "t1", "m1", Some(0), 1.0, 5.0, 5.0, 4.0),
+            source_part("c3", "t1", "m1", Some(0), 1.0, 9.0, 9.0, 6.0),
+            // Same file, but a separate occurrence later on the timeline.
+            source_part("c4", "t1", "m1", Some(0), 1.0, 30.0, 30.0, 5.0),
+        ];
+        let expected = ["c1", "c2", "c3"];
+        for selected in ["c1", "c2", "c3"] {
+            let id = crate::doc_view::parse(selected).unwrap();
+            let chain = caption_source_chain(&parts, id);
+            let ids: Vec<String> = chain.iter().map(|part| part.id.to_string()).collect();
+            assert_eq!(ids, expected);
+            assert_eq!(chain[0].timeline_start, 0.0);
+            assert_eq!(chain[0].source_start, 0.0);
+            assert_eq!(
+                chain
+                    .iter()
+                    .map(|part| part.source_end - part.source_start)
+                    .sum::<f64>(),
+                15.0
+            );
+        }
+    }
+
+    #[test]
+    fn split_clip_chain_does_not_cross_a_gap_or_mismatch() {
+        let selected = source_part("c1", "t1", "m1", Some(0), 1.0, 0.0, 0.0, 5.0);
+        let parts = [
+            selected,
+            // Timeline gap.
+            source_part("c2", "t1", "m1", Some(0), 1.0, 6.0, 5.0, 5.0),
+            // Different stream.
+            source_part("c3", "t1", "m1", Some(1), 1.0, 5.0, 5.0, 5.0),
+            // Different lane.
+            source_part("c4", "t2", "m1", Some(0), 1.0, 5.0, 5.0, 5.0),
+            // Different speed.
+            source_part("c5", "t1", "m1", Some(0), 2.0, 5.0, 5.0, 5.0),
+            // Different file.
+            source_part("c6", "t1", "m2", Some(0), 1.0, 5.0, 5.0, 5.0),
+        ];
+        let chain = caption_source_chain(&parts, selected.id);
+        assert_eq!(chain.len(), 1);
+        assert_eq!(chain[0].id, selected.id);
+    }
+
+    #[test]
+    fn word_limits_default_and_remain_consistent() {
+        let mut pane = super::CaptionsPane::default();
+        assert_eq!(pane.word_limits(), (1, 3));
+
+        pane.minimum_words = 4;
+        assert_eq!(pane.word_limits(), (4, 4));
+
+        pane.maximum_words = 20;
+        assert_eq!(pane.word_limits(), (4, 20));
+
+        pane.minimum_words = 0;
+        pane.maximum_words = 99;
+        assert_eq!(pane.word_limits(), (1, 50));
+
+        pane.minimum_words = 5;
+        pane.maximum_words = 2;
+        assert_eq!(pane.word_limits(), (5, 5));
+    }
 
     /// A file's cues land as one edit, a short one and a two-line one
     /// kept as they were, and the captions written out read back as the
