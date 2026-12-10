@@ -2,6 +2,7 @@ CODE="hu"
 L=dict(name="Magyar", flag="🇭🇺",
 tagline="Ingyenes, nyílt forráskódú videovágó minden platformra.",
 note="Az angol README-ből fordítva 2026. november 19-én. Az angol változat az, amelyet naprakészen tartunk.",
+official='**A Concat hivatalos weboldala a [concatapp.com](https://concatapp.com/).** Hivatalos kiadások csak onnan és a [GitHub Releases](https://github.com/jub0t/Concat/releases) oldalról származnak. A Concat ingyenes és reklámmentes, így egy fizetős vagy reklámokat mutató példány nem tőlünk származik.',
 sponsors_h="Fizetett szponzorok", proxyon="Használatalapú proxyk fejlesztőknek", proxyon_code="A <code>JUB0T</code> kóddal 20% kedvezmény jár",
 about_h="A projektről",
 about1="A Concat ingyenes, nyílt forráskódú videovágó macOS-re, Windowsra, Linuxra és Androidra. Lefedi, amire a legtöbb vágáshoz szükség van: automatikus feliratok, hangleválasztás, szövegfelolvasás, háttér-eltávolítás, animációk és kulcskockák, effektek és címek, többsávos vágás, 4K-s exportálás. Nincs apró betű: nincs vízjel, nincs fiók, nincs előfizetés, nincs feltöltés.",

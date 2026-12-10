@@ -41,6 +41,8 @@
 
 </div>
 
+> [!IMPORTANT]
+> **وب‌سایت رسمی Concat نشانی [concatapp.com](https://concatapp.com/) است.** نسخه‌های رسمی فقط از آنجا و از [GitHub Releases](https://github.com/jub0t/Concat/releases) می‌آیند. Concat رایگان و بدون تبلیغ است، پس نسخه‌ای که پول بخواهد یا تبلیغ نشان دهد از ما نیست.
 
 ## دربارهٔ Concat
 

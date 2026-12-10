@@ -41,6 +41,8 @@
 
 </div>
 
+> [!IMPORTANT]
+> **Concat की आधिकारिक वेबसाइट [concatapp.com](https://concatapp.com/) है।** आधिकारिक बिल्ड सिर्फ़ वहीं से और [GitHub Releases](https://github.com/jub0t/Concat/releases) से मिलते हैं। Concat मुफ़्त है और इसमें कोई विज्ञापन नहीं है, इसलिए पैसे माँगने वाली या विज्ञापन दिखाने वाली कोई भी कॉपी हमारी नहीं है।
 
 ## परिचय
 

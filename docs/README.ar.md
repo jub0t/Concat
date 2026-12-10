@@ -41,6 +41,8 @@
 
 </div>
 
+> [!IMPORTANT]
+> **الموقع الرسمي لـ Concat هو [concatapp.com](https://concatapp.com/).** النسخ الرسمية متاحة من هناك ومن [GitHub Releases](https://github.com/jub0t/Concat/releases) فقط. Concat مجاني وبلا إعلانات، لذا فأي نسخة تطلب مالًا أو تعرض إعلانات ليست منا.
 
 ## نبذة
 

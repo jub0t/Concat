@@ -2,6 +2,7 @@ CODE="vi"
 L=dict(name="Tiếng Việt", flag="🇻🇳",
 tagline="Trình biên tập video miễn phí, mã nguồn mở và đa nền tảng.",
 note="Dịch từ README tiếng Anh ngày 11 tháng 10 năm 2026. Bản tiếng Anh là bản được cập nhật thường xuyên.",
+official='**Trang web chính thức của Concat là [concatapp.com](https://concatapp.com/).** Bản chính thức chỉ có ở đó và trên [GitHub Releases](https://github.com/jub0t/Concat/releases). Concat miễn phí và không có quảng cáo, nên bản nào thu tiền hoặc hiện quảng cáo đều không phải của chúng tôi.',
 sponsors_h="Nhà tài trợ trả phí", proxyon="Proxy trả theo mức dùng cho lập trình viên", proxyon_code="Dùng mã <code>JUB0T</code> để giảm 20 %",
 about_h="Giới thiệu",
 about1="Concat là trình biên tập video miễn phí, mã nguồn mở cho macOS, Windows, Linux và Android. Nó có những gì phần lớn các bản dựng cần: phụ đề tự động, chuyển văn bản thành giọng nói, xóa nền, hoạt ảnh keyframe, hiệu ứng và tiêu đề, cắt nhiều track, xuất 4K. Không có bất kỳ ràng buộc nào: không watermark, không tài khoản, không đăng ký, không tải lên.",

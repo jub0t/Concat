@@ -2,6 +2,7 @@ CODE="az"
 L=dict(name="Azərbaycanca", flag="🇦🇿",
 tagline="Pulsuz, açıq mənbəli və bütün platformalarda işləyən video redaktoru.",
 note="Bu mətn 18 oktyabr 2026-cı ildə ingiliscə README-dən tərcümə olunub. Ən aktual versiya ingiliscə README-dir.",
+official='**Concat-ın rəsmi saytı [concatapp.com](https://concatapp.com/) ünvanıdır.** Rəsmi versiyalar yalnız oradan və [GitHub Releases](https://github.com/jub0t/Concat/releases) səhifəsindən gəlir. Concat pulsuz və reklamsızdır, ona görə də pullu və ya reklam göstərən nüsxə bizim deyil.',
 sponsors_h="Ödənişli sponsorlar", proxyon="Developerlər üçün istifadəyə görə ödənişli proxy xidməti", proxyon_code="<code>JUB0T</code> kodu ilə 20% endirim",
 about_h="Haqqında",
 about1="Concat macOS, Windows, Linux və Android üçün pulsuz, açıq mənbəli video redaktorudur. Montajların çoxuna lazım olan hər şey burada var: avtomatik subtitrlər, mətnin səsləndirilməsi, fonun silinməsi, açar kadrlarla animasiya, effektlər və yazılar, bir neçə trekdə montaj, 4K ixrac. Üstəlik heç bir gizli şərt yoxdur: nə su nişanı, nə hesab, nə abunəlik, nə də faylların serverə yüklənməsi.",

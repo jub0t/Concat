@@ -2,6 +2,7 @@ CODE="ja"
 L=dict(name="日本語", flag="🇯🇵",
 tagline="無料でオープンソース、クロスプラットフォームの動画エディタ。",
 note="2026 年 10 月 11 日時点の英語版 README からの翻訳です。最新の内容は英語版が保持します。",
+official='**Concat の公式サイトは [concatapp.com](https://concatapp.com/) です。** 公式ビルドはそこと [GitHub Releases](https://github.com/jub0t/Concat/releases) からのみ配布しています。Concat は無料で広告もありません。お金がかかるものや広告が出るものは、私たちのものではありません。',
 sponsors_h="有料スポンサー", proxyon="開発者向けの従量課金プロキシ", proxyon_code="コード <code>JUB0T</code> で 20 % オフ",
 about_h="概要",
 about1="Concat は macOS・Windows・Linux・Android 向けの、無料でオープンソースの動画エディタです。たいていの編集に必要なものをカバーします。自動字幕、テキスト読み上げ、背景除去、キーフレームアニメーション、エフェクトとタイトル、マルチトラック編集、4K 書き出し。しかも落とし穴なし。透かしなし、アカウント不要、サブスクリプション不要、アップロードなし。",

@@ -41,6 +41,8 @@
 
 </div>
 
+> [!IMPORTANT]
+> **האתר הרשמי של Concat הוא [concatapp.com](https://concatapp.com/).** גרסאות רשמיות מגיעות רק משם ומ־[GitHub Releases](https://github.com/jub0t/Concat/releases). Concat חינמי ובלי פרסומות, כך שעותק שעולה כסף או מציג פרסומות אינו שלנו.
 
 ## אודות
 

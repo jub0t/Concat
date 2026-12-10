@@ -43,6 +43,8 @@
 
 </div>
 
+> [!IMPORTANT]
+> **The official Concat website is [concatapp.com](https://concatapp.com/).** Official builds come only from there and from [GitHub Releases](https://github.com/jub0t/Concat/releases). Concat is free and has no ads, so a copy that costs money or shows ads is not from us.
 
 ## About
 

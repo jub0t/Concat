@@ -41,6 +41,8 @@
 
 </div>
 
+> [!IMPORTANT]
+> **A Concat hivatalos weboldala a [concatapp.com](https://concatapp.com/).** Hivatalos kiadások csak onnan és a [GitHub Releases](https://github.com/jub0t/Concat/releases) oldalról származnak. A Concat ingyenes és reklámmentes, így egy fizetős vagy reklámokat mutató példány nem tőlünk származik.
 
 ## A projektről
 

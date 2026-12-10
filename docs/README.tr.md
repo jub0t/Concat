@@ -41,6 +41,8 @@
 
 </div>
 
+> [!IMPORTANT]
+> **Concat'in resmi web sitesi [concatapp.com](https://concatapp.com/) adresidir.** Resmi sürümler yalnızca oradan ve [GitHub Releases](https://github.com/jub0t/Concat/releases) sayfasından gelir. Concat ücretsizdir ve reklam içermez; ücretli ya da reklam gösteren bir kopya bizden değildir.
 
 ## Hakkında
 

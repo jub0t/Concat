@@ -2,6 +2,7 @@ CODE="zh-TW"
 L=dict(name="繁體中文", flag="🇹🇼",
 tagline="免費、開源、跨平台的影片編輯器。",
 note="譯自 2026 年 10 月 11 日的英文 README。以英文版為準，它才是持續更新的版本。",
+official='**Concat 的官方網站是 [concatapp.com](https://concatapp.com/)。** 官方版本只從那裡和 [GitHub Releases](https://github.com/jub0t/Concat/releases) 發佈。Concat 免費且沒有廣告，收費或帶廣告的版本都不是我們的。',
 sponsors_h="付費贊助商", proxyon="給開發者的按量計費代理", proxyon_code="使用代碼 <code>JUB0T</code> 享 20 % 折扣",
 about_h="關於",
 about1="Concat 是一款免費、開源的影片編輯器，支援 macOS、Windows、Linux 與 Android。它涵蓋了大多數剪輯所需的功能：自動字幕、文字轉語音、背景移除、關鍵影格動畫、特效與標題、多軌剪輯、4K 輸出。而且沒有任何陷阱：無浮水印、不需帳號、不需訂閱、不上傳。",

@@ -41,6 +41,8 @@
 
 </div>
 
+> [!IMPORTANT]
+> **Službena web-stranica Concata je [concatapp.com](https://concatapp.com/).** Službene verzije dolaze samo odande i s [GitHub Releases](https://github.com/jub0t/Concat/releases). Concat je besplatan i bez oglasa, pa kopija koja se plaća ili prikazuje oglase nije naša.
 
 ## O projektu
 

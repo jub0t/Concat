@@ -2,6 +2,7 @@ CODE="pl"
 L=dict(name="Polski", flag="🇵🇱",
 tagline="Darmowy, otwartoźródłowy i wieloplatformowy edytor wideo.",
 note="Przetłumaczono z angielskiego README z 11 października 2026 r. Na bieżąco aktualizowana jest wersja angielska.",
+official='**Oficjalna strona Concat to [concatapp.com](https://concatapp.com/).** Oficjalne wersje pochodzą tylko stamtąd i z [GitHub Releases](https://github.com/jub0t/Concat/releases). Concat jest darmowy i bez reklam, więc kopia, która kosztuje lub wyświetla reklamy, nie pochodzi od nas.',
 sponsors_h="Płatni sponsorzy", proxyon="Proxy dla programistów, płatne za faktyczne użycie", proxyon_code="Z kodem <code>JUB0T</code> 20% taniej",
 about_h="O Concat",
 about1="Concat to darmowy, otwartoźródłowy edytor wideo na systemy macOS, Windows, Linux i Android. Robi to, czego potrzebuje większość montaży: automatyczne napisy, zamianę tekstu na mowę, usuwanie tła, animację na klatkach kluczowych, efekty i napisy tytułowe, montaż na wielu ścieżkach, eksport w 4K. I to bez żadnych haczyków: bez znaku wodnego, bez konta, bez subskrypcji, bez wysyłania plików.",

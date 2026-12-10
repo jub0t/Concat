@@ -41,6 +41,8 @@
 
 </div>
 
+> [!IMPORTANT]
+> **Concat の公式サイトは [concatapp.com](https://concatapp.com/) です。** 公式ビルドはそこと [GitHub Releases](https://github.com/jub0t/Concat/releases) からのみ配布しています。Concat は無料で広告もありません。お金がかかるものや広告が出るものは、私たちのものではありません。
 
 ## 概要
 

@@ -41,6 +41,8 @@
 
 </div>
 
+> [!IMPORTANT]
+> **Concat의 공식 웹사이트는 [concatapp.com](https://concatapp.com/)입니다.** 공식 빌드는 그곳과 [GitHub Releases](https://github.com/jub0t/Concat/releases)에서만 받을 수 있습니다. Concat은 무료이고 광고가 없으므로, 돈을 받거나 광고를 보여 주는 사본은 저희 것이 아닙니다.
 
 ## 소개
 

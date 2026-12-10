@@ -41,6 +41,8 @@
 
 </div>
 
+> [!IMPORTANT]
+> **Situs web resmi Concat adalah [concatapp.com](https://concatapp.com/).** Build resmi hanya tersedia di sana dan di [GitHub Releases](https://github.com/jub0t/Concat/releases). Concat gratis dan tanpa iklan, jadi salinan yang berbayar atau menampilkan iklan bukan dari kami.
 
 ## Tentang
 

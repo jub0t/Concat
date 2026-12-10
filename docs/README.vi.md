@@ -41,6 +41,8 @@
 
 </div>
 
+> [!IMPORTANT]
+> **Trang web chính thức của Concat là [concatapp.com](https://concatapp.com/).** Bản chính thức chỉ có ở đó và trên [GitHub Releases](https://github.com/jub0t/Concat/releases). Concat miễn phí và không có quảng cáo, nên bản nào thu tiền hoặc hiện quảng cáo đều không phải của chúng tôi.
 
 ## Giới thiệu
 

@@ -2,6 +2,7 @@ CODE="id"
 L=dict(name="Bahasa Indonesia", flag="🇮🇩",
 tagline="Penyunting video yang gratis, sumber terbuka, dan lintas platform.",
 note="Diterjemahkan dari README bahasa Inggris pada 11 Oktober 2026. Versi bahasa Inggris adalah yang selalu diperbarui.",
+official='**Situs web resmi Concat adalah [concatapp.com](https://concatapp.com/).** Build resmi hanya tersedia di sana dan di [GitHub Releases](https://github.com/jub0t/Concat/releases). Concat gratis dan tanpa iklan, jadi salinan yang berbayar atau menampilkan iklan bukan dari kami.',
 sponsors_h="Sponsor Berbayar", proxyon="Proxy bayar sesuai pemakaian untuk pengembang", proxyon_code="Pakai kode <code>JUB0T</code> untuk diskon 20 %",
 about_h="Tentang",
 about1="Concat adalah penyunting video gratis dan sumber terbuka untuk macOS, Windows, Linux, dan Android. Ia mencakup yang dibutuhkan sebagian besar suntingan: teks otomatis, teks ke suara, penghapusan latar, animasi keyframe, efek dan judul, pemotongan multi-trek, ekspor 4K. Tanpa jebakan apa pun: tanpa tanda air, tanpa akun, tanpa langganan, tanpa unggahan.",

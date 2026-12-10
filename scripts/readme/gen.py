@@ -79,6 +79,8 @@ HEAD = """<p align="center">
 
 </div>
 
+> [!IMPORTANT]
+> {official}
 
 ## {about_h}
 

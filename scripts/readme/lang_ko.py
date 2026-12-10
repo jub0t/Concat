@@ -2,6 +2,7 @@ CODE="ko"
 L=dict(name="한국어", flag="🇰🇷",
 tagline="무료 오픈 소스 크로스 플랫폼 비디오 편집기.",
 note="2026년 10월 11일 기준 영어 README를 번역한 것입니다. 최신 내용은 영어판이 유지합니다.",
+official='**Concat의 공식 웹사이트는 [concatapp.com](https://concatapp.com/)입니다.** 공식 빌드는 그곳과 [GitHub Releases](https://github.com/jub0t/Concat/releases)에서만 받을 수 있습니다. Concat은 무료이고 광고가 없으므로, 돈을 받거나 광고를 보여 주는 사본은 저희 것이 아닙니다.',
 sponsors_h="유료 스폰서", proxyon="개발자를 위한 종량제 프록시", proxyon_code="코드 <code>JUB0T</code>로 20 % 할인",
 about_h="소개",
 about1="Concat은 macOS, Windows, Linux, Android용 무료 오픈 소스 비디오 편집기입니다. 대부분의 편집에 필요한 것을 모두 다룹니다: 자동 자막, 텍스트 음성 변환, 배경 제거, 키프레임 애니메이션, 효과와 타이틀, 멀티트랙 편집, 4K 내보내기. 단, 함정은 없습니다: 워터마크 없음, 계정 없음, 구독 없음, 업로드 없음.",

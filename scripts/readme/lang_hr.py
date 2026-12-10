@@ -2,6 +2,7 @@ CODE="hr"
 L=dict(name="Hrvatski", flag="🇭🇷",
 tagline="Besplatan videouređivač otvorenog koda, za sve platforme.",
 note="Prevedeno s engleskog README-a 11. listopada 2026. Engleska je verzija ona koja se održava ažurnom.",
+official='**Službena web-stranica Concata je [concatapp.com](https://concatapp.com/).** Službene verzije dolaze samo odande i s [GitHub Releases](https://github.com/jub0t/Concat/releases). Concat je besplatan i bez oglasa, pa kopija koja se plaća ili prikazuje oglase nije naša.',
 sponsors_h="Plaćeni sponzori", proxyon="Proxyji s plaćanjem po potrošnji za razvojne programere", proxyon_code="Kod <code>JUB0T</code> daje 20 % popusta",
 about_h="O projektu",
 about1="Concat je besplatan videouređivač otvorenog koda za macOS, Windows, Linux i Android. Pokriva ono što treba većini montaža: automatske titlove, pretvorbu teksta u govor, uklanjanje pozadine, animaciju ključnim kadrovima, efekte i naslove, višetračno rezanje, izvoz u 4K. Bez ikakvih kvaka: bez vodenog žiga, bez računa, bez pretplate, bez učitavanja.",

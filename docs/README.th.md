@@ -41,6 +41,8 @@
 
 </div>
 
+> [!IMPORTANT]
+> **เว็บไซต์ทางการของ Concat คือ [concatapp.com](https://concatapp.com/)** บิลด์ทางการมีให้ดาวน์โหลดจากที่นั่นและจาก [GitHub Releases](https://github.com/jub0t/Concat/releases) เท่านั้น Concat ใช้ฟรีและไม่มีโฆษณา สำเนาที่เก็บเงินหรือแสดงโฆษณาจึงไม่ใช่ของเรา
 
 ## เกี่ยวกับ Concat
 

@@ -41,6 +41,8 @@
 
 </div>
 
+> [!IMPORTANT]
+> **Concat 的官方網站是 [concatapp.com](https://concatapp.com/)。** 官方版本只從那裡和 [GitHub Releases](https://github.com/jub0t/Concat/releases) 發佈。Concat 免費且沒有廣告，收費或帶廣告的版本都不是我們的。
 
 ## 關於
 

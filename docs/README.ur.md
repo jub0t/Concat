@@ -41,6 +41,8 @@
 
 </div>
 
+> [!IMPORTANT]
+> **Concat کی سرکاری ویب سائٹ [concatapp.com](https://concatapp.com/) ہے۔** سرکاری بلڈ صرف وہیں سے اور [GitHub Releases](https://github.com/jub0t/Concat/releases) سے ملتے ہیں۔ Concat مفت ہے اور اس میں اشتہار نہیں، اس لیے جو نقل پیسے مانگے یا اشتہار دکھائے وہ ہماری نہیں۔
 
 ## تعارف
 

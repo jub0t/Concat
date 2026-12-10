@@ -41,6 +41,8 @@
 
 </div>
 
+> [!IMPORTANT]
+> **De officiële website van Concat is [concatapp.com](https://concatapp.com/).** Officiële builds komen alleen van daar en van [GitHub Releases](https://github.com/jub0t/Concat/releases). Concat is gratis en heeft geen advertenties, dus een kopie die geld kost of advertenties toont, komt niet van ons.
 
 ## Over Concat
 

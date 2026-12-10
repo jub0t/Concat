@@ -2,6 +2,7 @@ CODE="it"
 L=dict(name="Italiano", flag="🇮🇹",
 tagline="L’editor video gratuito, open source e multipiattaforma.",
 note="Tradotto dal README inglese l’11 ottobre 2026. La versione inglese è quella tenuta aggiornata.",
+official='**Il sito ufficiale di Concat è [concatapp.com](https://concatapp.com/).** Le build ufficiali arrivano solo da lì e da [GitHub Releases](https://github.com/jub0t/Concat/releases). Concat è gratuito e senza pubblicità: una copia a pagamento o con pubblicità non è nostra.',
 sponsors_h="Sponsor paganti", proxyon="Proxy a consumo per sviluppatori", proxyon_code="Usa il codice <code>JUB0T</code> per il 20 % di sconto",
 about_h="Informazioni",
 about1="Concat è un editor video gratuito e open source per macOS, Windows, Linux e Android. Copre ciò che serve alla maggior parte dei montaggi: sottotitoli automatici, sintesi vocale, rimozione dello sfondo, animazione con fotogrammi chiave, effetti e titoli, montaggio multitraccia, esportazione 4K. Senza nessuna fregatura: niente filigrana, niente account, niente abbonamento, niente caricamenti.",

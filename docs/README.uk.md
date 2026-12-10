@@ -41,6 +41,8 @@
 
 </div>
 
+> [!IMPORTANT]
+> **Офіційний сайт Concat — [concatapp.com](https://concatapp.com/).** Офіційні збірки можна завантажити лише там і на [GitHub Releases](https://github.com/jub0t/Concat/releases). Concat безкоштовний і без реклами, тож платна копія чи копія з рекламою — не наша.
 
 ## Про проєкт
 

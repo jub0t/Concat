@@ -2,6 +2,7 @@ CODE="tr"
 L=dict(name="Türkçe", flag="🇹🇷",
 tagline="Ücretsiz, açık kaynaklı ve çok platformlu video düzenleyici.",
 note="İngilizce README’den 11 Ekim 2026’da çevrildi. Güncel tutulan sürüm İngilizce olandır.",
+official="**Concat'in resmi web sitesi [concatapp.com](https://concatapp.com/) adresidir.** Resmi sürümler yalnızca oradan ve [GitHub Releases](https://github.com/jub0t/Concat/releases) sayfasından gelir. Concat ücretsizdir ve reklam içermez; ücretli ya da reklam gösteren bir kopya bizden değildir.",
 sponsors_h="Ücretli Sponsorlar", proxyon="Geliştiriciler için kullandıkça öde proxy’ler", proxyon_code="<code>JUB0T</code> koduyla %20 indirim",
 about_h="Hakkında",
 about1="Concat; macOS, Windows, Linux ve Android için ücretsiz, açık kaynaklı bir video düzenleyicidir. Çoğu kurgunun ihtiyaç duyduğu her şeyi karşılar: otomatik altyazı, metinden sese, arka plan kaldırma, anahtar kare animasyonu, efektler ve yazılar, çok parçalı kurgu, 4K dışa aktarma. Hiçbir tuzak olmadan: filigran yok, hesap yok, abonelik yok, yükleme yok.",

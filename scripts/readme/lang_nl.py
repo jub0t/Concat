@@ -2,6 +2,7 @@ CODE="nl"
 L=dict(name="Nederlands", flag="🇳🇱",
 tagline="De gratis, open-source en cross-platform video-editor.",
 note="Vertaald uit de Engelse README van 11 oktober 2026. De Engelse versie is degene die actueel wordt gehouden.",
+official='**De officiële website van Concat is [concatapp.com](https://concatapp.com/).** Officiële builds komen alleen van daar en van [GitHub Releases](https://github.com/jub0t/Concat/releases). Concat is gratis en heeft geen advertenties, dus een kopie die geld kost of advertenties toont, komt niet van ons.',
 sponsors_h="Betaalde sponsors", proxyon="Pay-as-you-go-proxy’s voor ontwikkelaars", proxyon_code="Gebruik code <code>JUB0T</code> voor 20% korting",
 about_h="Over Concat",
 about1="Concat is een gratis, open-source video-editor voor macOS, Windows, Linux en Android. Het doet wat de meeste montages nodig hebben: automatische ondertitels, tekst-naar-spraak, achtergrond verwijderen, keyframe-animatie, effecten en titels, monteren op meerdere sporen, exporteren in 4K. En dat zonder addertjes onder het gras: geen watermerk, geen account, geen abonnement, geen upload.",
