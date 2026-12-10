@@ -309,7 +309,7 @@
   "export.exportFailed": "Xuất thất bại: {0}",
   "export.exportFinished": "Đã xuất xong",
   "export.exportTo": "Xuất tới",
-  "export.exported": "Đã xuất · {0}",
+  "export.exportedAt": "Đã xuất: {0}, trung bình {1} Mbps",
   "export.finalisingFile": "Đang hoàn tất tệp",
   "export.format": "Định dạng",
   "export.halfTheSize": "Nửa kích thước",

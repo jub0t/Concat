@@ -309,7 +309,7 @@
   "export.exportFailed": "导出失败：{0}",
   "export.exportFinished": "导出完成",
   "export.exportTo": "导出到",
-  "export.exported": "已导出 · {0}",
+  "export.exportedAt": "已导出：{0}，平均 {1} Mbps",
   "export.finalisingFile": "正在完成文件",
   "export.format": "格式",
   "export.halfTheSize": "缩小一半",

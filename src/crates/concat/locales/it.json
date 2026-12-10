@@ -309,7 +309,7 @@
   "export.exportFailed": "Esportazione fallita: {0}",
   "export.exportFinished": "Esportazione completata",
   "export.exportTo": "Esporta in",
-  "export.exported": "Esportato · {0}",
+  "export.exportedAt": "Esportato: {0}, {1} Mbps in media",
   "export.finalisingFile": "Finalizzazione del file",
   "export.format": "Formato",
   "export.halfTheSize": "Metà delle dimensioni",

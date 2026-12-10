@@ -309,7 +309,7 @@
   "export.exportFailed": "הייצוא נכשל: {0}",
   "export.exportFinished": "הייצוא הסתיים",
   "export.exportTo": "ייצוא אל",
-  "export.exported": "הייצוא הושלם · {0}",
+  "export.exportedAt": "הייצוא הושלם: {0}, בממוצע {1} Mbps",
   "export.finalisingFile": "מסיים את הקובץ",
   "export.format": "פורמט",
   "export.halfTheSize": "חצי מהגודל",

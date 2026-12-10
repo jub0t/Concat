@@ -309,7 +309,7 @@
   "export.exportFailed": "এক্সপোর্ট ব্যর্থ হয়েছে: {0}",
   "export.exportFinished": "এক্সপোর্ট শেষ",
   "export.exportTo": "এখানে এক্সপোর্ট",
-  "export.exported": "এক্সপোর্ট হয়েছে · {0}",
+  "export.exportedAt": "এক্সপোর্ট হয়েছে: {0}, গড়ে {1} Mbps",
   "export.finalisingFile": "ফাইল চূড়ান্ত করা হচ্ছে",
   "export.format": "ফরম্যাট",
   "export.halfTheSize": "অর্ধেক আকার",

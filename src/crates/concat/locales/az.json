@@ -309,7 +309,7 @@
   "export.exportFailed": "İxrac uğursuz oldu: {0}",
   "export.exportFinished": "İxrac tamamlandı",
   "export.exportTo": "İxrac yeri",
-  "export.exported": "İxrac edildi · {0}",
+  "export.exportedAt": "İxrac edildi: {0}, orta hesabla {1} Mbps",
   "export.finalisingFile": "Fayl yekunlaşdırılır",
   "export.format": "Format",
   "export.halfTheSize": "Yarım ölçü",

@@ -309,7 +309,7 @@
   "export.exportFailed": "ایکسپورٹ ناکام: {0}",
   "export.exportFinished": "ایکسپورٹ مکمل",
   "export.exportTo": "یہاں ایکسپورٹ کریں",
-  "export.exported": "ایکسپورٹ ہو گیا · {0}",
+  "export.exportedAt": "ایکسپورٹ ہو گیا: {0}، اوسطاً {1} Mbps",
   "export.finalisingFile": "فائل مکمل کی جا رہی ہے",
   "export.format": "فارمیٹ",
   "export.halfTheSize": "آدھا سائز",

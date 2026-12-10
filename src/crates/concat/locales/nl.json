@@ -309,7 +309,7 @@
   "export.exportFailed": "Exporteren mislukt: {0}",
   "export.exportFinished": "Exporteren voltooid",
   "export.exportTo": "Exporteren naar",
-  "export.exported": "Geëxporteerd · {0}",
+  "export.exportedAt": "Geëxporteerd: {0}, gemiddeld {1} Mbps",
   "export.finalisingFile": "Bestand afronden",
   "export.format": "Indeling",
   "export.halfTheSize": "Half zo groot",

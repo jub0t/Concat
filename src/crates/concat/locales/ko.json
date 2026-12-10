@@ -309,7 +309,7 @@
   "export.exportFailed": "내보내기 실패: {0}",
   "export.exportFinished": "내보내기 완료",
   "export.exportTo": "내보낼 위치",
-  "export.exported": "내보냄 · {0}",
+  "export.exportedAt": "내보냄: {0}, 평균 {1} Mbps",
   "export.finalisingFile": "파일 마무리 중",
   "export.format": "형식",
   "export.halfTheSize": "절반 크기",

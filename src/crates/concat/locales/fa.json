@@ -309,7 +309,7 @@
   "export.exportFailed": "خروجی گرفتن ناموفق بود: {0}",
   "export.exportFinished": "خروجی گرفتن تمام شد",
   "export.exportTo": "خروجی گرفتن به",
-  "export.exported": "خروجی گرفتن شد · {0}",
+  "export.exportedAt": "خروجی گرفتن شد: {0}، به‌طور میانگین {1} Mbps",
   "export.finalisingFile": "در حال نهایی‌سازی فایل",
   "export.format": "فرمت",
   "export.halfTheSize": "نصف اندازه",

@@ -90,6 +90,8 @@ export struct ExportData {
     /// why it failed, when it did
     message: string,
     done-size: string,
+    /// The average bitrate the written file came to, in Mbps.
+    done-mbps: string,
     /// nothing on the timeline to export
     empty: bool,
 }
@@ -384,9 +386,11 @@ component OutputSection inherits DialogSection {
     }
 
     // The bitrate: what this frame and rate are uploaded at (YouTube's
-    // recommendation, which every platform takes) until it is dragged,
-    // stepped or typed to another. The encoder keeps to it as an average,
-    // so the size on the Export button is the size written.
+    // recommendation, which every platform takes), or what the footage
+    // was recorded at where that is more, until it is dragged, stepped or
+    // typed to another. The encoder holds to it as an average, and comes
+    // in under on calm footage, so the size on the Export button is about
+    // the most it writes; the done line says what it did write.
     if root.data.rate-controlled: DialogRow {
         label: I18n.t("export.bitrate");
         HorizontalLayout {
@@ -520,7 +524,7 @@ component ExportFooter inherits VerticalLayout {
         }
 
         Text {
-            text: I18n.t1("export.exported", "\{root.data.done-size}");
+            text: I18n.t2("export.exportedAt", "\{root.data.done-size}", "\{root.data.done-mbps}");
             color: Theme.green;
             font-size: Theme.fs;
             font-weight: Theme.weight-title;

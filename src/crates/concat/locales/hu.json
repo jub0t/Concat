@@ -309,7 +309,7 @@
   "export.exportFailed": "Az exportálás sikertelen: {0}",
   "export.exportFinished": "Az exportálás befejeződött",
   "export.exportTo": "Exportálás ide",
-  "export.exported": "Exportálva · {0}",
+  "export.exportedAt": "Exportálva: {0}, átlagosan {1} Mbps",
   "export.finalisingFile": "A fájl véglegesítése",
   "export.format": "Formátum",
   "export.halfTheSize": "Fele akkora",

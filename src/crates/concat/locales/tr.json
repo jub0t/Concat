@@ -309,7 +309,7 @@
   "export.exportFailed": "Dışa aktarma başarısız: {0}",
   "export.exportFinished": "Dışa aktarma tamamlandı",
   "export.exportTo": "Şuraya dışa aktar",
-  "export.exported": "Dışa aktarıldı · {0}",
+  "export.exportedAt": "Dışa aktarıldı: {0}, ortalama {1} Mbps",
   "export.finalisingFile": "Dosya tamamlanıyor",
   "export.format": "Biçim",
   "export.halfTheSize": "Yarı boyut",

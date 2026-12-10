@@ -309,7 +309,7 @@
   "export.exportFailed": "Izvoz nije uspio: {0}",
   "export.exportFinished": "Izvoz završen",
   "export.exportTo": "Izvezi u",
-  "export.exported": "Izvezeno · {0}",
+  "export.exportedAt": "Izvezeno: {0}, prosječno {1} Mbps",
   "export.finalisingFile": "Dovršavanje datoteke",
   "export.format": "Format",
   "export.halfTheSize": "Upola manje",

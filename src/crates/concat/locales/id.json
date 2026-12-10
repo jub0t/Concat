@@ -309,7 +309,7 @@
   "export.exportFailed": "Ekspor gagal: {0}",
   "export.exportFinished": "Ekspor selesai",
   "export.exportTo": "Ekspor ke",
-  "export.exported": "Diekspor · {0}",
+  "export.exportedAt": "Diekspor: {0}, rata-rata {1} Mbps",
   "export.finalisingFile": "Menyelesaikan file",
   "export.format": "Format",
   "export.halfTheSize": "Setengah ukuran",

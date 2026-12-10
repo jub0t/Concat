@@ -309,7 +309,7 @@
   "export.exportFailed": "書き出しに失敗しました: {0}",
   "export.exportFinished": "書き出しが完了しました",
   "export.exportTo": "書き出し先",
-  "export.exported": "書き出し済み · {0}",
+  "export.exportedAt": "書き出し済み: {0}、平均 {1} Mbps",
   "export.finalisingFile": "ファイルを仕上げています",
   "export.format": "形式",
   "export.halfTheSize": "半分のサイズ",

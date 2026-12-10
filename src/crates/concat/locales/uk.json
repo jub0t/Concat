@@ -309,7 +309,7 @@
   "export.exportFailed": "Помилка експорту: {0}",
   "export.exportFinished": "Експорт завершено",
   "export.exportTo": "Експортувати в",
-  "export.exported": "Експортовано · {0}",
+  "export.exportedAt": "Експортовано: {0}, у середньому {1} Мбіт/с",
   "export.finalisingFile": "Завершення файлу",
   "export.format": "Формат",
   "export.halfTheSize": "Удвічі менший розмір",

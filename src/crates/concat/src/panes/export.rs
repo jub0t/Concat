@@ -101,6 +101,13 @@ pub struct ExportPane {
     pub message: String,
     /// Where the finished file is, for Reveal.
     pub written: String,
+    /// How big the finished file came out, read off the disk: what the
+    /// sheet says was written, never its own estimate.
+    written_bytes: u64,
+    /// How richly the footage on the timeline was recorded, as the bits
+    /// H.264 would give each pixel of a frame to match it: the most of any
+    /// one file. Read as the sheet opens; nothing when none can be read.
+    footage_bpp: Option<f32>,
     /// When the render started, for a real ETA.
     started_at: Option<std::time::Instant>,
 }
@@ -123,6 +130,8 @@ impl Default for ExportPane {
             stage: String::new(),
             message: String::new(),
             written: String::new(),
+            written_bytes: 0,
+            footage_bpp: None,
             started_at: None,
         }
     }
@@ -145,6 +154,7 @@ impl ExportPane {
                 // project folder, or a Browse pick remembered for it.
                 self.resolution = Self::own_rung(studio);
                 self.rate = 0;
+                self.footage_bpp = footage_bpp(studio);
                 self.follow_canvas(studio);
             }
             ExportMsg::Close => self.open = false,
@@ -228,6 +238,7 @@ impl ExportPane {
             ExportMsg::Finished(Ok(written)) => {
                 self.phase = ExportPhase::Done;
                 self.progress = 1.0;
+                self.written_bytes = std::fs::metadata(&written).map_or(0, |meta| meta.len());
                 self.written = written;
                 studio.notify(&t("export.exportFinished"), false);
             }
@@ -342,13 +353,18 @@ impl ExportPane {
     }
 
     /// The bitrate the file is written at, in kbps: the typed one, or the
-    /// one YouTube asks uploads at for the frame - 5 Mbps at 720p, 8 at
-    /// 1080p, 16 at 1440p and 40 at 4K, half again above 30 fps - which
-    /// every other platform takes too, less for HEVC and AV1, which spend
-    /// fewer bits on the same picture, and a quarter more at ten bits.
-    /// Rounded to half a megabit, as a person would say it. The
-    /// recommended one follows the frame, the rate and the codec until a
-    /// bitrate is typed.
+    /// recommended one, which follows the frame, the rate, the codec and
+    /// the footage until a bitrate is typed. Rounded to half a megabit,
+    /// as a person would say it.
+    ///
+    /// The recommended one is never less than what YouTube asks uploads
+    /// at for the frame - 5 Mbps at 720p, 8 at 1080p, 16 at 1440p and 40
+    /// at 4K, half again above 30 fps - which every other platform takes
+    /// too, less for HEVC and AV1, which spend fewer bits on the same
+    /// picture, and a quarter more at ten bits. Nor is it less than the
+    /// footage was recorded at, up to twice that: a phone's 1080p is
+    /// about 16 Mbps, and an export of it at 8 would throw half of it
+    /// away when nobody asked for a smaller file.
     pub fn target_kbps(&self, studio: &Studio) -> u32 {
         if self.custom {
             return self.bitrate;
@@ -356,21 +372,17 @@ impl ExportPane {
         let (width, height) = self.size(studio);
         let (num, den) = self.rate(studio);
         let fps = num as f32 / den.max(1) as f32;
-        let base = match width.min(height) {
-            0..=480 => 2_500.0,
-            481..=720 => 5_000.0,
-            721..=1080 => 8_000.0,
-            1081..=1440 => 16_000.0,
-            _ => 40_000.0,
-        };
-        let motion = if fps > 30.5 { 1.5 } else { 1.0 };
-        let deep = if self.deep(studio) { 1.25 } else { 1.0 };
-        let kbps = base * motion * self.codec(studio).size_factor() * deep;
-        ((kbps / 500.0).round() * 500.0).max(500.0) as u32
+        recommended_kbps(
+            (width, height),
+            fps,
+            self.codec(studio).size_factor() * if self.deep(studio) { 1.25 } else { 1.0 },
+            self.footage_bpp,
+        )
     }
 
-    /// The file's size, in bytes: the bitrate is an average the encoder
-    /// keeps to, so this is what is written, give or take.
+    /// The file's size, in bytes, before it is written: the bitrate is an
+    /// average the encoder holds to, and comes in under on footage too
+    /// calm to need it, so this is the most it should come to, about.
     pub fn size_bytes(&self, studio: &Studio) -> f32 {
         let video = self.target_kbps(studio) as f32 * 1000.0;
         (video + AUDIO_BPS) * studio.duration().max(1.0) / 8.0
@@ -748,10 +760,91 @@ impl ExportPane {
                 slint::SharedString::new()
             },
             message: self.message.as_str().into(),
-            done_size: bytes(self.size_bytes(studio)).into(),
+            done_size: bytes(self.written_bytes as f32).into(),
+            // The average the file came to, sound and all, over its
+            // length: what was written, to set beside what was asked.
+            done_mbps: if self.written_bytes > 0 {
+                format!("{:.1}", self.written_bytes as f32 * 8.0 / studio.duration().max(0.001) / 1_000_000.0)
+            } else {
+                String::new()
+            }
+            .into(),
             empty: clips == 0,
         }
     }
+}
+
+/// The bitrate recommended for a `size` frame at `fps`, in kbps, for a
+/// codec that spends `factor` of H.264's bits on the same picture: the
+/// upload rung for the frame, or the footage's own richness
+/// (`footage_bpp`, see [`footage_bpp`]) where that is more, up to twice
+/// the rung. Rounded to half a megabit.
+fn recommended_kbps((width, height): (u32, u32), fps: f32, factor: f32, footage_bpp: Option<f32>) -> u32 {
+    let rung = match width.min(height) {
+        0..=480 => 2_500.0,
+        481..=720 => 5_000.0,
+        721..=1080 => 8_000.0,
+        1081..=1440 => 16_000.0,
+        _ => 40_000.0,
+    };
+    let motion = if fps > 30.5 { 1.5 } else { 1.0 };
+    let upload = rung * motion * factor;
+    let footage = footage_bpp.map_or(0.0, |bpp| {
+        bpp * width as f32 * height as f32 * fps.max(1.0) * factor / 1000.0
+    });
+    let kbps = footage.min(upload * 2.0).max(upload);
+    ((kbps / 500.0).round() * 500.0).max(500.0) as u32
+}
+
+/// How many of H.264's bits a file in `codec` (as the probe names it)
+/// spends on a picture H.264 would: none for the intermediate and
+/// lossless codecs, whose rate says how they store a picture, not how
+/// much of one was kept, and for any it does not know.
+fn codec_factor(codec: &str) -> Option<f32> {
+    let codec = codec.to_ascii_lowercase();
+    if codec.contains("hevc") || codec.contains("265") {
+        Some(0.6)
+    } else if codec.contains("av1") {
+        Some(0.5)
+    } else if codec.contains("vp9") {
+        Some(0.8)
+    } else if codec.contains("h264") || codec.contains("avc") || codec.contains("vp8") {
+        Some(1.0)
+    } else if codec.contains("mpeg4") || codec.contains("mpeg2") {
+        Some(1.6)
+    } else {
+        None
+    }
+}
+
+/// The richest footage on the showing timeline, in H.264 bits per pixel
+/// of a frame: each moving picture's file size over its length, less
+/// its sound, over its pixels a second and its codec's factor. `None`
+/// when no file on it can be read so.
+fn footage_bpp(studio: &Studio) -> Option<f32> {
+    let doc = studio.doc();
+    let mut seen = std::collections::HashSet::new();
+    doc_view::items(doc)
+        .into_iter()
+        .filter_map(|(_, item)| doc_view::media_id(item))
+        .filter(|id| seen.insert(*id))
+        .filter_map(|id| {
+            let media = doc_view::media(doc, id)?;
+            if media.kind != concat_doc::model::MediaKind::Video || media.placeholder {
+                return None;
+            }
+            let factor = codec_factor(media.video_codec.as_deref()?)?;
+            let size = media.size?;
+            let fps = media.rate?.display_per_second() as f32;
+            let seconds = media.length?.dur().display_seconds() as f32;
+            let bytes = std::fs::metadata(&media.path).ok()?.len() as f32;
+            let sound = if media.has_sound { AUDIO_BPS } else { 0.0 };
+            let video = (bytes * 8.0 / seconds.max(0.1) - sound).max(0.0);
+            let pixels = size.width.get() as f32 * size.height.get() as f32 * fps.max(1.0);
+            Some(video / pixels / factor)
+        })
+        .filter(|bpp| bpp.is_finite() && *bpp > 0.0)
+        .reduce(f32::max)
 }
 
 /// Whether `codec` can be written here, as far as is known without
@@ -785,6 +878,39 @@ fn file_name(typed: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The bitrate recommended never throws away footage nobody asked to
+    /// make smaller: a
+    /// phone's 1080p at about 16 Mbps exports at 16, not YouTube's 8; a
+    /// screen recording thinner than the rung gets the rung; and a
+    /// camera's rich file is held to twice the rung, not copied.
+    #[test]
+    fn the_recommended_bitrate_follows_the_footage() {
+        let hd = (1080, 1920);
+        assert_eq!(recommended_kbps(hd, 30.0, 1.0, None), 8_000);
+        // An iPhone's 1080p30 in H.264: about 16 Mbps, 0.26 bits a pixel.
+        let phone = 16_000_000.0 / (1080.0 * 1920.0 * 30.0);
+        assert_eq!(recommended_kbps(hd, 30.0, 1.0, Some(phone)), 16_000);
+        // The same written as HEVC asks HEVC's share of it.
+        assert_eq!(recommended_kbps(hd, 30.0, 0.6, Some(phone)), 9_500);
+        // A screen recording at 2 Mbps: the rung.
+        let screen = 2_000_000.0 / (1080.0 * 1920.0 * 30.0);
+        assert_eq!(recommended_kbps(hd, 30.0, 1.0, Some(screen)), 8_000);
+        // A camera's 100 Mbps: twice the rung, no more.
+        let camera = 100_000_000.0 / (1080.0 * 1920.0 * 30.0);
+        assert_eq!(recommended_kbps(hd, 30.0, 1.0, Some(camera)), 16_000);
+        // 4K footage exported at 1080p is matched per pixel, not per file.
+        let uhd = 44_000_000.0 / (3840.0 * 2160.0 * 30.0);
+        assert_eq!(recommended_kbps(hd, 30.0, 1.0, Some(uhd)), 11_000);
+    }
+
+    #[test]
+    fn codecs_are_weighed_by_what_they_keep() {
+        assert_eq!(codec_factor("h264"), Some(1.0));
+        assert_eq!(codec_factor("hevc"), Some(0.6));
+        assert_eq!(codec_factor("prores"), None);
+        assert_eq!(codec_factor("rawvideo"), None);
+    }
 
     /// A name is a file's or the export does not start: trimmed, never
     /// empty, never a path, and none of the characters Windows refuses.
