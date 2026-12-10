@@ -596,6 +596,26 @@ fn fs_resolve_tone_mapped(@builtin(position) at: vec4<f32>) -> @location(0) vec4
     return vec4<f32>(pow(clipped, vec3<f32>(1.0 / 2.4)), colour.a);
 }
 
+// A ten-bit SDR file: the eight-bit resolve's gamma, handed back as
+// sixteen-bit integers, so the file's two lower bits are filled from the
+// working space rather than left empty. The second rolls an HDR timeline
+// off first, as `fs_resolve_tone_mapped` does. Opaque, as the files that
+// take them are.
+@fragment
+fn fs_resolve_deep_sdr(@builtin(position) at: vec4<f32>) -> @location(0) vec4<u32> {
+    let colour = textureLoad(picture, vec2<i32>(at.xy), 0);
+    let clipped = clamp(colour.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+    return deep_out(pow(clipped, vec3<f32>(1.0 / 2.4)));
+}
+
+@fragment
+fn fs_resolve_deep_sdr_tone_mapped(@builtin(position) at: vec4<f32>) -> @location(0) vec4<u32> {
+    let colour = textureLoad(picture, vec2<i32>(at.xy), 0);
+    let light = to_sdr(colour.rgb * 203.0) / 203.0;
+    let clipped = clamp(light, vec3<f32>(0.0), vec3<f32>(1.0));
+    return deep_out(pow(clipped, vec3<f32>(1.0 / 2.4)));
+}
+
 // A frame on a canvas that lets something show through (#456): the working
 // space holds it premultiplied, and a file that keeps alpha takes it
 // straight, so the light is divided out of its coverage before the gamma.
@@ -776,6 +796,15 @@ fn fs_upload_sdr_wide(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32
     let colour = deep_at(at);
     let lin = pow(max(colour.rgb, vec3<f32>(0.0)), vec3<f32>(2.4));
     return vec4<f32>(from_2020(lin), colour.a);
+}
+
+// A sixteen-bit SDR frame, on Rec. 709 already: one a ten-bit SDR export
+// drew and hands back to be drawn again (a transition's two sides, a lane
+// laid over another). The eight-bit upload's gamma, nothing more.
+@fragment
+fn fs_upload_sdr_deep(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    let colour = deep_at(at);
+    return vec4<f32>(pow(max(colour.rgb, vec3<f32>(0.0)), vec3<f32>(2.4)), colour.a);
 }
 
 // ARIB STD-B67's inverse OETF to scene light, then BT.2100's OOTF for a
@@ -1176,6 +1205,12 @@ pub struct WgpuCompositor {
     /// Frames of an HDR plan come back for an HDR file, not rolled off for
     /// an SDR one (`Compositor::deliver_hdr`).
     deliver_hdr: bool,
+    /// A ten-bit SDR file out of the working space, into sixteen-bit
+    /// integers: as it is, then an HDR timeline rolled off.
+    deep_sdr_pipelines: [wgpu::RenderPipeline; 2],
+    /// Frames that are not for an HDR file come back sixteen bits a
+    /// channel, for a ten-bit SDR one (`Compositor::deliver_deep_sdr`).
+    deliver_deep_sdr: bool,
     /// The readback target an HDR frame is resolved into: sixteen-bit
     /// integers, eight bytes a pixel.
     deep_target: Option<Target>,
@@ -1183,9 +1218,9 @@ pub struct WgpuCompositor {
     /// pool, one a size, each with its bind group.
     staging: HashMap<(u32, u32), (wgpu::Texture, wgpu::BindGroup)>,
     /// A deep frame into the working space, by signal: Rec. 2020 gamma,
-    /// HLG and PQ conformed to SDR, then HLG and PQ kept HDR (see
-    /// `DEEP_SHADER`).
-    deep_pipelines: [wgpu::RenderPipeline; 5],
+    /// HLG and PQ conformed to SDR, then HLG and PQ kept HDR, then Rec.
+    /// 709 gamma (see `DEEP_SHADER`).
+    deep_pipelines: [wgpu::RenderPipeline; 6],
     /// The layout a deep staging texture is bound with: sixteen-bit
     /// integers, read texel by texel.
     deep_layout: wgpu::BindGroupLayout,
@@ -2034,6 +2069,8 @@ impl WgpuCompositor {
             .map(|entry| copy_into(wgpu::TextureFormat::Rgba8Unorm, entry));
         let hdr_pipelines = ["fs_resolve_hlg", "fs_resolve_pq"]
             .map(|entry| copy_into(wgpu::TextureFormat::Rgba16Uint, entry));
+        let deep_sdr_pipelines = ["fs_resolve_deep_sdr", "fs_resolve_deep_sdr_tone_mapped"]
+            .map(|entry| copy_into(wgpu::TextureFormat::Rgba16Uint, entry));
 
         let deep_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("concat deep"),
@@ -2063,6 +2100,7 @@ impl WgpuCompositor {
             "fs_upload_pq",
             "fs_upload_hlg_hdr",
             "fs_upload_pq_hdr",
+            "fs_upload_sdr_deep",
         ]
         .map(|entry| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -2140,6 +2178,8 @@ impl WgpuCompositor {
             output: concat_core::frame::Signal::Sdr,
             hdr_pipelines,
             deliver_hdr: false,
+            deep_sdr_pipelines,
+            deliver_deep_sdr: false,
             deep_target: None,
             staging: HashMap::new(),
             deep_pipelines,
@@ -3180,10 +3220,28 @@ impl WgpuCompositor {
         self.deliver_hdr && self.output != concat_core::frame::Signal::Sdr
     }
 
+    /// Whether the frame being drawn comes back sixteen bits a channel: for
+    /// an HDR file, or for a ten-bit SDR one.
+    fn delivering_deep(&self) -> bool {
+        self.delivering_hdr() || self.deliver_deep_sdr
+    }
+
+    /// The signal a frame read back is in: the plan's output for an HDR
+    /// file, and SDR otherwise - an HDR timeline rolled off for an SDR file
+    /// is SDR by then.
+    fn delivered_signal(&self) -> concat_core::frame::Signal {
+        if self.delivering_hdr() {
+            self.output
+        } else {
+            concat_core::frame::Signal::Sdr
+        }
+    }
+
     /// The reusable readback target for this output size: eight bits a
-    /// channel for an SDR frame, sixteen-bit integers for an HDR file's.
+    /// channel for an SDR frame, sixteen-bit integers for an HDR file's or
+    /// a ten-bit SDR one's.
     fn target(&mut self, width: u32, height: u32) -> &Target {
-        let deep = self.delivering_hdr();
+        let deep = self.delivering_deep();
         let slot = if deep {
             &mut self.deep_target
         } else {
@@ -3232,7 +3290,7 @@ impl WgpuCompositor {
 
     /// The readback target `target` last ensured for the frame in hand.
     fn current_target(&self) -> &Target {
-        if self.delivering_hdr() {
+        if self.delivering_deep() {
             self.deep_target.as_ref()
         } else {
             self.target.as_ref()
@@ -3310,7 +3368,8 @@ impl WgpuCompositor {
                 (Signal::Pq, false) => 2,
                 (Signal::Hlg, true) => 3,
                 (Signal::Pq, true) => 4,
-                (Signal::Sdr | Signal::SdrWide, _) => 0,
+                (Signal::SdrWide, _) => 0,
+                (Signal::Sdr, _) => 5,
             }]
         } else {
             &self.upload_pipeline
@@ -3343,6 +3402,8 @@ impl WgpuCompositor {
     ) {
         let pipeline = if self.delivering_hdr() {
             &self.hdr_pipelines[usize::from(self.output == concat_core::frame::Signal::Pq)]
+        } else if self.deliver_deep_sdr {
+            &self.deep_sdr_pipelines[usize::from(self.output != concat_core::frame::Signal::Sdr)]
         } else {
             let sdr = self.output == concat_core::frame::Signal::Sdr;
             match (self.see_through, sdr) {
@@ -4332,7 +4393,7 @@ impl WgpuCompositor {
     /// map's own result is what decides, not the poll's: a poll can return
     /// without the map having been served.
     fn read_back(&mut self) -> Option<Frame> {
-        let deep = self.delivering_hdr();
+        let deep = self.delivering_deep();
         let target = if deep {
             self.deep_target.as_ref()?
         } else {
@@ -4372,7 +4433,7 @@ impl WgpuCompositor {
             padded_row,
             deep,
             self.see_through,
-            self.output,
+            self.delivered_signal(),
         );
         let drawn = shape.drawn_from(&target.staging);
         target.staging.unmap();
@@ -4400,7 +4461,7 @@ impl WgpuCompositor {
         self.write_vertices(&vertices);
         let (width, height) = (plan.width, plan.height);
         self.target(width, height);
-        let deep = self.delivering_hdr();
+        let deep = self.delivering_deep();
         // The encoder's YUV where it was asked for and the frame can be:
         // eight bits, opaque, even on both sides.
         let yuv = self.planar.filter(|_| {
@@ -4416,7 +4477,7 @@ impl WgpuCompositor {
                     padded_row,
                     deep,
                     self.see_through,
-                    self.output,
+                    self.delivered_signal(),
                 )
             }
         };
@@ -4824,6 +4885,10 @@ impl Compositor for WgpuCompositor {
 
     fn deliver_hdr(&mut self, on: bool) {
         self.deliver_hdr = on;
+    }
+
+    fn deliver_deep_sdr(&mut self, on: bool) {
+        self.deliver_deep_sdr = on;
     }
 
     fn combine(

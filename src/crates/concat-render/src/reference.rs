@@ -98,18 +98,20 @@ fn render_in_bands(plan: &FramePlan, rows: usize) -> Frame {
 
 impl CpuCompositor {
     /// Whether the CPU leaves anything of `plan` out: an effect, a
-    /// treatment, a deep picture it draws in eight bits, an HDR output it
-    /// draws as SDR. The frame it draws is then not the frame, and a caller
-    /// that promises the frame says so.
+    /// treatment, a deep picture it cannot read in eight bits - HDR, or on
+    /// Rec. 2020's primaries - an HDR output it draws as SDR. The frame it
+    /// draws is then not the frame, and a caller that promises the frame
+    /// says so. A sixteen-bit SDR picture, a ten-bit export's own frame
+    /// drawn again, is its top eight bits: the frame an eight-bit export
+    /// draws, nothing left out of it.
     pub fn leaves_out(plan: &FramePlan) -> bool {
         plan.output != Signal::Sdr
             || !plan.treatments.is_empty()
             || plan.layers.iter().any(|layer| {
                 !layer.effects.is_empty()
-                    || layer
-                        .source
-                        .as_ref()
-                        .is_some_and(|source| source.depth() == Depth::Sixteen)
+                    || layer.source.as_ref().is_some_and(|source| {
+                        source.depth() == Depth::Sixteen && source.signal() != Signal::Sdr
+                    })
             })
     }
 }

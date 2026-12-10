@@ -1737,6 +1737,48 @@ fn an_hdr_timeline_is_delivered_as_its_signal() {
     assert_eq!(sdr.depth(), Depth::Eight, "an SDR timeline stays SDR");
 }
 
+/// A ten-bit SDR export is fed sixteen bits a channel, SDR as it is: a
+/// level between two of eight bits' steps comes back between them, where
+/// an eight-bit frame would round it onto one - the banding a ten-bit file
+/// is asked for to be rid of. Eight-bit footage comes back as it went in,
+/// white is the top of the range, and the frames say SDR.
+#[test]
+fn a_ten_bit_sdr_export_is_delivered_in_sixteen_bits() {
+    use concat_core::frame::{Depth, Signal};
+    let Some(mut gpu) = gpu() else { return };
+    gpu.deliver_deep_sdr(true);
+    let level = |frame: &Frame| {
+        assert_eq!(frame.depth(), Depth::Sixteen);
+        assert_eq!(frame.signal(), Signal::Sdr);
+        let at = (4 + 1) * 8;
+        let channel = |offset: usize| {
+            f64::from(u16::from_le_bytes([
+                frame.pixels()[at + offset],
+                frame.pixels()[at + offset + 1],
+            ])) / 65_535.0
+        };
+        assert_eq!(channel(6), 1.0, "opaque");
+        [channel(0), channel(2), channel(4)]
+    };
+    // Half an eight-bit step past 100 of 255: no eight-bit level.
+    let between = (100.5 / 255.0) as f32;
+    let got = level(&gpu.render(&plan(4, 4, vec![layer(deep(4, 4, between, Signal::Sdr))])));
+    assert!(
+        got.iter().all(|channel| (channel - f64::from(between)).abs() < 0.0005),
+        "a level between eight bits' steps came back {got:?}, not {between}"
+    );
+    let grey = level(&gpu.render(&plan(4, 4, vec![layer(solid(4, 4, [100, 100, 100, 255]))])));
+    assert!(
+        grey.iter().all(|channel| (channel - 100.0 / 255.0).abs() < 0.0005),
+        "eight-bit grey came back {grey:?}"
+    );
+    let white = level(&gpu.render(&plan(4, 4, vec![layer(solid(4, 4, [255, 255, 255, 255]))])));
+    assert_eq!(white, [1.0, 1.0, 1.0], "white is the top of the range");
+    gpu.deliver_deep_sdr(false);
+    let eight = gpu.render(&plan(4, 4, vec![layer(solid(4, 4, [255, 255, 255, 255]))]));
+    assert_eq!(eight.depth(), Depth::Eight, "an eight-bit export stays eight bits");
+}
+
 /// A pass of a format 2 package - the scene-linear contract - with `body`
 /// as its shader and no knobs, at `intensity`.
 fn scene_linear(id: &str, body: &str, intensity: f32) -> ShaderPass {

@@ -88,6 +88,13 @@ pub trait Compositor {
     /// and its frames stay SDR.
     fn deliver_hdr(&mut self, _on: bool) {}
 
+    /// From here on, frames that are not for an HDR file come back sixteen
+    /// bits a channel - gamma-encoded Rec. 709, an HDR timeline rolled off
+    /// first - for an SDR file written at ten bits, opaque. A compositor
+    /// that cannot does nothing, and its frames stay eight bits, which the
+    /// encoder widens.
+    fn deliver_deep_sdr(&mut self, _on: bool) {}
+
     /// Whether the device this draws on has been lost - a reset, a hang, a
     /// driver gone - after which every frame it hands back is black. An
     /// export checks it after each frame and draws that frame again on

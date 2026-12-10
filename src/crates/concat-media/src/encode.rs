@@ -1468,9 +1468,13 @@ pub struct Encoder {
     /// The range every converted frame is stamped with, matching the
     /// stream's tag and the scaler's conversion.
     color_range: ffmpeg::color::Range,
-    /// The frames are sixteen bits a channel, Rec. 2020 with the transfer
-    /// applied (an HDR file), rather than eight-bit sRGB.
+    /// The frames are sixteen bits a channel - Rec. 2020 with the transfer
+    /// applied for an HDR file, gamma-encoded Rec. 709 for a ten-bit SDR
+    /// one - rather than eight-bit sRGB.
     deep: bool,
+    /// The file is SDR: a frame of the other depth than `deep` is widened
+    /// or narrowed to fit rather than refused.
+    sdr: bool,
     /// A PQ file's light, measured as it is written, for the metadata the
     /// file carries once it is finished.
     light: Option<LightLevel>,
@@ -1876,7 +1880,11 @@ impl Encoder {
             .map(|stream| stream.time_base())
             .unwrap_or(time_base);
 
-        let deep = hdr.is_some();
+        // Sixteen bits a channel in for an HDR file, and for an SDR file
+        // written at ten bits: eight would leave its two lower bits empty,
+        // and the banding a ten-bit file is asked for to be rid of with
+        // them. A file with alpha takes its eight-bit RGBA as it did.
+        let deep = hdr.is_some() || matches!(pixel_format, Pixel::YUV420P10LE | Pixel::P010LE);
         let mut scaler = scaling::Context::get(
             if deep { Pixel::RGBA64LE } else { Pixel::RGBA },
             width,
@@ -1894,7 +1902,7 @@ impl Encoder {
         // SAFETY: `scaler` owns a live SwsContext; the coefficient tables
         // are static and the call only sets fields on the context.
         unsafe {
-            let coefficients = ffmpeg::sys::sws_getCoefficients(if deep {
+            let coefficients = ffmpeg::sys::sws_getCoefficients(if hdr.is_some() {
                 ffmpeg::sys::SWS_CS_BT2020
             } else {
                 ffmpeg::sys::SWS_CS_ITU709
@@ -1926,6 +1934,7 @@ impl Encoder {
             hardware,
             color_range: options.color_range.as_ffmpeg(),
             deep,
+            sdr: hdr.is_none(),
             light: pq.then(LightLevel::new),
             takes: match pixel_format {
                 _ if deep => None,
@@ -1938,6 +1947,12 @@ impl Encoder {
                 full_range: options.color_range == ColorRange::Full,
             }),
         })
+    }
+
+    /// Whether the encoder takes its frames sixteen bits a channel: an HDR
+    /// file, or an SDR one written at ten bits.
+    pub fn takes_deep(&self) -> bool {
+        self.deep
     }
 
     /// Which FFmpeg encoder is doing the work, e.g. "hevc_videotoolbox".
@@ -2234,18 +2249,27 @@ impl FrameSink for Encoder {
             });
         }
 
+        // An SDR file takes either depth: the CPU's compositor, stepping
+        // in for a GPU that was lost, draws eight bits where a ten-bit file
+        // is fed sixteen, and the frame is widened rather than the export
+        // stopped. An HDR file's frames are its signal, and only those.
         let deep = frame.depth() == Depth::Sixteen;
-        if deep != self.deep {
+        let fits = if self.sdr {
+            !deep || frame.signal() == Signal::Sdr
+        } else {
+            deep
+        };
+        if !fits {
             return Err(Error::Io {
                 path: self.path.clone(),
                 source: std::io::Error::other(if self.deep {
                     "an HDR file takes sixteen-bit frames"
                 } else {
-                    "an SDR file takes eight-bit frames"
+                    "an SDR file takes eight-bit SDR frames"
                 }),
             });
         }
-        let (pixel, bytes) = if deep {
+        let (pixel, bytes) = if self.deep {
             (Pixel::RGBA64LE, 8)
         } else {
             (Pixel::RGBA, 4)
@@ -2254,9 +2278,23 @@ impl FrameSink for Encoder {
         {
             let stride = rgba.stride(0);
             let row = self.width as usize * bytes;
+            let source_row = self.width as usize * if deep { 8 } else { 4 };
             let data = rgba.data_mut(0);
-            for (y, source) in frame.pixels().chunks_exact(row).enumerate() {
-                data[y * stride..y * stride + row].copy_from_slice(source);
+            for (y, source) in frame.pixels().chunks_exact(source_row).enumerate() {
+                let target = &mut data[y * stride..y * stride + row];
+                if deep == self.deep {
+                    target.copy_from_slice(source);
+                } else if self.deep {
+                    // A byte across sixteen bits: 255 is 65535.
+                    for (to, &from) in target.chunks_exact_mut(2).zip(source) {
+                        to.copy_from_slice(&(u16::from(from) * 257).to_le_bytes());
+                    }
+                } else {
+                    for (to, from) in target.iter_mut().zip(source.chunks_exact(2)) {
+                        let level = u32::from(u16::from_le_bytes([from[0], from[1]]));
+                        *to = ((level + 128) / 257) as u8;
+                    }
+                }
             }
         }
         if let Some(light) = &mut self.light {
@@ -3267,6 +3305,60 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         assert_eq!(format, Pixel::YUV420P10LE);
         assert_eq!(profile, ffmpeg::sys::AV_PROFILE_HEVC_MAIN_10);
+    }
+
+    /// An SDR file written at ten bits takes its frames sixteen bits a
+    /// channel, so its lower two bits hold the picture rather than nothing,
+    /// and still takes an eight-bit frame - the CPU's, drawing for a lost
+    /// GPU - widened. An eight-bit file takes a sixteen-bit SDR frame
+    /// narrowed. An HDR frame is refused by an SDR file of either depth.
+    #[test]
+    fn a_ten_bit_sdr_file_takes_sixteen_bits_and_either_depth_fits() {
+        let deep_frame = |signal: Signal| {
+            let level = (100.5 / 255.0 * 65535.0) as u16;
+            let pixel: Vec<u8> = [level, level, level, u16::MAX]
+                .iter()
+                .flat_map(|channel| channel.to_le_bytes())
+                .collect();
+            Frame::from_rgba64(64, 64, pixel.repeat(64 * 64), signal).expect("a deep frame")
+        };
+        let open = |ten_bit: bool, name: &str| {
+            let path = std::env::temp_dir().join(format!("concat-encode-deep-sdr-{name}.mp4"));
+            let options = EncodeOptions {
+                codec: VideoCodec::Hevc,
+                ten_bit,
+                hardware: true,
+                ..EncodeOptions::default()
+            };
+            Encoder::create(&path, 64, 64, FrameRate::THIRTY, &options)
+                .ok()
+                .map(|encoder| (encoder, path))
+        };
+        if let Some((mut encoder, path)) = open(true, "ten") {
+            if encoder.takes_deep() {
+                encoder.write_frame(&deep_frame(Signal::Sdr)).expect("takes sixteen bits");
+                encoder.write_frame(&Frame::black(64, 64)).expect("widens eight bits");
+                assert!(
+                    encoder.write_frame(&deep_frame(Signal::Hlg)).is_err(),
+                    "an HDR frame is not an SDR file's"
+                );
+                encoder.finish().expect("finishes");
+                drop(encoder);
+                let (_, _, _, _, _, format, _) = tags_of(&path);
+                assert_eq!(format, Pixel::YUV420P10LE, "a ten-bit file");
+            } else {
+                eprintln!("{} writes HEVC in eight bits here; skipped", encoder.encoder_name());
+            }
+            let _ = std::fs::remove_file(&path);
+        } else {
+            eprintln!("no ten-bit HEVC encoder opens here; skipped");
+        }
+        let (mut encoder, path) = open(false, "eight").expect("an eight-bit HEVC encoder opens");
+        assert!(!encoder.takes_deep());
+        encoder.write_frame(&deep_frame(Signal::Sdr)).expect("narrows sixteen bits");
+        encoder.write_frame(&Frame::black(64, 64)).expect("takes eight bits");
+        encoder.finish().expect("finishes");
+        let _ = std::fs::remove_file(&path);
     }
 
     /// MPEG-4 is held to the quantiser its CRF comes to: the encoder takes
