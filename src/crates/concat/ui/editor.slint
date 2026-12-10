@@ -262,6 +262,8 @@ export global Editor {
     callback chain-move-by(audio: bool, index: int, delta: int);
     callback chain-remove(audio: bool, index: int);
     callback chain-set-param(audio: bool, index: int, key: string, value: float);
+    /// One treatment on or off for every clip of a batch of sounds (#1022).
+    callback treatment-batch(id: string, on: bool);
 
     in-out property <[EffectData]> video-effects;
     in-out property <[EffectData]> audio-effects;

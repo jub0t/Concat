@@ -196,6 +196,7 @@
   "clipInspector.transition": "Transizione",
   "clipInspector.transitionInto": "Verso {0}",
   "clipInspector.treatments": "Trattamenti",
+  "clipInspector.treatmentsBatch": "Questi interruttori agiscono su tutte le {0} clip selezionate. Ognuna mantiene le proprie impostazioni.",
   "clipInspector.tripod": "Treppiede",
   "clipInspector.volumeLevel": "Livello del volume",
   "clipInspector.zoomPercent": "Zoom {0}%",

@@ -196,6 +196,7 @@
   "clipInspector.transition": "Prijelaz",
   "clipInspector.transitionInto": "U {0}",
   "clipInspector.treatments": "Tretmani",
+  "clipInspector.treatmentsBatch": "Ovi prekidači djeluju na sve odabrane isječke ({0}). Svaki zadržava svoje postavke.",
   "clipInspector.tripod": "Stativ",
   "clipInspector.volumeLevel": "Razina glasnoće",
   "clipInspector.zoomPercent": "Uvećanje {0}%",

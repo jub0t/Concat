@@ -196,6 +196,7 @@
   "clipInspector.transition": "Chuyển cảnh",
   "clipInspector.transitionInto": "Vào {0}",
   "clipInspector.treatments": "Xử lý",
+  "clipInspector.treatmentsBatch": "Các công tắc này áp dụng cho cả {0} clip đã chọn. Mỗi clip giữ cài đặt riêng.",
   "clipInspector.tripod": "Chân máy",
   "clipInspector.volumeLevel": "Mức âm lượng",
   "clipInspector.zoomPercent": "Thu phóng {0}%",

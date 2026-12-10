@@ -196,6 +196,7 @@
   "clipInspector.transition": "Übergang",
   "clipInspector.transitionInto": "In {0}",
   "clipInspector.treatments": "Aufbereitung",
+  "clipInspector.treatmentsBatch": "Diese Schalter wirken auf alle {0} ausgewählten Clips. Jeder behält seine eigenen Einstellungen.",
   "clipInspector.tripod": "Stativ",
   "clipInspector.volumeLevel": "Lautstärkepegel",
   "clipInspector.zoomPercent": "{0}% Zoom",

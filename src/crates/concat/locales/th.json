@@ -196,6 +196,7 @@
   "clipInspector.transition": "ทรานซิชัน",
   "clipInspector.transitionInto": "เข้าสู่ {0}",
   "clipInspector.treatments": "การปรับปรุงเสียง",
+  "clipInspector.treatmentsBatch": "สวิตช์เหล่านี้มีผลกับคลิปที่เลือกทั้ง {0} คลิป แต่ละคลิปยังคงการตั้งค่าของตัวเอง",
   "clipInspector.tripod": "ขาตั้งกล้อง",
   "clipInspector.volumeLevel": "ระดับเสียง",
   "clipInspector.zoomPercent": "ซูม {0}%",

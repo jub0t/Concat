@@ -196,6 +196,7 @@
   "clipInspector.transition": "Перехід",
   "clipInspector.transitionInto": "У {0}",
   "clipInspector.treatments": "Обробка",
+  "clipInspector.treatmentsBatch": "Ці перемикачі діють на всі вибрані кліпи ({0}). Кожен зберігає власні налаштування.",
   "clipInspector.tripod": "Штатив",
   "clipInspector.volumeLevel": "Рівень гучності",
   "clipInspector.zoomPercent": "Збільшення {0}%",

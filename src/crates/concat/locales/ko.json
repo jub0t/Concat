@@ -196,6 +196,7 @@
   "clipInspector.transition": "전환",
   "clipInspector.transitionInto": "{0}(으)로",
   "clipInspector.treatments": "처리",
+  "clipInspector.treatmentsBatch": "이 스위치는 선택한 클립 {0}개 모두에 적용됩니다. 각 클립은 자체 설정을 유지합니다.",
   "clipInspector.tripod": "삼각대",
   "clipInspector.volumeLevel": "볼륨 레벨",
   "clipInspector.zoomPercent": "확대 {0}%",

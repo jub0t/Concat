@@ -257,6 +257,8 @@ export component ConfigPane inherits Rectangle {
     callback chain-move-by(audio: bool, index: int, delta: int);
     callback chain-remove(audio: bool, index: int);
     callback chain-set-param(audio: bool, index: int, key: string, value: float);
+    /// One treatment on or off for every clip of a batch of sounds.
+    callback treatment-batch(id: string, on: bool);
 
     callback clip-set(field: ClipField, value: float);
     callback clip-set-text(field: ClipTextField, value: string);
@@ -993,9 +995,12 @@ export component ConfigPane inherits Rectangle {
                     // they are chain links like any other, but they are the
                     // ones a sound clip usually needs, so they get a switch
                     // rather than a search.
-                    if !root.selected.batch-volume: ProcessorRows {
+                    ProcessorRows {
                         applied: root.applied-audio;
                         params: root.audio-params;
+                        batch: root.selected.batch;
+                        states: root.selected.treatments;
+                        batch-set(id, on) => { root.treatment-batch(id, on); }
                         add(id) => { root.chain-add(true, id); }
                         remove(index) => { root.chain-remove(true, index); }
                         set-param(index, key, value) => {

@@ -196,6 +196,7 @@
   "clipInspector.transition": "トランジション",
   "clipInspector.transitionInto": "{0} へ",
   "clipInspector.treatments": "処理",
+  "clipInspector.treatmentsBatch": "これらのスイッチは選択した {0} 個のクリップすべてに効きます。設定はクリップごとに保たれます。",
   "clipInspector.tripod": "三脚",
   "clipInspector.volumeLevel": "音量レベル",
   "clipInspector.zoomPercent": "ズーム {0}%",

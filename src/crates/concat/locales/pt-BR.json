@@ -196,6 +196,7 @@
   "clipInspector.transition": "Transição",
   "clipInspector.transitionInto": "Para {0}",
   "clipInspector.treatments": "Tratamentos",
+  "clipInspector.treatmentsBatch": "Estas chaves valem para todos os {0} clipes selecionados. Cada um mantém seus próprios ajustes.",
   "clipInspector.tripod": "Tripé",
   "clipInspector.volumeLevel": "Nível de volume",
   "clipInspector.zoomPercent": "Zoom de {0}%",

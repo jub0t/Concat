@@ -196,6 +196,7 @@
   "clipInspector.transition": "Keçid",
   "clipInspector.transitionInto": "{0} daxilinə",
   "clipInspector.treatments": "Emallar",
+  "clipInspector.treatmentsBatch": "Bu açarlar seçilmiş {0} klipin hamısına təsir edir. Hər biri öz ayarlarını saxlayır.",
   "clipInspector.tripod": "Ştativ",
   "clipInspector.volumeLevel": "Səs səviyyəsi",
   "clipInspector.zoomPercent": "{0}% zoom",

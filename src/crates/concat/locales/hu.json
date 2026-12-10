@@ -196,6 +196,7 @@
   "clipInspector.transition": "Áttűnés",
   "clipInspector.transitionInto": "Ebbe: {0}",
   "clipInspector.treatments": "Kezelések",
+  "clipInspector.treatmentsBatch": "Ezek a kapcsolók mind a(z) {0} kijelölt klipre hatnak. Mindegyik megtartja a saját beállításait.",
   "clipInspector.tripod": "Állvány",
   "clipInspector.volumeLevel": "Hangerőszint",
   "clipInspector.zoomPercent": "{0}% nagyítás",

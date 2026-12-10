@@ -196,6 +196,7 @@
   "clipInspector.transition": "ট্রানজিশন",
   "clipInspector.transitionInto": "{0}-এ",
   "clipInspector.treatments": "ট্রিটমেন্ট",
+  "clipInspector.treatmentsBatch": "এই সুইচগুলো নির্বাচিত সব {0}টি ক্লিপে কাজ করে। প্রতিটি ক্লিপ নিজের সেটিংস রাখে।",
   "clipInspector.tripod": "ট্রাইপড",
   "clipInspector.volumeLevel": "ভলিউমের মাত্রা",
   "clipInspector.zoomPercent": "{0}% জুম",

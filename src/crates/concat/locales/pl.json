@@ -196,6 +196,7 @@
   "clipInspector.transition": "Przejście",
   "clipInspector.transitionInto": "W: {0}",
   "clipInspector.treatments": "Obróbka",
+  "clipInspector.treatmentsBatch": "Te przełączniki działają na wszystkie zaznaczone klipy ({0}). Każdy zachowuje własne ustawienia.",
   "clipInspector.tripod": "Statyw",
   "clipInspector.volumeLevel": "Poziom głośności",
   "clipInspector.zoomPercent": "Powiększenie {0}%",

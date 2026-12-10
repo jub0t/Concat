@@ -196,6 +196,7 @@
   "clipInspector.transition": "Geçiş",
   "clipInspector.transitionInto": "{0} klibine",
   "clipInspector.treatments": "İşlemler",
+  "clipInspector.treatmentsBatch": "Bu anahtarlar seçili {0} klibin hepsine uygulanır. Her klip kendi ayarlarını korur.",
   "clipInspector.tripod": "Tripod",
   "clipInspector.volumeLevel": "Ses düzeyi",
   "clipInspector.zoomPercent": "%{0} yakınlaştırma",

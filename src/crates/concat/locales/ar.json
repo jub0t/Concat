@@ -196,6 +196,7 @@
   "clipInspector.transition": "انتقال",
   "clipInspector.transitionInto": "إلى {0}",
   "clipInspector.treatments": "المعالجات",
+  "clipInspector.treatmentsBatch": "تعمل هذه المفاتيح على كل المقاطع المحددة وعددها {0}. يحتفظ كل مقطع بإعداداته.",
   "clipInspector.tripod": "حامل ثلاثي",
   "clipInspector.volumeLevel": "مستوى الصوت",
   "clipInspector.zoomPercent": "تكبير {0}%",

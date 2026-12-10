@@ -196,6 +196,7 @@
   "clipInspector.transition": "轉場",
   "clipInspector.transitionInto": "進入 {0}",
   "clipInspector.treatments": "處理方式",
+  "clipInspector.treatmentsBatch": "這些開關作用於所選的全部 {0} 個片段。每個片段保留各自的設定。",
   "clipInspector.tripod": "腳架",
   "clipInspector.volumeLevel": "音量大小",
   "clipInspector.zoomPercent": "縮放 {0}%",

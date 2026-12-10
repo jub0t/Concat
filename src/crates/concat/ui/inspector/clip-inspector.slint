@@ -417,13 +417,8 @@ export component PresetStack inherits VerticalLayout {
 
                                 VerticalLayout {
                                     alignment: center;
-                                    // The switch flips itself on a click, which
-                                    // ends a binding; it is set again whenever
-                                    // the document says otherwise - an undo.
                                     switch := Switch {
-                                        property <bool> held: item.on;
-                                        checked: self.held;
-                                        changed held => { self.checked = self.held; }
+                                        checked: item.on;
                                         toggled(on) => { root.toggle(index); }
                                     }
                                 }
@@ -857,6 +852,8 @@ component Processor inherits VerticalLayout {
     in property <string> label;
     in property <string> note;
     in property <bool> on;
+    /// Some clips of a batch have it and some do not.
+    in property <bool> mixed;
     /// Where the treatment sits on the chain, or -1: which knobs are its.
     in property <int> entry;
     in property <[AppliedParamData]> params;
@@ -871,6 +868,7 @@ component Processor inherits VerticalLayout {
     SwitchRow {
         label: root.label;
         checked: root.on;
+        mixed: root.mixed;
         toggled(value) => { root.toggled(); }
     }
 
@@ -927,11 +925,18 @@ component Processor inherits VerticalLayout {
 export component ProcessorRows inherits VerticalLayout {
     in property <[AppliedEntryData]> applied;
     in property <[AppliedParamData]> params;
+    /// How many sound clips the switches speak for: more than one is a
+    /// batch, where each switch reads `states` and acts on all of them,
+    /// and each clip keeps its own knobs (#1022).
+    in property <int> batch;
+    /// Each treatment across a batch, in row order: 0 none, 1 all, 2 some.
+    in property <[int]> states;
 
     callback add(id: string);
     callback remove(index: int);
     callback set-param(index: int, key: string, value: float);
     callback commit();
+    callback batch-set(id: string, on: bool);
 
     /// Where a package sits on the chain, or -1. The same eight-deep scan
     /// PresetStack does, and for the same reason: Slint has no lookup.
@@ -947,8 +952,12 @@ export component ProcessorRows inherits VerticalLayout {
             : -1;
     }
 
-    function toggle(id: string) {
-        if (root.at(id) >= 0) {
+    property <bool> batched: root.batch > 1 && root.states.length > 0;
+
+    function toggle(id: string, row: int) {
+        if (root.batched) {
+            root.batch-set(id, root.states[row] != 1);
+        } else if (root.at(id) >= 0) {
             root.remove(root.at(id));
         } else {
             root.add(id);
@@ -961,13 +970,29 @@ export component ProcessorRows inherits VerticalLayout {
         }
 
         SectionBody {
+            // A batch says so, so nobody reads one clip's switches as
+            // every clip's, or wonders why there are no knobs.
+            if root.batched: HorizontalLayout {
+                padding-left: Theme.pad;
+                padding-right: Theme.pad;
+                padding-bottom: 4px;
+
+                Text {
+                    text: I18n.t1("clipInspector.treatmentsBatch", "\{root.batch}");
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs-prose;
+                    wrap: word-wrap;
+                }
+            }
+
             Processor {
                 label: I18n.t("clipInspector.normalizeLoudness");
                 note: I18n.t("clipInspector.bringsClipBroadcastLevel");
-                on: root.at("concat.loudness") >= 0;
-                entry: root.at("concat.loudness");
-                params: root.params;
-                toggled => { root.toggle("concat.loudness"); }
+                on: root.batched ? root.states[0] == 1 : root.at("concat.loudness") >= 0;
+                mixed: root.batched && root.states[0] == 2;
+                entry: root.batched ? -1 : root.at("concat.loudness");
+                params: root.batched ? [] : root.params;
+                toggled => { root.toggle("concat.loudness", 0); }
                 set-param(index, key, value) => { root.set-param(index, key, value); }
                 commit => { root.commit(); }
             }
@@ -975,10 +1000,11 @@ export component ProcessorRows inherits VerticalLayout {
             Processor {
                 label: I18n.t("clipInspector.reduceNoise");
                 note: I18n.t("clipInspector.takesRoomsHissHum");
-                on: root.at("concat.denoise") >= 0;
-                entry: root.at("concat.denoise");
-                params: root.params;
-                toggled => { root.toggle("concat.denoise"); }
+                on: root.batched ? root.states[1] == 1 : root.at("concat.denoise") >= 0;
+                mixed: root.batched && root.states[1] == 2;
+                entry: root.batched ? -1 : root.at("concat.denoise");
+                params: root.batched ? [] : root.params;
+                toggled => { root.toggle("concat.denoise", 1); }
                 set-param(index, key, value) => { root.set-param(index, key, value); }
                 commit => { root.commit(); }
             }
@@ -986,10 +1012,11 @@ export component ProcessorRows inherits VerticalLayout {
             Processor {
                 label: I18n.t("clipInspector.enhanceVoice");
                 note: I18n.t("clipInspector.liftsSpeechOutMix");
-                on: root.at("concat.enhance-voice") >= 0;
-                entry: root.at("concat.enhance-voice");
-                params: root.params;
-                toggled => { root.toggle("concat.enhance-voice"); }
+                on: root.batched ? root.states[2] == 1 : root.at("concat.enhance-voice") >= 0;
+                mixed: root.batched && root.states[2] == 2;
+                entry: root.batched ? -1 : root.at("concat.enhance-voice");
+                params: root.batched ? [] : root.params;
+                toggled => { root.toggle("concat.enhance-voice", 2); }
                 set-param(index, key, value) => { root.set-param(index, key, value); }
                 commit => { root.commit(); }
             }
@@ -3061,9 +3088,7 @@ export component AudioPanel inherits VerticalLayout {
                 VerticalLayout {
                     alignment: center;
                     Switch {
-                        property <bool> truth: root.selected.voice-mode != 0;
-                        changed truth => { self.checked = self.truth; }
-                        checked: self.truth;
+                        checked: root.selected.voice-mode != 0;
                         toggled(on) => {
                             root.set(ClipField.voice-mode, on ? 1 : 0);
                             root.commit();

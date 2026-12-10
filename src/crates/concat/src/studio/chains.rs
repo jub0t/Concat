@@ -13,6 +13,39 @@ fn chain_mut(entries: &mut [Entry<Effect>]) -> Vec<&mut Effect> {
     entries.iter_mut().filter_map(Entry::known_mut).collect()
 }
 
+/// Where one treatment stands across `clips`: 0 none of them has it, 1 all
+/// do, 2 some do - the batch switch's off, on and in between.
+pub(super) fn treatment_state(clips: &[&Item], package: &str) -> i32 {
+    let with = clips
+        .iter()
+        .filter(|clip| doc_view::chain(&clip.filters).iter().any(|link| link.package == package))
+        .count();
+    if with == 0 {
+        0
+    } else if with == clips.len() {
+        1
+    } else {
+        2
+    }
+}
+
+/// `clip`'s sound chain with `package` switched on (added at the end, at
+/// its defaults) or off (every link of it taken out), or None when the
+/// clip is already that way. The rest of the chain is left as it was.
+pub(super) fn treatment_switched(clip: &Item, package: &str, on: bool) -> Option<Vec<Effect>> {
+    let mut filters = doc_view::chain_owned(&clip.filters);
+    let has = filters.iter().any(|link| link.package == package);
+    if has == on {
+        return None;
+    }
+    if on {
+        filters.push(doc_view::new_effect(package));
+    } else {
+        filters.retain(|link| link.package != package);
+    }
+    Some(filters)
+}
+
 /// The time map an item's source is read through, to change on the echo.
 pub(super) fn time_map_mut(item: &mut Item) -> Option<&mut TimeMap> {
     match &mut item.content {
@@ -198,6 +231,45 @@ impl Studio {
             chain.remove(at[0]);
             true
         });
+    }
+
+    /// Where each treatment stands across a batch of sounds, in
+    /// [`TREATMENTS`] order (see [`treatment_state`]). Empty when the
+    /// selection is not a batch of sounds.
+    pub(super) fn treatment_states(&self) -> Vec<i32> {
+        let clips: Vec<&Item> =
+            self.volume_targets().iter().filter_map(|id| self.clip(id)).collect();
+        if clips.is_empty() {
+            return Vec::new();
+        }
+        TREATMENTS.iter().map(|package| treatment_state(&clips, package)).collect()
+    }
+
+    /// One treatment switched for a whole batch of sounds, as one step
+    /// (#1022): on gives it to every clip that lacks it, off takes it from
+    /// every clip that has it. Each clip keeps its own knobs; the switch
+    /// only says whether the treatment is there.
+    pub fn treatment_batch(&mut self, package: &str, on: bool) {
+        let mut commands: Vec<Command> = self
+            .volume_targets()
+            .iter()
+            .filter_map(|clip_id| {
+                let filters = treatment_switched(self.clip(clip_id)?, package, on)?;
+                Some(Command::UpdateClip {
+                    item: doc_view::parse(clip_id)?,
+                    patch: ItemPatch {
+                        filters: Some(filters),
+                        ..ItemPatch::default()
+                    },
+                })
+            })
+            .collect();
+        let command = match commands.len() {
+            0 => return,
+            1 => commands.remove(0),
+            _ => Command::Batch { commands },
+        };
+        self.apply(command);
     }
 
     /// One knob of one link, on the echo. `clip_commit` makes it real.
@@ -923,5 +995,84 @@ impl Studio {
             return;
         }
         self.prefs.save(&self.host.dirs);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::doc_view::bench::Bench;
+    use concat_doc::model::MediaKind;
+
+    fn switch(bench: &mut Bench, clips: &[ItemId], package: &str, on: bool) {
+        let commands: Vec<Command> = clips
+            .iter()
+            .filter_map(|&id| {
+                let item = doc_view::item(bench.doc(), id)?;
+                let filters = treatment_switched(item, package, on)?;
+                Some(Command::UpdateClip {
+                    item: id,
+                    patch: ItemPatch {
+                        filters: Some(filters),
+                        ..ItemPatch::default()
+                    },
+                })
+            })
+            .collect();
+        bench.apply(&Command::Batch { commands });
+    }
+
+    fn state(bench: &Bench, clips: &[ItemId], package: &str) -> i32 {
+        let items: Vec<&Item> =
+            clips.iter().filter_map(|&id| doc_view::item(bench.doc(), id)).collect();
+        treatment_state(&items, package)
+    }
+
+    fn packages(bench: &Bench, id: ItemId) -> Vec<String> {
+        let item = doc_view::item(bench.doc(), id).expect("the clip");
+        doc_view::chain(&item.filters).iter().map(|link| link.package.clone()).collect()
+    }
+
+    /// #1022: a batch whose clips disagree reads as in between, a click
+    /// gives the treatment to every clip, and the next takes it from all
+    /// of them, leaving each clip's other links where they were.
+    #[test]
+    fn a_treatment_switches_for_every_clip_of_a_batch() {
+        let mut bench = Bench::new();
+        let lane = bench.main_lane();
+        let media = bench.add_media("voice.wav", MediaKind::Audio, 4.0);
+        let first = bench.add_clip(media, lane, 0.0);
+        let second = bench.add_clip(media, lane, 4.0);
+        let clips = [first, second];
+        let [loudness, denoise, _] = TREATMENTS;
+
+        switch(&mut bench, &[first], denoise, true);
+        assert_eq!(state(&bench, &clips, denoise), 2);
+        assert_eq!(state(&bench, &clips, loudness), 0);
+
+        switch(&mut bench, &clips, denoise, true);
+        assert_eq!(state(&bench, &clips, denoise), 1);
+        // The clip that had it is not given a second one.
+        assert_eq!(packages(&bench, first), vec![denoise.to_string()]);
+
+        switch(&mut bench, &clips, loudness, true);
+        assert_eq!(packages(&bench, second), vec![denoise.to_string(), loudness.to_string()]);
+
+        switch(&mut bench, &clips, denoise, false);
+        assert_eq!(state(&bench, &clips, denoise), 0);
+        assert_eq!(state(&bench, &clips, loudness), 1);
+        assert_eq!(packages(&bench, first), vec![loudness.to_string()]);
+    }
+
+    /// Nothing to change is no command at all, so a click on a switch that
+    /// already reads that way leaves no empty step in the history.
+    #[test]
+    fn a_clip_already_switched_is_left_alone() {
+        let mut bench = Bench::new();
+        let lane = bench.main_lane();
+        let media = bench.add_media("voice.wav", MediaKind::Audio, 4.0);
+        let clip = bench.add_clip(media, lane, 0.0);
+        let item = doc_view::item(bench.doc(), clip).expect("the clip").clone();
+        assert!(treatment_switched(&item, TREATMENTS[0], false).is_none());
     }
 }

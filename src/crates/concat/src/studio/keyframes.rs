@@ -1214,6 +1214,7 @@ impl Studio {
             present: true,
             batch: targets.len() as i32,
             batch_volume,
+            treatments: ModelRc::new(VecModel::from(self.treatment_states())),
             has_sound: self.clip_has_sound(clip),
             frame_width: self.output_size().0 as i32,
             frame_height: self.output_size().1 as i32,

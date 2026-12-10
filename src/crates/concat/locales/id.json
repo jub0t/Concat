@@ -196,6 +196,7 @@
   "clipInspector.transition": "Transisi",
   "clipInspector.transitionInto": "Ke {0}",
   "clipInspector.treatments": "Perbaikan audio",
+  "clipInspector.treatmentsBatch": "Sakelar ini berlaku untuk semua {0} klip yang dipilih. Setiap klip menyimpan pengaturannya sendiri.",
   "clipInspector.tripod": "Tripod",
   "clipInspector.volumeLevel": "Tingkat volume",
   "clipInspector.zoomPercent": "Zoom {0}%",

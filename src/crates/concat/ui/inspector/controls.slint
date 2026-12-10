@@ -593,8 +593,15 @@ export component Check inherits Rectangle {
     }
 }
 
+// A switch shows what it is told and reports a click; it never flips itself.
+// Assigning `checked` from in here would end the binding its user set, and
+// from then on it would show its own memory instead of the clip in front of
+// it (#1022). So, like Check above, the click asks and the document answers.
 export component Switch inherits Rectangle {
-    in-out property <bool> checked;
+    in property <bool> checked;
+    /// Some of the clips it speaks for are on and some off: the thumb
+    /// waits in the middle, and a click turns all of them on.
+    in property <bool> mixed;
     in property <bool> enabled: true;
 
     callback toggled(checked: bool);
@@ -604,13 +611,15 @@ export component Switch inherits Rectangle {
     // Softly squared, not a pill: the thumb's corners sit concentric with
     // the track's, 2px in.
     border-radius: Theme.r-sm;
-    background: root.checked ? Theme.accent : Theme.field-active;
+    background: root.mixed ? Theme.accent.transparentize(0.55)
+        : root.checked ? Theme.accent : Theme.field-active;
     opacity: root.enabled ? 1.0 : 0.45;
 
     animate background { duration: 120ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
 
     thumb := Rectangle {
-        x: root.checked ? parent.width - self.width - 2px : 2px;
+        x: root.mixed ? (parent.width - self.width) / 2
+            : root.checked ? parent.width - self.width - 2px : 2px;
         y: (parent.height - self.height) / 2;
         width: 13px;
         height: 13px;
@@ -623,17 +632,15 @@ export component Switch inherits Rectangle {
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
-        clicked => {
-            root.checked = !root.checked;
-            root.toggled(root.checked);
-        }
+        clicked => { root.toggled(root.mixed || !root.checked); }
     }
 }
 
 // A labelled switch on one line. `@children` is the help disclosure slot.
 export component SwitchRow inherits HorizontalLayout {
     in property <string> label;
-    in-out property <bool> checked;
+    in property <bool> checked;
+    in property <bool> mixed;
 
     callback toggled(checked: bool);
 
@@ -656,7 +663,8 @@ export component SwitchRow inherits HorizontalLayout {
     VerticalLayout {
         alignment: center;
         Switch {
-            checked <=> root.checked;
+            checked: root.checked;
+            mixed: root.mixed;
             toggled(on) => { root.toggled(on); }
         }
     }

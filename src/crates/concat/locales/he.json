@@ -196,6 +196,7 @@
   "clipInspector.transition": "מעבר",
   "clipInspector.transitionInto": "אל {0}",
   "clipInspector.treatments": "טיפולים",
+  "clipInspector.treatmentsBatch": "המתגים האלה פועלים על כל {0} הקליפים שנבחרו. כל קליפ שומר על ההגדרות שלו.",
   "clipInspector.tripod": "חצובה",
   "clipInspector.volumeLevel": "רמת עוצמה",
   "clipInspector.zoomPercent": "זום {0}%",

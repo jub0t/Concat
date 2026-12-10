@@ -196,6 +196,7 @@
   "clipInspector.transition": "ट्रांज़िशन",
   "clipInspector.transitionInto": "{0} में",
   "clipInspector.treatments": "ऑडियो सुधार",
+  "clipInspector.treatmentsBatch": "ये स्विच चुनी गई सभी {0} क्लिप पर लागू होते हैं। हर क्लिप अपनी सेटिंग रखती है।",
   "clipInspector.tripod": "ट्राइपॉड",
   "clipInspector.volumeLevel": "वॉल्यूम स्तर",
   "clipInspector.zoomPercent": "{0}% ज़ूम",

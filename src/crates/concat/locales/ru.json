@@ -196,6 +196,7 @@
   "clipInspector.transition": "Переход",
   "clipInspector.transitionInto": "В {0}",
   "clipInspector.treatments": "Обработка",
+  "clipInspector.treatmentsBatch": "Эти переключатели действуют на все выбранные клипы ({0}). У каждого остаются свои настройки.",
   "clipInspector.tripod": "Штатив",
   "clipInspector.volumeLevel": "Уровень громкости",
   "clipInspector.zoomPercent": "Увеличение {0}%",

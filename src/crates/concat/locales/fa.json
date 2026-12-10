@@ -196,6 +196,7 @@
   "clipInspector.transition": "Transition",
   "clipInspector.transitionInto": "به {0}",
   "clipInspector.treatments": "پردازش‌ها",
+  "clipInspector.treatmentsBatch": "این کلیدها روی همهٔ {0} کلیپ انتخاب‌شده اثر می‌گذارند. هر کلیپ تنظیمات خودش را نگه می‌دارد.",
   "clipInspector.tripod": "سه‌پایه",
   "clipInspector.volumeLevel": "سطح صدا",
   "clipInspector.zoomPercent": "بزرگنمایی {0}%",

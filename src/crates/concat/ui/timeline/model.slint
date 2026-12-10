@@ -405,6 +405,9 @@ export struct SelectedClipData {
     batch: int,
     /// Only the volume control is available for this selection.
     batch-volume: bool,
+    /// For several sound clips selected together, each treatment across
+    /// them: 0 none has it, 1 all do, 2 some do. Empty for anything else.
+    treatments: [int],
     /// The clip makes sound: a sound clip, or a video whose file carries
     /// an audio stream. A silent video has no Audio tab.
     has-sound: bool,

@@ -196,6 +196,7 @@
   "clipInspector.transition": "Overgang",
   "clipInspector.transitionInto": "Naar {0}",
   "clipInspector.treatments": "Bewerkingen",
+  "clipInspector.treatmentsBatch": "Deze schakelaars werken op alle {0} geselecteerde clips. Elke clip houdt zijn eigen instellingen.",
   "clipInspector.tripod": "Statief",
   "clipInspector.volumeLevel": "Volumeniveau",
   "clipInspector.zoomPercent": "{0}% zoom",
