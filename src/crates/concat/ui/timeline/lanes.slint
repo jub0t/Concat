@@ -249,7 +249,14 @@ component Clip inherits Rectangle {
         || root.right-handle-hover || root.right-handle-drag
         || root.left-handle-hover || root.left-handle-drag;
 
+    /// A clip at the very start of the timeline: its leading edge has
+    /// nowhere left to go, so it can only ever shorten the clip.
+    property <bool> at-start: root.item.start <= 0;
+    /// On a clip narrower than two edge zones they overlap, and the leading
+    /// edge wins. At the start that left a clip trimmed short with no edge
+    /// that could lengthen it again, so there the trailing edge wins.
     property <int> edge-at: (root.has-transition && touch.mouse-x < root.edge-grab) ? -1
+        : root.at-start && touch.mouse-x > root.width - root.edge-grab ? 1
         : touch.mouse-x < root.edge-grab ? 0
         : touch.mouse-x > root.width - root.edge-grab ? 1
         : -1;
