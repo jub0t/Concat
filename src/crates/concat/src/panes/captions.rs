@@ -5,17 +5,20 @@
 //! progress report.
 //!
 //! One switch says what it captions: "Use Sample Voice", on, takes
-//! the words from a clip with sound, chosen in the sheet from the clips on
-//! the timeline that have any; off, from a script typed in it. It opens on
-//! when a clip with sound is selected, or when a clip's menu opened it on
-//! that clip, and off otherwise. Either lands as one batch of title clips,
-//! one undo step.
+//! the words from the timeline's sound; off, from a script typed in it.
+//! It opens on whenever a clip on the timeline has sound. What is heard is
+//! every clip with sound, one after another in the order they play, or one
+//! of them, chosen in the sheet: the one clip when a clip with sound is
+//! selected or a clip's menu opened the sheet on it, every clip otherwise,
+//! since a finished edit is a dozen pieces and nobody means the first.
+//! Either way the captions land together on one lane, one undo step.
 //! The transcriber runs on a worker and reports as
 //! [`CaptionsMsg::Progress`], ending as [`CaptionsMsg::Finished`].
 //!
 //! The sheet also reads a SubRip file in as captions, with the same look,
 //! and writes the timeline's captions out as one.
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -150,8 +153,6 @@ struct Subject {
     clip: Option<ItemId>,
     start: f64,
     speed: f64,
-    /// The look chosen when the run began.
-    look: (f64, f64),
     /// The transcriber model, and the thirty-second windows whisper reads
     /// the sound in: what the run's timing is kept by.
     model: String,
@@ -186,6 +187,10 @@ pub struct CaptionsPane {
     /// The sole selection when [`Self::clip`] was chosen - opened on, or
     /// picked from the list - so a later selection can be told from it.
     chosen_with: Option<String>,
+    /// The list's first row is chosen: every clip with sound. It is offered
+    /// when the timeline has more than one, and a clip with sound selected
+    /// since is still the one meant; see [`Self::every_now`].
+    pub every: bool,
     /// The script's words.
     pub text: String,
     /// Row in the installed transcriber list.
@@ -205,6 +210,22 @@ pub struct CaptionsPane {
     pub message: String,
     /// The clip under the running transcription.
     subject: Option<Subject>,
+    /// The clips a run over several has still to hear, in the order they
+    /// play.
+    queue: VecDeque<String>,
+    /// What the run has heard so far. Laid on the timeline together when
+    /// its last clip is done, so a run over twelve clips is one lane and
+    /// one undo step, as a run over one is.
+    cues: Vec<Cue>,
+    /// The run's clips: how many, how many are finished, and how many of
+    /// those could not be heard.
+    total: usize,
+    done: usize,
+    missed: usize,
+    /// The thirty-second windows in the run's clips, all of them and those
+    /// in the clips finished: where one clip's bar sits in the run's.
+    windows_all: f32,
+    windows_done: f32,
     /// How long each model took this session, for the next run's bar.
     timings: Timings,
     /// The caption styles' cards as painted, by style id and language:
@@ -269,14 +290,21 @@ impl CaptionsPane {
                 }
             }
             CaptionsMsg::SourceChanged(index) => {
-                if let Some(source) = usize::try_from(index)
-                    .ok()
-                    .and_then(|index| sources(studio).into_iter().nth(index))
-                {
+                let sources = sources(studio);
+                let first = every_row(sources.len());
+                let Ok(index) = usize::try_from(index) else {
+                    return;
+                };
+                if index < first {
+                    self.every = true;
+                } else if let Some(source) = sources.into_iter().nth(index - first) {
+                    self.every = false;
                     self.clip = Some(source.id);
-                    self.chosen_with = studio.sole_selection();
-                    self.message.clear();
+                } else {
+                    return;
                 }
+                self.chosen_with = studio.sole_selection();
+                self.message.clear();
             }
             CaptionsMsg::TextEdited(text) => self.text = text,
             CaptionsMsg::ModelChanged(index) => self.model = index.max(0) as usize,
@@ -296,23 +324,24 @@ impl CaptionsPane {
             CaptionsMsg::Cancel => {
                 studio.host.transcriber.cancel();
                 self.running = false;
+                self.queue.clear();
+                self.cues.clear();
                 self.open = false;
             }
             CaptionsMsg::Progress(stage) => self.pace.report(stage),
             CaptionsMsg::Finished(result) => {
-                self.running = false;
                 let subject = self.subject.take();
                 if let (Ok(_), Some(subject)) = (&result, &subject) {
                     self.timings
                         .keep(&subject.model, self.pace.learned(subject.windows));
                 }
+                let windows = subject.as_ref().map_or(0.0, |subject| subject.windows);
                 match result {
                     Ok(segments) => {
                         let Some(subject) = subject else {
+                            self.running = false;
                             return;
                         };
-                        let (base, scale) = caption_base(studio);
-                        let look = (subject.look.0, subject.look.1 * scale);
                         // Each caption with its words timed, where they
                         // were heard.
                         let layout = caption_layout(studio, self.split);
@@ -334,37 +363,34 @@ impl CaptionsPane {
                                     .collect(),
                             })
                             .collect();
-                        let cues: Vec<Cue> =
-                            heard_cues(&heard, subject.clip, subject.start, subject.speed);
-                        let count = cues.len();
-                        let commands: Vec<Command> = place_captions(cues, look, base.as_ref())
-                            .into_iter()
-                            .collect();
-                        self.open = false;
-                        if count == 0 {
-                            log::info!("captions: placed none · nothing was said in the clip");
-                            studio.notify(&t("captions.nothingSaidClip"), true);
-                        } else {
-                            log::info!(
-                                "captions: placed {count} captions from {:.2} s",
-                                subject.start
-                            );
-                            let _told = crate::studio::Asked::told();
-                            studio.apply(Command::Batch { commands });
-                            studio.notify(&tf("captions.addedCaptions", &[&count]), false);
-                        }
+                        let cues = heard_cues(&heard, subject.clip, subject.start, subject.speed);
+                        log::info!(
+                            "captions: heard {} captions in the clip at {:.2} s",
+                            cues.len(),
+                            subject.start
+                        );
+                        self.cues.extend(cues);
                     }
-                    // Asked for: the sheet is already on its way down.
-                    Err(Halt::Cancelled) => self.open = false,
-                    // Closed while it ran: the panel is not there to say
-                    // it, so the notice does, and the panel too next time.
+                    // Asked for: the sheet is already on its way down, and
+                    // what the run had heard goes with it.
+                    Err(Halt::Cancelled) => {
+                        self.running = false;
+                        self.queue.clear();
+                        self.cues.clear();
+                        self.open = false;
+                        return;
+                    }
+                    // One clip that cannot be heard costs the run that
+                    // clip: the others are still wanted.
                     Err(Halt::Failed(error)) => {
-                        if !self.open {
-                            studio.notify(&error, true);
-                        }
+                        log::warn!("captions: a clip was not heard: {error}");
+                        self.missed += 1;
                         self.message = error;
                     }
                 }
+                self.done += 1;
+                self.windows_done += windows;
+                self.advance(studio);
             }
             // Asked with the studio unborrowed, on a turn of its own; see
             // `host::after_dialog`.
@@ -689,7 +715,11 @@ impl CaptionsPane {
         let model = installed.iter().position(|model| model.active).unwrap_or(0);
         let sources = sources(studio);
         let sounding = clip.filter(|id| sources.iter().any(|source| &source.id == id));
-        let from_voice = voice || sounding.is_some();
+        // A timeline with sound is captioned from its sound: the script is
+        // for one that has none, or for whoever turns the switch off.
+        let from_voice = voice || !sources.is_empty();
+        // No one clip was meant, so all of them are.
+        let every = sounding.is_none();
         let clip = sounding.or_else(|| {
             from_voice
                 .then(|| sources.first().map(|source| source.id.clone()))
@@ -699,6 +729,7 @@ impl CaptionsPane {
             open: true,
             from_voice,
             clip,
+            every,
             chosen_with: studio.sole_selection(),
             model,
             // A code the list no longer has is heard instead.
@@ -726,6 +757,19 @@ impl CaptionsPane {
             self.clip.as_deref(),
             |id| sources.iter().any(|source| source.id == id),
         )
+    }
+
+    /// Whether the run is over every clip with sound: the first row is
+    /// chosen, the timeline has more than one, and no clip with sound has
+    /// been selected since - that one is the one meant, as it is for a
+    /// chosen clip.
+    fn every_now(&self, studio: &Studio, sources: &[Source]) -> bool {
+        self.every
+            && every_row(sources.len()) == 1
+            && newly_selected(studio.sole_selection(), self.chosen_with.as_deref(), |id| {
+                sources.iter().any(|source| source.id == id)
+            })
+            .is_none()
     }
 
     /// Where a caption sits and its size, before its style's own: low on
@@ -774,32 +818,117 @@ impl CaptionsPane {
 
     /// The sheet's clip through the transcriber on a worker, reporting into
     /// the sheet as it goes.
+    /// Begins a run over the timeline's sound: every clip with sound, or
+    /// the one the panel shows.
     fn run_sound(&mut self, studio: &mut Studio) {
-        // The clip the panel shows, and no other: see `subject_clip`.
-        let heard_in = self.subject_clip(studio, &sources(studio));
-        let Some(clip) = heard_in.as_ref().and_then(|id| studio.clip(id)).cloned() else {
+        let sources = sources(studio);
+        let queue: VecDeque<String> = if self.every_now(studio, &sources) {
+            sources.iter().map(|source| source.id.clone()).collect()
+        } else {
+            // The clip the panel shows, and no other: see `subject_clip`.
+            self.subject_clip(studio, &sources).into_iter().collect()
+        };
+        if queue.is_empty() {
             self.message = t("captions.clipNoLongerTimeline");
             return;
+        }
+        if installed(&studio.settings.transcribers)
+            .get(self.model)
+            .is_none()
+        {
+            self.message = t("captions.downloadTranscriberModelFirst");
+            return;
+        }
+        self.cues.clear();
+        self.total = queue.len();
+        self.done = 0;
+        self.missed = 0;
+        self.windows_done = 0.0;
+        self.windows_all = queue
+            .iter()
+            .filter_map(|id| studio.clip(id))
+            .map(|clip| windows_in(heard_seconds(clip)))
+            .sum();
+        self.queue = queue;
+        self.message.clear();
+        self.advance(studio);
+    }
+
+    /// Starts on the next clip of the run that can be started, and when
+    /// there is none left lays down what the run heard.
+    fn advance(&mut self, studio: &mut Studio) {
+        while let Some(id) = self.queue.pop_front() {
+            match self.run_clip(studio, &id) {
+                Ok(()) => return,
+                Err(why) => {
+                    log::warn!("captions: a clip was not started on: {why}");
+                    self.missed += 1;
+                    self.done += 1;
+                    self.message = why;
+                }
+            }
+        }
+        self.running = false;
+        let (base, scale) = caption_base(studio);
+        let look = self.look();
+        let look = (look.0, look.1 * scale);
+        let cues = std::mem::take(&mut self.cues);
+        let count = cues
+            .iter()
+            .filter(|cue| !cue.words.trim().is_empty())
+            .count();
+        let Some(command) = place_captions(cues, look, base.as_ref()) else {
+            if self.missed > 0 {
+                // Nothing to show for the run, and a reason: the panel
+                // says it, and the notice when the panel is not there to.
+                if !self.open {
+                    studio.notify(&self.message, true);
+                }
+            } else {
+                self.open = false;
+                log::info!("captions: placed none · nothing was said");
+                studio.notify(&t("captions.nothingSaidClip"), true);
+            }
+            return;
+        };
+        self.open = false;
+        self.message.clear();
+        log::info!(
+            "captions: placed {count} captions from {} of {} clips",
+            self.total - self.missed,
+            self.total
+        );
+        let _told = crate::studio::Asked::told();
+        studio.apply(command);
+        if self.missed > 0 {
+            studio.notify(
+                &tf("captions.addedCaptionsMissed", &[&count, &self.missed]),
+                true,
+            );
+        } else {
+            studio.notify(&tf("captions.addedCaptions", &[&count]), false);
+        }
+    }
+
+    /// Starts the transcriber on one clip, or says why it cannot be.
+    fn run_clip(&mut self, studio: &mut Studio, id: &str) -> Result<(), String> {
+        let Some(clip) = studio.clip(id).cloned() else {
+            return Err(t("captions.clipNoLongerTimeline"));
         };
         let Some(media) = doc_view::media_of(studio.committed(), &clip).cloned() else {
-            self.message = t("captions.clipHasNoFile");
-            return;
+            return Err(t("captions.clipHasNoFile"));
         };
         let stream = match &clip.content {
             concat_doc::model::Content::Media(cut) => cut.stream,
             _ => None,
         };
         let speed = doc_view::speed(&clip);
-        let window = doc_view::covered(&clip).map_or_else(
-            || doc_view::len_s(&clip) * speed.abs(),
-            |(_, span)| doc_view::dur_secs(span).abs(),
-        );
+        let window = heard_seconds(&clip);
         let Some((model, megabytes)) = installed(&studio.settings.transcribers)
             .get(self.model)
             .map(|model| (model.id.clone(), model.megabytes))
         else {
-            self.message = t("captions.downloadTranscriberModelFirst");
-            return;
+            return Err(t("captions.downloadTranscriberModelFirst"));
         };
         let request = concat_speech::transcribe::TranscribeRequest {
             path: media.path.clone(),
@@ -817,7 +946,7 @@ impl CaptionsPane {
         // hundred times its length, the model loaded unless it still is,
         // and whisper a window at a time - at the pace the last run on
         // this model measured, or the estimate by its size.
-        let windows = (request.window / 30.0).ceil().max(1.0) as f32;
+        let windows = windows_in(request.window);
         let learned = self.timings.get(&model);
         let loaded = studio.host.transcriber.loaded_model().as_deref() == Some(model.as_str());
         let load = if loaded {
@@ -840,10 +969,9 @@ impl CaptionsPane {
             (Stage::Working, windows * per_window),
         ]);
         self.subject = Some(Subject {
-            clip: heard_in.and_then(|id| id.parse().ok()),
+            clip: id.parse().ok(),
             start: doc_view::start_s(&clip),
             speed,
-            look: self.look(),
             model,
             windows,
         });
@@ -872,6 +1000,7 @@ impl CaptionsPane {
             },
             |studio, _, _, result| studio.handle(Msg::Captions(CaptionsMsg::Finished(result))),
         );
+        Ok(())
     }
 
     /// Whether the model the sheet has chosen hears only English.
@@ -908,14 +1037,32 @@ impl CaptionsPane {
         } else {
             Vec::new()
         };
-        let source = self
-            .subject_clip(studio, &sources)
-            .and_then(|id| sources.iter().position(|source| source.id == id))
-            .map_or(-1, |index| index as i32);
-        let labels: Vec<slint::SharedString> = sources
+        let first = every_row(sources.len());
+        let source = if self.every_now(studio, &sources) {
+            0
+        } else {
+            self.subject_clip(studio, &sources)
+                .and_then(|id| sources.iter().position(|source| source.id == id))
+                .map_or(-1, |index| (index + first) as i32)
+        };
+        let labels: Vec<slint::SharedString> = (first == 1)
+            .then(|| t("captions.everyClip").into())
             .into_iter()
-            .map(|source| source.label.into())
+            .chain(sources.into_iter().map(|source| source.label.into()))
             .collect();
+        // One clip's bar, where it sits in the run's.
+        let windows = self.subject.as_ref().map_or(0.0, |subject| subject.windows);
+        let (before, share) = within(self.windows_done, windows, self.windows_all);
+        let rest = (self.windows_all - self.windows_done - windows).max(0.0);
+        let left = match self.subject.as_ref() {
+            _ if self.pace.left < 0.0 => -1.0,
+            _ if rest <= 0.0 => self.pace.left,
+            Some(subject) => match self.timings.get(&subject.model).per_unit {
+                Some(per) => self.pace.left + rest * per,
+                None => -1.0,
+            },
+            None => -1.0,
+        };
         let english_only = self.english_only(studio);
         CaptionsSheetData {
             open: self.open,
@@ -932,12 +1079,16 @@ impl CaptionsPane {
             language_fixed: english_only,
             split: self.split as i32,
             running: self.running,
-            progress: self.pace.floor,
-            ceiling: self.pace.ceiling,
+            progress: before + share * self.pace.floor,
+            ceiling: before + share * self.pace.ceiling,
             step: self.pace.step,
-            left: self.pace.left,
+            left,
             stage: match self.pace.stage() {
                 Some(Stage::Loading) => t("captions.loadingTheModel"),
+                Some(Stage::Working) if self.total > 1 => tf(
+                    "captions.transcribingClipOf",
+                    &[&(self.done + 1).min(self.total), &self.total],
+                ),
                 Some(Stage::Working) => t("captions.transcribing"),
                 _ => t("captions.readingTheSound"),
             }
@@ -1047,12 +1198,52 @@ fn follow_selection(
     clip: Option<&str>,
     sounds: impl Fn(&str) -> bool,
 ) -> Option<String> {
-    if let Some(selected) = selected.filter(|id| sounds(id))
-        && Some(selected.as_str()) != chosen_with
-    {
+    if let Some(selected) = newly_selected(selected, chosen_with, &sounds) {
         return Some(selected);
     }
     clip.filter(|id| sounds(id)).map(str::to_owned)
+}
+
+/// The clip with sound selected since the panel's choice was made, when
+/// one has been: `selected` the sole selection now, `chosen_with` what it
+/// was then.
+fn newly_selected(
+    selected: Option<String>,
+    chosen_with: Option<&str>,
+    sounds: impl Fn(&str) -> bool,
+) -> Option<String> {
+    selected
+        .filter(|id| sounds(id))
+        .filter(|id| Some(id.as_str()) != chosen_with)
+}
+
+/// How many rows the clip list has before its clips: one, "Every clip
+/// with sound", when there is more than one clip to mean by it.
+fn every_row(clips: usize) -> usize {
+    usize::from(clips > 1)
+}
+
+/// The seconds of its file a clip plays, which is what is heard of it.
+fn heard_seconds(clip: &concat_doc::model::Item) -> f64 {
+    doc_view::covered(clip).map_or_else(
+        || doc_view::len_s(clip) * doc_view::speed(clip).abs(),
+        |(_, span)| doc_view::dur_secs(span).abs(),
+    )
+}
+
+/// The thirty-second windows the transcriber reads `seconds` of sound in.
+fn windows_in(seconds: f64) -> f32 {
+    (seconds / 30.0).ceil().max(1.0) as f32
+}
+
+/// Where one clip's bar sits in a run's: the part of the run before it,
+/// and the part that is it, by their windows. The whole bar when the run
+/// is the one clip.
+fn within(done: f32, clip: f32, all: f32) -> (f32, f32) {
+    if all <= 0.0 || clip >= all {
+        return (0.0, 1.0);
+    }
+    ((done / all).clamp(0.0, 1.0), (clip / all).clamp(0.0, 1.0))
 }
 
 /// A clip on the timeline whose voice can be captioned, as the sheet's
@@ -1289,7 +1480,7 @@ fn caption_time(seconds: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{script_captions, source_label};
+    use super::{every_row, newly_selected, script_captions, source_label, within};
 
     /// A file's cues land as one edit, a short one and a two-line one
     /// kept as they were, and the captions written out read back as the
@@ -1344,6 +1535,44 @@ mod tests {
 
     /// Row 0 is "Auto-detect", and a language's row reads back as the
     /// same language; a code the list lacks, or a row past it, is heard.
+    #[test]
+    fn every_clip_is_offered_only_when_there_is_more_than_one() {
+        assert_eq!(every_row(0), 0);
+        assert_eq!(every_row(1), 0);
+        assert_eq!(every_row(12), 1);
+    }
+
+    #[test]
+    fn a_clip_selected_since_the_choice_is_the_one_meant_over_every_clip() {
+        let sounds = |id: &str| id != "title";
+        // Nothing selected since: the choice stands.
+        assert_eq!(newly_selected(None, None, sounds), None);
+        assert_eq!(newly_selected(Some("a".into()), Some("a"), sounds), None);
+        // A clip with sound picked on the timeline since is meant instead.
+        assert_eq!(
+            newly_selected(Some("b".into()), Some("a"), sounds).as_deref(),
+            Some("b")
+        );
+        // One without sound is not.
+        assert_eq!(
+            newly_selected(Some("title".into()), Some("a"), sounds),
+            None
+        );
+    }
+
+    #[test]
+    fn a_clips_bar_sits_in_its_runs_by_the_sound_in_each() {
+        // One clip is the whole bar.
+        assert_eq!(within(0.0, 4.0, 4.0), (0.0, 1.0));
+        assert_eq!(within(0.0, 0.0, 0.0), (0.0, 1.0));
+        // The third of three, a long one after two short: the last half.
+        assert_eq!(within(4.0, 4.0, 8.0), (0.5, 0.5));
+        // A run's bar only goes forward from clip to clip.
+        let (first, share) = within(0.0, 2.0, 8.0);
+        let (second, _) = within(2.0, 2.0, 8.0);
+        assert!((first + share - second).abs() < 1e-6);
+    }
+
     #[test]
     fn a_language_row_reads_back_as_its_code() {
         assert_eq!(super::language_row(None), 0);
