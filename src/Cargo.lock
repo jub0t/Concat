@@ -1308,6 +1308,7 @@ dependencies = [
  "rustls",
  "rustls-native-certs",
  "schemars",
+ "security-framework",
  "serde",
  "serde_json",
  "sha2",
