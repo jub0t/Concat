@@ -296,6 +296,28 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// The default microphone, to record from.
+///
+/// On Windows it is taken as the device it is today, found by its name among
+/// the listed ones, and not as "whichever is the default": asked for that
+/// way, Windows hands the microphone over by a route that refuses on some
+/// machines ("cannot change thread mode after it is set", #1012). Nothing is
+/// lost by it: a recording stays on the microphone it began on.
+fn default_microphone(host: &cpal::Host) -> Option<cpal::Device> {
+    use cpal::traits::HostTrait;
+
+    let default = host.default_input_device()?;
+    if !cfg!(windows) {
+        return Some(default);
+    }
+    let listed = device_name(&default).and_then(|name| {
+        host.input_devices()
+            .ok()?
+            .find(|device| device_name(device).is_some_and(|found| found == name))
+    });
+    Some(listed.unwrap_or(default))
+}
+
 /// The recording thread: opens the device, says so, and writes takes until
 /// told to close; a take still open then is finished, not lost.
 fn run(
@@ -316,8 +338,7 @@ fn run(
         });
         let device = match named {
             Some(device) => device,
-            None => host
-                .default_input_device()
+            None => default_microphone(&host)
                 .ok_or_else(|| "no microphone was found".to_owned())?,
         };
         let supported = device
