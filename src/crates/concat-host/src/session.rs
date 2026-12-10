@@ -236,6 +236,23 @@ impl Session {
         &self.upgraded
     }
 
+    /// A copy of this session as it stands, with no history: what renders
+    /// or reads the project off the thread that owns it - an API caller's
+    /// export of the project open in the window. Cheap, since the document
+    /// is a snapshot that later edits never change.
+    pub fn snapshot(&self) -> Session {
+        Session {
+            path: self.path.clone(),
+            settings: self.settings.clone(),
+            history: History::new(self.document(), Budget::default()),
+            notes: Vec::new(),
+            imported: None,
+            upgraded: Vec::new(),
+            selection: Vec::new(),
+            gesture: 0,
+        }
+    }
+
     /// The project folder.
     pub fn path(&self) -> &str {
         &self.path
@@ -712,6 +729,28 @@ mod tests {
         let redone = session.redo().expect("redoes");
         assert!(redone.can_undo && !redone.can_redo);
         assert!(session.undo().is_some() && session.undo().is_none());
+    }
+
+    #[test]
+    fn a_snapshot_is_the_project_as_it_stands_and_leaves_the_session_alone() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let mut session = Session::open_info(&made(scratch.path())).expect("opens");
+        session
+            .apply(&Command::AddTrack { bottom: false })
+            .expect("adds a lane");
+
+        let mut snapshot = session.snapshot();
+        assert!(snapshot.document().same_content(&session.document()));
+        assert_eq!(snapshot.path(), session.path());
+        assert!(!snapshot.can_undo(), "with no history of its own");
+
+        snapshot
+            .apply(&Command::AddTrack { bottom: false })
+            .expect("a snapshot edits like any session");
+        assert!(
+            !snapshot.document().same_content(&session.document()),
+            "without reaching the session it was taken from"
+        );
     }
 
     #[test]

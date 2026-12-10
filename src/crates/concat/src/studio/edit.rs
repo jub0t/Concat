@@ -418,6 +418,17 @@ impl Studio {
     }
 
     pub fn apply(&mut self, command: Command) -> Option<AnyId> {
+        let outcome = self.try_apply(command);
+        self.told(outcome)
+    }
+
+    /// [`Studio::apply`] with the edit layer's no handed back rather than
+    /// shown: for a script's edit to the project on screen, the script
+    /// being the one to tell (`crate::live`). `None` with no project open.
+    pub(crate) fn try_apply(
+        &mut self,
+        command: Command,
+    ) -> Option<Result<concat_doc::commands::Applied, String>> {
         // An edit ends whatever burst the view was in.
         self.end_burst();
         let words = command_words(&command);
@@ -429,6 +440,16 @@ impl Studio {
         self.apply_as(None, command, words)
     }
 
+    /// Counts an edit a script made to the project on screen, and says so
+    /// the first time, so edits arriving from elsewhere are never a
+    /// surprise.
+    pub(crate) fn note_script_edit(&mut self) {
+        self.script_edits += 1;
+        if self.script_edits == 1 {
+            self.notify(&t("studio.scriptIsEditing"), false);
+        }
+    }
+
     /// [`Studio::apply`] as one move of an inspector gesture: the same
     /// bookkeeping, but the session folds it into the gesture's undo step
     /// and the coalescing window stays open for the next move.
@@ -437,19 +458,34 @@ impl Studio {
         // dial turned is many of these.
         let words = command_words(&command);
         log::debug!("edit: {words} (part of one gesture)");
-        self.apply_as(Some(gesture), command, words)
+        let outcome = self.apply_as(Some(gesture), command, words);
+        self.told(outcome)
+    }
+
+    /// An edit's outcome, a refusal said as a notice.
+    fn told(
+        &mut self,
+        outcome: Option<Result<concat_doc::commands::Applied, String>>,
+    ) -> Option<AnyId> {
+        match outcome? {
+            Ok(applied) => applied.created,
+            Err(error) => {
+                self.notify(&error, true);
+                None
+            }
+        }
     }
 
     /// The command made on the session, as a step of its own or as a move
     /// of `gesture`. The echo, if any, is dropped either way, because the
-    /// session's document is the truth again; a refusal becomes a notice.
+    /// session's document is the truth again; a refusal comes back as why.
     /// The selection the edit reports becomes the window's.
     fn apply_as(
         &mut self,
         gesture: Option<&str>,
         command: Command,
         words: String,
-    ) -> Option<AnyId> {
+    ) -> Option<Result<concat_doc::commands::Applied, String>> {
         self.echo = None;
         let selection = self.selected_ids();
         let session = self.session.as_mut()?;
@@ -467,12 +503,11 @@ impl Studio {
                 if !chosen {
                     self.tell_of_hdr(&before, &after);
                 }
-                change.applied.created
+                Some(Ok(change.applied))
             }
             Err(error) => {
                 log::warn!("edit: {words} was asked for and refused: {error}; nothing changed");
-                self.notify(&error, true);
-                None
+                Some(Err(error))
             }
         }
     }
