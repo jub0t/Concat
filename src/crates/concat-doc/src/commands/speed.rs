@@ -215,6 +215,9 @@ fn rescale_keys(item: &mut Item, old: TickLen, new: TickLen) {
                 each(a);
             }
         }
+        if let crate::model::MaskSource::Text { size, .. } = &mut mask.source {
+            each(size);
+        }
     }
     for marker in item
         .markers

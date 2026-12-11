@@ -572,63 +572,69 @@ pub fn masks(item: &Item) -> Vec<RidingMask> {
 
 /// One mask as the engine draws it.
 fn riding(item: &Item, mask: &Mask) -> Option<RidingMask> {
-    let MaskSource::Shape {
-        shape,
-        width,
-        height,
-        roundness,
-    } = &mask.source
-    else {
-        return None;
-    };
-    let shape = match shape {
-        MaskShape::Linear => EngineShape::Linear,
-        MaskShape::Mirror => EngineShape::Mirror,
-        MaskShape::Circle => EngineShape::Circle,
-        MaskShape::Rectangle => EngineShape::Rectangle,
-        MaskShape::Heart => EngineShape::Heart,
-        MaskShape::Star => EngineShape::Star,
-        MaskShape::Unknown(_) => return None,
-    };
-    let mode = match mask.mode {
-        MaskMode::Add => EngineMode::Add,
-        MaskMode::Subtract => EngineMode::Subtract,
-        MaskMode::Intersect => EngineMode::Intersect,
-        MaskMode::None => EngineMode::None,
-        MaskMode::Unknown(_) => return None,
-    };
-    let t = |number: &Animated<f64>| track(item, number);
-    Some(RidingMask {
-        base: StackedMask {
-            shape: ShapeMask {
-                shape,
-                x: mask.x.value,
-                y: mask.y.value,
-                width: width.value,
-                height: height.value,
-                rotation: mask.rotation.value,
-                roundness: roundness.value,
-                feather: mask.feather.value,
-                invert: mask.invert,
-            },
-            mode,
-            opacity: mask.opacity.value,
-            expand: mask.expand.value,
-        },
-        scale: mask.scale.value,
-        tracks: MaskTracks {
-            x: t(&mask.x),
-            y: t(&mask.y),
-            width: t(width),
-            height: t(height),
-            rotation: t(&mask.rotation),
-            roundness: t(roundness),
-            feather: t(&mask.feather),
-            scale: t(&mask.scale),
-            opacity: t(&mask.opacity),
-            expand: t(&mask.expand),
-        },
-    })
+    match &mask.source {
+        MaskSource::Shape {
+            shape,
+            width,
+            height,
+            roundness,
+        } => {
+            let shape = match shape {
+                MaskShape::Linear => EngineShape::Linear,
+                MaskShape::Mirror => EngineShape::Mirror,
+                MaskShape::Circle => EngineShape::Circle,
+                MaskShape::Rectangle => EngineShape::Rectangle,
+                MaskShape::Heart => EngineShape::Heart,
+                MaskShape::Star => EngineShape::Star,
+                MaskShape::Unknown(_) => return None,
+            };
+            let mode = match mask.mode {
+                MaskMode::Add => EngineMode::Add,
+                MaskMode::Subtract => EngineMode::Subtract,
+                MaskMode::Intersect => EngineMode::Intersect,
+                MaskMode::None => EngineMode::None,
+                MaskMode::Unknown(_) => return None,
+            };
+            let t = |number: &Animated<f64>| track(item, number);
+            Some(RidingMask {
+                base: StackedMask {
+                    shape: ShapeMask {
+                        shape,
+                        x: mask.x.value,
+                        y: mask.y.value,
+                        width: width.value,
+                        height: height.value,
+                        rotation: mask.rotation.value,
+                        roundness: roundness.value,
+                        feather: mask.feather.value,
+                        invert: mask.invert,
+                    },
+                    mode,
+                    opacity: mask.opacity.value,
+                    expand: mask.expand.value,
+                },
+                scale: mask.scale.value,
+                tracks: MaskTracks {
+                    x: t(&mask.x),
+                    y: t(&mask.y),
+                    width: t(width),
+                    height: t(height),
+                    rotation: t(&mask.rotation),
+                    roundness: t(roundness),
+                    feather: t(&mask.feather),
+                    scale: t(&mask.scale),
+                    opacity: t(&mask.opacity),
+                    expand: t(&mask.expand),
+                },
+            })
+        }
+        MaskSource::Text { content, font, size } => {
+            // A text mask cannot be drawn by the engine's shape path yet;
+            // leave it out of the render stack so the clip still exports.
+            None
+        }
+        MaskSource::Unknown(_) => None,
+    }
 }
 
 /// A background as it is drawn: a blur and a colour as they are, a still

@@ -145,6 +145,10 @@ fn mask_number(item: &mut Item, mask: MaskId, number: MaskNumber) -> Option<&mut
                 MaskNumber::Height => height,
                 _ => roundness,
             },
+            MaskSource::Text { size, .. } => match number {
+                MaskNumber::Size => size,
+                _ => return None,
+            },
             MaskSource::Unknown(_) => return None,
         },
     })
