@@ -335,7 +335,7 @@ fn connection<S: Socket>(mut stream: S, door: Door, id: u64, peer: Peer, pending
             continue;
         }
         let (id, response) = match Call::parse(&line) {
-            Ok(call) => (call.id, door.hub.call(call.request)),
+            Ok(call) => (call.id, door.hub.call_from(Some(id), call.request)),
             Err((id, error)) => (id, Response::Error(error)),
         };
         if !outbox.send(Message::Reply { id, response }) {
@@ -343,6 +343,7 @@ fn connection<S: Socket>(mut stream: S, door: Door, id: u64, peer: Peer, pending
         }
     }
     door.hub.unsubscribe(&subscriber);
+    door.hub.caller_gone(id);
     outbox.close();
     // The caller sees EOF even where its own end is still open.
     reader.into_inner().into_inner().1.hang_up();
