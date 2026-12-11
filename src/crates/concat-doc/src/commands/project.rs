@@ -16,10 +16,7 @@ use super::{CommandError, Cue, Ed, LaneFlag, first_line, refuse};
 
 /// A caption look as a lane holds it: no words or runs of its own.
 fn tidy_look(look: &CaptionLook) -> CaptionLook {
-    let mut look = look.clone();
-    look.title.content.clear();
-    look.title.runs.clear();
-    look.title.words.clear();
+    let mut look = CaptionLook::of(&look.title, look.offset_y);
     if !look.offset_y.is_finite() {
         look.offset_y = 0.0;
     }
@@ -218,12 +215,23 @@ impl Ed<'_> {
             return Ok(());
         }
         let look = look.map(tidy_look);
+        // Where the lane's captions sat before, if it had a place for them.
+        let was = self
+            .d
+            .lanes
+            .get(lane)
+            .and_then(|l| l.captions.as_ref())
+            .map(|look| look.offset_y);
         self.d
             .lanes
             .update(lane, |l| l.captions.clone_from(&look))?;
         let Some(look) = look else {
             return Ok(());
         };
+        // The captions go where the look puts them when that is a new
+        // place. A restyle that leaves the lane's place alone leaves each
+        // caption where it is, one moved apart from the rest included.
+        let placed = was != Some(look.offset_y);
         let on: Vec<ItemId> = self
             .d
             .items
@@ -240,7 +248,9 @@ impl Ed<'_> {
                         title.words.clone(),
                     );
                     item.content = Content::Title(restyled);
-                    item.picture.offset_y.value = look.offset_y;
+                    if placed {
+                        item.picture.offset_y.value = look.offset_y;
+                    }
                 }
             })?;
         }

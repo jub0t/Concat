@@ -289,7 +289,7 @@ impl Studio {
             return;
         }
         let playhead = self.playhead;
-        let origins: Vec<StageOrigin> = self
+        let mut origins: Vec<StageOrigin> = self
             .stage_clips()
             .into_iter()
             .filter(|(shown, clip)| {
@@ -306,6 +306,29 @@ impl Studio {
                 }
             })
             .collect();
+        // Titles and captions selected with the one grabbed go with it
+        // wherever they are on the timeline: captions are placed as a
+        // set, and a person who selects them all means all of them.
+        // Footage out of sight stays put, and so does a title riding
+        // keys, whose ride is not on show to be dragged.
+        let elsewhere: Vec<StageOrigin> = self
+            .selection
+            .iter()
+            .filter(|held| !origins.iter().any(|origin| &origin.clip == *held))
+            .filter_map(|held| {
+                let clip = self.clip(held)?;
+                let still = clip.picture.offset_x.keys.is_empty()
+                    && clip.picture.offset_y.keys.is_empty();
+                (self.kind(clip) == Kind::Text && still && !self.lane_locked(clip.lane)).then(
+                    || StageOrigin {
+                        clip: held.clone(),
+                        offset_x: clip.picture.offset_x.value,
+                        offset_y: clip.picture.offset_y.value,
+                    },
+                )
+            })
+            .collect();
+        origins.extend(elsewhere);
         self.begin_echo();
         self.stage_guides.clear();
         self.gesture = Gesture::StageMove {

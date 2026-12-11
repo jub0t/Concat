@@ -59,7 +59,12 @@ pub enum JobStage {
     /// Downloading what the run needs and the machine does not have yet:
     /// a language of a voice that fetches each one the first time it is
     /// read in. Bytes, so the bar can be the download's own.
-    Fetching { received: u64, total: u64 },
+    Fetching {
+        /// Bytes in so far.
+        received: u64,
+        /// Bytes in all.
+        total: u64,
+    },
     /// The work itself.
     Working {
         /// How much of it is finished, `0..=1`.

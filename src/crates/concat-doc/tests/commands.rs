@@ -856,6 +856,97 @@ fn a_caption_keeps_its_timed_words_through_an_edit_and_a_restyle() {
     assert!(t.word_looks.is_some(), "and gives the words' looks");
 }
 
+/// A look read off a caption is the lane's own when nothing about the
+/// look changed, whatever words the caption carries; and a restyle that
+/// leaves the lane's place alone moves no caption, one set apart from the
+/// rest included.
+#[test]
+fn a_restyle_moves_no_caption_and_a_look_is_told_by_the_look_alone() {
+    use concat_doc::model::TimedWord;
+    let mut h = project();
+    let mut look = CaptionLook::default();
+    look.offset_y = 0.35;
+    let cue = |start: f64, words: &str| Cue {
+        start: secs(start),
+        len: len(1.0),
+        words: words.into(),
+        times: vec![TimedWord {
+            start: 0.0,
+            end: 0.3,
+            from: 0,
+            to: 3,
+            ..TimedWord::default()
+        }],
+        heard: None,
+    };
+    let lane: LaneId = created(&exec(
+        &mut h,
+        Command::PlaceCaptions {
+            cues: vec![cue(0.0, "one"), cue(2.0, "two")],
+            look,
+            lane: None,
+        },
+    ));
+    let on: Vec<ItemId> = m(&h)
+        .items
+        .index()
+        .on_lane(lane)
+        .map(|(id, _, _)| id)
+        .collect();
+    let held = m(&h).lanes.get(lane).unwrap().captions.clone().unwrap();
+    let Content::Title(worn) = &item(&h, on[0]).content else {
+        panic!()
+    };
+    assert!(!worn.words.is_empty(), "the caption keeps when it is said");
+    assert_eq!(
+        CaptionLook::of(worn, 0.35),
+        held,
+        "and its look is still the lane's"
+    );
+
+    exec(
+        &mut h,
+        Command::SetClipTransform {
+            item: on[1],
+            scale: None,
+            offset_x: None,
+            offset_y: Some(-0.06),
+            rotation: None,
+            stretch_x: None,
+            stretch_y: None,
+        },
+    );
+    let mut bold = held.clone();
+    bold.title.color = Color::rgb(255, 0, 0);
+    exec(
+        &mut h,
+        Command::SetCaptionLook {
+            lane,
+            look: Some(bold.clone()),
+        },
+    );
+    assert_eq!(item(&h, on[0]).picture.offset_y.value, 0.35);
+    assert_eq!(
+        item(&h, on[1]).picture.offset_y.value,
+        -0.06,
+        "the one set apart stays apart"
+    );
+    bold.offset_y = -0.2;
+    exec(
+        &mut h,
+        Command::SetCaptionLook {
+            lane,
+            look: Some(bold),
+        },
+    );
+    assert_eq!(item(&h, on[0]).picture.offset_y.value, -0.2);
+    assert_eq!(
+        item(&h, on[1]).picture.offset_y.value,
+        -0.2,
+        "a new place for the lane is every caption's"
+    );
+}
+
 // ----- Moving and cutting -----
 
 #[test]

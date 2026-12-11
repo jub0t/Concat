@@ -127,6 +127,23 @@ pub struct CaptionLook {
 }
 
 impl CaptionLook {
+    /// The look a caption wears, as a lane keeps it: the caption's title
+    /// without its words, the stretches of them styled apart and when each
+    /// is said, and where it sits. The one way a look is read off a
+    /// caption, so a look and a caption's own are told apart by the look
+    /// alone and never by words one of them still carried.
+    pub fn of(title: &Title, offset_y: f64) -> CaptionLook {
+        CaptionLook {
+            title: Title {
+                content: String::new(),
+                runs: Vec::new(),
+                words: Vec::new(),
+                ..title.clone()
+            },
+            offset_y,
+        }
+    }
+
     /// A caption of these words in this look: the look's title, with the
     /// words, the stretches of them styled apart and when each is said.
     pub fn title_for(
