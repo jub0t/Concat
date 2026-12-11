@@ -655,6 +655,8 @@
   "phoneVoiceover.recording": "रिकॉर्डिंग {0}",
   "phoneVoiceover.stopAndPlace": "रोकें और रखें",
   "previewPane.backToTimeline": "टाइमलाइन पर वापस",
+  "previewPane.cropFree": "मुक्त",
+  "previewPane.cropOriginal": "मूल",
   "previewPane.exitFullScreen": "फ़ुल स्क्रीन से बाहर निकलें",
   "previewPane.fitFramePane": "फ़्रेम को पैनल में फ़िट करें",
   "previewPane.fullScreen": "फ़ुल-स्क्रीन प्रीव्यू",

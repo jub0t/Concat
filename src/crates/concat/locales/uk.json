@@ -655,6 +655,8 @@
   "phoneVoiceover.recording": "ЗАП. {0}",
   "phoneVoiceover.stopAndPlace": "Зупинити й розмістити",
   "previewPane.backToTimeline": "Назад до часової шкали",
+  "previewPane.cropFree": "Вільно",
+  "previewPane.cropOriginal": "Оригінал",
   "previewPane.exitFullScreen": "Вийти з повноекранного режиму",
   "previewPane.fitFramePane": "Вписати кадр у панель",
   "previewPane.fullScreen": "Перегляд на весь екран",

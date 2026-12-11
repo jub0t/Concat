@@ -655,6 +655,8 @@
   "phoneVoiceover.recording": "録音中 {0}",
   "phoneVoiceover.stopAndPlace": "停止して配置",
   "previewPane.backToTimeline": "タイムラインに戻る",
+  "previewPane.cropFree": "フリー",
+  "previewPane.cropOriginal": "オリジナル",
   "previewPane.exitFullScreen": "フルスクリーンを終了",
   "previewPane.fitFramePane": "フレームをパネルに合わせる",
   "previewPane.fullScreen": "フルスクリーンプレビュー",

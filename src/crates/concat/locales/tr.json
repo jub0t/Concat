@@ -655,6 +655,8 @@
   "phoneVoiceover.recording": "KAYIT {0}",
   "phoneVoiceover.stopAndPlace": "Durdur ve yerleştir",
   "previewPane.backToTimeline": "Zaman çizelgesine dön",
+  "previewPane.cropFree": "Serbest",
+  "previewPane.cropOriginal": "Orijinal",
   "previewPane.exitFullScreen": "Tam ekrandan çık",
   "previewPane.fitFramePane": "Kareyi panele sığdır",
   "previewPane.fullScreen": "Tam ekran önizleme",

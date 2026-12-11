@@ -655,6 +655,8 @@
   "phoneVoiceover.recording": "GRAB. {0}",
   "phoneVoiceover.stopAndPlace": "Detener y colocar",
   "previewPane.backToTimeline": "Volver a la línea de tiempo",
+  "previewPane.cropFree": "Libre",
+  "previewPane.cropOriginal": "Original",
   "previewPane.exitFullScreen": "Salir de pantalla completa",
   "previewPane.fitFramePane": "Ajustar el cuadro al panel",
   "previewPane.fullScreen": "Vista previa a pantalla completa",

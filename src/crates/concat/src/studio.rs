@@ -1224,6 +1224,10 @@ pub struct Studio {
     /// its source is outlined around it. It holds only while that clip is
     /// the one thing selected; see [`Studio::cropping`].
     pub crop_mode: Option<String>,
+    /// The shape the crop frame is held to while a picture is cropped, as
+    /// the monitor lists them; see [`CROP_SHAPES`](stage::CROP_SHAPES).
+    /// Free again each time crop mode is entered.
+    pub crop_shape: usize,
     /// Bumped when the library should show its Media page: a file the
     /// editor just made and put in the bin. See `Editor.media-jump-token`.
     pub media_jump: i32,
@@ -3065,6 +3069,7 @@ impl Studio {
             inspector_jump: (0, "", ""),
             words_edit: 0,
             crop_mode: None,
+            crop_shape: 0,
             media_jump: 0,
             captions_jump: 0,
             audition: None,

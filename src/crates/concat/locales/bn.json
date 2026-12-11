@@ -655,6 +655,8 @@
   "phoneVoiceover.recording": "রেক {0}",
   "phoneVoiceover.stopAndPlace": "থামান ও বসান",
   "previewPane.backToTimeline": "টাইমলাইনে ফিরুন",
+  "previewPane.cropFree": "মুক্ত",
+  "previewPane.cropOriginal": "মূল",
   "previewPane.exitFullScreen": "পূর্ণ পর্দা থেকে বেরোন",
   "previewPane.fitFramePane": "ফ্রেম প্যানে ফিট করুন",
   "previewPane.fullScreen": "পূর্ণ পর্দায় প্রিভিউ",

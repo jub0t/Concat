@@ -655,6 +655,8 @@
   "phoneVoiceover.recording": "AUFN. {0}",
   "phoneVoiceover.stopAndPlace": "Stoppen und platzieren",
   "previewPane.backToTimeline": "Zurück zur Zeitleiste",
+  "previewPane.cropFree": "Frei",
+  "previewPane.cropOriginal": "Original",
   "previewPane.exitFullScreen": "Vollbild beenden",
   "previewPane.fitFramePane": "Bild in den Bereich einpassen",
   "previewPane.fullScreen": "Vorschau im Vollbild",

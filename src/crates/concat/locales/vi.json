@@ -655,6 +655,8 @@
   "phoneVoiceover.recording": "REC {0}",
   "phoneVoiceover.stopAndPlace": "Dừng và đặt vào",
   "previewPane.backToTimeline": "Quay lại timeline",
+  "previewPane.cropFree": "Tự do",
+  "previewPane.cropOriginal": "Gốc",
   "previewPane.exitFullScreen": "Thoát toàn màn hình",
   "previewPane.fitFramePane": "Vừa khung hình với bảng",
   "previewPane.fullScreen": "Xem trước toàn màn hình",

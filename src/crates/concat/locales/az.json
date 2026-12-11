@@ -655,6 +655,8 @@
   "phoneVoiceover.recording": "QEYD {0}",
   "phoneVoiceover.stopAndPlace": "Dayandır və yerləşdir",
   "previewPane.backToTimeline": "Zaman xəttinə qayıt",
+  "previewPane.cropFree": "Sərbəst",
+  "previewPane.cropOriginal": "Orijinal",
   "previewPane.exitFullScreen": "Tam ekrandan çıx",
   "previewPane.fitFramePane": "Kadrı panelə sığdır",
   "previewPane.fullScreen": "Tam ekran önbaxış",

@@ -655,6 +655,8 @@
   "phoneVoiceover.recording": "NAGR. {0}",
   "phoneVoiceover.stopAndPlace": "Zatrzymaj i umieść",
   "previewPane.backToTimeline": "Wróć do osi czasu",
+  "previewPane.cropFree": "Dowolny",
+  "previewPane.cropOriginal": "Oryginalny",
   "previewPane.exitFullScreen": "Zamknij pełny ekran",
   "previewPane.fitFramePane": "Dopasuj kadr do panelu",
   "previewPane.fullScreen": "Podgląd na pełnym ekranie",

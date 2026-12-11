@@ -655,6 +655,8 @@
   "phoneVoiceover.recording": "تسجيل {0}",
   "phoneVoiceover.stopAndPlace": "إيقاف ووضع",
   "previewPane.backToTimeline": "العودة إلى المخطط الزمني",
+  "previewPane.cropFree": "حر",
+  "previewPane.cropOriginal": "الأصلي",
   "previewPane.exitFullScreen": "الخروج من ملء الشاشة",
   "previewPane.fitFramePane": "ملاءمة الإطار مع اللوحة",
   "previewPane.fullScreen": "معاينة بملء الشاشة",

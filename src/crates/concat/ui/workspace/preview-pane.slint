@@ -953,6 +953,11 @@ export component PreviewPane inherits Rectangle {
     in property <bool> cropping;
     in property <bool> croppable;
     callback crop-toggled();
+    /// The shape the crop frame is held to, in the order Rust lists them
+    /// (`CROP_SHAPES`), and the crop taken off altogether.
+    in-out property <int> crop-shape;
+    callback crop-shape-changed(index: int);
+    callback crop-reset();
     /// The command key is down: the grips of a picture trim, and its frame
     /// turns a crop's white to say so.
     in-out property <bool> trim-held;
@@ -1512,6 +1517,32 @@ export component PreviewPane inherits Rectangle {
                             label: I18n.t("previewPane.fitFramePane");
                             enabled: !viewport.fitted;
                             clicked => { viewport.fit(); }
+                        }
+                    }
+
+                    // While a picture is cropped: the shape its frame is
+                    // held to, and the crop taken off. Beside the button
+                    // that started it, and never over the picture.
+                    if root.cropping: VerticalLayout {
+                        alignment: center;
+                        Select {
+                            snug: true;
+                            width: self.natural-width;
+                            current <=> root.crop-shape;
+                            options: [
+                                I18n.t("previewPane.cropFree"),
+                                I18n.t("previewPane.cropOriginal"),
+                                "16:9", "9:16", "1:1", "4:5", "4:3",
+                            ];
+                            changed(index) => { root.crop-shape-changed(index); }
+                        }
+                    }
+                    if root.cropping: VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            glyph: Glyph.reset;
+                            label: I18n.t("phoneCommon.reset");
+                            clicked => { root.crop-reset(); }
                         }
                     }
 

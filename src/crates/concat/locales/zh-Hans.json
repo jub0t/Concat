@@ -655,6 +655,8 @@
   "phoneVoiceover.recording": "录制中 {0}",
   "phoneVoiceover.stopAndPlace": "停止并放置",
   "previewPane.backToTimeline": "返回时间线",
+  "previewPane.cropFree": "自由",
+  "previewPane.cropOriginal": "原始",
   "previewPane.exitFullScreen": "退出全屏",
   "previewPane.fitFramePane": "使画面适合面板",
   "previewPane.fullScreen": "全屏预览",

@@ -1714,6 +1714,12 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_ratio_changed(on_window!(|state, index: i32| {
         state.set_output((index.max(0) as usize).min(OUTPUTS.len() - 1));
     }));
+    editor.on_crop_shape_changed(on_window!(|state, index: i32| {
+        state.crop_shape_chosen(index);
+    }));
+    editor.on_crop_reset(on_window!(|state| {
+        state.crop_reset();
+    }));
     editor.on_quality_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Monitor(MonitorMsg::QualityChanged(index)));
     }));

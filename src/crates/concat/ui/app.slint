@@ -643,6 +643,12 @@ export component App inherits Window {
             // Android's Back is the same key on a phone: unhandled, Slint
             // finishes the activity, so Back with Export or a sheet open
             // quit the app, a running export with it.
+            // Enter finishes a crop on the monitor, as Escape does: the
+            // crop is already made, so either key only puts the frame away.
+            if (event.text == Key.Return && Editor.stage-cropping) {
+                Editor.shortcut("crop");
+                return accept;
+            }
             if (event.text == Key.Escape || event.text == Key.Back) {
                 if (root.confirm.open) { root.confirm-dismissed(); return accept; }
                 if (root.account.open) { root.account-dismissed(); return accept; }

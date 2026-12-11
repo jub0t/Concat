@@ -655,6 +655,8 @@
   "phoneVoiceover.recording": "REC {0}",
   "phoneVoiceover.stopAndPlace": "עצירה והנחה",
   "previewPane.backToTimeline": "חזרה לציר הזמן",
+  "previewPane.cropFree": "חופשי",
+  "previewPane.cropOriginal": "מקורי",
   "previewPane.exitFullScreen": "יציאה ממסך מלא",
   "previewPane.fitFramePane": "התאמת הפריים לחלונית",
   "previewPane.fullScreen": "תצוגה מקדימה במסך מלא",

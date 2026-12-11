@@ -655,6 +655,8 @@
   "phoneVoiceover.recording": "REC {0}",
   "phoneVoiceover.stopAndPlace": "Berhenti dan tempatkan",
   "previewPane.backToTimeline": "Kembali ke linimasa",
+  "previewPane.cropFree": "Bebas",
+  "previewPane.cropOriginal": "Asli",
   "previewPane.exitFullScreen": "Keluar dari layar penuh",
   "previewPane.fitFramePane": "Paskan bingkai ke panel",
   "previewPane.fullScreen": "Pratinjau layar penuh",

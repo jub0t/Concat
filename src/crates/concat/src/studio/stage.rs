@@ -21,6 +21,30 @@ fn write_number(clip: &mut Item, property: KeyProperty, value: f64, at: Tick) {
     doc_view::write_at(doc_view::animated_mut(clip, property), value, at);
 }
 
+/// A shape a crop frame can be held to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CropShape {
+    /// Whatever the edges are dragged to.
+    Free,
+    /// The source's own.
+    Original,
+    /// Width over height, as the picture is seen.
+    Seen(f64),
+}
+
+/// The shapes the monitor offers while a picture is cropped, in the order
+/// it lists them; `ui/workspace/preview-pane.slint` names them in the same
+/// order.
+pub const CROP_SHAPES: [CropShape; 7] = [
+    CropShape::Free,
+    CropShape::Original,
+    CropShape::Seen(16.0 / 9.0),
+    CropShape::Seen(9.0 / 16.0),
+    CropShape::Seen(1.0),
+    CropShape::Seen(4.0 / 5.0),
+    CropShape::Seen(4.0 / 3.0),
+];
+
 impl Studio {
     // ── the stage ──
     //
@@ -332,11 +356,93 @@ impl Studio {
             self.transition_selected = None;
         }
         self.crop_mode = target;
+        self.crop_shape = 0;
     }
 
     /// A crop gesture on `id` from a press at (`x`, `y`), fractions of the
     /// frame: the grabbed `edges` trimmed, or the picture slid under its
     /// frame. None for a clip that cannot be cropped.
+    /// The shape the crop frame is held to, width over height in the
+    /// source's pixels, for a picture of `source` at `stance`: none while
+    /// it is free. A listed shape is the shape seen, so a picture pulled
+    /// wider than its source is cut narrower to come out square.
+    fn crop_shape_for(&self, source: (f64, f64), stance: crop::Stance) -> Option<f64> {
+        match CROP_SHAPES.get(self.crop_shape)? {
+            CropShape::Free => None,
+            CropShape::Original => Some(source.0 / source.1.max(1e-9)),
+            CropShape::Seen(shape) => Some(shape * stance.stretch.1 / stance.stretch.0.max(1e-9)),
+        }
+    }
+
+    /// A shape picked for the frame of the picture being cropped: the
+    /// frame is remade to it where it stands, and its grips hold it from
+    /// then on. Free lets the frame be whatever it already is.
+    pub fn crop_shape_chosen(&mut self, index: i32) {
+        let Some(id) = self.cropping() else {
+            return;
+        };
+        self.crop_shape = (index.max(0) as usize).min(CROP_SHAPES.len() - 1);
+        let Some(clip) = self.clip(&id).cloned() else {
+            return;
+        };
+        let Some(source) = self.crop_source(&clip) else {
+            return;
+        };
+        let Some(shape) = self.crop_shape_for(source, self.stance(&clip)) else {
+            return;
+        };
+        let flips = (clip.picture.flip_h, clip.picture.flip_v);
+        let shown = crop::seen(clip.picture.crop.unwrap_or(crop::NONE), flips.0, flips.1);
+        let to = crop::seen(crop::reshaped(shown, source, shape), flips.0, flips.1);
+        self.recrop_now(&id, to);
+    }
+
+    /// The crop taken off the picture being cropped, or the one selected:
+    /// what is shown stays where it is and the rest of the source comes
+    /// back around it.
+    pub fn crop_reset(&mut self) {
+        let Some(id) = self.crop_candidate() else {
+            return;
+        };
+        self.crop_shape = 0;
+        self.recrop_now(&id, crop::NONE);
+    }
+
+    /// One crop given to a picture in place, as a step of its own.
+    fn recrop_now(&mut self, id: &str, to: model::Crop) {
+        let Some(clip) = self.clip(id).cloned() else {
+            return;
+        };
+        if self.lane_locked(clip.lane) {
+            return;
+        }
+        let Some(source) = self.crop_source(&clip) else {
+            return;
+        };
+        let (width, height) = self.output_size();
+        let mut next = clip.picture.clone();
+        crop::recrop(
+            &mut next,
+            source,
+            (f64::from(width), f64::from(height)),
+            to,
+            self.stance(&clip),
+        );
+        if next == clip.picture {
+            return;
+        }
+        // The same road a drag of an edge takes, so it is one undo step
+        // and writes the same commands.
+        self.flush_commit();
+        let Some(gesture) = self.crop_gesture(id, (0, 0), false, 0.0, 0.0) else {
+            return;
+        };
+        self.begin_echo();
+        self.gesture = gesture;
+        self.echo_edit(id, |clip| clip.picture = next);
+        self.stage_released();
+    }
+
     fn crop_gesture(
         &self,
         id: &str,
@@ -513,6 +619,7 @@ impl Studio {
         // A picture, selected on its own, is taken up to crop.
         if self.crop_candidate().as_deref() == Some(id.as_str()) {
             self.crop_mode = Some(id);
+            self.crop_shape = 0;
             return;
         }
         if self.kind_by(&id) != Kind::Text || self.sole_selection().as_deref() != Some(id.as_str())
@@ -927,7 +1034,17 @@ impl Studio {
                     // The picture follows the pointer; the frame stays.
                     next.crop = crop::held(crop::seen(crop::slid(shown, by), flips.0, flips.1));
                 } else {
-                    let to = crop::seen(crop::trimmed(shown, *edges, by), flips.0, flips.1);
+                    // Held to a shape picked in crop mode, or with Shift
+                    // to the shape the frame had when it was grabbed.
+                    let lock = (self.crop_mode.as_deref() == Some(clip.as_str()))
+                        .then(|| self.crop_shape_for(*source, *stance))
+                        .flatten()
+                        .or_else(|| snap.then(|| crop::shape(*source, held)));
+                    let trimmed = match lock {
+                        Some(shape) => crop::trimmed_to(shown, *edges, by, *source, shape),
+                        None => crop::trimmed(shown, *edges, by),
+                    };
+                    let to = crop::seen(trimmed, flips.0, flips.1);
                     crop::recrop(&mut next, *source, frame, to, *stance);
                 }
                 self.echo_edit(clip, |clip| clip.picture = next);

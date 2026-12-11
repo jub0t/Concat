@@ -103,6 +103,120 @@ pub fn trimmed(crop: Crop, edges: (i8, i8), by: (f64, f64)) -> Crop {
     next
 }
 
+/// How wide what `crop` keeps is for its height, in the source's pixels.
+pub fn shape(source: (f64, f64), crop: Crop) -> f64 {
+    let (w, h) = kept(source, crop);
+    w / h.max(1e-9)
+}
+
+/// Shares of the source's height a frame of `shape` - width over height, in
+/// the source's pixels - is tall for each share of its width.
+fn rise(source: (f64, f64), shape: f64) -> f64 {
+    source.0 / (source.1 * shape).max(1e-9)
+}
+
+/// `crop` remade to `shape`: about the same middle and over the same area,
+/// then moved and shrunk as the source's own edges require. The same area,
+/// so a frame turned from wide to tall and back is the frame it was unless
+/// an edge of the source got in its way, and from no crop at all it is the
+/// most of the source that shape can hold.
+pub fn reshaped(crop: Crop, source: (f64, f64), shape: f64) -> Crop {
+    let rise = rise(source, shape);
+    let (kw, kh) = (
+        (1.0 - crop.left - crop.right).max(LEAST),
+        (1.0 - crop.top - crop.bottom).max(LEAST),
+    );
+    let w = (kw * kh / rise).sqrt().min(1.0).min(1.0 / rise);
+    let h = w * rise;
+    let cx = (crop.left + kw / 2.0).clamp(w / 2.0, 1.0 - w / 2.0);
+    let cy = (crop.top + kh / 2.0).clamp(h / 2.0, 1.0 - h / 2.0);
+    Crop {
+        left: (cx - w / 2.0).max(0.0),
+        right: (1.0 - cx - w / 2.0).max(0.0),
+        top: (cy - h / 2.0).max(0.0),
+        bottom: (1.0 - cy - h / 2.0).max(0.0),
+    }
+}
+
+/// As [`trimmed`], with the frame held to `shape`. A corner takes the
+/// larger of the two sizes the pointer asks for, against the corner
+/// across from it. A side moves with the pointer and the two sides beside
+/// it open or close evenly about their middle. The frame stops growing
+/// when any edge reaches the source's.
+pub fn trimmed_to(
+    crop: Crop,
+    edges: (i8, i8),
+    by: (f64, f64),
+    source: (f64, f64),
+    shape: f64,
+) -> Crop {
+    let rise = rise(source, shape);
+    let (kw, kh) = (1.0 - crop.left - crop.right, 1.0 - crop.top - crop.bottom);
+    let least = LEAST.max(LEAST / rise);
+    let (ex, ey) = (f64::from(edges.0), f64::from(edges.1));
+    let mut next = crop;
+    // The width the frame is given, between the least and what the fixed
+    // edges and the source leave room for.
+    let width = |asked: f64, most: f64| asked.clamp(least.min(most), most);
+    match edges {
+        (0, 0) => {}
+        (_, 0) => {
+            let fixed = if edges.0 < 0 { crop.right } else { crop.left };
+            let cy = crop.top + kh / 2.0;
+            let w = width(
+                kw + ex * by.0,
+                (1.0 - fixed).min(2.0 * cy.min(1.0 - cy) / rise),
+            );
+            let h = w * rise;
+            if edges.0 < 0 {
+                next.left = (1.0 - fixed - w).max(0.0);
+            } else {
+                next.right = (1.0 - fixed - w).max(0.0);
+            }
+            next.top = (cy - h / 2.0).max(0.0);
+            next.bottom = (1.0 - cy - h / 2.0).max(0.0);
+        }
+        (0, _) => {
+            let fixed = if edges.1 < 0 { crop.bottom } else { crop.top };
+            let cx = crop.left + kw / 2.0;
+            let w = width(
+                (kh + ey * by.1) / rise,
+                ((1.0 - fixed) / rise).min(2.0 * cx.min(1.0 - cx)),
+            );
+            let h = w * rise;
+            if edges.1 < 0 {
+                next.top = (1.0 - fixed - h).max(0.0);
+            } else {
+                next.bottom = (1.0 - fixed - h).max(0.0);
+            }
+            next.left = (cx - w / 2.0).max(0.0);
+            next.right = (1.0 - cx - w / 2.0).max(0.0);
+        }
+        _ => {
+            let fixed = (
+                if edges.0 < 0 { crop.right } else { crop.left },
+                if edges.1 < 0 { crop.bottom } else { crop.top },
+            );
+            let w = width(
+                (kw + ex * by.0).max((kh + ey * by.1) / rise),
+                (1.0 - fixed.0).min((1.0 - fixed.1) / rise),
+            );
+            let h = w * rise;
+            if edges.0 < 0 {
+                next.left = (1.0 - fixed.0 - w).max(0.0);
+            } else {
+                next.right = (1.0 - fixed.0 - w).max(0.0);
+            }
+            if edges.1 < 0 {
+                next.top = (1.0 - fixed.1 - h).max(0.0);
+            } else {
+                next.bottom = (1.0 - fixed.1 - h).max(0.0);
+            }
+        }
+    }
+    next
+}
+
 /// `crop`, as seen, with the picture slid under it by `by` - shares of the
 /// source, positive right and down. The frame keeps its size; the picture
 /// stops when one of its own edges reaches the frame's.
@@ -322,6 +436,72 @@ mod tests {
         let moved = slid(crop, (0.5, -0.4));
         assert!((moved.left - 0.0).abs() < 1e-9 && (moved.right - 0.5).abs() < 1e-9);
         assert!((moved.top - 0.1).abs() < 1e-9 && moved.bottom.abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_frame_remade_to_a_shape_has_it_and_stays_inside_the_source() {
+        // From no crop: the most of a wide source a square can hold.
+        let square = reshaped(NONE, SOURCE, 1.0);
+        assert!((shape(SOURCE, square) - 1.0).abs() < 1e-9);
+        assert!(square.top.abs() < 1e-9 && square.bottom.abs() < 1e-9);
+        assert!((square.left - square.right).abs() < 1e-9);
+        // From a crop in a corner: the same area, moved in from the edge.
+        let near = Crop {
+            left: 0.0,
+            top: 0.0,
+            right: 0.6,
+            bottom: 0.5,
+        };
+        let tall = reshaped(near, SOURCE, 9.0 / 16.0);
+        assert!((shape(SOURCE, tall) - 9.0 / 16.0).abs() < 1e-9);
+        for edge in [tall.left, tall.top, tall.right, tall.bottom] {
+            assert!(edge >= 0.0, "{tall:?} leaves the source");
+        }
+        let (was, now) = (kept(SOURCE, near), kept(SOURCE, tall));
+        assert!((was.0 * was.1 - now.0 * now.1).abs() < 1.0);
+        // Wide, tall, and wide again is the frame it was, where the
+        // source's edges were never in the way.
+        let middle = Crop {
+            left: 0.35,
+            top: 0.3,
+            right: 0.35,
+            bottom: 0.3,
+        };
+        let wide = reshaped(middle, SOURCE, 16.0 / 9.0);
+        let back = reshaped(reshaped(wide, SOURCE, 9.0 / 16.0), SOURCE, 16.0 / 9.0);
+        for (a, b) in [(wide.left, back.left), (wide.top, back.top), (wide.right, back.right)] {
+            assert!((a - b).abs() < 1e-9, "{wide:?} came back as {back:?}");
+        }
+    }
+
+    #[test]
+    fn a_shaped_trim_keeps_the_shape_and_what_is_across_from_the_grip() {
+        let even = Crop {
+            left: 0.2,
+            top: 0.2,
+            right: 0.2,
+            bottom: 0.2,
+        };
+        let start = reshaped(even, SOURCE, 1.0);
+        // A corner pulled in: the corner across from it stays.
+        let corner = trimmed_to(start, (1, 1), (-0.05, -0.01), SOURCE, 1.0);
+        assert!((shape(SOURCE, corner) - 1.0).abs() < 1e-9);
+        assert!((corner.left - start.left).abs() < 1e-9);
+        assert!((corner.top - start.top).abs() < 1e-9);
+        assert!(corner.right > start.right && corner.bottom > start.bottom);
+        // A side pulled in: the sides beside it close evenly.
+        let side = trimmed_to(start, (1, 0), (-0.05, 0.0), SOURCE, 1.0);
+        assert!((shape(SOURCE, side) - 1.0).abs() < 1e-9);
+        assert!((side.left - start.left).abs() < 1e-9);
+        let closed = (side.top - start.top, side.bottom - start.bottom);
+        assert!(closed.0 > 0.0 && (closed.0 - closed.1).abs() < 1e-9);
+        // Pulled out past the source: it stops there, still the shape.
+        let out = trimmed_to(start, (1, 1), (5.0, 5.0), SOURCE, 1.0);
+        assert!((shape(SOURCE, out) - 1.0).abs() < 1e-9);
+        for edge in [out.left, out.top, out.right, out.bottom] {
+            assert!(edge >= 0.0, "{out:?} leaves the source");
+        }
+        assert!(out.bottom.abs() < 1e-9, "the nearer edge of the source stops it");
     }
 
     #[test]

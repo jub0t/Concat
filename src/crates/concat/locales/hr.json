@@ -655,6 +655,8 @@
   "phoneVoiceover.recording": "SNIMANJE {0}",
   "phoneVoiceover.stopAndPlace": "Zaustavi i postavi",
   "previewPane.backToTimeline": "Natrag na vremensku crtu",
+  "previewPane.cropFree": "Slobodno",
+  "previewPane.cropOriginal": "Izvorno",
   "previewPane.exitFullScreen": "Izađi iz cijelog zaslona",
   "previewPane.fitFramePane": "Prilagodi kadar panelu",
   "previewPane.fullScreen": "Pregled preko cijelog zaslona",
