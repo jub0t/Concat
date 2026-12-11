@@ -2068,6 +2068,17 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // dispatching while a row holds the next key. True means the key
     // was used and the scope keeps it; false lets it go on up, to a
     // popup's Escape or to nothing at all.
+    editor.on_stage_hit(|x, y| {
+        let mut hit = false;
+        Shell::with(|shell, _| {
+            // Asked from inside a press the studio may be handling: no
+            // answer then is "no", and the press pans the view.
+            if let Ok(state) = shell.studio.try_borrow() {
+                hit = state.stage_hit_at(x, y);
+            }
+        });
+        hit
+    });
     editor.on_key_chord(move |text, shift, alt, control, meta, on_start| {
         let chord = keymap::chord(text.as_str(), shift, alt, control, meta);
         let mut handled = false;

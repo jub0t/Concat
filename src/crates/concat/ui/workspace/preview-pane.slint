@@ -704,14 +704,41 @@ component StageOverlay inherits Rectangle {
     callback pan-pressed(x: length, y: length);
     callback pan-dragged(x: length, y: length);
     callback pan-released();
+    /// The well around the frame, which the floor covers as well as the
+    /// frame: a picture dragged off the frame is still there to be taken
+    /// hold of and brought back.
+    in property <length> well-w;
+    in property <length> well-h;
+    /// Whether a point off the frame, in fractions of it, is on a picture
+    /// a press would take: Rust's answer, as every hit on the floor is.
+    pure callback hit(x: float, y: float) -> bool;
+    /// A double-click on the bare well.
+    callback well-double-pressed();
 
     background: transparent;
 
     // The floor. Every press that no grip took lands here; Rust hit-tests
-    // it against the pictures, rotation and stacking included.
+    // it against the pictures, rotation and stacking included. It is the
+    // whole well, not the frame alone: off the frame a press on a picture
+    // is still the picture's, and only a press on nothing is the view's.
     floor := TouchArea {
+        // The overlay sits in the well at its own `x` and `y`; the floor
+        // starts where the well does.
+        x: -root.x;
+        y: -root.y;
+        width: root.well-w;
+        height: root.well-h;
         property <bool> live;
         property <bool> panning;
+        // The pointer in fractions of the frame, which run past nought
+        // and one off it.
+        pure function fx() -> float { return (self.x + self.mouse-x) / root.width; }
+        pure function fy() -> float { return (self.y + self.mouse-y) / root.height; }
+        // On the frame, or on a picture that hangs off it.
+        pure function taken() -> bool {
+            return (self.fx() >= 0 && self.fx() <= 1 && self.fy() >= 0 && self.fy() <= 1)
+                || root.hit(self.fx(), self.fy());
+        }
         property <bool> snap;
         mouse-cursor: self.panning ? MouseCursor.grabbing
             : root.painting || root.picking ? MouseCursor.crosshair : MouseCursor.default;
@@ -720,8 +747,8 @@ component StageOverlay inherits Rectangle {
             // The right button opens the frame's menu and does nothing
             // else; on the release, as the lanes' menus do.
             if (event.button == PointerEventButton.right) {
-                if (event.kind == PointerEventKind.up) {
-                    root.context-requested(self.mouse-x, self.mouse-y);
+                if (event.kind == PointerEventKind.up && self.taken()) {
+                    root.context-requested(self.x + self.mouse-x, self.y + self.mouse-y);
                 }
                 return;
             }
@@ -731,19 +758,21 @@ component StageOverlay inherits Rectangle {
             if ((event.modifiers.control || event.modifiers.meta) != root.trim-held) {
                 root.trim-key(event.modifiers.control || event.modifiers.meta);
             }
+            // The view's: the middle button, alt, and a press on the bare
+            // well, where there is nothing else for it to mean.
             if (event.kind == PointerEventKind.down
                 && (event.button == PointerEventButton.middle
                     || (event.button == PointerEventButton.left
-                        && event.modifiers.alt))) {
+                        && (event.modifiers.alt || !self.taken())))) {
                 self.panning = true;
-                root.pan-pressed(root.x + self.mouse-x, root.y + self.mouse-y);
+                root.pan-pressed(root.x + self.x + self.mouse-x, root.y + self.y + self.mouse-y);
             } else if (event.kind == PointerEventKind.down
                 && event.button == PointerEventButton.left) {
                 self.live = true;
                 // Shift, or the platform's command key - ⌘ on a Mac, Ctrl
                 // elsewhere - adds to the selection, as it does in the
                 // lanes and the media pane; alt is the view's.
-                root.pressed(self.mouse-x / root.width, self.mouse-y / root.height,
+                root.pressed(self.fx(), self.fy(),
                     event.modifiers.shift || event.modifiers.control || event.modifiers.meta);
             } else if (event.kind == PointerEventKind.up
                 || event.kind == PointerEventKind.cancel) {
@@ -759,17 +788,18 @@ component StageOverlay inherits Rectangle {
         }
         // A brush and an eyedropper keep their presses; so does the view.
         double-clicked => {
-            if (!root.painting && !root.picking && !self.panning) {
-                root.double-pressed(self.mouse-x / root.width, self.mouse-y / root.height);
+            if (!self.taken()) {
+                root.well-double-pressed();
+            } else if (!root.painting && !root.picking && !self.panning) {
+                root.double-pressed(self.fx(), self.fy());
             }
         }
         moved => {
             if (self.live) {
-                root.dragged(self.mouse-x / root.width, self.mouse-y / root.height,
-                    self.snap);
+                root.dragged(self.fx(), self.fy(), self.snap);
             }
             if (self.panning) {
-                root.pan-dragged(root.x + self.mouse-x, root.y + self.mouse-y);
+                root.pan-dragged(root.x + self.x + self.mouse-x, root.y + self.y + self.mouse-y);
             }
         }
     }
@@ -888,6 +918,9 @@ export component PreviewPane inherits Rectangle {
     // The stage's own gestures; see the Editor global for what each means.
     callback stage-pressed(x: float, y: float, additive: bool);
     callback stage-double-pressed(x: float, y: float);
+    /// Whether a point off the frame, in fractions of it, is on a picture
+    /// that a press there would take.
+    pure callback stage-hit(x: float, y: float) -> bool;
     /// The picture's right-click menu chose Save Video Frame As.
     /// https://github.com/jub0t/Concat/issues/238
     callback save-frame();
@@ -1193,6 +1226,10 @@ export component PreviewPane inherits Rectangle {
                 width: stage.width;
                 height: stage.height;
                 items: root.stage-items;
+                well-w: view.width;
+                well-h: view.height;
+                hit(x, y) => { return root.stage-hit(x, y); }
+                well-double-pressed => { viewport.fit(); }
                 trim-held: root.trim-held;
                 trim-key(held) => { root.trim-held = held; }
                 guides: root.stage-guides;

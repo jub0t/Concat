@@ -361,14 +361,27 @@ impl Studio {
 
     /// The topmost picture under a frame point, skipping locked lanes the
     /// way a press on the lanes does.
+    ///
+    /// Off the frame nothing of a picture is drawn but the outline of one
+    /// that is selected, so there only a selected picture is hit: a press
+    /// on what looks like the bare well is never an unseen picture's.
     fn stage_hit(&self, x: f64, y: f64) -> Option<String> {
         let frame = self.output_size();
+        let off = !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y);
         self.stage_clips()
             .into_iter()
             .rev()
             .filter(|(_, clip)| !self.lane_locked(clip.lane))
+            .filter(|(id, _)| !off || self.selection.contains(id))
             .find(|(_, clip)| self.footprint(clip).contains(x, y, frame))
             .map(|(id, _)| id)
+    }
+
+    /// Whether a press at a frame point, which may lie off the frame, would
+    /// land on a picture: what the monitor asks before it takes a press on
+    /// the well for a drag of the view.
+    pub fn stage_hit_at(&self, x: f32, y: f32) -> bool {
+        self.stage_hit(f64::from(x), f64::from(y)).is_some()
     }
 
     /// A press on the stage floor: resolve the selection, then arm a move

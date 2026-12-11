@@ -311,6 +311,10 @@ export global Editor {
     /// A double-click on the stage, where `stage-pressed` is. On a title
     /// Rust changes `words-edit-token`; on anything else it does nothing.
     callback stage-double-pressed(x: float, y: float);
+    /// Whether a point off the frame, in fractions of it, is on a picture
+    /// a press there would take: one that is selected, since off the frame
+    /// only a selected picture's outline is there to be seen.
+    pure callback stage-hit(x: float, y: float) -> bool;
     /// A title was double-clicked on the stage: the inspector turns to its
     /// words and the field takes the caret, so the next key types into the
     /// title. The token changes with every such double-click.
