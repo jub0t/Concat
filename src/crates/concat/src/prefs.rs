@@ -90,6 +90,13 @@ pub struct TitleLook {
     pub stroke_color: String,
     pub stroke_width: f64,
     pub shadow: bool,
+    pub glow_color: String,
+    pub glow_size: f64,
+    pub outer_stroke_color: String,
+    pub outer_stroke_width: f64,
+    pub depth_color: String,
+    pub depth_x: f64,
+    pub depth_y: f64,
     /// The plate behind the words; none for none.
     pub plate: Option<String>,
     pub plate_padding_x: f64,
@@ -111,6 +118,7 @@ pub struct TitleLookRun {
     pub underline: Option<bool>,
     pub strikethrough: Option<bool>,
     pub stroke_color: Option<String>,
+    pub glow_color: Option<String>,
 }
 
 impl Default for TitleLook {
@@ -153,6 +161,13 @@ impl TitleLook {
             stroke_color: hex(title.stroke_color),
             stroke_width: title.stroke_width,
             shadow: title.shadow,
+            glow_color: hex(title.glow_color),
+            glow_size: title.glow_size,
+            outer_stroke_color: hex(title.outer_stroke_color),
+            outer_stroke_width: title.outer_stroke_width,
+            depth_color: hex(title.depth_color),
+            depth_x: title.depth_x,
+            depth_y: title.depth_y,
             plate: title.plate.map(hex),
             plate_padding_x: title.plate_padding_x,
             plate_padding_y: title.plate_padding_y,
@@ -170,6 +185,7 @@ impl TitleLook {
                     underline: run.underline,
                     strikethrough: run.strikethrough,
                     stroke_color: run.stroke_color.map(hex),
+                    glow_color: run.glow_color.map(hex),
                 })
                 .collect(),
         }
@@ -201,6 +217,10 @@ impl TitleLook {
                 strikethrough: run.strikethrough,
                 stroke_color: run
                     .stroke_color
+                    .as_deref()
+                    .and_then(crate::doc_view::parse_hex),
+                glow_color: run
+                    .glow_color
                     .as_deref()
                     .and_then(crate::doc_view::parse_hex),
             })
@@ -238,6 +258,13 @@ impl TitleLook {
             stroke_color: colour(&self.stroke_color, base.stroke_color),
             stroke_width: finite(self.stroke_width, 0.0).max(0.0),
             shadow: self.shadow,
+            glow_color: colour(&self.glow_color, base.glow_color),
+            glow_size: finite(self.glow_size, 0.0).max(0.0),
+            outer_stroke_color: colour(&self.outer_stroke_color, base.outer_stroke_color),
+            outer_stroke_width: finite(self.outer_stroke_width, 0.0).max(0.0),
+            depth_color: colour(&self.depth_color, base.depth_color),
+            depth_x: finite(self.depth_x, 0.0),
+            depth_y: finite(self.depth_y, 0.0),
             plate: self.plate.as_deref().and_then(crate::doc_view::parse_hex),
             plate_padding_x: finite(self.plate_padding_x, base.plate_padding_x).max(0.0),
             plate_padding_y: finite(self.plate_padding_y, base.plate_padding_y).max(0.0),
@@ -1096,6 +1123,13 @@ mod tests {
             }),
             case: TextCase::Upper,
             align: TextAlign::Left,
+            glow_color: Color::rgb(255, 230, 0),
+            glow_size: 0.01,
+            outer_stroke_color: Color::rgb(255, 180, 0),
+            outer_stroke_width: 0.0135,
+            depth_color: Color::rgb(20, 20, 60),
+            depth_x: 0.0045,
+            depth_y: -0.0032,
             runs: vec![TextRun {
                 start: 0,
                 end: 0,

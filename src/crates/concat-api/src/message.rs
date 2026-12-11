@@ -88,6 +88,16 @@ pub enum Request {
     /// The projects this machine opened most recently, newest first.
     #[serde(rename = "project.list")]
     ProjectList,
+    /// Makes a project of the CapCut draft in `folder`: a new project
+    /// folder under `location`, named after the draft. The draft is only
+    /// read. The project is not opened; `project.open` its `path`.
+    #[serde(rename = "project.importCapcut")]
+    ProjectImportCapcut {
+        /// The CapCut draft's folder, the one holding `draft_content.json`.
+        folder: String,
+        /// The directory the project folder is made in.
+        location: String,
+    },
     /// The state of an open project.
     #[serde(rename = "project.get")]
     ProjectGet {
@@ -799,10 +809,26 @@ pub enum Reply {
     Bounds(Vec<ClipBounds>),
     /// [`Request::MediaPeaks`].
     Peaks(PeaksInfo),
+    /// [`Request::ProjectImportCapcut`].
+    Imported(ImportedProject),
     /// [`Request::CaptionsList`].
     Captions(Vec<CaptionInfo>),
     /// [`Request::CaptionsEdit`].
     CaptionsEdited(Box<CaptionsEdited>),
+}
+
+/// A project made of another editor's draft.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedProject {
+    /// The new project's folder: what `project.open` takes.
+    pub path: String,
+    /// The project's name, the draft's.
+    pub name: String,
+    /// One line for each kind of thing the draft had that was left out or
+    /// only approximated.
+    pub notes: Vec<String>,
 }
 
 /// One title's or shape's painted block, in fractions of the frame, before

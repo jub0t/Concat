@@ -54,7 +54,7 @@ Tools are named for what they do, and their argument schemas are generated from 
 
 | Area | Tools |
 | --- | --- |
-| Projects | `project_list`, `project_create`, `project_open`, `project_save`, `project_close`, `project_set_video` |
+| Projects | `project_list`, `project_create`, `project_import_capcut` (a CapCut draft as a new project, with what did not come across), `project_open`, `project_save`, `project_close`, `project_set_video` |
 | Reading | `timeline_read` (compact: lanes, clips in time order, media, ids), `project_get` (everything), `concat_version` |
 | Media | `media_probe`, `media_import` |
 | Editing | `clip_add`, `clips_add_sequence`, `clip_trim`, `clips_split`, `clips_move`, `clips_move_to_new_lane`, `clips_remove`, `clip_update`, `clip_transform`, `clip_speed`, `clip_frame`, `track_add`, `timeline_linkage` |

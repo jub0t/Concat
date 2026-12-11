@@ -1682,6 +1682,10 @@ fn numbers_outside_their_field_are_refused() {
             Box::new(|i| title_of(i).plate_radius = -0.1),
         ),
         (
+            "title.glow_size",
+            Box::new(|i| title_of(i).glow_size = -0.1),
+        ),
+        (
             "title.word_looks.opacity",
             Box::new(|i| {
                 title_of(i).word_looks = Some(Box::new(concat_doc::model::WordLooks {
@@ -1704,6 +1708,10 @@ fn numbers_outside_their_field_are_refused() {
                     ..concat_doc::model::WordLooks::default()
                 }))
             }),
+        ),
+        (
+            "title.outer_stroke_width",
+            Box::new(|i| title_of(i).outer_stroke_width = -0.1),
         ),
         (
             "title.runs.font_scale",

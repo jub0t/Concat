@@ -53,6 +53,23 @@ pub struct Title {
     pub stroke_width: f64,
     /// A drop shadow.
     pub shadow: bool,
+    /// The halo's colour.
+    pub glow_color: Color,
+    /// How far a halo spreads past the letters; zero is none.
+    pub glow_size: f64,
+    /// A second outline's colour.
+    pub outer_stroke_color: Color,
+    /// How far a second outline shows past the first, behind it; zero is
+    /// none.
+    pub outer_stroke_width: f64,
+    /// The colour of a solid copy of the letters and their first outline,
+    /// laid over the second outline and under the first.
+    pub depth_color: Color,
+    /// How far right the copy sits from the letters, in shares of the
+    /// frame's height; left below zero. No copy with both offsets zero.
+    pub depth_x: f64,
+    /// The same downwards.
+    pub depth_y: f64,
     /// A plate behind the words, or none.
     pub plate: Option<Color>,
     /// The air between the words and the plate's sides; not below zero.
@@ -96,6 +113,13 @@ impl Default for Title {
             stroke_color: Color::BLACK,
             stroke_width: 0.0,
             shadow: true,
+            glow_color: Color::WHITE,
+            glow_size: 0.0,
+            outer_stroke_color: Color::BLACK,
+            outer_stroke_width: 0.0,
+            depth_color: Color::BLACK,
+            depth_x: 0.0,
+            depth_y: 0.0,
             plate: None,
             plate_padding_x: 0.0315,
             plate_padding_y: 0.018,
@@ -181,6 +205,8 @@ pub struct TextRun {
     pub strikethrough: Option<bool>,
     /// The outline's colour.
     pub stroke_color: Option<Color>,
+    /// A halo of this colour round these words alone.
+    pub glow_color: Option<Color>,
 }
 
 /// When one word of a title is said: seconds into the title's own content
@@ -219,6 +245,8 @@ pub struct WordLook {
     pub stroke_color: Option<Color>,
     /// The weight, 100 to 900.
     pub font_weight: Option<f64>,
+    /// A halo of this colour round the word.
+    pub glow_color: Option<Color>,
 }
 
 impl WordLook {
@@ -236,6 +264,7 @@ impl WordLook {
             opacity: top.opacity.or(self.opacity),
             stroke_color: top.stroke_color.or(self.stroke_color),
             font_weight: top.font_weight.or(self.font_weight),
+            glow_color: top.glow_color.or(self.glow_color),
         }
     }
 }

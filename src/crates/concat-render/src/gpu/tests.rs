@@ -1826,6 +1826,28 @@ fn every_package_probe_holds() {
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
 }
 
+/// Sparkle In times itself to its clip, and a probe is drawn at the clip's
+/// first instant, where nothing is shown yet: once the duration is up the
+/// frame is the one drawn without it.
+#[test]
+fn sparkle_in_hands_the_layer_back_once_its_duration_is_up() {
+    let Some(mut gpu) = heavy_gpu() else { return };
+    let package = concat_effects::Catalogue::builtin()
+        .get("concat.sparkle-in")
+        .expect("a built-in");
+    let pass = package
+        .pass(&package.params_at(concat_effects::At::Default), None)
+        .expect("a shader");
+    let picture = || layer(solid(8, 8, [200, 120, 60, 255]));
+    let plain = gpu.render(&plan(8, 8, vec![picture()]));
+    let mut sparkling = picture();
+    sparkling.effects = vec![pass];
+    let mut p = plan(8, 8, vec![sparkling]);
+    assert_ne!(gpu.render(&p).pixels(), plain.pixels(), "hidden at first");
+    p.time = concat_core::time::Rational::approximate(0.5).expect("a rational");
+    assert_eq!(gpu.render(&p).pixels(), plain.pixels(), "as it was after");
+}
+
 /// The prelude's hue turn leaves a colour as it was when it turns it by
 /// nothing - the identity every HSL band rests on.
 #[test]
