@@ -13,8 +13,11 @@
 //! say, so a tool's schema changes when - and only when - the API does.
 //!
 //! References are inlined, because not every MCP client follows `$ref`;
-//! the one that cannot be, the edit command a batch nests inside itself,
-//! stays a reference with its definition carried along under `$defs`.
+//! the edit command, too large to carry twice, stays a reference with its
+//! definition carried along under `$defs`. A batch is published one level
+//! deep, so no schema refers to itself: some model providers refuse a
+//! whole request over one that does (#1020). The API still takes a batch
+//! inside a batch.
 
 use std::collections::BTreeSet;
 
@@ -51,7 +54,11 @@ impl Schemas {
             .methods
             .iter()
             .find(|variant| tag_of(variant, "method") == Some(method))?;
-        Some(self.finish(without(variant.clone(), "method")))
+        let mut schema = self.finish(without(variant.clone(), "method"));
+        if let Some(command) = schema.pointer_mut("/properties/command") {
+            self.allow_batch(command);
+        }
+        Some(schema)
     }
 
     /// The arguments of the edit command `op`, plus the project's `path`
@@ -85,6 +92,22 @@ impl Schemas {
             .unwrap_or_default()
     }
 
+    /// Lets `command`, a reference to the edit command, be a batch too:
+    /// the definition it refers to leaves the batch out (see [`flat`]).
+    fn allow_batch(&self, command: &mut Value) {
+        let batch = self
+            .commands()
+            .into_iter()
+            .find(|variant| tag_of(variant, "op") == Some("batch"));
+        let Some(object) = command.as_object_mut() else {
+            return;
+        };
+        if let (Some(batch), Some(reference)) = (batch, object.remove("$ref")) {
+            let one = json!({ "$ref": reference });
+            object.insert("anyOf".to_owned(), json!([one, compact(batch)]));
+        }
+    }
+
     /// The `path` every project method takes, as the API describes it.
     fn path_property(&self) -> Value {
         self.method("project.get")
@@ -114,7 +137,7 @@ impl Schemas {
                 let Some(def) = self.defs.get(&name) else {
                     continue;
                 };
-                let body = compact(def.clone());
+                let body = compact(flat(def.clone()));
                 pending.extend(
                     references(&body)
                         .into_iter()
@@ -126,6 +149,15 @@ impl Schemas {
         }
         schema
     }
+}
+
+/// A definition without its `batch` alternative, which is the one that
+/// refers back to the whole edit command.
+fn flat(mut def: Value) -> Value {
+    if let Some(variants) = def.get_mut("oneOf").and_then(Value::as_array_mut) {
+        variants.retain(|variant| tag_of(variant, "op") != Some("batch"));
+    }
+    def
 }
 
 /// Every `#/$defs/` name `schema` refers to.
@@ -236,8 +268,8 @@ fn add_required(schema: &mut Value, name: &str, property: Value) {
 }
 
 /// The types that stay references, defined once under `$defs`: the edit
-/// command, which nests inside itself and is large enough that a tool
-/// taking one should not carry it twice.
+/// command, which is large enough that a tool taking one should not carry
+/// it twice.
 const SHARED: &[&str] = &["Command"];
 
 /// `schema` with every `#/$defs/` reference replaced by its definition,
@@ -481,6 +513,46 @@ mod tests {
     }
 
     #[test]
+    fn no_tools_schema_refers_to_itself() {
+        // Some model providers refuse a whole request over one recursive
+        // tool schema, whether or not the tool is called (#1020).
+        for tool in crate::tools::Toolbox::new().list() {
+            let schema = &tool["inputSchema"];
+            let Some(defs) = schema.get("$defs").and_then(Value::as_object) else {
+                continue;
+            };
+            for name in defs.keys() {
+                let mut reached = BTreeSet::new();
+                let mut pending = references(&defs[name]);
+                while let Some(next) = pending.pop_first() {
+                    if reached.insert(next.clone()) {
+                        pending.extend(references(&defs[&next]));
+                    }
+                }
+                assert!(!reached.contains(name), "{}: {name}", tool["name"]);
+            }
+        }
+    }
+
+    #[test]
+    fn an_edit_is_one_command_or_a_batch_one_level_deep() {
+        let schemas = Schemas::generate();
+        let apply = schemas.method("edit.apply").expect("a method");
+        let edit = |command: Value| json!({ "path": "/p", "command": command });
+        let one = edit(json!({ "op": "addTrack" }));
+        check(&apply, &one, &apply, "one").expect("fits");
+        let many = edit(json!({ "op": "batch", "commands": [{ "op": "addTrack" }] }));
+        check(&apply, &many, &apply, "many").expect("fits");
+        let nested = edit(json!({
+            "op": "batch",
+            "commands": [{ "op": "batch", "commands": [{ "op": "addTrack" }] }]
+        }));
+        check(&apply, &nested, &apply, "nested").expect_err("is not published");
+        let unknown = edit(json!({ "op": "doTheThing" }));
+        check(&apply, &unknown, &apply, "unknown").expect_err("is no command");
+    }
+
+    #[test]
     fn a_batch_keeps_the_one_reference_it_must_and_carries_its_definition() {
         let schemas = Schemas::generate();
         let batch = schemas.command("batch").expect("a command");
@@ -499,7 +571,7 @@ mod tests {
             "path": "/p",
             "commands": [
                 { "op": "addTrack" },
-                { "op": "batch", "commands": [{ "op": "addTimeline" }] }
+                { "op": "addTimeline" }
             ]
         });
         check(&batch, &sample, &batch, "batch").expect("fits");
