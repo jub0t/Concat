@@ -465,7 +465,7 @@ export component App inherits Window {
     callback captions-split-changed(index: int);
     callback captions-begin();
     callback captions-cancel();
-    callback captions-import-srt();
+    callback captions-import-srt(update-track: bool);
     callback captions-export-srt();
 
     // Text to speech is the Speech global's (dialogs/speech.slint), which
@@ -895,7 +895,7 @@ export component App inherits Window {
             split-changed(index) => { root.captions-split-changed(index); }
             begin => { root.captions-begin(); }
             cancel => { root.captions-cancel(); }
-            import-srt => { root.captions-import-srt(); }
+            import-srt(update-track) => { root.captions-import-srt(update-track); }
             export-srt => { root.captions-export-srt(); }
         }
 

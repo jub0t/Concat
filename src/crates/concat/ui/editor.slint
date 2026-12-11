@@ -510,7 +510,7 @@ export global Editor {
     callback captions-split-changed(index: int);
     callback captions-begin();
     callback captions-cancel();
-    callback captions-import-srt();
+    callback captions-import-srt(update-track: bool);
     callback captions-export-srt();
     in-out property <bool> speech-open;
     in-out property <bool> voiceover-open;

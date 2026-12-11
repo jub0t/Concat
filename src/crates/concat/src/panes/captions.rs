@@ -80,10 +80,12 @@ pub enum CaptionsMsg {
     Progress(JobStage),
     /// The transcriber's worker is done: what was said, or why not.
     Finished(Result<Vec<Segment>, Halt>),
-    /// Asks for a SubRip file to read in.
-    ImportSrt,
-    /// The SubRip file chosen: its cues as captions.
-    ImportSrtFrom(PathBuf),
+    /// Read a SubRip file into a new lane or update the selected caption lane.
+    ImportSrt {
+        update_track: bool,
+    },
+    /// A correction belongs to the lane selected when the picker opened.
+    ImportSrtFrom(PathBuf, Option<LaneId>),
     /// Asks where to write the captions as SubRip.
     ExportSrt,
     /// Where they go.
@@ -394,16 +396,41 @@ impl CaptionsPane {
             }
             // Asked with the studio unborrowed, on a turn of its own; see
             // `host::after_dialog`.
-            CaptionsMsg::ImportSrt => crate::host::pick_files_then(
-                t("captions.importSrt"),
-                Some((t("captions.subRipSubtitles"), &["srt"])),
-                |studio, _, _, paths| {
-                    if let Some(path) = paths.into_iter().next() {
-                        studio.handle(Msg::Captions(CaptionsMsg::ImportSrtFrom(path)));
+            CaptionsMsg::ImportSrt { update_track } => {
+                let target = if update_track {
+                    match correction_lane(studio, None) {
+                        Ok(lane) => Some(lane),
+                        Err(message) => {
+                            self.message = message;
+                            return;
+                        }
                     }
-                },
-            ),
-            CaptionsMsg::ImportSrtFrom(path) => self.import_srt(studio, &path),
+                } else {
+                    None
+                };
+                self.message.clear();
+                let epoch = crate::host::project_epoch();
+                let title = if update_track {
+                    t("captions.updateTrackFromSrt")
+                } else {
+                    t("captions.importSrt")
+                };
+                crate::host::pick_files_then(
+                    title,
+                    Some((t("captions.subRipSubtitles"), &["srt"])),
+                    move |studio, _, _, paths| {
+                        if epoch == crate::host::project_epoch()
+                            && let Some(path) = paths.into_iter().next()
+                        {
+                            studio.handle(Msg::Captions(CaptionsMsg::ImportSrtFrom(path, target)));
+                        }
+                    },
+                );
+            }
+            CaptionsMsg::ImportSrtFrom(path, None) => self.import_srt(studio, &path),
+            CaptionsMsg::ImportSrtFrom(path, Some(lane)) => {
+                self.update_srt(studio, lane, &path);
+            }
             CaptionsMsg::ExportSrt => self.ask_export_srt(studio),
             CaptionsMsg::ExportSrtTo(path) => self.export_srt(studio, &path),
             CaptionsMsg::ListClicked {
@@ -608,6 +635,43 @@ impl CaptionsPane {
         let _told = crate::studio::Asked::told();
         studio.apply(Command::Batch { commands });
         studio.notify(&tf("captions.addedCaptions", &[&count]), false);
+    }
+
+    fn update_srt(&mut self, studio: &mut Studio, lane: LaneId, path: &Path) {
+        if let Err(message) = correction_lane(studio, Some(lane)) {
+            self.message = message;
+            return;
+        }
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) => {
+                self.message = tf("captions.couldNotReadSubtitles", &[&error]);
+                return;
+            }
+        };
+        studio.flush_commit();
+        match srt::correction(studio.committed(), lane, &text) {
+            Ok(command) => {
+                self.message.clear();
+                self.open = false;
+                if let Some(command) = command {
+                    studio.apply(command);
+                } else {
+                    studio.notify(&t("captions.trackMatchesSrt"), false);
+                }
+            }
+            Err(error) => {
+                self.message = match error {
+                    srt::CorrectionError::NotCaptionLane => t("captions.selectCaptionToUpdate"),
+                    srt::CorrectionError::InvalidFile => t("captions.invalidCorrectionSrt"),
+                    srt::CorrectionError::WordTimingMismatch(at) => tf(
+                        "captions.correctionWordTimingMismatch",
+                        &[&concat_host::srt::clock(at)],
+                    ),
+                    srt::CorrectionError::TimingMismatch => t("captions.correctionTimesMismatch"),
+                };
+            }
+        }
     }
 
     /// Asks where to write the captions, offering the project's folder
@@ -1139,18 +1203,34 @@ struct ExportLane {
     busiest: bool,
 }
 
-/// The lane whose titles are written out as captions: the selected
-/// title's; or with no title selected, the lane with the most titles -
-/// captions come many to a lane, a title card one or two, and nothing
-/// else in the document tells them apart (see `srt::busiest_title_lane`).
-/// None when the timeline has no title.
-fn export_lane(studio: &Studio) -> Option<ExportLane> {
-    let selected = studio
+fn selected_title_lane(studio: &Studio) -> Option<LaneId> {
+    studio
         .sole_selection()
         .and_then(|id| studio.clip(&id))
         .filter(|clip| studio.kind(clip) == Kind::Text)
-        .map(|clip| clip.lane);
-    match selected {
+        .map(|clip| clip.lane)
+}
+
+fn correction_lane(studio: &Studio, expected: Option<LaneId>) -> Result<LaneId, String> {
+    let lane = selected_title_lane(studio)
+        .filter(|id| expected.is_none_or(|lane| lane == *id))
+        .filter(|id| {
+            studio
+                .doc()
+                .lanes
+                .get(*id)
+                .is_some_and(|lane| lane.captions.is_some())
+        })
+        .ok_or_else(|| t("captions.selectCaptionToUpdate"))?;
+    if studio.lane_locked(lane) {
+        return Err(t("captions.unlockToUpdate"));
+    }
+    Ok(lane)
+}
+
+/// The selected title's lane for export, or the one with the most titles.
+fn export_lane(studio: &Studio) -> Option<ExportLane> {
+    match selected_title_lane(studio) {
         Some(lane) => Some(ExportLane {
             lane,
             busiest: false,
