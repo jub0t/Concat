@@ -75,6 +75,9 @@ pub enum Action {
     Captions,
     /// `export.status` until the job ends or the time is up.
     ExportWait,
+    /// `export.status` until a transcription job ends or the time is
+    /// up; its end carries what was heard.
+    CaptionsWait,
     /// `updateClip` with only a mask.
     Mask,
     /// `preview.frame`, as an image.
@@ -402,6 +405,45 @@ pub fn catalogue() -> Vec<Tool> {
             idempotent: false,
             action: Action::Captions,
         },
+        method(
+            "models_list",
+            "Speech models",
+            "The speech models on offer: the transcribers that hear speech for captions and the models that read text aloud, each with its id, whether it is downloaded and ready, whether it understands English alone, and about how much it downloads.",
+            "models.list",
+            Raw,
+        )
+        .reading(),
+        method(
+            "captions_transcribe",
+            "Transcribe a clip",
+            "Hears what is said in one clip of an open project, with a speech model that is installed (`models_list` names them), as a job: returns at once with a `job` id; follow it with `captions_wait` for what was heard, then place the words with `captions_place`. `language` is a code (\"en\", \"id\"); found by ear when absent, and an English-only model ignores it. One transcription runs at a time; another is refused as busy.",
+            "captions.transcribe",
+            Raw,
+        ),
+        Tool {
+            name: "captions_wait",
+            title: "Wait for a transcription",
+            description: "Waits for a transcription job to end, up to `timeoutSeconds` (60 by default, 600 at most), reporting progress as it goes, and returns its status as `export_status` does - with `segments`, what was heard, once it is done, ready for `captions_place`. If it is still running when the time is up, call it again.",
+            read_only: true,
+            destructive: false,
+            idempotent: true,
+            action: Action::CaptionsWait,
+        },
+        method(
+            "captions_place",
+            "Place heard captions",
+            "Puts heard words on the timeline as captions over the clip they were heard in, each a title where it was said, its words timed: one undo step. `segments` are as `captions_wait` gave them, corrected as needed. Optional: `placement` (\"top\", \"middle\" or \"bottom\"), `size` (\"small\", \"medium\" or \"large\"), `style` (a style id from the window's Captions sheet) and `layout` over the style's own.",
+            "captions.place",
+            Summary,
+        ),
+        method(
+            "captions_cancel",
+            "Cancel a transcription",
+            "Stops the running transcription; its job then ends as \"cancelled\".",
+            "captions.cancel",
+            Raw,
+        )
+        .destroying(),
         command(
             "keyframe_set",
             "Set a keyframe",
@@ -655,7 +697,7 @@ fn input_schema(schemas: &Schemas, tool: &Tool) -> Option<Value> {
         Action::Command { op } => schemas.command(op),
         Action::Version => schemas.method("version"),
         Action::TimelineRead => schemas.method("project.get"),
-        Action::ExportWait => {
+        Action::ExportWait | Action::CaptionsWait => {
             let mut schema = schemas.method("export.status")?;
             schema["properties"]["timeoutSeconds"] = json!({
                 "type": "number",
@@ -776,6 +818,9 @@ fn run(tool: &Tool, arguments: Value, context: Context<'_>) -> Result<Outcome, A
             Ok(Outcome::json(summary::view(&result)))
         }
         Action::ExportWait => export_wait(arguments, backend, context.cancelled, context.progress),
+        Action::CaptionsWait => {
+            captions_wait(arguments, backend, context.cancelled, context.progress)
+        }
         Action::PreviewFrame => preview(arguments, backend),
         Action::Mask => {
             let result = backend.call(mask(arguments)?)?;
@@ -948,6 +993,72 @@ fn export_wait(
     }
 }
 
+/// `captions_wait`: a transcription job's status once it has ended, or
+/// when the time is up, with progress reported on the way. The job is
+/// followed by `export.status`, as every job is; a done job's status
+/// carries what was heard in its `segments`.
+fn captions_wait(
+    mut arguments: Value,
+    backend: &mut dyn Backend,
+    cancelled: &AtomicBool,
+    progress: Option<&dyn Fn(f64, f64, String)>,
+) -> Result<Outcome, ApiError> {
+    let timeout = match arguments
+        .as_object_mut()
+        .and_then(|fields| fields.remove("timeoutSeconds"))
+    {
+        None | Some(Value::Null) => WAIT_DEFAULT,
+        Some(value) => value
+            .as_f64()
+            .filter(|seconds| seconds.is_finite() && *seconds >= 0.0)
+            .ok_or_else(|| {
+                ApiError::invalid("invalid arguments: `timeoutSeconds` is a number of seconds")
+            })?
+            .min(WAIT_LONGEST),
+    };
+    let status = request("export.status", arguments)?;
+    let until = Instant::now() + Duration::from_secs_f64(timeout);
+    let mut reported = -1.0_f64;
+    loop {
+        let mut current = backend.call(status.clone())?;
+        let running = current["state"] == "running";
+        if let Some(progress) = progress {
+            let stage = current["stage"].as_str().unwrap_or_default();
+            let fraction = current["fraction"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0);
+            let overall = if running {
+                (fraction * 100.0).min(99.9)
+            } else {
+                100.0
+            };
+            // A progress value must rise; a stage that starts over at 0
+            // says nothing new until it passes where the last one was.
+            if overall > reported {
+                reported = overall;
+                let state = current["state"].as_str().unwrap_or_default();
+                progress(
+                    (overall * 10.0).round() / 10.0,
+                    100.0,
+                    format!("{state} {stage}").trim().to_owned(),
+                );
+            }
+        }
+        if !running {
+            return Ok(Outcome::json(current));
+        }
+        if cancelled.load(Ordering::Relaxed) {
+            return Err(ApiError::new(
+                ErrorCode::Cancelled,
+                "stopped waiting; the transcription goes on",
+            ));
+        }
+        if Instant::now() >= until {
+            current["note"] = json!("still running: call captions_wait again");
+            return Ok(Outcome::json(current));
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
 /// `preview_frame`: the picture as an image, or the file written.
 fn preview(mut arguments: Value, backend: &mut dyn Backend) -> Result<Outcome, ApiError> {
     let wants_file = arguments
@@ -1086,6 +1197,17 @@ mod tests {
                 "captions_add",
                 json!({ "path": "/tmp/Cut", "captions": [{ "start": 0.0, "end": 1.5, "text": "Hi" }], "style": { "color": "#ffff00" }, "offsetY": 0.3 }),
             ),
+            ("models_list", json!({})),
+            (
+                "captions_transcribe",
+                json!({ "path": "/tmp/Cut", "clipId": "c1", "model": "small", "language": "id" }),
+            ),
+            ("captions_wait", json!({ "job": "j1", "timeoutSeconds": 5 })),
+            (
+                "captions_place",
+                json!({ "path": "/tmp/Cut", "clipId": "c1", "segments": [{ "start": 0.0, "end": 1.5, "text": "Hi" }] }),
+            ),
+            ("captions_cancel", json!({ "job": "j1" })),
             (
                 "keyframe_set",
                 json!({ "path": "/tmp/Cut", "clipId": "c1", "property": "scale", "at": 0.0, "value": 1.0, "ease": [0.42, 0.0, 0.58, 1.0] }),
@@ -1200,7 +1322,7 @@ mod tests {
                 Action::Version => request("version", sample.clone()),
                 Action::TimelineRead => request("project.get", sample.clone()),
                 Action::Captions => captions(sample.clone()),
-                Action::ExportWait => {
+                Action::ExportWait | Action::CaptionsWait => {
                     let mut sample = sample.clone();
                     sample
                         .as_object_mut()
@@ -1272,6 +1394,27 @@ mod tests {
             *seen.borrow(),
             vec![(50.0, 100.0), (60.0, 100.0), (99.9, 100.0), (100.0, 100.0)]
         );
+    }
+
+    #[test]
+    fn captions_wait_returns_what_was_heard_once_the_job_is_done() {
+        let mut backend = Statuses(
+            [
+                json!({ "state": "running", "stage": "hearing", "fraction": 0.5 }),
+                json!({ "state": "done", "stage": "hearing", "fraction": 1.0,
+                        "segments": [{ "start": 0.0, "end": 1.5, "text": "Hi" }] }),
+            ]
+            .into(),
+        );
+        let cancelled = AtomicBool::new(false);
+        let outcome =
+            captions_wait(json!({ "job": "j1" }), &mut backend, &cancelled, None).expect("waits");
+        assert!(!outcome.is_error);
+        let heard = outcome
+            .structured
+            .expect("the status as structured content");
+        assert_eq!(heard["state"], "done");
+        assert_eq!(heard["segments"][0]["text"], "Hi");
     }
 
     #[test]
