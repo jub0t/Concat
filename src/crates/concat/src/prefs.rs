@@ -55,7 +55,13 @@ const RETIRED: [&str; 1] = ["softwareGpu"];
 /// voiceover panel's, the server's, each rebound shortcut - which a save
 /// merges entry by entry. Every other value goes whole, the layout above
 /// all: half of one window's docks and half of another's is neither.
-const BY_ENTRY: [&str; 3] = ["voiceover", "server", "keybinds"];
+const BY_ENTRY: [&str; 5] = [
+    "voiceover",
+    "server",
+    "keybinds",
+    "laneSizes",
+    "newLaneSizes",
+];
 
 /// The interface scales Settings > Appearance offers, smallest first, as
 /// percents of the display's own scale. Nothing on the list - and no value
@@ -484,6 +490,15 @@ pub struct Preferences {
     /// means the project's own folder (#750 / #836).
     #[serde(default)]
     pub export_folders: BTreeMap<String, String>,
+    /// The heights picked for lanes on the timeline, per project path, by
+    /// lane id: "small", "medium" or "large". Absent is Auto.
+    #[serde(default)]
+    pub lane_sizes: BTreeMap<String, BTreeMap<String, String>>,
+    /// The height a lane starts at once something is first laid on it, by
+    /// what it holds - "audio" or "picture" - as last picked for a lane
+    /// of that kind. Absent is Auto.
+    #[serde(default)]
+    pub new_lane_sizes: BTreeMap<String, String>,
     /// What this run knows of the file; see [`OnDisk`].
     #[serde(skip)]
     disk: OnDisk,
@@ -1406,6 +1421,49 @@ mod tests {
         assert_eq!(back.keybinds.get("mute").map(String::as_str), Some(""));
         let older: Preferences = serde_json::from_str(r#"{"dark": false}"#).unwrap();
         assert!(older.keybinds.is_empty());
+    }
+
+    #[test]
+    fn lane_heights_are_kept_per_project_and_by_kind() {
+        let dirs = scratch("settings-lanes");
+        std::fs::write(
+            dirs.config.join(FILE),
+            br#"{"laneSizes": {"/p/a": {"t1": "large"}}}"#,
+        )
+        .expect("written");
+        let mut first = Preferences::load(&dirs);
+        let mut second = Preferences::load(&dirs);
+        assert_eq!(first.lane_sizes["/p/a"]["t1"], "large");
+        assert!(first.new_lane_sizes.is_empty());
+
+        // Two windows, two projects: neither loses the other's heights.
+        first
+            .lane_sizes
+            .entry("/p/a".into())
+            .or_default()
+            .insert("t2".into(), "small".into());
+        first.new_lane_sizes.insert("audio".into(), "small".into());
+        first.save(&dirs);
+        second
+            .lane_sizes
+            .entry("/p/b".into())
+            .or_default()
+            .insert("t1".into(), "medium".into());
+        second
+            .new_lane_sizes
+            .insert("picture".into(), "large".into());
+        second.save(&dirs);
+
+        let both = Preferences::load(&dirs);
+        assert_eq!(both.lane_sizes["/p/a"]["t1"], "large");
+        assert_eq!(both.lane_sizes["/p/a"]["t2"], "small");
+        assert_eq!(both.lane_sizes["/p/b"]["t1"], "medium");
+        assert_eq!(both.new_lane_sizes["audio"], "small");
+        assert_eq!(both.new_lane_sizes["picture"], "large");
+
+        let older: Preferences = serde_json::from_str(r#"{"dark": false}"#).unwrap();
+        assert!(older.lane_sizes.is_empty() && older.new_lane_sizes.is_empty());
+        let _ = std::fs::remove_dir_all(dirs.config.parent().expect("a root"));
     }
 
     /// A launch that died while starting puts the window in software for

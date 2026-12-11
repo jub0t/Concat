@@ -2872,6 +2872,9 @@ impl Studio {
         }
     }
 
+    /// A lane given a height from its header's menu. The height is kept
+    /// for this project, and becomes the one a new lane of the same kind
+    /// starts at.
     pub fn set_lane_size(&mut self, row: i32, size: TrackSize) {
         if let Some(lane) = self.row_track(row) {
             self.lanes
@@ -2879,6 +2882,19 @@ impl Studio {
                 .entry(lane.to_string())
                 .or_default()
                 .size = size;
+            self.lanes.known_lanes.insert(lane.to_string());
+            self.keep_lane_size(&lane.to_string(), size);
+            if let Some(class) = self.lane_class(lane) {
+                match crate::panes::timeline::size_name(size) {
+                    Some(name) => {
+                        self.prefs.new_lane_sizes.insert(class.into(), name.into());
+                    }
+                    None => {
+                        self.prefs.new_lane_sizes.remove(class);
+                    }
+                }
+            }
+            self.prefs.save(&self.host.dirs);
         }
     }
 
