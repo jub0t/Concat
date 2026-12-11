@@ -21,7 +21,10 @@ set -euo pipefail
 target=${1:?target triple: aarch64-linux-android or x86_64-linux-android}
 workspace=$(cd "$(dirname "$0")/.." && pwd)
 out=${2:-$workspace/vendor/ffmpeg/$target}
-version=${FFMPEG_VERSION:-8.1}
+# The 8.1 branch's latest patch release, not 8.1 itself: 8.1 and 8.1.2 turn
+# an HLG phone clip (ten-bit HEVC, full-range BT.2020) to blocks of magenta
+# and blue from its second keyframe on, and 8.1.4 reads it right (#1027).
+version=${FFMPEG_VERSION:-8.1.4}
 # The oldest Android the build runs on: 8.0 is where AAudio, the audio
 # path the engine plays through, appears.
 android_api=${ANDROID_API:-26}

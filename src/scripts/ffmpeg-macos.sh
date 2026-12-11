@@ -19,7 +19,10 @@ set -euo pipefail
 
 workspace=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:-$workspace/vendor/ffmpeg/macos}
-version=${FFMPEG_VERSION:-8.1}
+# The 8.1 branch's latest patch release, not 8.1 itself: 8.1 and 8.1.2 turn
+# an HLG phone clip (ten-bit HEVC, full-range BT.2020) to blocks of magenta
+# and blue from its second keyframe on, and 8.1.4 reads it right (#1027).
+version=${FFMPEG_VERSION:-8.1.4}
 # The oldest macOS the app runs on (#342).
 macos_min=${MACOSX_DEPLOYMENT_TARGET:-12.0}
 jobs=$(sysctl -n hw.ncpu 2>/dev/null || echo 4)
