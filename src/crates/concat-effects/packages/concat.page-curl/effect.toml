@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Jareer Abdullah
+
+format = 2
+
+[effect]
+id = "concat.page-curl"
+name = "Page Curl"
+kind = "transition"
+category = "Wipe"
+order = 22
+description = "The last shot lifts like a page and rolls back over itself, its pale underside showing, to uncover the next shot beneath - from a bottom corner, or straight across from a side."
+
+[[param]]
+key = "direction"
+label = "Direction"
+type = "enum"
+values = [0, 1, 2, 3]
+labels = ["From Bottom Right", "From Bottom Left", "From the Right", "From the Left"]
+default = 0
+min = 0
+max = 3
+
+[transition]
+entry = "effect.wgsl"
+xfade = "wipetl"
+fallback = "cross-fade"
