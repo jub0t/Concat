@@ -201,6 +201,7 @@ export component Seat inherits Rectangle {
             full: Editor.preview-full;
             full-toggled => { Editor.shortcut("preview-full"); }
             cropping: Editor.stage-cropping;
+        trim-held <=> Editor.command-held;
             croppable: Editor.stage-croppable;
             crop-toggled => { Editor.shortcut("crop"); }
 

@@ -633,6 +633,10 @@ export component App inherits Window {
         // same callback. False lets the key go on up, so Escape still
         // closes a popup and Tab still moves focus.
         key-pressed(event) => {
+            if (event.text == Key.Control || event.text == Key.ControlR
+                || event.text == Key.Meta || event.text == Key.MetaR) {
+                Editor.command-held = true;
+            }
             // Escape closes the sheet on top, as its × does. A sheet busy
             // with a job keeps itself - its × is gone then too - and the
             // key is spent on it, not passed to the editor underneath.
@@ -701,6 +705,15 @@ export component App inherits Window {
             if (Editor.key-chord(event.text, event.modifiers.shift, event.modifiers.alt,
                     event.modifiers.control, event.modifiers.meta, root.on-start)) {
                 return accept;
+            }
+            return reject;
+        }
+        // The command key let go: the monitor's grips are the selection's
+        // again. Passed on, as the press was.
+        key-released(event) => {
+            if (event.text == Key.Control || event.text == Key.ControlR
+                || event.text == Key.Meta || event.text == Key.MetaR) {
+                Editor.command-held = false;
             }
             return reject;
         }

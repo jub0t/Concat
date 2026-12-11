@@ -400,6 +400,12 @@ export global Editor {
     /// `shortcut("crop")` flips the first.
     in property <bool> stage-cropping;
     in property <bool> stage-croppable;
+    /// The platform's command key - Ctrl, or ⌘ on a Mac - is down: a
+    /// picture's grips on the monitor trim while it is, and its frame says
+    /// so. Kept by the window's key handler, and put right by the monitor
+    /// from the pointer, since a key let go in another window is never
+    /// heard here.
+    in-out property <bool> command-held;
     /// The preview axis: the monitor shows the frame under the pointer as
     /// it crosses the lanes, the playhead staying put. A remembered
     /// preference, which Rust owns; `preview-axis-audio` is whether the

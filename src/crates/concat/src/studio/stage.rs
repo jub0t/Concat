@@ -203,7 +203,11 @@ impl Studio {
                     );
                     let (sin, cos) = stance.rotation.to_radians().sin_cos();
                     item.croppable = true;
-                    item.cropping = self.cropping().as_deref() == Some(id.as_str());
+                    // Crop mode, or a trim by the held key for as long as
+                    // the drag lasts: the frame reads as a crop either way.
+                    item.cropping = self.cropping().as_deref() == Some(id.as_str())
+                        || matches!(&self.gesture,
+                            Gesture::StageCrop { clip: on, .. } if *on == id);
                     item.whole_cx =
                         (footprint.cx + (middle.0 * cos - middle.1 * sin) / frame.0) as f32;
                     item.whole_cy =

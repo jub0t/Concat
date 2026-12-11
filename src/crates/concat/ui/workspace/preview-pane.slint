@@ -238,6 +238,8 @@ component Grip inherits Rectangle {
     /// press: on a picture's grips that is a crop. Read in `pressed`.
     out property <bool> trim;
 
+    /// What the pointer says of the command key as it crosses the grip.
+    callback key(held: bool);
     callback pressed(x: float, y: float);
     callback dragged(x: float, y: float, snap: bool);
     callback released();
@@ -280,6 +282,10 @@ component Grip inherits Rectangle {
 
         pointer-event(event) => {
             self.snap = event.modifiers.shift;
+            // The frame's colour and what a press does are told by the
+            // same key at the same moment, never one out of step with the
+            // other.
+            root.key(event.modifiers.control || event.modifiers.meta);
             if (event.kind == PointerEventKind.down
                 && event.button == PointerEventButton.left) {
                 self.live = true;
@@ -336,6 +342,14 @@ component StageItem inherits Rectangle {
     /// The picture is being cropped: the frame and its grips are white,
     /// every grip trims, and there is nothing to turn it by.
     property <bool> crop: root.item.cropping;
+    /// The command key is down: a press on any of this picture's grips
+    /// would trim it.
+    in property <bool> trim-held;
+    callback trim-key(held: bool);
+    /// The frame and its grips are a crop's - in crop mode, through a trim,
+    /// and before one for as long as the key that makes a grip trim is held,
+    /// so what a press is about to do is seen before it is made.
+    property <bool> white: root.crop || (root.trim-held && root.item.croppable);
     /// The grip a press on grip `grip` is, as Rust numbers them: forty on
     /// for a crop - every grip while cropping, and any other time one
     /// pressed with the command key down on a picture that can be cropped.
@@ -367,7 +381,7 @@ component StageItem inherits Rectangle {
         transform-rotation: root.turn;
         background: transparent;
         border-width: 1.5px;
-        border-color: root.crop ? #ffffff : Theme.accent;
+        border-color: root.white ? #ffffff : Theme.accent;
     }
 
     // While cropping, the frame in thirds: two lines down and two across,
@@ -429,7 +443,8 @@ component StageItem inherits Rectangle {
         at-y: root.py(-root.bw / 2, -root.bh / 2);
         stage-w: root.width; stage-h: root.height;
         cursor: MouseCursor.nwse-resize;
-        plain: root.crop;
+        plain: root.white;
+        key(held) => { root.trim-key(held); }
         pressed(x, y) => { root.grip-pressed(root.code(0, self.trim), x, y); }
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
         released => { root.released(); }
@@ -439,7 +454,8 @@ component StageItem inherits Rectangle {
         at-y: root.py(root.bw / 2, -root.bh / 2);
         stage-w: root.width; stage-h: root.height;
         cursor: MouseCursor.nesw-resize;
-        plain: root.crop;
+        plain: root.white;
+        key(held) => { root.trim-key(held); }
         pressed(x, y) => { root.grip-pressed(root.code(1, self.trim), x, y); }
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
         released => { root.released(); }
@@ -449,7 +465,8 @@ component StageItem inherits Rectangle {
         at-y: root.py(root.bw / 2, root.bh / 2);
         stage-w: root.width; stage-h: root.height;
         cursor: MouseCursor.nwse-resize;
-        plain: root.crop;
+        plain: root.white;
+        key(held) => { root.trim-key(held); }
         pressed(x, y) => { root.grip-pressed(root.code(2, self.trim), x, y); }
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
         released => { root.released(); }
@@ -459,7 +476,8 @@ component StageItem inherits Rectangle {
         at-y: root.py(-root.bw / 2, root.bh / 2);
         stage-w: root.width; stage-h: root.height;
         cursor: MouseCursor.nesw-resize;
-        plain: root.crop;
+        plain: root.white;
+        key(held) => { root.trim-key(held); }
         pressed(x, y) => { root.grip-pressed(root.code(3, self.trim), x, y); }
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
         released => { root.released(); }
@@ -472,7 +490,8 @@ component StageItem inherits Rectangle {
         at-y: root.py(0px, -root.bh / 2);
         stage-w: root.width; stage-h: root.height;
         cursor: MouseCursor.ns-resize;
-        plain: root.crop;
+        plain: root.white;
+        key(held) => { root.trim-key(held); }
         pressed(x, y) => { root.grip-pressed(root.code(5, self.trim), x, y); }
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
         released => { root.released(); }
@@ -482,7 +501,8 @@ component StageItem inherits Rectangle {
         at-y: root.py(root.bw / 2, 0px);
         stage-w: root.width; stage-h: root.height;
         cursor: MouseCursor.ew-resize;
-        plain: root.crop;
+        plain: root.white;
+        key(held) => { root.trim-key(held); }
         pressed(x, y) => { root.grip-pressed(root.code(6, self.trim), x, y); }
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
         released => { root.released(); }
@@ -492,7 +512,8 @@ component StageItem inherits Rectangle {
         at-y: root.py(0px, root.bh / 2);
         stage-w: root.width; stage-h: root.height;
         cursor: MouseCursor.ns-resize;
-        plain: root.crop;
+        plain: root.white;
+        key(held) => { root.trim-key(held); }
         pressed(x, y) => { root.grip-pressed(root.code(7, self.trim), x, y); }
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
         released => { root.released(); }
@@ -502,7 +523,8 @@ component StageItem inherits Rectangle {
         at-y: root.py(-root.bw / 2, 0px);
         stage-w: root.width; stage-h: root.height;
         cursor: MouseCursor.ew-resize;
-        plain: root.crop;
+        plain: root.white;
+        key(held) => { root.trim-key(held); }
         pressed(x, y) => { root.grip-pressed(root.code(8, self.trim), x, y); }
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
         released => { root.released(); }
@@ -652,6 +674,10 @@ component Guide inherits Rectangle {
 /// nothing, and one StageItem per selected picture above it.
 component StageOverlay inherits Rectangle {
     in property <[StageItemData]> items;
+    /// The command key is down, and what the pointer says of it as it
+    /// crosses the picture.
+    in property <bool> trim-held;
+    callback trim-key(held: bool);
     in property <[StageGuideData]> guides;
     /// The brush stroke in flight, and whether a press paints; see Editor.
     in property <string> stroke-path;
@@ -700,6 +726,11 @@ component StageOverlay inherits Rectangle {
                 return;
             }
             self.snap = event.modifiers.shift;
+            // The pointer knows the key's state whoever heard it go down
+            // or up: a key let go in another window is put right here.
+            if ((event.modifiers.control || event.modifiers.meta) != root.trim-held) {
+                root.trim-key(event.modifiers.control || event.modifiers.meta);
+            }
             if (event.kind == PointerEventKind.down
                 && (event.button == PointerEventButton.middle
                     || (event.button == PointerEventButton.left
@@ -780,6 +811,8 @@ component StageOverlay inherits Rectangle {
             width: parent.width;
             height: parent.height;
             item: entry;
+            trim-held: root.trim-held;
+            trim-key(held) => { root.trim-key(held); }
             grip-pressed(grip, x, y) => { root.grip-pressed(entry.id, grip, x, y); }
             dragged(x, y, snap) => { root.dragged(x, y, snap); }
             released => { root.released(); }
@@ -887,6 +920,9 @@ export component PreviewPane inherits Rectangle {
     in property <bool> cropping;
     in property <bool> croppable;
     callback crop-toggled();
+    /// The command key is down: the grips of a picture trim, and its frame
+    /// turns a crop's white to say so.
+    in-out property <bool> trim-held;
 
     // `OUTPUTS` in studio.rs, row for row.
     property <[int]> ratios-w: [1920, 3840, 1080, 1080, 1080, 1080, 1440, 2560];
@@ -1157,6 +1193,8 @@ export component PreviewPane inherits Rectangle {
                 width: stage.width;
                 height: stage.height;
                 items: root.stage-items;
+                trim-held: root.trim-held;
+                trim-key(held) => { root.trim-held = held; }
                 guides: root.stage-guides;
                 stroke-path: root.stroke-path;
                 stroke-width: root.stroke-width;
