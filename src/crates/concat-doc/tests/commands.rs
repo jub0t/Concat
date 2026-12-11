@@ -2400,6 +2400,23 @@ fn words_styled_apart_and_given_back() {
     );
     assert_eq!(r[1].font_weight, Some(900.0));
     assert_eq!(r[1].color, Some(Color::rgb(255, 0, 0)));
+    // A halo is one more thing a stretch wears, over what it wore.
+    exec(
+        &mut h,
+        Command::StyleTextRange {
+            item: t,
+            start: 3,
+            end: 5,
+            style: RunStyle {
+                glow_color: Some(Color::rgb(255, 230, 0)),
+                ..RunStyle::default()
+            },
+        },
+    );
+    let r = runs(&h);
+    assert_eq!(r[1].glow_color, Some(Color::rgb(255, 230, 0)));
+    assert_eq!(r[1].font_weight, Some(900.0));
+    assert_eq!((r[0].glow_color, r[2].glow_color), (None, None));
     exec(
         &mut h,
         Command::ClearTextStyles {

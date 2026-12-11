@@ -1167,6 +1167,7 @@
   "textPanel.fontNotFound": "फ़ॉन्ट नहीं मिला",
   "textPanel.fontNotFoundTip": "यह फ़ॉन्ट इस मशीन पर इंस्टॉल नहीं है, इसलिए टाइटल किसी वैकल्पिक फ़ॉन्ट में दिखाया जा रहा है। इसे इंस्टॉल करें, या कोई दूसरा चुनें।",
   "textPanel.fontWeight": "फ़ॉन्ट मोटाई",
+  "textPanel.glow": "Glow",
   "textPanel.horizontal": "क्षैतिज",
   "textPanel.importFont": "फ़ॉन्ट इंपोर्ट करें…",
   "textPanel.italic": "इटैलिक",

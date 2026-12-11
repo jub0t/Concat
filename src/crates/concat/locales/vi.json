@@ -1167,6 +1167,7 @@
   "textPanel.fontNotFound": "KHÔNG TÌM THẤY PHÔNG",
   "textPanel.fontNotFoundTip": "Phông chữ này chưa được cài trên máy, nên tiêu đề được vẽ bằng phông dự phòng. Hãy cài nó, hoặc chọn phông khác.",
   "textPanel.fontWeight": "Độ đậm phông",
+  "textPanel.glow": "Glow",
   "textPanel.horizontal": "Ngang",
   "textPanel.importFont": "Nhập phông chữ…",
   "textPanel.italic": "Nghiêng",

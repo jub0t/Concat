@@ -1167,6 +1167,7 @@
   "textPanel.fontNotFound": "NIE ZNALEZIONO CZCIONKI",
   "textPanel.fontNotFoundTip": "Ta czcionka nie jest zainstalowana na tym komputerze, więc tytuł jest rysowany czcionką zastępczą. Zainstaluj ją lub wybierz inną.",
   "textPanel.fontWeight": "Grubość czcionki",
+  "textPanel.glow": "Glow",
   "textPanel.horizontal": "W poziomie",
   "textPanel.importFont": "Importuj czcionkę…",
   "textPanel.italic": "Kursywa",

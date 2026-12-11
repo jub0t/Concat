@@ -1167,6 +1167,7 @@
   "textPanel.fontNotFound": "LETTERTYPE NIET GEVONDEN",
   "textPanel.fontNotFoundTip": "Dit lettertype is niet op deze computer geïnstalleerd, dus de titel wordt in een vervangend lettertype getekend. Installeer het, of kies een ander.",
   "textPanel.fontWeight": "Tekendikte",
+  "textPanel.glow": "Glow",
   "textPanel.horizontal": "Horizontaal",
   "textPanel.importFont": "Lettertype importeren…",
   "textPanel.italic": "Cursief",

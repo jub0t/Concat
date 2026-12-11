@@ -1167,6 +1167,7 @@
   "textPanel.fontNotFound": "فونٹ نہیں ملا",
   "textPanel.fontNotFoundTip": "یہ فونٹ اس مشین پر انسٹال نہیں، اس لیے ٹائٹل متبادل فونٹ میں بنتا ہے۔ اسے انسٹال کریں، یا کوئی اور چنیں۔",
   "textPanel.fontWeight": "فونٹ کا وزن",
+  "textPanel.glow": "Glow",
   "textPanel.horizontal": "افقی",
   "textPanel.importFont": "فونٹ امپورٹ کریں…",
   "textPanel.italic": "ترچھا",

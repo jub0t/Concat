@@ -104,6 +104,11 @@ pub struct TitleStyle {
     pub stroke_color: String,
     /// A soft drop shadow behind the words.
     pub shadow: bool,
+    /// The halo's colour, `#rrggbb[aa]`.
+    pub glow_color: String,
+    /// How far a halo of that colour spreads past the letters, as a
+    /// fraction of frame height; zero for none.
+    pub glow_size: f64,
     /// A plate behind the block, `#rrggbb[aa]`; empty for none.
     pub background: String,
     /// The plate's corner radius as a fraction of frame height; zero is
@@ -165,6 +170,9 @@ pub struct TitleRun {
     /// box and shadow alike. At 0 they are not drawn but keep their room,
     /// so the rest of the title sits where it would with them.
     pub opacity: Option<f64>,
+    /// A halo of this colour round these words alone, at the title's glow
+    /// size - or one that suits the em, where the title has none.
+    pub glow_color: Option<String>,
 }
 
 /// One word's box in canvas pixels, top-left origin, in reading order
@@ -927,6 +935,8 @@ struct Look {
     opacity: f32,
     /// The run of the style it is, none for the title's own.
     run: Option<usize>,
+    /// The halo's colour; none for words that do not glow.
+    glow: Option<Color>,
 }
 
 /// The looks a title is set in - its own first, then one per run - and,
@@ -944,6 +954,9 @@ fn looks_of(style: &TitleStyle) -> (Vec<Look>, Vec<usize>) {
         plate: None,
         opacity: 1.0,
         run: None,
+        glow: (style.glow_size > 0.0)
+            .then(|| colour(&style.glow_color))
+            .flatten(),
     };
     let mut look_of = vec![0; style.content.len()];
     let mut looks = vec![base.clone()];
@@ -991,6 +1004,14 @@ fn looks_of(style: &TitleStyle) -> (Vec<Look>, Vec<usize>) {
             plate: run.plate.as_deref().and_then(colour).map(faded),
             opacity,
             run: Some(index),
+            // A word not shown has no halo either, and one half shown half of it.
+            glow: run
+                .glow_color
+                .as_deref()
+                .and_then(colour)
+                .or(base.glow)
+                .map(faded)
+                .filter(|glow| glow.alpha() > 0.0),
         });
         look_of[bytes[start]..bytes[end]].fill(looks.len() - 1);
     }
@@ -1597,6 +1618,65 @@ impl Ink {
 /// What [`paint`] hands back.
 type Painted = (Pixmap, Block, Vec<WordRect>, Vec<Option<WordRect>>);
 
+/// Blur `layer` where its ink can reach and say which part that was: the
+/// `bounds` of what was drawn on it, in the frame's pixels, moved by
+/// `offset`, with the ink's own `edge` and the blur's spread past them; see
+/// `blur_within`. A pixel more each way for the antialiasing's fringe.
+/// `whole` blurs the lot, as titles were painted before `blur_within`.
+fn blur_part(
+    layer: &mut Pixmap,
+    bounds: impl Iterator<Item = Rect>,
+    (dx, dy): (f32, f32),
+    radius: usize,
+    edge: f32,
+    whole: bool,
+) -> (usize, usize, usize, usize) {
+    let reach = edge + 2.0 * radius as f32 + 2.0;
+    let (left, top, right, bottom) = bounds.fold(
+        (f32::MAX, f32::MAX, f32::MIN, f32::MIN),
+        |(left, top, right, bottom), bounds| {
+            (
+                left.min(bounds.left()),
+                top.min(bounds.top()),
+                right.max(bounds.right()),
+                bottom.max(bounds.bottom()),
+            )
+        },
+    );
+    let clamp_x = |value: f32| value.clamp(0.0, layer.width() as f32) as usize;
+    let clamp_y = |value: f32| value.clamp(0.0, layer.height() as f32) as usize;
+    let part = if whole {
+        (0, 0, layer.width() as usize, layer.height() as usize)
+    } else {
+        (
+            clamp_x((left + dx - reach).floor()),
+            clamp_y((top + dy - reach).floor()),
+            clamp_x((right + dx + reach).ceil()),
+            clamp_y((bottom + dy + reach).ceil()),
+        )
+    };
+    blur_within(layer, radius, part);
+    part
+}
+
+/// Lay that part of `layer` over `canvas`, and that part alone: the rest
+/// of the layer is clear, and clear over the canvas leaves it as it was.
+fn lay_part(canvas: &mut Pixmap, layer: &Pixmap, (x0, y0, x1, y1): (usize, usize, usize, usize)) {
+    if let Some(rect) =
+        tiny_skia::IntRect::from_xywh(x0 as i32, y0 as i32, (x1 - x0) as u32, (y1 - y0) as u32)
+        && let Some(piece) = layer.clone_rect(rect)
+    {
+        canvas.draw_pixmap(
+            x0 as i32,
+            y0 as i32,
+            piece.as_ref(),
+            &PixmapPaint::default(),
+            Transform::identity(),
+            None,
+        );
+    }
+}
+
 /// The canvas with the title on it, the block, and every word's box on the
 /// canvas in reading order.
 fn paint(fonts: &Fonts, style: &TitleStyle, width: u32, height: u32) -> Result<Painted, Error> {
@@ -1910,15 +1990,25 @@ fn paint(fonts: &Fonts, style: &TitleStyle, width: u32, height: u32) -> Result<P
 
     // Everything about to be painted, in the frame's pixels: the plate,
     // the words with the outer half of their outline, their shadow and
-    // its blur, and the glyphs that paint their own colours. The words'
-    // advances are not their ink - a letter's outline, an italic's lean, a
-    // side bearing below zero all reach past them - so the outlines are
-    // measured, not the line. Whatever reaches past the frame's edge
-    // grows the canvas by that much on both sides, so it is painted
-    // rather than cut, and the canvas's centre stays the frame's.
+    // halo with their blur, and the glyphs that paint their own colours.
+    // The words' advances are not their ink - a letter's outline, an
+    // italic's lean, a side bearing below zero all reach past them - so
+    // the outlines are measured, not the line. Whatever reaches past the
+    // frame's edge grows the canvas by that much on both sides, so it is
+    // painted rather than cut, and the canvas's centre stays the frame's.
     let stroke_w = style.stroke_width.max(0.0) as f32 * frame_h;
     let shadow_offset = (em * 0.05, em * 0.07);
     let shadow_blur = (em * 0.04).round().max(1.0) as usize;
+    // A halo spreads as far as the title says, or - round a run of a title
+    // that has none - a fifth of the em. The blur spreads twice its radius.
+    // No further than the frame is high, whatever a file or a caller asks:
+    // the blur's cost and its sums grow with its radius.
+    let glow_reach = if style.glow_size > 0.0 {
+        style.glow_size.min(1.0) as f32 * frame_h
+    } else {
+        em * 0.2
+    };
+    let glow_blur = (glow_reach / 2.0).round().max(1.0) as usize;
     let plate_rect = plate
         .and_then(|_| Rect::from_xywh(outer_left, (frame_h - outer_h) / 2.0, outer_w, outer_h));
     // A pixel more than the edges, for the anti-aliasing either side.
@@ -1939,6 +2029,13 @@ fn paint(fonts: &Fonts, style: &TitleStyle, width: u32, height: u32) -> Result<P
         if style.shadow {
             // The blur is a box run twice, so it spreads twice its radius.
             ink.add(path.bounds(), shadow_offset, 2.0 * shadow_blur as f32 + 1.0);
+        }
+        if looks[*look].glow.is_some() {
+            ink.add(
+                path.bounds(),
+                (0.0, 0.0),
+                edge + 2.0 * glow_blur as f32 + 1.0,
+            );
         }
     }
     for (row, line) in lines.iter().enumerate() {
@@ -2040,53 +2137,72 @@ fn paint(fonts: &Fonts, style: &TitleStyle, width: u32, height: u32) -> Result<P
             shade.set_color(Color::from_rgba8(0, 0, 0, alpha));
             layer.fill_path(path, &shade, FillRule::Winding, offset, None);
         }
-        // Only where the shadow can reach: the words' bounds, moved as the
-        // shadow is, and the blur's spread past them; see `blur_within`.
-        // A pixel more each way for the antialiasing's fringe.
-        let reach = 2.0 * shadow_blur as f32 + 2.0;
-        let (left, top, right, bottom) = words.iter().fold(
-            (f32::MAX, f32::MAX, f32::MIN, f32::MIN),
-            |(left, top, right, bottom), (_, path)| {
-                let bounds = path.bounds();
-                (
-                    left.min(bounds.left()),
-                    top.min(bounds.top()),
-                    right.max(bounds.right()),
-                    bottom.max(bounds.bottom()),
-                )
-            },
-        );
-        let (dx, dy) = (shadow_offset.0 + shift_x, shadow_offset.1 + shift_y);
-        let clamp_x = |value: f32| value.clamp(0.0, layer.width() as f32) as usize;
-        let clamp_y = |value: f32| value.clamp(0.0, layer.height() as f32) as usize;
-        let part = (
-            clamp_x((left + dx - reach).floor()),
-            clamp_y((top + dy - reach).floor()),
-            clamp_x((right + dx + reach).ceil()),
-            clamp_y((bottom + dy + reach).ceil()),
-        );
+        #[cfg(not(test))]
+        let whole = false;
         #[cfg(test)]
-        let part = if tests::WHOLE_SHADOW.with(std::cell::Cell::get) {
-            (0, 0, layer.width() as usize, layer.height() as usize)
+        let whole = tests::WHOLE_SHADOW.with(std::cell::Cell::get);
+        let part = blur_part(
+            &mut layer,
+            words.iter().map(|(_, path)| path.bounds()),
+            (shadow_offset.0 + shift_x, shadow_offset.1 + shift_y),
+            shadow_blur,
+            0.0,
+            whole,
+        );
+        lay_part(&mut canvas, &layer, part);
+    }
+
+    let stroke = Stroke {
+        width: stroke_w * 2.0,
+        line_join: LineJoin::Round,
+        line_cap: LineCap::Round,
+        ..Stroke::default()
+    };
+    let edge_of = |look: usize| {
+        if stroke_w > 0.0 && looks[look].edge.is_some() {
+            stroke_w
         } else {
-            part
+            0.0
+        }
+    };
+
+    // The halo: the words that glow, outline and all, in the halo's colour,
+    // blurred on a layer of their own and laid under every word - over the
+    // shadow, so the light is not dimmed by it. Laid twice: once is a faint
+    // coloured shadow, twice reads as light.
+    let glowing = || {
+        words
+            .iter()
+            .filter_map(|(look, path)| Some((*look, path, looks[*look].glow?)))
+    };
+    if glowing().next().is_some()
+        && let Some(mut layer) = Pixmap::new(canvas.width(), canvas.height())
+    {
+        let mut light = Paint {
+            anti_alias: true,
+            ..Paint::default()
         };
-        blur_within(&mut layer, shadow_blur, part);
-        // Laid down over that part alone: the rest of the layer is clear,
-        // and clear over the canvas leaves it as it was.
-        let (x0, y0, x1, y1) = part;
-        if let Some(rect) =
-            tiny_skia::IntRect::from_xywh(x0 as i32, y0 as i32, (x1 - x0) as u32, (y1 - y0) as u32)
-            && let Some(piece) = layer.clone_rect(rect)
-        {
-            canvas.draw_pixmap(
-                x0 as i32,
-                y0 as i32,
-                piece.as_ref(),
-                &PixmapPaint::default(),
-                Transform::identity(),
-                None,
-            );
+        for (look, path, glow) in glowing() {
+            light.set_color(glow);
+            layer.fill_path(path, &light, FillRule::Winding, shift, None);
+            if edge_of(look) > 0.0 {
+                layer.stroke_path(path, &light, &stroke, shift, None);
+            }
+        }
+        // Only the words that glow: a line's other words stay out of the
+        // blur, and out of its cost.
+        let part = blur_part(
+            &mut layer,
+            glowing().map(|(_, path, _)| path.bounds()),
+            (shift_x, shift_y),
+            glow_blur,
+            glowing()
+                .map(|(look, ..)| edge_of(look))
+                .fold(0.0, f32::max),
+            false,
+        );
+        for _ in 0..2 {
+            lay_part(&mut canvas, &layer, part);
         }
     }
 
@@ -2095,12 +2211,6 @@ fn paint(fonts: &Fonts, style: &TitleStyle, width: u32, height: u32) -> Result<P
     // goes down before any fill, so one word's outline never covers its
     // neighbour's letters.
     if stroke_w > 0.0 {
-        let stroke = Stroke {
-            width: stroke_w * 2.0,
-            line_join: LineJoin::Round,
-            line_cap: LineCap::Round,
-            ..Stroke::default()
-        };
         for (look, path) in &words {
             if let Some(edge) = looks[*look].edge {
                 paint.set_color(edge);
@@ -2115,7 +2225,7 @@ fn paint(fonts: &Fonts, style: &TitleStyle, width: u32, height: u32) -> Result<P
         canvas.fill_path(path, &paint, FillRule::Winding, shift, None);
     }
 
-    // Last, over everything - plate, shadow, outlines, fills and rules -
+    // Last, over everything - plate, shadow, halo, outlines, fills and rules -
     // the glyphs in their own colours, line by line: nothing of the
     // title's look is painted over them.
     for (row, line) in lines.iter().enumerate() {
@@ -2371,6 +2481,8 @@ mod tests {
             stroke_width: 0.0,
             stroke_color: "#000000".to_owned(),
             shadow: true,
+            glow_color: "#ffffff".to_owned(),
+            glow_size: 0.0,
             background: String::new(),
             background_radius: 0.0135,
             background_padding_x: 0.0315,
@@ -2490,6 +2602,139 @@ mod tests {
             run.x + (run.width as i32) < this.x,
             "round its own word alone"
         );
+    }
+
+    /// How many of the canvas's pixels pass `place` and are the red of a
+    /// halo: red over the other two, and there enough to judge the colour
+    /// of, which the faint end of a halo is not once its alpha is straight.
+    fn halo_pixels(frame: &RenderedFrame, place: impl Fn(i32, i32) -> bool) -> usize {
+        let width = frame.width as usize;
+        frame
+            .rgba
+            .chunks_exact(4)
+            .enumerate()
+            .filter(|(at, px)| {
+                px[3] > 24
+                    && px[0] > px[1].saturating_add(60)
+                    && px[0] > px[2].saturating_add(60)
+                    && place((at % width) as i32, (at / width) as i32)
+            })
+            .count()
+    }
+
+    /// How far `(x, y)` is outside `word`, along the axis it is furthest
+    /// out on; zero or less inside it.
+    fn outside(word: WordRect, x: i32, y: i32) -> i32 {
+        let across = (word.x - x).max(x - (word.x + word.width as i32 - 1));
+        let down = (word.y - y).max(y - (word.y + word.height as i32 - 1));
+        across.max(down)
+    }
+
+    /// A title that glows has its halo's colour outside its letters, where
+    /// one that does not has nothing; the words and the block are where
+    /// they were.
+    #[test]
+    fn a_glowing_title_paints_a_halo_outside_its_letters() {
+        let fonts = Fonts::new();
+        let mut plain = style("Glow");
+        plain.shadow = false;
+        plain.glow_color = "#ff0000".to_owned();
+        let mut glowing = plain.clone();
+        glowing.glow_size = 0.04;
+        let off = render_frame(&fonts, &plain, 640, 360).expect("renders");
+        let on = render_frame(&fonts, &glowing, 640, 360).expect("renders");
+        assert_eq!(on.words, off.words);
+        assert_eq!(
+            (on.block_width, on.block_height, on.block_dx),
+            (off.block_width, off.block_height, off.block_dx)
+        );
+        let word = on.words[0];
+        let past = |x, y| outside(word, x, y) > 2;
+        assert!(halo_pixels(&on, past) > 50, "a halo past the word's box");
+        assert_eq!(halo_pixels(&off, past), 0, "and none without a size");
+        assert_eq!(halo_pixels(&off, |_, _| true), 0);
+        // The letters themselves are still the title's white.
+        assert!(pixels_in(&on, word, is_white) > 50);
+    }
+
+    /// A run that glows on a title that does not: the halo is round that
+    /// run's words, and nowhere near the far side of its neighbours.
+    #[test]
+    fn a_runs_glow_stays_round_that_run() {
+        let fonts = Fonts::new();
+        let mut styled = style("one two three");
+        styled.shadow = false;
+        styled.runs = vec![TitleRun {
+            start: 4,
+            end: 7,
+            glow_color: Some("#ff0000".into()),
+            ..TitleRun::default()
+        }];
+        let frame = render_frame(&fonts, &styled, 640, 360).expect("renders");
+        assert_eq!(frame.words.len(), 3);
+        let two = frame.words[1];
+        // A fifth of the em, and the pixels the blur rounds up to.
+        let reach = (0.09 * 360.0 * 0.2_f32).ceil() as i32 + 3;
+        assert!(
+            halo_pixels(&frame, |x, y| outside(two, x, y) > 0) > 50,
+            "a halo round the run"
+        );
+        assert_eq!(
+            halo_pixels(&frame, |x, y| outside(two, x, y) > reach),
+            0,
+            "and no further than it reaches"
+        );
+        let mut plain = styled.clone();
+        plain.runs.clear();
+        let bare = render_frame(&fonts, &plain, 640, 360).expect("renders");
+        assert_eq!(halo_pixels(&bare, |_, _| true), 0);
+        assert_eq!(bare.words, frame.words);
+    }
+
+    /// A run not shown has no halo and makes the canvas no bigger, on a
+    /// title that glows as much as on one that does not.
+    #[test]
+    fn a_run_not_shown_does_not_glow() {
+        let fonts = Fonts::new();
+        let mut styled = style("Glow");
+        styled.shadow = false;
+        styled.runs = vec![TitleRun {
+            start: 0,
+            end: 4,
+            opacity: Some(0.0),
+            glow_color: Some("#ff0000".into()),
+            ..TitleRun::default()
+        }];
+        let bare = render_frame(&fonts, &styled, 640, 360).expect("renders");
+        assert!(bare.rgba.chunks_exact(4).all(|px| px[3] == 0));
+        styled.glow_color = "#ff0000".to_owned();
+        styled.glow_size = 0.5;
+        let lit = render_frame(&fonts, &styled, 640, 360).expect("renders");
+        assert!(lit.rgba.chunks_exact(4).all(|px| px[3] == 0));
+        assert_eq!((lit.width, lit.height), (bare.width, bare.height));
+    }
+
+    /// A halo that reaches past the frame grows the canvas, as a shadow or
+    /// an outline does, rather than being cut square at the edge.
+    #[test]
+    fn a_halo_past_the_frame_grows_the_canvas() {
+        let fonts = Fonts::new();
+        let mut wide = style("a line about as wide as it goes");
+        wide.shadow = false;
+        wide.font_size = 0.11;
+        let inside = render(&fonts, &wide, 640, 360).expect("renders");
+        assert_eq!(inside.width, 640, "the words alone fit the frame");
+        wide.glow_color = "#ff0000".to_owned();
+        wide.glow_size = 0.2;
+        let out = render(&fonts, &wide, 640, 360).expect("renders");
+        assert!(out.width > 640 && out.overscan > 1.0, "{}", out.width);
+        assert!(!touches_an_edge(&out.png));
+        assert_eq!(out.block_width, inside.block_width);
+        // A size no title means is held to the frame's height, and paints.
+        wide.glow_size = 1e9;
+        let held = render(&fonts, &wide, 64, 36).expect("renders");
+        wide.glow_size = 1.0;
+        assert_eq!(held.width, render(&fonts, &wide, 64, 36).unwrap().width);
     }
 
     /// "Make" in red, "this" in the title's white: each word is painted in

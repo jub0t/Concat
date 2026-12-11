@@ -774,6 +774,10 @@ pub struct TextRun {
     /// Outline colour.
     #[serde(default)]
     pub stroke_color: Option<String>,
+    /// The colour of a halo round these words alone. Left out of what is
+    /// written when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glow_color: Option<String>,
 }
 
 /// A title's words and look. A field left out is the default's.
@@ -817,6 +821,14 @@ pub struct TextStyle {
     pub stroke_width: f64,
     /// A drop shadow.
     pub shadow: bool,
+    /// The halo's colour. Left out of what is written when it is the
+    /// default's.
+    #[serde(skip_serializing_if = "plain_glow")]
+    pub glow_color: String,
+    /// How far a halo spreads past the letters, as a share of the frame's
+    /// height; zero, and left out of what is written, for none.
+    #[serde(skip_serializing_if = "no_glow")]
+    pub glow_size: f64,
     /// A plate behind the words, `#rrggbb[aa]`; empty for none.
     pub background: String,
     /// The plate's air either side.
@@ -880,6 +892,9 @@ pub struct WordLook {
     /// The weight, 100 to 900.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_weight: Option<f64>,
+    /// A halo of this colour round the word, `#rrggbb[aa]`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub glow_color: Option<String>,
 }
 
 /// How a caption's words look by where each stands against the word
@@ -940,6 +955,7 @@ impl WordLook {
             opacity: look.opacity,
             stroke_color: look.stroke_color.map(hex),
             font_weight: look.font_weight,
+            glow_color: look.glow_color.map(hex),
         }
     }
 
@@ -951,6 +967,7 @@ impl WordLook {
             opacity: self.opacity,
             stroke_color: self.stroke_color.as_deref().map(colour).transpose()?,
             font_weight: self.font_weight,
+            glow_color: self.glow_color.as_deref().map(colour).transpose()?,
         })
     }
 }
@@ -1038,6 +1055,16 @@ impl WordLooks {
     }
 }
 
+/// Whether a title has no halo: what a title said before it could glow.
+fn no_glow(size: &f64) -> bool {
+    *size == 0.0
+}
+
+/// Whether a halo's colour is the default's.
+fn plain_glow(color: &str) -> bool {
+    color == hex(m::Title::default().glow_color)
+}
+
 impl Default for TextStyle {
     fn default() -> TextStyle {
         TextStyle::of(&m::Title::default())
@@ -1093,6 +1120,8 @@ impl TextStyle {
             stroke_color: hex(title.stroke_color),
             stroke_width: title.stroke_width,
             shadow: title.shadow,
+            glow_color: hex(title.glow_color),
+            glow_size: title.glow_size,
             background: title.plate.map(hex).unwrap_or_default(),
             background_padding_x: title.plate_padding_x,
             background_padding_y: title.plate_padding_y,
@@ -1110,6 +1139,7 @@ impl TextStyle {
                     underline: run.underline,
                     strikethrough: run.strikethrough,
                     stroke_color: run.stroke_color.map(hex),
+                    glow_color: run.glow_color.map(hex),
                 })
                 .collect(),
             words: title
@@ -1141,6 +1171,7 @@ impl TextStyle {
                 underline: run.underline,
                 strikethrough: run.strikethrough,
                 stroke_color: run.stroke_color.as_deref().map(colour).transpose()?,
+                glow_color: run.glow_color.as_deref().map(colour).transpose()?,
             });
         }
         Ok(m::Title {
@@ -1171,6 +1202,8 @@ impl TextStyle {
             stroke_color: colour(&self.stroke_color)?,
             stroke_width: self.stroke_width,
             shadow: self.shadow,
+            glow_color: colour(&self.glow_color)?,
+            glow_size: self.glow_size,
             plate: colour_or_none(&self.background)?,
             plate_padding_x: self.background_padding_x,
             plate_padding_y: self.background_padding_y,
@@ -1593,6 +1626,9 @@ pub struct RunStyle {
     pub strikethrough: Option<bool>,
     /// Outline colour.
     pub stroke_color: Option<String>,
+    /// Halo colour.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub glow_color: Option<String>,
 }
 
 /// How the captions on a caption lane look and sit.
@@ -3041,6 +3077,7 @@ pub fn to_doc(model: &Model, command: &Command) -> Result<doc::Command, String> 
                 underline: p.underline,
                 strikethrough: p.strikethrough,
                 stroke_color: p.stroke_color.as_deref().map(colour).transpose()?,
+                glow_color: p.glow_color.as_deref().map(colour).transpose()?,
             },
         },
         W::ClearTextStyles {
@@ -3222,6 +3259,55 @@ mod tests {
         let title = title.expect("a look");
         assert_eq!(title.content, "Hello");
         assert_eq!(title.font_family, m::Title::default().font_family);
+    }
+
+    /// A title with no halo is written as it was before titles could
+    /// glow; one with a halo, and a run with one, read and write whole.
+    #[test]
+    fn a_halo_is_written_only_where_there_is_one() {
+        let plain = serde_json::to_value(TextStyle::default()).expect("writes");
+        assert!(plain.get("glowColor").is_none() && plain.get("glowSize").is_none());
+        let run = TextRun {
+            start: 0,
+            end: 1,
+            ..TextRun::default()
+        };
+        let written = serde_json::to_value(&run).expect("writes");
+        assert!(written.get("glowColor").is_none(), "{written}");
+
+        let lit = serde_json::json!({
+            "content": "x", "glowSize": 0.01, "glowColor": "#ffe600",
+            "runs": [{ "start": 0, "end": 1, "glowColor": "#ff0000" }]
+        });
+        let style: TextStyle = serde_json::from_value(lit).expect("reads");
+        let title = style.doc().expect("translates");
+        assert_eq!(title.glow_size, 0.01);
+        assert_eq!(title.glow_color, m::Color::rgb(0xff, 0xe6, 0x00));
+        assert_eq!(title.runs[0].glow_color, Some(m::Color::rgb(255, 0, 0)));
+        let back = serde_json::to_value(TextStyle::of(&title)).expect("writes");
+        assert_eq!(back["glowSize"], 0.01);
+        assert_eq!(back["glowColor"], "#ffe600");
+        assert_eq!(back["runs"][0]["glowColor"], "#ff0000");
+        assert_eq!(TextStyle::of(&title), style);
+
+        let patch: Command = serde_json::from_value(serde_json::json!({
+            "op": "styleTextRange", "clipId": "c1", "start": 0, "end": 1,
+            "patch": { "glowColor": "#ffe600" }
+        }))
+        .expect("reads");
+        let Command::StyleTextRange { patch, .. } = patch else {
+            panic!("a run style");
+        };
+        assert_eq!(patch.glow_color.as_deref(), Some("#ffe600"));
+
+        // The spoken word's look carries one the same way.
+        let plain = serde_json::to_value(WordLook::default()).expect("writes");
+        assert!(plain.get("glowColor").is_none(), "{plain}");
+        let look: WordLook =
+            serde_json::from_value(serde_json::json!({ "glowColor": "#ffe600" })).expect("reads");
+        let word = look.doc().expect("translates");
+        assert_eq!(word.glow_color, Some(m::Color::rgb(0xff, 0xe6, 0x00)));
+        assert_eq!(WordLook::of(&word), look);
     }
 
     #[test]

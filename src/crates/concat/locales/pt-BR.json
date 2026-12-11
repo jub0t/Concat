@@ -1167,6 +1167,7 @@
   "textPanel.fontNotFound": "FONTE NÃO ENCONTRADA",
   "textPanel.fontNotFoundTip": "Esta fonte não está instalada neste dispositivo, então o título usa uma fonte substituta. Instale-a ou escolha outra.",
   "textPanel.fontWeight": "Peso da fonte",
+  "textPanel.glow": "Glow",
   "textPanel.horizontal": "Horizontal",
   "textPanel.importFont": "Importar uma fonte…",
   "textPanel.italic": "Itálico",

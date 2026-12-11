@@ -143,6 +143,7 @@ impl Studio {
                     // the title's opacity.
                     ClipTextField::Color => text.color = model::Color { a: 255, ..colour },
                     ClipTextField::StrokeColor => text.stroke_color = colour,
+                    ClipTextField::GlowColor => text.glow_color = colour,
                     // A plate seen through entirely is no plate.
                     ClipTextField::Background => text.plate = (colour.a > 0).then_some(colour),
                     _ => {}
