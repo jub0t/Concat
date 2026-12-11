@@ -73,6 +73,10 @@ kokoro = ["dep:concat-infer", "dep:concat-vision"]
 # Fast captions in English and 24 European languages; see parakeet.rs.
 parakeet = ["dep:concat-infer", "dep:concat-vision", "dep:realfft"]
 chatterbox = ["dep:ort", "dep:tokenizers", "dep:concat-vision"]
+# Quick voice: Pocket TTS on ONNX Runtime, through concat-infer, its
+# SentencePiece vocabulary read by the tokenizers crate. A few hundred
+# megabytes a language, quick on any CPU; see pocket.rs.
+pocket = ["dep:concat-infer", "dep:concat-vision", "dep:tokenizers"]
 # Voice isolation: DeepFilterNet 3, carried in the app, run on ONNX Runtime's
 # CPU provider on every platform. See isolate.rs.
 isolate = ["dep:concat-vision", "dep:realfft"]

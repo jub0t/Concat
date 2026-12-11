@@ -100,7 +100,7 @@ concat-export.workspace = true
 concat-render = { workspace = true, features = ["gpu"] }
 concat-host = { workspace = true, features = ["gpu"] }
 concat-worker.workspace = true
-concat-speech = { workspace = true, features = ["beats", "chatterbox", "isolate", "kokoro", "parakeet"] }
+concat-speech = { workspace = true, features = ["beats", "chatterbox", "isolate", "kokoro", "parakeet", "pocket"] }
 # The Settings sheet's Automation page: the Concat API on a socket while the
 # window is open, as JSON-RPC lines.
 concat-server.workspace = true

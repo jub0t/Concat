@@ -441,8 +441,10 @@ export component SpeechForm inherits VerticalLayout {
         }
 
         // A model whose voices each read one language offers them by
-        // language: the list below holds that language's voices.
-        if !root.data.use-sample && root.languages.length > 1: DialogRow {
+        // language: the list below holds that language's voices. The
+        // quick voice reads a sample in a language too, so its list stays
+        // while a sample stands in for the named voices.
+        if (!root.data.use-sample || root.data.family == 3) && root.languages.length > 1: DialogRow {
             label: I18n.t("common.language");
             Select {
                 options: root.languages;
@@ -509,9 +511,17 @@ export component SpeechForm inherits VerticalLayout {
             wrap: word-wrap;
         }
 
-        // Speed is the phone's voice's dial: Chatterbox reads at its own
-        // pace, and a slider it would ignore is a lie.
-        if root.data.family != 2: DialogRow {
+        if root.data.ready && root.data.family == 3: Text {
+            text: I18n.t("speech.quickVoiceReads");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-prose;
+            wrap: word-wrap;
+        }
+
+        // Speed is the phone's voice's dial: Chatterbox and the quick
+        // voice read at their own pace, and a slider they would ignore is
+        // a lie.
+        if root.data.family != 2 && root.data.family != 3: DialogRow {
             label: I18n.t("common.speed");
             Rail {
                 value <=> root.speed-v;

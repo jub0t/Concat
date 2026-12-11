@@ -28,10 +28,18 @@ use concat_speech::JobStage;
 /// A stage of a run, as the plan names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
+    /// A download the run turned out to need first. Never planned: the
+    /// run says so when it finds the files missing.
+    Fetching,
     Reading,
     Loading,
     Working,
 }
+
+/// The seconds a megabyte of a download is given on the bar: three
+/// megabytes a second, a middling line. Only its share against the other
+/// stages comes of it; the bar itself moves by the bytes that have come.
+const SECONDS_A_MEGABYTE: f32 = 1.0 / 3.0;
 
 /// One run's progress, as the bar draws it.
 #[derive(Clone, Debug)]
@@ -116,10 +124,24 @@ impl Pace {
     /// Takes in one report from the run.
     pub fn report(&mut self, stage: JobStage) {
         let named = match stage {
+            JobStage::Fetching { .. } => Stage::Fetching,
             JobStage::Reading => Stage::Reading,
             JobStage::Loading => Stage::Loading,
             JobStage::Working { .. } => Stage::Working,
         };
+        // A download is found out about, not planned: it takes its place
+        // at the head of the plan once its size is known, with the room
+        // its size earns it, and what the bar showed before was a guess
+        // at a run without one.
+        if let JobStage::Fetching { total, .. } = stage
+            && total > 0
+            && !self.plan.iter().any(|(planned, _)| *planned == Stage::Fetching)
+        {
+            let seconds = total as f32 / 1_000_000.0 * SECONDS_A_MEGABYTE;
+            self.plan.insert(0, (Stage::Fetching, seconds.max(1.0)));
+            self.at = None;
+            self.floor = 0.0;
+        }
         let Some(index) = self.plan.iter().position(|(planned, _)| *planned == named) else {
             return;
         };
@@ -135,6 +157,12 @@ impl Pace {
             JobStage::Working { done, next } => {
                 let done = done.clamp(0.0, 1.0);
                 (done, next.clamp(done, 1.0))
+            }
+            // The bytes that have come, and no further: a download's pace
+            // is the line's, which nothing here can guess.
+            JobStage::Fetching { received, total } => {
+                let done = (received as f32 / total.max(1) as f32).clamp(0.0, 1.0);
+                (done, done)
             }
             _ => (0.0, 1.0),
         };
@@ -202,6 +230,32 @@ mod tests {
 
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-4
+    }
+
+    /// A download the run finds it needs takes the head of the bar, by
+    /// its size, and the bar moves by the bytes that have come and no
+    /// further; the stages planned follow it.
+    #[test]
+    fn a_download_found_mid_run_leads_the_bar_by_its_bytes() {
+        let mut pace = Pace::new(vec![(Stage::Loading, 1.0), (Stage::Working, 2.0)]);
+        // 300 MB: a hundred seconds on the bar, against three for the rest.
+        let total = 300_000_000;
+        pace.report(JobStage::Fetching { received: 0, total });
+        assert_eq!(pace.stage(), Some(Stage::Fetching));
+        assert!(close(pace.floor, 0.0) && close(pace.ceiling, 0.0));
+        pace.report(JobStage::Fetching {
+            received: total / 2,
+            total,
+        });
+        let half = 50.0 / 103.0;
+        assert!(close(pace.floor, half), "{}", pace.floor);
+        assert!(close(pace.ceiling, half), "{}", pace.ceiling);
+        pace.report(JobStage::Loading);
+        assert_eq!(pace.stage(), Some(Stage::Loading));
+        assert!(close(pace.floor, 100.0 / 103.0), "{}", pace.floor);
+        assert!(close(pace.ceiling, 101.0 / 103.0), "{}", pace.ceiling);
+        // The load is timed from its own start, not from the download's.
+        assert!(pace.learned(10.0).load.is_none());
     }
 
     /// Each stage has room on the bar by its expected time, and a stage's

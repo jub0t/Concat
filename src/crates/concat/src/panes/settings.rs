@@ -1115,10 +1115,22 @@ impl SettingsPane {
                 .map(|model| {
                     let (fetched, unpacking) =
                         downloading.get(&model.id).copied().unwrap_or((None, false));
+                    // Named in the reader's language; the phone's voice,
+                    // which only a phone offers, by the engine's table.
+                    let (name, note) = match model.family {
+                        concat_speech::tts::Family::Chatterbox => {
+                            (t("settings.voiceStudio"), t("settings.voiceStudioNote"))
+                        }
+                        concat_speech::tts::Family::Kokoro => (t("settings.voiceMany"), t("settings.voiceManyNote")),
+                        concat_speech::tts::Family::Pocket => (t("settings.voiceQuick"), t("settings.voiceQuickNote")),
+                        concat_speech::tts::Family::System => {
+                            (model.label.clone(), model.blurb.clone())
+                        }
+                    };
                     ModelState {
                         id: model.id.clone(),
-                        name: model.label.clone(),
-                        note: model.blurb.clone(),
+                        name,
+                        note,
                         megabytes: model.size_bytes as f32 / 1_000_000.0,
                         accuracy: if model.id.contains("int8") { 4 } else { 5 },
                         installed: model.downloaded,

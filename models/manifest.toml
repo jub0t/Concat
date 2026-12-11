@@ -834,3 +834,367 @@ bytes = 325532232
 sha256 = "8fbea51ea711f2af382e88c833d9e288c6dc82ce5e98421ea61c058ce21a34cb"
 licence = "Apache-2.0"
 upstream = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/onnx/model.onnx"
+
+# ── Quick voice ──────────────────────────────────────────────────────────
+# src/crates/concat-speech/src/pocket.rs - Kyutai's Pocket TTS, the
+# community ONNX export, eight files a language.
+
+[[model]]
+id = "pocket-tts-en-bundle.json"
+family = "pocket"
+file = "pocket-tts-en-bundle.json"
+bytes = 24381
+sha256 = "bab643150f437f37df080a710520ff39ed9ebd9a339f8ebdc739f7eddfc28b3f"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/english_2026-04/bundle.json"
+
+[[model]]
+id = "pocket-tts-en-tokenizer.model"
+family = "pocket"
+file = "pocket-tts-en-tokenizer.model"
+bytes = 59339
+sha256 = "d461765ae179566678c93091c5fa6f2984c31bbe990bf1aa62d92c64d91bc3f6"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/english_2026-04/tokenizer.model"
+
+[[model]]
+id = "pocket-tts-en-bos_before_voice.npy"
+family = "pocket"
+file = "pocket-tts-en-bos_before_voice.npy"
+bytes = 4224
+sha256 = "f46edf4f7007b7ba4ea58831f49d003e59e167b4641c44bb3addfe9231a780b1"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/english_2026-04/bos_before_voice.npy"
+
+[[model]]
+id = "pocket-tts-en-text_conditioner.onnx"
+family = "pocket"
+file = "pocket-tts-en-text_conditioner.onnx"
+bytes = 16388344
+sha256 = "4ecee995fb69f85c7a7493d11f7b5ee15d9950facc7ab3f5c9c49ef1e03847bb"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/english_2026-04/text_conditioner.onnx"
+
+[[model]]
+id = "pocket-tts-en-mimi_encoder.onnx"
+family = "pocket"
+file = "pocket-tts-en-mimi_encoder.onnx"
+bytes = 39768446
+sha256 = "853e2ca623b8782d94c3745ec6133bfdff7ce33d9b11128bd29ea03f28d76e3d"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/english_2026-04/mimi_encoder.onnx"
+
+[[model]]
+id = "pocket-tts-en-flow_lm_flow_int8.onnx"
+family = "pocket"
+file = "pocket-tts-en-flow_lm_flow_int8.onnx"
+bytes = 9962530
+sha256 = "3dd781ee5abee9e195320bf0106bebd6372a852b3b36352524ee78b40554635d"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/english_2026-04/flow_lm_flow_int8.onnx"
+
+[[model]]
+id = "pocket-tts-en-mimi_decoder_int8.onnx"
+family = "pocket"
+file = "pocket-tts-en-mimi_decoder_int8.onnx"
+bytes = 22684077
+sha256 = "3630450a3297a101792a6ac66619ebc70ab916b265e6220c2afaef8b1673f925"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/english_2026-04/mimi_decoder_int8.onnx"
+
+[[model]]
+id = "pocket-tts-en-flow_lm_main_int8.onnx"
+family = "pocket"
+file = "pocket-tts-en-flow_lm_main_int8.onnx"
+bytes = 76341079
+sha256 = "f9bd8106b79a0192c1c43399ab938fb24900a95c1c599870d75a884e99000116"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/english_2026-04/flow_lm_main_int8.onnx"
+
+[[model]]
+id = "pocket-tts-de-bundle.json"
+family = "pocket"
+file = "pocket-tts-de-bundle.json"
+bytes = 24362
+sha256 = "7f032e4df0db3a02e24871dfa496e2b7ffa095dd98640bfcf12c04b8671ac60e"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/german/bundle.json"
+
+[[model]]
+id = "pocket-tts-de-tokenizer.model"
+family = "pocket"
+file = "pocket-tts-de-tokenizer.model"
+bytes = 59837
+sha256 = "389079b9c67cd17ff1c565d53bc695df390b4ca8abf2300947e659585edd9d2a"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/german/tokenizer.model"
+
+[[model]]
+id = "pocket-tts-de-bos_before_voice.npy"
+family = "pocket"
+file = "pocket-tts-de-bos_before_voice.npy"
+bytes = 4224
+sha256 = "8c866aec4bcd5f0e6ca788f4b24eacba799b02262905e9f5d6f967409872f8df"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/german/bos_before_voice.npy"
+
+[[model]]
+id = "pocket-tts-de-text_conditioner.onnx"
+family = "pocket"
+file = "pocket-tts-de-text_conditioner.onnx"
+bytes = 16388344
+sha256 = "a004c74047bc1c4208f6ca150c6337fb541ab03e154493f456d43baa0fd469f1"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/german/text_conditioner.onnx"
+
+[[model]]
+id = "pocket-tts-de-mimi_encoder.onnx"
+family = "pocket"
+file = "pocket-tts-de-mimi_encoder.onnx"
+bytes = 39768446
+sha256 = "71a00b2c6270af5f99389609bcd3d4682bf692fccb8f0ff9b21c3d2e473a204b"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/german/mimi_encoder.onnx"
+
+[[model]]
+id = "pocket-tts-de-flow_lm_flow_int8.onnx"
+family = "pocket"
+file = "pocket-tts-de-flow_lm_flow_int8.onnx"
+bytes = 9962530
+sha256 = "2b0eb8381c49672ac1050c50221db02033b5dc6c346ab45c67bd05344257f06c"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/german/flow_lm_flow_int8.onnx"
+
+[[model]]
+id = "pocket-tts-de-mimi_decoder_int8.onnx"
+family = "pocket"
+file = "pocket-tts-de-mimi_decoder_int8.onnx"
+bytes = 22684077
+sha256 = "3fe868810d66fa0c26bb3ae0d5ee65cae83028c0fe83398bcf3d96478f68083b"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/german/mimi_decoder_int8.onnx"
+
+[[model]]
+id = "pocket-tts-de-flow_lm_main_int8.onnx"
+family = "pocket"
+file = "pocket-tts-de-flow_lm_main_int8.onnx"
+bytes = 76341079
+sha256 = "3d5e9cd303ecd26fc75b91e2766bce6de3d274d397d3ee9a392f6299366681ef"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/german/flow_lm_main_int8.onnx"
+
+[[model]]
+id = "pocket-tts-es-bundle.json"
+family = "pocket"
+file = "pocket-tts-es-bundle.json"
+bytes = 24365
+sha256 = "c9f18b5fc326c2a99f645588b79ef27ef3c9c6c3066f8df73bccb7f7c1f855b3"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/spanish/bundle.json"
+
+[[model]]
+id = "pocket-tts-es-tokenizer.model"
+family = "pocket"
+file = "pocket-tts-es-tokenizer.model"
+bytes = 60895
+sha256 = "aac2b96478e3e3068712bd5c45dc196f84b7341ea72587c33a2094957f0c1b0c"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/spanish/tokenizer.model"
+
+[[model]]
+id = "pocket-tts-es-bos_before_voice.npy"
+family = "pocket"
+file = "pocket-tts-es-bos_before_voice.npy"
+bytes = 4224
+sha256 = "2c77a716ac206316d6656bdb4cf09e8a2fc9fa7a7f6cde4cceadc3fd7bb1d2a1"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/spanish/bos_before_voice.npy"
+
+[[model]]
+id = "pocket-tts-es-text_conditioner.onnx"
+family = "pocket"
+file = "pocket-tts-es-text_conditioner.onnx"
+bytes = 16388344
+sha256 = "836ad5231fffe6d8fd23c8340d6d91676f466cd35057afd06b7db6ab69baae11"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/spanish/text_conditioner.onnx"
+
+[[model]]
+id = "pocket-tts-es-mimi_encoder.onnx"
+family = "pocket"
+file = "pocket-tts-es-mimi_encoder.onnx"
+bytes = 39768446
+sha256 = "6702fb117c58ff1f486f0b5153cafa41bca3811f08c560cc857ba445dd98a614"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/spanish/mimi_encoder.onnx"
+
+[[model]]
+id = "pocket-tts-es-flow_lm_flow_int8.onnx"
+family = "pocket"
+file = "pocket-tts-es-flow_lm_flow_int8.onnx"
+bytes = 9962530
+sha256 = "4cc630a8fc1d28e3b432349e492f5f81696aab88b1067b5282b15427fde19efe"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/spanish/flow_lm_flow_int8.onnx"
+
+[[model]]
+id = "pocket-tts-es-mimi_decoder_int8.onnx"
+family = "pocket"
+file = "pocket-tts-es-mimi_decoder_int8.onnx"
+bytes = 22684077
+sha256 = "309efd11b65c58cd176e554d09241f3e2c9aaabd8cbf74b8f01bdd3ec8f7d8e5"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/spanish/mimi_decoder_int8.onnx"
+
+[[model]]
+id = "pocket-tts-es-flow_lm_main.onnx"
+family = "pocket"
+file = "pocket-tts-es-flow_lm_main.onnx"
+bytes = 302742149
+sha256 = "45c1a49d6c8b6ef89a90bcc3c7e0070e5c0249f56650b9e7241f7867f6336083"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/spanish/flow_lm_main.onnx"
+
+[[model]]
+id = "pocket-tts-it-bundle.json"
+family = "pocket"
+file = "pocket-tts-it-bundle.json"
+bytes = 24365
+sha256 = "c779c25fd836c9b85a3fc570474774777176757bd6bec0b5bffbbe599644a9f9"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/italian/bundle.json"
+
+[[model]]
+id = "pocket-tts-it-tokenizer.model"
+family = "pocket"
+file = "pocket-tts-it-tokenizer.model"
+bytes = 60078
+sha256 = "6583b974a11b90e14d8a4c8e9c43f06c3861b9ede6e5023a4c27ab5a3a7d4c39"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/italian/tokenizer.model"
+
+[[model]]
+id = "pocket-tts-it-bos_before_voice.npy"
+family = "pocket"
+file = "pocket-tts-it-bos_before_voice.npy"
+bytes = 4224
+sha256 = "212357ca66b450e7dc2ae6cb11f1efd08b49c59e25196a6979c37962fef6cd82"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/italian/bos_before_voice.npy"
+
+[[model]]
+id = "pocket-tts-it-text_conditioner.onnx"
+family = "pocket"
+file = "pocket-tts-it-text_conditioner.onnx"
+bytes = 16388344
+sha256 = "692369f5ac340006fa44252155da77fe6c8a60a859848297777e0caea534068e"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/italian/text_conditioner.onnx"
+
+[[model]]
+id = "pocket-tts-it-mimi_encoder.onnx"
+family = "pocket"
+file = "pocket-tts-it-mimi_encoder.onnx"
+bytes = 39768446
+sha256 = "8936e1f95baedb898941fc7a259d7ab8c031aeaf6d3746ecac3cf7b280a9adda"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/italian/mimi_encoder.onnx"
+
+[[model]]
+id = "pocket-tts-it-flow_lm_flow_int8.onnx"
+family = "pocket"
+file = "pocket-tts-it-flow_lm_flow_int8.onnx"
+bytes = 9962530
+sha256 = "21b2bec2f9ae4323fc545a0c7ffb274bdfa925a699fd304ed03aba53e4ca9129"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/italian/flow_lm_flow_int8.onnx"
+
+[[model]]
+id = "pocket-tts-it-mimi_decoder_int8.onnx"
+family = "pocket"
+file = "pocket-tts-it-mimi_decoder_int8.onnx"
+bytes = 22684077
+sha256 = "f120bc5cddca9514c511f128786f5d9e6e6893b067faae5e30f5b2bd5643aa03"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/italian/mimi_decoder_int8.onnx"
+
+[[model]]
+id = "pocket-tts-it-flow_lm_main_int8.onnx"
+family = "pocket"
+file = "pocket-tts-it-flow_lm_main_int8.onnx"
+bytes = 76341079
+sha256 = "f43ce4d823471095a7bd6d9dcfcceb46145ea96b0f2b85b7d668f15816965055"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/italian/flow_lm_main_int8.onnx"
+
+[[model]]
+id = "pocket-tts-pt-bundle.json"
+family = "pocket"
+file = "pocket-tts-pt-bundle.json"
+bytes = 24371
+sha256 = "389ab9d942f044a6a71d04e86ba89b100dee21ed91ca9d099b19ac45b122d242"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/portuguese/bundle.json"
+
+[[model]]
+id = "pocket-tts-pt-tokenizer.model"
+family = "pocket"
+file = "pocket-tts-pt-tokenizer.model"
+bytes = 60995
+sha256 = "3aa51309c55f114771c156aaeb86f6fc325991364aa3c38af74aecf1cbd0fade"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/portuguese/tokenizer.model"
+
+[[model]]
+id = "pocket-tts-pt-bos_before_voice.npy"
+family = "pocket"
+file = "pocket-tts-pt-bos_before_voice.npy"
+bytes = 4224
+sha256 = "9396378d581d63554cc30f2861e5d5b825650ff3dd3594a9ddc73d18df0973f1"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/portuguese/bos_before_voice.npy"
+
+[[model]]
+id = "pocket-tts-pt-text_conditioner.onnx"
+family = "pocket"
+file = "pocket-tts-pt-text_conditioner.onnx"
+bytes = 16388344
+sha256 = "693523a9b8e8853a7130676fd0e8189939255411700f0207664715226a26c409"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/portuguese/text_conditioner.onnx"
+
+[[model]]
+id = "pocket-tts-pt-mimi_encoder.onnx"
+family = "pocket"
+file = "pocket-tts-pt-mimi_encoder.onnx"
+bytes = 39768446
+sha256 = "189d737f150a3d72be0818235c2b42f921cb1ad39107d11bb2e7f605fbdc7bc5"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/portuguese/mimi_encoder.onnx"
+
+[[model]]
+id = "pocket-tts-pt-flow_lm_flow_int8.onnx"
+family = "pocket"
+file = "pocket-tts-pt-flow_lm_flow_int8.onnx"
+bytes = 9962530
+sha256 = "53c50fc75f892687920c316513715bfbefbdb3b7642786e287c7971df53edb26"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/portuguese/flow_lm_flow_int8.onnx"
+
+[[model]]
+id = "pocket-tts-pt-mimi_decoder_int8.onnx"
+family = "pocket"
+file = "pocket-tts-pt-mimi_decoder_int8.onnx"
+bytes = 22684077
+sha256 = "691f89f074585c828914cecd5396e30e0e2a14dbfa4890bd1b5806d303daeb4e"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/portuguese/mimi_decoder_int8.onnx"
+
+[[model]]
+id = "pocket-tts-pt-flow_lm_main_int8.onnx"
+family = "pocket"
+file = "pocket-tts-pt-flow_lm_main_int8.onnx"
+bytes = 76341079
+sha256 = "119e5ce926cadc273508565143c86a7a9cd86450fa99cad6a37a79ba50f9db02"
+licence = "CC-BY-4.0"
+upstream = "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/portuguese/flow_lm_main_int8.onnx"

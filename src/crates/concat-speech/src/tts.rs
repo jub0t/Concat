@@ -48,6 +48,9 @@ pub enum Family {
     Chatterbox,
     /// hexgrad's Kokoro: 54 voices of its own, in eight languages.
     Kokoro,
+    /// Kyutai's Pocket TTS: a voice is a recording, read in one of its
+    /// languages, quickly on a plain CPU.
+    Pocket,
     /// The phone's own text-to-speech engine, in the phone's voice.
     System,
 }
@@ -59,12 +62,21 @@ pub const SYSTEM_ID: &str = "system-voice";
 /// Kokoro's model id, whether or not this build reads with it.
 pub const KOKORO_ID: &str = "kokoro-82m-v1.0";
 
+/// The quick voice's model id, whether or not this build reads with it.
+pub const POCKET_ID: &str = "pocket-tts";
+
+/// The language the quick voice is downloaded with, and reads in when
+/// none is chosen.
+pub const POCKET_FIRST: &str = "en";
+
 /// The family a model id belongs to.
 pub fn family_of(id: &str) -> Family {
     if id == SYSTEM_ID {
         Family::System
     } else if id == KOKORO_ID {
         Family::Kokoro
+    } else if id == POCKET_ID {
+        Family::Pocket
     } else {
         Family::Chatterbox
     }
@@ -119,6 +131,13 @@ const KNOWN_MODELS: &[KnownModel] = &[
         blurb: "54 voices in eight languages: English, Spanish, French, Hindi, Italian, Japanese, Chinese and Portuguese. Quick, and light on the machine.",
         approx_bytes: crate::kokoro::BYTES,
     },
+    #[cfg(feature = "pocket")]
+    KnownModel {
+        id: crate::pocket::ID,
+        label: "Quick voice",
+        blurb: "Reads in any voice from a few seconds of it, quicker than it plays on most computers. English, German, Spanish, Italian and Portuguese; a language comes down the first time you read in it.",
+        approx_bytes: crate::pocket::BYTES,
+    },
     KnownModel {
         id: SYSTEM_ID,
         label: "Phone voice",
@@ -148,11 +167,63 @@ pub const CHATTERBOX_VOICES: &[(i32, &str, Option<&str>)] = &[
 /// A recording of the caller's choosing, read by Chatterbox.
 pub const CHATTERBOX_CLONE: i32 = 2099;
 
+/// The quick voice's voices: Chatterbox's four readers in each of its
+/// languages, and in each a recording of the caller's choosing (the id
+/// ending in 9). A voice's language is the one it is read in; the prefix
+/// is the reader's accent in English and the language's otherwise, as
+/// `speech::voice_label` reads it. The ids from 4010 are French's, kept
+/// for it: the only French model there is reads as fast as it plays and
+/// loses its place eight-bit, so French waits for a small one.
+pub const POCKET_VOICES: &[(i32, &str, Option<&str>, &str)] = &[
+    (4000, "af_elizabeth", Some("elizabeth-klett.flac"), "en"),
+    (4001, "am_mark", Some("mark-f-smith.flac"), "en"),
+    (4002, "bf_ruth", Some("ruth-golding.flac"), "en"),
+    (4003, "xm_bob", Some("bob-neufeld.flac"), "en"),
+    (4009, "pocket_clone", None, "en"),
+    (4020, "xf_elizabeth", Some("elizabeth-klett.flac"), "de"),
+    (4021, "xm_mark", Some("mark-f-smith.flac"), "de"),
+    (4022, "xf_ruth", Some("ruth-golding.flac"), "de"),
+    (4023, "xm_bob", Some("bob-neufeld.flac"), "de"),
+    (4029, "pocket_clone", None, "de"),
+    (4030, "ef_elizabeth", Some("elizabeth-klett.flac"), "es"),
+    (4031, "em_mark", Some("mark-f-smith.flac"), "es"),
+    (4032, "ef_ruth", Some("ruth-golding.flac"), "es"),
+    (4033, "em_bob", Some("bob-neufeld.flac"), "es"),
+    (4039, "pocket_clone", None, "es"),
+    (4040, "if_elizabeth", Some("elizabeth-klett.flac"), "it"),
+    (4041, "im_mark", Some("mark-f-smith.flac"), "it"),
+    (4042, "if_ruth", Some("ruth-golding.flac"), "it"),
+    (4043, "im_bob", Some("bob-neufeld.flac"), "it"),
+    (4049, "pocket_clone", None, "it"),
+    (4050, "pf_elizabeth", Some("elizabeth-klett.flac"), "pt"),
+    (4051, "pm_mark", Some("mark-f-smith.flac"), "pt"),
+    (4052, "pf_ruth", Some("ruth-golding.flac"), "pt"),
+    (4053, "pm_bob", Some("bob-neufeld.flac"), "pt"),
+    (4059, "pocket_clone", None, "pt"),
+];
+
+/// The quick voice's clone id for `language`.
+pub fn pocket_clone(language: &str) -> Option<i32> {
+    POCKET_VOICES
+        .iter()
+        .find(|(id, _, file, code)| file.is_none() && *code == language && *id % 10 == 9)
+        .map(|(id, _, _, _)| *id)
+}
+
+/// The language a quick voice reads in.
+#[cfg_attr(not(feature = "pocket"), allow(dead_code))]
+fn pocket_language(voice: i32) -> Option<&'static str> {
+    POCKET_VOICES
+        .iter()
+        .find(|(id, _, _, _)| *id == voice)
+        .map(|(_, _, _, code)| *code)
+}
+
 /// The phone's voice: whichever its engine is set to.
 pub const SYSTEM_VOICES: &[(i32, &str)] = &[(3000, "system_default")];
 
 /// The stock recordings Concat carries, by file name.
-#[cfg(feature = "chatterbox")]
+#[cfg(any(feature = "chatterbox", feature = "pocket"))]
 const RECORDINGS: &[(&str, &[u8])] = &[
     (
         "elizabeth-klett.flac",
@@ -175,6 +246,9 @@ const RECORDINGS: &[(&str, &[u8])] = &[
 /// Whether a voice is a recording of the caller's choosing.
 pub fn is_clone(voice: i32) -> bool {
     voice == CHATTERBOX_CLONE
+        || POCKET_VOICES
+            .iter()
+            .any(|(id, _, file, _)| *id == voice && file.is_none())
 }
 
 /// Chatterbox reads the voice from this many seconds of a recording at
@@ -198,6 +272,8 @@ pub fn voice_family(voice: i32) -> Option<Family> {
         Some(Family::Kokoro)
     } else if CHATTERBOX_VOICES.iter().any(|(id, _, _)| *id == voice) {
         Some(Family::Chatterbox)
+    } else if POCKET_VOICES.iter().any(|(id, _, _, _)| *id == voice) {
+        Some(Family::Pocket)
     } else if SYSTEM_VOICES.iter().any(|(id, _)| *id == voice) {
         Some(Family::System)
     } else {
@@ -212,6 +288,12 @@ fn voice_name(voice: i32) -> Option<&'static str> {
             .iter()
             .find(|(id, _, _)| *id == voice)
             .map(|(_, name, _)| *name)
+            .or_else(|| {
+                POCKET_VOICES
+                    .iter()
+                    .find(|(id, _, _, _)| *id == voice)
+                    .map(|(_, name, _, _)| *name)
+            })
             .or_else(|| {
                 SYSTEM_VOICES
                     .iter()
@@ -257,6 +339,10 @@ fn model_downloaded(dirs: &AppDirs, id: &str) -> bool {
             let _ = dirs;
             false
         }
+        #[cfg(feature = "pocket")]
+        Family::Pocket => model_dir(dirs, id).is_ok_and(|dir| crate::pocket::installed(&dir)),
+        #[cfg(not(feature = "pocket"))]
+        Family::Pocket => false,
     }
 }
 
@@ -434,6 +520,9 @@ pub struct Speech {
     /// Kokoro, open, with its dictionaries read: kept between reads.
     #[cfg(feature = "kokoro")]
     kokoro: Mutex<Option<Arc<crate::kokoro::Kokoro>>>,
+    /// The quick voice, open in one language: kept between reads.
+    #[cfg(feature = "pocket")]
+    pocket: Mutex<Option<Arc<crate::pocket::Pocket>>>,
 }
 
 impl Default for Speech {
@@ -451,6 +540,8 @@ impl Speech {
             engine: Mutex::new(None),
             #[cfg(feature = "kokoro")]
             kokoro: Mutex::new(None),
+            #[cfg(feature = "pocket")]
+            pocket: Mutex::new(None),
         }
     }
 
@@ -471,7 +562,9 @@ impl Speech {
                     downloaded: model_downloaded(dirs, model.id),
                 })
                 .collect(),
-            voices: CHATTERBOX_VOICES
+            voices: pocket_voices()
+                .into_iter()
+                .chain(CHATTERBOX_VOICES
                 .iter()
                 .filter(|_| {
                     KNOWN_MODELS
@@ -484,7 +577,7 @@ impl Speech {
                     language: None,
                     family: Family::Chatterbox,
                     avatar: None,
-                })
+                }))
                 .chain(kokoro_voices())
                 .chain(
                     SYSTEM_VOICES
@@ -530,6 +623,18 @@ impl Speech {
                 let _ = (destination, cancel, &mut progress);
                 Err("The studio voice is not part of this build".into())
             }
+            #[cfg(feature = "pocket")]
+            Family::Pocket => crate::pocket::download(
+                &destination,
+                crate::pocket::FIRST,
+                cancel,
+                &mut progress,
+            ),
+            #[cfg(not(feature = "pocket"))]
+            Family::Pocket => {
+                let _ = (destination, cancel, &mut progress);
+                Err("The quick voice is not part of this build".into())
+            }
         }
     }
 
@@ -571,6 +676,14 @@ impl Speech {
             }
             concat_infer::forget(&dir);
         }
+        #[cfg(feature = "pocket")]
+        if family_of(id) == Family::Pocket {
+            *self
+                .pocket
+                .try_lock()
+                .map_err(|_| "speech is being generated - wait for it or cancel it first".to_owned())? = None;
+            concat_infer::forget(&dir);
+        }
         std::fs::remove_dir_all(&dir)
             .map_err(|error| format!("could not remove {}: {error}", dir.display()))
     }
@@ -581,6 +694,10 @@ impl Speech {
         #[cfg(feature = "kokoro")]
         if self.kokoro.try_lock().is_ok_and(|kokoro| kokoro.is_some()) {
             return Some(crate::kokoro::ID.to_owned());
+        }
+        #[cfg(feature = "pocket")]
+        if self.pocket.try_lock().is_ok_and(|pocket| pocket.is_some()) {
+            return Some(crate::pocket::ID.to_owned());
         }
         let engine = self.engine.try_lock().ok()?;
         #[cfg(feature = "chatterbox")]
@@ -695,6 +812,24 @@ impl Speech {
             #[cfg(not(feature = "kokoro"))]
             return Err("Many voices are not part of this build".into());
         }
+        if family == Family::Pocket {
+            #[cfg(feature = "pocket")]
+            {
+                let duration =
+                    self.speak_pocket(dirs, &dir, request, text, &file, &cancel, &mut progress)?;
+                log::info!(
+                    "tts: wrote {} ({duration:.2}s) in {:.1}s",
+                    file.display(),
+                    started.elapsed().as_secs_f32()
+                );
+                return Ok(SpeakResult {
+                    path: file.to_string_lossy().into_owned(),
+                    duration,
+                });
+            }
+            #[cfg(not(feature = "pocket"))]
+            return Err("The quick voice is not part of this build".into());
+        }
         if family == Family::System {
             let voice = system_voice().ok_or("this device has no voice of its own")?;
             let duration = speak_on_the_phone(voice, text, speed, &file, &cancel, &mut progress)?;
@@ -781,6 +916,88 @@ impl Speech {
                 duration,
             })
         }
+    }
+
+    /// Reads `text` with the quick voice into `file`, in the language and
+    /// voice the request's voice names: the language's files fetched first
+    /// if this is the first read in it, the model opened unless the last
+    /// read left it open in that language. Returns the seconds written.
+    #[cfg(feature = "pocket")]
+    #[allow(clippy::too_many_arguments)]
+    fn speak_pocket(
+        &self,
+        dirs: &AppDirs,
+        dir: &Path,
+        request: &SpeakRequest,
+        text: &str,
+        file: &Path,
+        cancel: &Arc<std::sync::atomic::AtomicBool>,
+        progress: &mut dyn FnMut(JobStage),
+    ) -> Result<f64, Halt> {
+        let code = pocket_language(request.voice)
+            .ok_or_else(|| format!("voice {} reads no language", request.voice))?;
+        let mut open = self
+            .pocket
+            .lock()
+            .map_err(|_| "speech state poisoned".to_owned())?;
+        if open.as_ref().is_none_or(|pocket| pocket.code() != code) {
+            if !crate::pocket::has_language(dir, code) {
+                let fetching = std::time::Instant::now();
+                log::info!("tts: fetching the quick voice's {code} files");
+                let _download = self.downloads.begin("voice model download")?;
+                progress(JobStage::Fetching {
+                    received: 0,
+                    total: crate::pocket::language_bytes(code),
+                });
+                crate::pocket::download(dir, code, cancel, &mut |report| {
+                    progress(JobStage::Fetching {
+                        received: report.received,
+                        total: report.total,
+                    });
+                })?;
+                log::info!(
+                    "tts: the quick voice's {code} files came in {:.1}s",
+                    fetching.elapsed().as_secs_f32()
+                );
+            }
+            progress(JobStage::Loading);
+            let loading = std::time::Instant::now();
+            *open = None;
+            let pocket = crate::pocket::Pocket::open(dir, code, &mut || {})?;
+            log::info!(
+                "tts: quick voice ({code}) open in {:.1}s",
+                loading.elapsed().as_secs_f32()
+            );
+            *open = Some(Arc::new(pocket));
+        }
+        let pocket = Arc::clone(open.as_ref().expect("opened above"));
+        let recordings = if is_clone(request.voice) {
+            dir.to_owned()
+        } else {
+            recordings_dir(dirs)?
+        };
+        progress(JobStage::Reading);
+        let samples = reference_samples(&recordings, request)?;
+        let voice = pocket.hear(&samples).map_err(Halt::from)?;
+        progress(JobStage::Working {
+            done: 0.0,
+            next: POCKET_STEP,
+        });
+        let spoken = pocket
+            .speak(text, &voice, cancel, &mut |done| {
+                progress(JobStage::Working {
+                    done,
+                    next: (done + POCKET_STEP).min(1.0),
+                });
+            })
+            .map_err(Halt::from)?;
+        if spoken.is_empty() {
+            return Err("the engine produced no audio for this text".into());
+        }
+        let rate = crate::pocket::SAMPLE_RATE;
+        std::fs::write(file, wav_bytes(&spoken, rate))
+            .map_err(|error| format!("could not write {}: {error}", file.display()))?;
+        Ok(spoken.len() as f64 / f64::from(rate))
     }
 
     /// Reads `text` with Kokoro in `voice` into `file`, opening the model
@@ -881,15 +1098,38 @@ fn kokoro_voices() -> Vec<VoiceInfo> {
     Vec::new()
 }
 
+/// The quick voice's voices, each with its language, where this build has
+/// it.
+fn pocket_voices() -> Vec<VoiceInfo> {
+    if !cfg!(feature = "pocket") {
+        return Vec::new();
+    }
+    POCKET_VOICES
+        .iter()
+        .map(|(id, name, _, code)| VoiceInfo {
+            id: *id,
+            name: (*name).to_owned(),
+            language: Some((*code).to_owned()),
+            family: Family::Pocket,
+            avatar: None,
+        })
+        .collect()
+}
+
+/// How far ahead of the quick voice's last report its next is taken to
+/// be: it reports after each piece of a sentence or two.
+#[cfg(feature = "pocket")]
+const POCKET_STEP: f32 = 0.25;
+
 /// What Chatterbox listens to a voice at, and the rate of the recordings
 /// Concat carries.
-#[cfg_attr(not(feature = "chatterbox"), allow(dead_code))]
+#[cfg_attr(not(any(feature = "chatterbox", feature = "pocket")), allow(dead_code))]
 const REFERENCE_RATE: u32 = 24_000;
 
 /// Where the stock recordings are: written out of the app beside the
 /// models the first time one is asked for, so the decoder reads them as it
 /// reads any file.
-#[cfg(feature = "chatterbox")]
+#[cfg(any(feature = "chatterbox", feature = "pocket"))]
 fn recordings_dir(dirs: &AppDirs) -> Result<PathBuf, String> {
     let dir = models_dir(dirs)?.join("voices");
     std::fs::create_dir_all(&dir)
@@ -1019,7 +1259,7 @@ pub(crate) fn wav_bytes(samples: &[f32], rate: u32) -> Vec<u8> {
 /// [`REFERENCE_RATE`]: one of the stock recordings in `dir` for a named
 /// voice, or the request's reference for a chosen one, cut to
 /// [`REFERENCE_SECONDS`] from where the voice is heard.
-#[cfg_attr(not(feature = "chatterbox"), allow(dead_code))]
+#[cfg_attr(not(any(feature = "chatterbox", feature = "pocket")), allow(dead_code))]
 fn reference_samples(dir: &Path, request: &SpeakRequest) -> Result<Vec<f32>, String> {
     let (path, start) = if is_clone(request.voice) {
         let reference = request.reference.as_ref().ok_or_else(|| {
@@ -1038,6 +1278,12 @@ fn reference_samples(dir: &Path, request: &SpeakRequest) -> Result<Vec<f32>, Str
             .iter()
             .find(|(id, _, _)| *id == request.voice)
             .and_then(|(_, _, file)| *file)
+            .or_else(|| {
+                POCKET_VOICES
+                    .iter()
+                    .find(|(id, _, _, _)| *id == request.voice)
+                    .and_then(|(_, _, file, _)| *file)
+            })
             .ok_or_else(|| format!("voice {} has no recording", request.voice))?;
         (dir.join(file), 0.0)
     };

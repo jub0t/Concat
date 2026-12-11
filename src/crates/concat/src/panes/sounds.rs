@@ -481,8 +481,15 @@ impl Studio {
             .filter(|speaker| {
                 families.contains(&speaker.family) && !concat_speech::tts::is_clone(speaker.id)
             })
-            .map(|speaker| {
-                let (name, detail) = voice_names(&speaker.name);
+            .map(|speaker| (speaker, voice_names(&speaker.name)))
+            // One card a reader: the quick voice reads each of its four in
+            // every language it has, and the studio voice the same four again. The
+            // first is the quick voice's, in English.
+            .filter({
+                let mut seen = std::collections::HashSet::new();
+                move |(_, (name, _))| seen.insert(name.clone())
+            })
+            .map(|(speaker, (name, detail))| {
                 VoiceCardData {
                     id: format!("builtin-{}", speaker.id).into(),
                     avatar: letter_avatar(&name),

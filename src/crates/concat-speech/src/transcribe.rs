@@ -2623,7 +2623,7 @@ mod accuracy {
                                         *end = Some(Instant::now());
                                     }
                                 }
-                                JobStage::Reading => {}
+                                JobStage::Reading | JobStage::Fetching { .. } => {}
                             }
                         })
                         .expect("transcribes");
