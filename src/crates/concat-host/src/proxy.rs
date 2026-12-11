@@ -263,6 +263,12 @@ pub fn write(
         .as_ref()
         .map(|video| (video.frame_rate, video.signal))
         .ok_or_else(|| "no video stream".to_owned())?;
+    // A proxy has no alpha channel, so a see-through file's copy would
+    // play with its clear parts black, over everything below it. Such a
+    // file plays from itself.
+    if info.video.as_ref().is_some_and(|video| video.alpha) {
+        return Err("its picture has an alpha channel, which a proxy would lose".to_owned());
+    }
     let hdr = matches!(signal, Signal::Hlg | Signal::Pq);
     if let Some(folder) = target.parent() {
         std::fs::create_dir_all(folder)
@@ -426,6 +432,21 @@ mod tests {
         assert!(wanted(1280, 720));
         assert!(wanted(3840, 2160));
         assert!(!wanted(0, 0));
+    }
+
+    /// A file with an alpha channel gets no proxy: the copy would be
+    /// opaque, and play black where the file is clear.
+    #[test]
+    fn a_file_with_alpha_gets_no_proxy() {
+        let source = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../concat-media/fixtures/alpha-vp9.webm"
+        );
+        let dir = std::env::temp_dir().join(format!("concat-proxy-alpha-{}", std::process::id()));
+        let target = dir.join("proxy.mp4");
+        assert!(write(source, &target, (64, 64), None).is_err());
+        assert!(!target.exists(), "nothing written");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A proxy's every frame is a keyframe, so a scrub anywhere in it is

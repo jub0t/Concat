@@ -53,6 +53,11 @@ pub struct VideoStream {
     /// B-frames. A scrub reads them to find the nearest picture it can
     /// show at once; see `ReaderPool::frame_nearest`.
     pub keyframes: std::sync::Arc<[Rational]>,
+    /// The picture has an alpha channel: a WebM track's alpha layer, or a
+    /// pixel format with one - ProRes 4444's, a PNG's, QuickTime
+    /// Animation's. A proxy, which has none, would draw its clear parts
+    /// opaque over the lanes below.
+    pub alpha: bool,
 }
 
 /// What an audio stream looks like.
@@ -235,7 +240,31 @@ fn video_stream(
         color_range: ColorRange::from_ffmpeg(ffmpeg::color::Range::from(range)),
         signal,
         keyframes: keyframes(stream, origin),
+        alpha: has_alpha(stream),
     })
+}
+
+/// Whether the stream's picture has an alpha channel; see
+/// [`VideoStream::alpha`]. A WebM alpha layer is a second plane the
+/// stream's own pixel format does not mention, so the track's
+/// `alpha_mode` tag says it; any other alpha is in the pixel format.
+fn has_alpha(stream: &ffmpeg::format::stream::Stream<'_>) -> bool {
+    if stream
+        .metadata()
+        .get("alpha_mode")
+        .is_some_and(|mode| mode.trim() == "1")
+    {
+        return true;
+    }
+    // SAFETY: a live stream's codec parameters; for a video stream
+    // `format` holds an AVPixelFormat. A descriptor points into
+    // libavutil's static table.
+    let format = unsafe { (*stream.parameters().as_ptr()).format };
+    ffmpeg::format::Pixel::from(ffmpeg::sys::AVPixelFormat(format))
+        .descriptor()
+        .is_some_and(|descriptor| unsafe {
+            (*descriptor.as_ptr()).flags & ffmpeg::sys::AV_PIX_FMT_FLAG_ALPHA as u64 != 0
+        })
 }
 
 /// The stream's keyframes from its container's index, in order; see
