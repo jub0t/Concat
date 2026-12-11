@@ -537,7 +537,7 @@ export component VoiceoverPanel inherits Rectangle {
                     script := TextInput {
                         x: 0;
                         y: script-box.pad-y;
-                        width: parent.width;
+                        width: script-box.view-width;
                         height: Math.max(self.preferred-height, script-box.view-height);
                         cursor-position-changed(at) => { script-box.reveal(at.y, self.font-size * 1.4); }
                         visible: !root.taking;
@@ -546,7 +546,7 @@ export component VoiceoverPanel inherits Rectangle {
                         color: Theme.fg;
                         font-size: Theme.fs-input;
                         single-line: false;
-                        wrap: char-wrap;
+                        wrap: word-wrap;
                         selection-background-color: Theme.accent;
                         selection-foreground-color: Theme.on-accent;
                         changed has-focus => { root.typing = self.has-focus; }

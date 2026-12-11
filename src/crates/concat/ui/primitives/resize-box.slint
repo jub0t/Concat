@@ -19,7 +19,7 @@ import { Theme } from "../theme/theme.slint";
 //         focused: words.has-focus;
 //         words := TextInput {
 //             y: box.pad-y;
-//             width: parent.width;
+//             width: box.view-width;
 //             height: Math.max(self.preferred-height, box.view-height);
 //             cursor-position-changed(at) => { box.reveal(at.y, self.font-size * 1.4); }
 //         }
@@ -38,6 +38,10 @@ export component ResizeBox inherits Rectangle {
     in property <length> pad-y: 8px;
     /// The words' room inside the padding, for the child's own height.
     out property <length> view-height: root.height - 2 * root.pad-y;
+    /// And for its width: `parent.width` in the child is this frame's,
+    /// padding and all, and words as wide as that lose the ends of their
+    /// lines under the trailing edge.
+    out property <length> view-width: root.width - 2 * root.pad-x;
 
     /// Scrolls the least that puts `h` of words from `y` - the caret's
     /// line, in the words' own coordinates - inside the frame.

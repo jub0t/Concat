@@ -218,7 +218,7 @@ export component TextPanel inherits VerticalLayout {
                 body := TextInput {
                     x: 0;
                     y: body-box.pad-y;
-                    width: parent.width;
+                    width: body-box.view-width;
                     height: Math.max(self.preferred-height, body-box.view-height);
                     cursor-position-changed(at) => { body-box.reveal(at.y, self.font-size * 1.4); }
                     text: root.selected.content;
@@ -227,7 +227,7 @@ export component TextPanel inherits VerticalLayout {
                     // Multi-line: a lower third is routinely two lines, and a
                     // single-line field would silently eat the break.
                     single-line: false;
-                    wrap: char-wrap;
+                    wrap: word-wrap;
                     selection-background-color: Theme.accent;
                     selection-foreground-color: Theme.on-accent;
 
