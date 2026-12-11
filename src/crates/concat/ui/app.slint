@@ -669,6 +669,12 @@ export component App inherits Window {
                     if (!root.sheets-fill || !root.captions.running) { root.captions-closed(); }
                     return accept;
                 }
+                // A picture being cropped on the monitor: Escape lets it go,
+                // with what was trimmed kept, as a click elsewhere does.
+                if (event.text == Key.Escape && Editor.stage-cropping) {
+                    Editor.shortcut("crop");
+                    return accept;
+                }
                 // A look being shown over the picture, and nothing above it.
                 if (Editor.library-audition != "") {
                     Editor.library-audition-filter(Editor.library-audition);

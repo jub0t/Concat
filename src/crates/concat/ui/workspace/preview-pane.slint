@@ -230,7 +230,13 @@ component Grip inherits Rectangle {
     in property <length> stage-h;
     /// True for the rotation handle, which is round.
     in property <bool> turn;
+    /// A crop grip: white, as a crop frame's are everywhere, so it is not
+    /// taken for the selection's.
+    in property <bool> plain;
     in property <MouseCursor> cursor;
+    /// The platform's command key - Ctrl, or ⌘ on a Mac - was down at the
+    /// press: on a picture's grips that is a crop. Read in `pressed`.
+    out property <bool> trim;
 
     callback pressed(x: float, y: float);
     callback dragged(x: float, y: float, snap: bool);
@@ -243,7 +249,8 @@ component Grip inherits Rectangle {
     width: root.size;
     height: root.size;
     border-radius: root.turn ? self.width / 2 : 1.5px;
-    background: touch.has-hover || touch.pressed ? Theme.accent-hover : Theme.accent;
+    background: root.plain ? (touch.has-hover || touch.pressed ? #d9d9d9 : #ffffff)
+        : touch.has-hover || touch.pressed ? Theme.accent-hover : Theme.accent;
     // A dark ring, because the grip lands on footage that may be lime itself.
     border-width: 1px;
     border-color: Theme.stage;
@@ -276,6 +283,7 @@ component Grip inherits Rectangle {
             if (event.kind == PointerEventKind.down
                 && event.button == PointerEventButton.left) {
                 self.live = true;
+                root.trim = event.modifiers.control || event.modifiers.meta;
                 root.pressed(self.px(), self.py());
             } else if (event.kind == PointerEventKind.up
                 || event.kind == PointerEventKind.cancel) {
@@ -325,8 +333,30 @@ component StageItem inherits Rectangle {
     pure function py(lx: length, ly: length) -> length {
         return root.cy + lx * root.s + ly * root.c;
     }
+    /// The picture is being cropped: the frame and its grips are white,
+    /// every grip trims, and there is nothing to turn it by.
+    property <bool> crop: root.item.cropping;
+    /// The grip a press on grip `grip` is, as Rust numbers them: forty on
+    /// for a crop - every grip while cropping, and any other time one
+    /// pressed with the command key down on a picture that can be cropped.
+    pure function code(grip: int, trim: bool) -> int {
+        return root.crop || (trim && root.item.croppable) ? grip + 40 : grip;
+    }
 
     background: transparent;
+
+    // While cropping, the whole of the source around the frame: how much
+    // picture there is beyond each edge, and where an edge stops.
+    if root.crop: Rectangle {
+        x: root.item.whole-cx * root.width - self.width / 2;
+        y: root.item.whole-cy * root.height - self.height / 2;
+        width: Math.max(2px, root.item.whole-w * root.width);
+        height: Math.max(2px, root.item.whole-h * root.height);
+        transform-rotation: root.turn;
+        background: transparent;
+        border-width: 1px;
+        border-color: #ffffff66;
+    }
 
     // The outline.
     Rectangle {
@@ -337,11 +367,30 @@ component StageItem inherits Rectangle {
         transform-rotation: root.turn;
         background: transparent;
         border-width: 1.5px;
-        border-color: Theme.accent;
+        border-color: root.crop ? #ffffff : Theme.accent;
+    }
+
+    // While cropping, the frame in thirds: two lines down and two across,
+    // each placed and turned as the stem is.
+    for third in root.crop ? [-1, 1] : []: Rectangle {
+        x: root.px(third * root.bw / 6, 0px) - self.width / 2;
+        y: root.py(third * root.bw / 6, 0px) - self.height / 2;
+        width: 1px;
+        height: root.bh;
+        transform-rotation: root.turn;
+        background: #ffffff55;
+    }
+    for third in root.crop ? [-1, 1] : []: Rectangle {
+        x: root.px(0px, third * root.bh / 6) - self.width / 2;
+        y: root.py(0px, third * root.bh / 6) - self.height / 2;
+        width: root.bw;
+        height: 1px;
+        transform-rotation: root.turn;
+        background: #ffffff55;
     }
 
     // The stem the rotation handle hangs off, from the top edge's midpoint.
-    Rectangle {
+    if !root.crop: Rectangle {
         x: root.px(0px, -root.bh / 2 - root.stem / 2) - self.width / 2;
         y: root.py(0px, -root.bh / 2 - root.stem / 2) - self.height / 2;
         width: 1.5px;
@@ -357,13 +406,16 @@ component StageItem inherits Rectangle {
         width: readout.preferred-width + 12px;
         height: 18px;
         border-radius: Theme.r-sm;
-        background: Theme.accent;
+        background: root.crop ? #ffffff : Theme.accent;
         readout := Text {
             x: 6px;
             width: parent.width - 12px;
             height: parent.height;
-            text: "\{Math.round(root.item.scale * 100)}% · \{Math.round(root.item.rotation)}°";
-            color: Theme.on-accent;
+            // While cropping, the size of what is kept, in the source's
+            // own pixels: the number a crop is made to.
+            text: root.crop ? "\{root.item.kept-w} × \{root.item.kept-h}"
+                : "\{Math.round(root.item.scale * 100)}% · \{Math.round(root.item.rotation)}°";
+            color: root.crop ? #111111 : Theme.on-accent;
             font-family: Theme.font-technical;
             font-size: Theme.fs-sm;
             vertical-alignment: center;
@@ -377,7 +429,8 @@ component StageItem inherits Rectangle {
         at-y: root.py(-root.bw / 2, -root.bh / 2);
         stage-w: root.width; stage-h: root.height;
         cursor: MouseCursor.nwse-resize;
-        pressed(x, y) => { root.grip-pressed(0, x, y); }
+        plain: root.crop;
+        pressed(x, y) => { root.grip-pressed(root.code(0, self.trim), x, y); }
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
         released => { root.released(); }
     }
@@ -386,7 +439,8 @@ component StageItem inherits Rectangle {
         at-y: root.py(root.bw / 2, -root.bh / 2);
         stage-w: root.width; stage-h: root.height;
         cursor: MouseCursor.nesw-resize;
-        pressed(x, y) => { root.grip-pressed(1, x, y); }
+        plain: root.crop;
+        pressed(x, y) => { root.grip-pressed(root.code(1, self.trim), x, y); }
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
         released => { root.released(); }
     }
@@ -395,7 +449,8 @@ component StageItem inherits Rectangle {
         at-y: root.py(root.bw / 2, root.bh / 2);
         stage-w: root.width; stage-h: root.height;
         cursor: MouseCursor.nwse-resize;
-        pressed(x, y) => { root.grip-pressed(2, x, y); }
+        plain: root.crop;
+        pressed(x, y) => { root.grip-pressed(root.code(2, self.trim), x, y); }
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
         released => { root.released(); }
     }
@@ -404,7 +459,8 @@ component StageItem inherits Rectangle {
         at-y: root.py(-root.bw / 2, root.bh / 2);
         stage-w: root.width; stage-h: root.height;
         cursor: MouseCursor.nesw-resize;
-        pressed(x, y) => { root.grip-pressed(3, x, y); }
+        plain: root.crop;
+        pressed(x, y) => { root.grip-pressed(root.code(3, self.trim), x, y); }
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
         released => { root.released(); }
     }
@@ -416,7 +472,8 @@ component StageItem inherits Rectangle {
         at-y: root.py(0px, -root.bh / 2);
         stage-w: root.width; stage-h: root.height;
         cursor: MouseCursor.ns-resize;
-        pressed(x, y) => { root.grip-pressed(5, x, y); }
+        plain: root.crop;
+        pressed(x, y) => { root.grip-pressed(root.code(5, self.trim), x, y); }
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
         released => { root.released(); }
     }
@@ -425,7 +482,8 @@ component StageItem inherits Rectangle {
         at-y: root.py(root.bw / 2, 0px);
         stage-w: root.width; stage-h: root.height;
         cursor: MouseCursor.ew-resize;
-        pressed(x, y) => { root.grip-pressed(6, x, y); }
+        plain: root.crop;
+        pressed(x, y) => { root.grip-pressed(root.code(6, self.trim), x, y); }
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
         released => { root.released(); }
     }
@@ -434,7 +492,8 @@ component StageItem inherits Rectangle {
         at-y: root.py(0px, root.bh / 2);
         stage-w: root.width; stage-h: root.height;
         cursor: MouseCursor.ns-resize;
-        pressed(x, y) => { root.grip-pressed(7, x, y); }
+        plain: root.crop;
+        pressed(x, y) => { root.grip-pressed(root.code(7, self.trim), x, y); }
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
         released => { root.released(); }
     }
@@ -443,13 +502,14 @@ component StageItem inherits Rectangle {
         at-y: root.py(-root.bw / 2, 0px);
         stage-w: root.width; stage-h: root.height;
         cursor: MouseCursor.ew-resize;
-        pressed(x, y) => { root.grip-pressed(8, x, y); }
+        plain: root.crop;
+        pressed(x, y) => { root.grip-pressed(root.code(8, self.trim), x, y); }
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
         released => { root.released(); }
     }
 
     // The rotation handle, above the top edge.
-    Grip {
+    if !root.crop: Grip {
         turn: true;
         at-x: root.px(0px, -root.bh / 2 - root.stem);
         at-y: root.py(0px, -root.bh / 2 - root.stem);
@@ -822,6 +882,11 @@ export component PreviewPane inherits Rectangle {
     in property <bool> full: false;
     /// The transport's full-screen button, either way.
     callback full-toggled();
+    /// A picture is being cropped on the picture, and whether the one
+    /// thing selected can be: the Crop button's state, and its click.
+    in property <bool> cropping;
+    in property <bool> croppable;
+    callback crop-toggled();
 
     // `OUTPUTS` in studio.rs, row for row.
     property <[int]> ratios-w: [1920, 3840, 1080, 1080, 1080, 1080, 1440, 2560];
@@ -1372,6 +1437,19 @@ export component PreviewPane inherits Rectangle {
                             label: I18n.t("previewPane.fitFramePane");
                             enabled: !viewport.fitted;
                             clicked => { viewport.fit(); }
+                        }
+                    }
+
+                    // Crop the picture selected, here on the picture: on
+                    // while it is being cropped, and there only when there
+                    // is a picture to crop.
+                    if root.croppable || root.cropping: VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            glyph: Glyph.crop;
+                            label: I18n.t("clipInspector.crop");
+                            checked: root.cropping;
+                            clicked => { root.crop-toggled(); }
                         }
                     }
 

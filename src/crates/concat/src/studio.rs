@@ -65,6 +65,7 @@ fn colour_of_showing(doc: &Doc) -> model::ColorSpace {
 mod backdrop;
 mod beats;
 mod consolidate;
+mod crop;
 use consolidate::MergeJob;
 mod masking;
 mod masks;
@@ -553,6 +554,25 @@ pub enum Gesture {
         /// Half the picture's bounds at the press, in frame fractions, so
         /// an edge's position at any later scale is one multiplication.
         half: (f64, f64),
+    },
+    /// A grip dragged as a crop: the grabbed edges trim the picture where
+    /// it stands, or, with `slide`, the picture moves under its frame.
+    /// Every step is worked from the picture as the press found it.
+    StageCrop {
+        clip: String,
+        /// The picture at the press.
+        picture: Box<model::Picture>,
+        /// Its numbers at the playhead then.
+        stance: crop::Stance,
+        /// The source's size in its own pixels.
+        source: (f64, f64),
+        /// Which edges are grabbed, as seen: -1 left or top, 1 right or
+        /// bottom, 0 neither.
+        edges: (i8, i8),
+        /// The picture is slid under the frame; no edge moves.
+        slide: bool,
+        /// The press, in frame pixels.
+        from: (f64, f64),
     },
     /// An edge grip pulls one axis: the picture's stretch across or down,
     /// about its centre, measured along the box's own axis so a turned
@@ -1199,6 +1219,11 @@ pub struct Studio {
     /// Bumped when a title is double-clicked on the stage: the inspector
     /// opens its words for typing. See `Editor.words-edit-token`.
     pub words_edit: i32,
+    /// The picture being cropped on the monitor, while one is: its grips
+    /// trim, a drag inside slides it under its frame, and the whole of
+    /// its source is outlined around it. It holds only while that clip is
+    /// the one thing selected; see [`Studio::cropping`].
+    pub crop_mode: Option<String>,
     /// Bumped when the library should show its Media page: a file the
     /// editor just made and put in the bin. See `Editor.media-jump-token`.
     pub media_jump: i32,
@@ -3039,6 +3064,7 @@ impl Studio {
             stage_guides: Vec::new(),
             inspector_jump: (0, "", ""),
             words_edit: 0,
+            crop_mode: None,
             media_jump: 0,
             captions_jump: 0,
             audition: None,

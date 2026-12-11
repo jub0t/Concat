@@ -38,6 +38,8 @@ impl Studio {
             // of the playhead.
             "delete-left" => self.delete_to_playhead(PlayheadSide::Left),
             "delete-right" => self.delete_to_playhead(PlayheadSide::Right),
+            // C: the picture selected is cropped on the monitor, or let go.
+            "crop" => self.toggle_crop(),
             "select-all" => self.select_all(),
             // The phone's way out of the clip tools: nothing selected, the
             // way a press on an empty lane leaves it.

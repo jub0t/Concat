@@ -200,6 +200,9 @@ export component Seat inherits Rectangle {
             pane-removed => { root.removed(); }
             full: Editor.preview-full;
             full-toggled => { Editor.shortcut("preview-full"); }
+            cropping: Editor.stage-cropping;
+            croppable: Editor.stage-croppable;
+            crop-toggled => { Editor.shortcut("crop"); }
 
             previewing: Editor.library-audition != "";
             preview-ended => { Editor.library-audition-filter(Editor.library-audition); }

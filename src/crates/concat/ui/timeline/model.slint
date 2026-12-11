@@ -707,6 +707,20 @@ export struct StageItemData {
     mask-ry: float,
     mask-fx: float,
     mask-fy: float,
+    /// The picture can be cropped on the monitor - a video or a still,
+    /// selected on its own - and is being cropped now: its grips trim, and
+    /// the whole of its source is outlined around it.
+    croppable: bool,
+    cropping: bool,
+    /// The whole source's box, as `cx`, `cy`, `w` and `h` are the
+    /// picture's: what there is beyond each edge of the crop.
+    whole-cx: float,
+    whole-cy: float,
+    whole-w: float,
+    whole-h: float,
+    /// How many of the source's pixels the crop keeps, across and down.
+    kept-w: int,
+    kept-h: int,
 }
 
 /// One snap guide across the stage while a picture is dragged: the line the

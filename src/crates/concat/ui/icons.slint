@@ -119,6 +119,8 @@ export enum Glyph {
     /// `full-screen-exit` is the four coming back in
     full-screen,
     full-screen-exit,
+    /// two corners crossing: a picture trimmed to a frame
+    crop,
     rows,
     film,
     music,
@@ -800,6 +802,12 @@ export component Icon inherits Rectangle {
         size: root.size; tint: root.tint; weight: root.weight;
         commands: "M15 15l6 6 M15 9l6-6 M21 16v5h-5 M21 8V3h-5 M3 16v5h5 M3 21l6-6"
             + " M3 8V3h5 M9 9L3 3";
+    }
+
+    // lucide/crop
+    if root.glyph == Glyph.crop: Stroked {
+        size: root.size; tint: root.tint; weight: root.weight;
+        commands: "M6 2v14a2 2 0 0 0 2 2h14 M18 22V8a2 2 0 0 0-2-2H2";
     }
 
     // The four coming back in — the picture gives the screen back.

@@ -142,6 +142,11 @@ pub const ACTIONS: &[Action] = &[
         id: "pan",
         defaults: &["h"],
     },
+    // C: crop the picture selected, on the monitor.
+    Action {
+        id: "crop",
+        defaults: &["c"],
+    },
     // The view.
     Action {
         id: "snap",
@@ -233,6 +238,7 @@ pub fn name(id: &str) -> String {
         "split-tool" => i18n::t("shortcuts.splitTool"),
         "mute" => i18n::t("studio.mute"),
         "pan" => i18n::t("shortcuts.pan"),
+        "crop" => i18n::t("clipInspector.crop"),
         "snap" => i18n::t("common.snapToEdges"),
         "preview-axis" => i18n::t("shortcuts.previewAxis"),
         "preview-full" => i18n::t("previewPane.fullScreen"),

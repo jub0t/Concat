@@ -395,6 +395,11 @@ export global Editor {
     /// strip goes, and the monitor draws without its header. Rust owns it;
     /// `shortcut("preview-full")` flips it.
     in-out property <bool> preview-full;
+    /// A picture is being cropped on the monitor, and whether the one
+    /// thing selected is a picture that can be. Rust owns both;
+    /// `shortcut("crop")` flips the first.
+    in property <bool> stage-cropping;
+    in property <bool> stage-croppable;
     /// The preview axis: the monitor shows the frame under the pointer as
     /// it crosses the lanes, the playhead staying put. A remembered
     /// preference, which Rust owns; `preview-axis-audio` is whether the
