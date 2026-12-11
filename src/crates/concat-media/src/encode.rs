@@ -223,6 +223,13 @@ impl VideoCodec {
                 "libopenh264",
             ],
             VideoCodec::H264 if windows => &["h264_mf", "libopenh264"],
+            VideoCodec::H264 if hardware && cfg!(target_os = "linux") => &[
+                "h264_vaapi",
+                "h264_nvenc",
+                "h264_qsv",
+                "h264_amf",
+                "libopenh264",
+            ],
             VideoCodec::H264 if hardware => &["h264_nvenc", "h264_qsv", "h264_amf", "libopenh264"],
             VideoCodec::H264 => &["libopenh264"],
             VideoCodec::Hevc if macos => &["hevc_videotoolbox"],
@@ -568,6 +575,7 @@ enum Family {
     Qsv,
     /// AMD's AMF: semi-planar 4:2:0 at eight bits, steered by a QP.
     Amf,
+    Vaapi,
 }
 
 impl Family {
@@ -580,6 +588,8 @@ impl Family {
             Family::MediaFoundation
         } else if encoder_name.ends_with("_nvenc") {
             Family::Nvenc
+        } else if encoder_name.ends_with("_vaapi") {
+            Family::Vaapi
         } else if encoder_name.ends_with("_qsv") {
             Family::Qsv
         } else if encoder_name.ends_with("_amf") {
@@ -642,7 +652,10 @@ impl Family {
     /// VideoToolbox, MediaCodec and Media Foundation are the operating
     /// system's own and answer with an error.
     fn vendor_driver(self) -> bool {
-        matches!(self, Family::Nvenc | Family::Qsv | Family::Amf)
+        matches!(
+            self,
+            Family::Nvenc | Family::Qsv | Family::Amf | Family::Vaapi
+        )
     }
 }
 
@@ -659,6 +672,11 @@ fn switched_on(encoder_name: &str, var: impl Fn(&str) -> Option<std::ffi::OsStri
         return true;
     }
     if var("CONCAT_HARDWARE_ENCODE").is_some_and(|value| value.to_string_lossy().trim() == "0") {
+        return false;
+    }
+    if family == Family::Vaapi
+        && !var("CONCAT_VAAPI_ENCODE").is_some_and(|v| v.to_string_lossy() == "1")
+    {
         return false;
     }
     if family == Family::Nvenc
@@ -906,7 +924,11 @@ fn takes_ten_bits(encoder_name: &str) -> bool {
         Family::Nvenc | Family::Qsv => {
             encoder_name.starts_with("hevc_") || encoder_name.starts_with("av1_")
         }
-        Family::MediaCodec | Family::MediaFoundation | Family::OpenH264 | Family::Kvazaar => false,
+        Family::MediaCodec
+        | Family::MediaFoundation
+        | Family::OpenH264
+        | Family::Kvazaar
+        | Family::Vaapi => false,
     }
 }
 
@@ -1010,6 +1032,69 @@ fn plain_kbps(width: u32, height: u32) -> u32 {
     }
 }
 
+// Creates an owned hardware frame pool before opening the encoder.
+fn attach_vaapi_frames(
+    video: &mut encoder::video::Video,
+    width: u32,
+    height: u32,
+    path: &Path,
+) -> Result<()> {
+    use ffmpeg::sys;
+
+    unsafe {
+        let mut device = std::ptr::null_mut();
+
+        let ret = sys::av_hwdevice_ctx_create(
+            &mut device,
+            sys::AVHWDeviceType::VAAPI,
+            c"/dev/dri/renderD128".as_ptr(),
+            std::ptr::null_mut(),
+            0,
+        );
+
+        if ret < 0 {
+            return Err(ffi::fail("VAAPI device", path, ffmpeg::Error::from(ret)));
+        }
+
+        let mut frames = sys::av_hwframe_ctx_alloc(device);
+        sys::av_buffer_unref(&mut device);
+
+        if frames.is_null() {
+            return Err(Error::Ffi {
+                operation: "VAAPI frames",
+                path: path.to_path_buf(),
+                detail: "could not allocate frame context".to_owned(),
+            });
+        }
+
+        let ctx = (*frames).data.cast::<sys::AVHWFramesContext>();
+
+        (*ctx).format = sys::av_get_pix_fmt(c"vaapi".as_ptr());
+        (*ctx).sw_format = Pixel::NV12.into();
+        (*ctx).width = width as i32;
+        (*ctx).height = height as i32;
+        (*ctx).initial_pool_size = 16;
+
+        let ret = sys::av_hwframe_ctx_init(frames);
+
+        if ret < 0 {
+            sys::av_buffer_unref(&mut frames);
+            return Err(ffi::fail(
+                "VAAPI frame pool",
+                path,
+                ffmpeg::Error::from(ret),
+            ));
+        }
+
+        video.set_format(Pixel::from((*ctx).format));
+
+        // Ownership passes to AVCodecContext.
+        (*video.as_mut_ptr()).hw_frames_ctx = frames;
+    }
+
+    Ok(())
+}
+
 fn open_video(
     encoder_name: &'static str,
     codec: ffmpeg::Codec,
@@ -1042,6 +1127,27 @@ fn open_video(
     video.set_width(width);
     video.set_height(height);
     video.set_format(pixel_format);
+
+    if family == Family::Vaapi {
+        if options.ten_bit
+            || hdr.is_some()
+            || options.color_range != ColorRange::Limited
+            || options.rate_mode != RateMode::Average
+            || options.bitrate_kbps == 0
+            || width % 2 != 0
+            || height % 2 != 0
+        {
+            return Err(Error::Ffi {
+                operation: "VAAPI profile",
+                path: path.to_path_buf(),
+                detail: "unsupported experimental VAAPI profile".to_owned(),
+            });
+        }
+
+        attach_vaapi_frames(&mut video, width, height, path)?;
+        video.set_max_b_frames(0);
+    }
+
     video.set_time_base(rate.invert());
     let fps = f64::from(rate.numerator()) / f64::from(rate.denominator().max(1));
     // Asked plainly, a chip is told 30 at most: the rate is what it sizes
@@ -1219,6 +1325,11 @@ fn open_video(
             "kvazaar-params" => &format!("preset={}", kvazaar_preset(&options.preset)),
         },
         // Cisco's OpenH264, steered by the bitrate on the context.
+        "h264_vaapi" => ffmpeg::dict! {
+            "rc_mode" => "VBR",
+            "profile" => "high",
+            "bufsize" => &window,
+        },
         "libopenh264" => ffmpeg::dict! {
             "rc_mode" => "bitrate",
             "profile" => "high",
@@ -1982,7 +2093,51 @@ impl Encoder {
             }
         }
 
-        self.send(Some(&converted))?;
+        if self.encoder_name == "h264_vaapi" {
+            use ffmpeg::sys;
+
+            let mut hardware = Video::empty();
+
+            unsafe {
+                let frames = (*self.encoder.as_ptr()).hw_frames_ctx;
+
+                let ret = sys::av_hwframe_get_buffer(frames, hardware.as_mut_ptr(), 0);
+
+                if ret < 0 {
+                    return Err(ffi::fail(
+                        "VAAPI surface",
+                        &self.path,
+                        ffmpeg::Error::from(ret),
+                    ));
+                }
+
+                let ret =
+                    sys::av_hwframe_transfer_data(hardware.as_mut_ptr(), converted.as_ptr(), 0);
+
+                if ret < 0 {
+                    return Err(ffi::fail(
+                        "VAAPI upload",
+                        &self.path,
+                        ffmpeg::Error::from(ret),
+                    ));
+                }
+
+                let ret = sys::av_frame_copy_props(hardware.as_mut_ptr(), converted.as_ptr());
+
+                if ret < 0 {
+                    return Err(ffi::fail(
+                        "VAAPI frame properties",
+                        &self.path,
+                        ffmpeg::Error::from(ret),
+                    ));
+                }
+            }
+
+            hardware.set_pts(Some(self.written as i64));
+            self.send(Some(&hardware))?;
+        } else {
+            self.send(Some(&converted))?;
+        }
         self.written += 1;
         self.drain()
     }
@@ -3855,6 +4010,57 @@ mod tests {
             near((40, 32), GREEN, 6, 12);
             near((58, 32), CLEAR, 4, 0);
         }
+    }
+
+    #[test]
+    #[ignore = "requires a working VAAPI device"]
+    fn vaapi_native_encode_smoke() {
+        use crate::decode::{DecodeOptions, Decoder, FrameSource};
+
+        let path =
+            std::env::temp_dir().join(format!("concat-vaapi-smoke-{}.mp4", std::process::id()));
+
+        let options = EncodeOptions {
+            codec: VideoCodec::H264,
+            rate_mode: RateMode::Average,
+            bitrate_kbps: 16000,
+            hardware: true,
+            ..EncodeOptions::default()
+        };
+
+        let rate = FrameRate::new(concat_core::time::Rational::new(24, 1));
+
+        {
+            let mut encoder =
+                Encoder::create(&path, 2560, 1440, rate, &options).expect("open encoder");
+
+            assert_eq!(encoder.encoder_name(), "h264_vaapi");
+            assert!(encoder.on_hardware());
+
+            let mut frame = Frame::black(2560, 1440);
+
+            for i in 0..120 {
+                frame.fill([i as u8, 80, 140, 255]);
+                encoder.write_frame(&frame).expect("write frame");
+            }
+
+            encoder.finish().expect("finish");
+        }
+
+        let mut decoder =
+            Decoder::open(&path, &DecodeOptions::default().in_software()).expect("decode");
+
+        let mut count = 0;
+
+        while decoder.next_frame().expect("read frame").is_some() {
+            count += 1;
+        }
+
+        assert_eq!(count, 120);
+
+        println!("VAAPI: all 120 frames encoded and decoded");
+
+        let _ = std::fs::remove_file(&path);
     }
 
     /// HDR is refused in an alpha codec, which is written SDR alone.
