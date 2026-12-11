@@ -853,6 +853,21 @@ impl Studio {
             return;
         };
         let mut commands = Vec::new();
+        // Every caption of a lane dragged together: the lane's place
+        // follows, so captions laid on it later land where these now sit.
+        let lane_look = touched
+            .first()
+            .and_then(|first| doc_view::item_by(&echo, first))
+            .and_then(|after| {
+                let look = doc_view::lane(self.committed(), after.lane)?
+                    .captions
+                    .as_ref()?;
+                let next = text::lane_look_after(&echo, after.lane, &touched, look)?;
+                Some(Command::SetCaptionLook {
+                    lane: after.lane,
+                    look: Some(next),
+                })
+            });
         for id in touched {
             let (Some(item), Some(after), Some(before)) = (
                 doc_view::parse::<ItemId>(&id),
@@ -924,6 +939,10 @@ impl Studio {
                     },
                 });
             }
+        }
+        // After the moves it follows, and only when something moved.
+        if !commands.is_empty() {
+            commands.extend(lane_look);
         }
         match commands.len() {
             0 => {

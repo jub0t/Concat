@@ -427,7 +427,7 @@ impl Studio {
 /// its place is where the captions sit when they all sit at one height;
 /// with any of them apart, or riding keys, the lane keeps the place it
 /// had, and applying the look moves none of them.
-fn lane_look_after(
+pub(super) fn lane_look_after(
     echo: &model::Model,
     lane: model::LaneId,
     ids: &[String],
