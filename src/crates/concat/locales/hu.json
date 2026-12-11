@@ -783,6 +783,8 @@
   "settings.portNote": "A port egy szám 1 és 65535 között.",
   "settings.proxies": "Görgetési másolatok",
   "settings.proxiesHint": "Bekapcsolva minden videó kap egy kis másolatot, amely egyszer készül el a háttérben; a lejátszófej ezt olvassa húzás közben, így a kép lépést tart. Felvételpercenként kb. 50 MB lemezterület. Kikapcsolva a görgetés a fájlokat úgy olvassa, ahogy vannak, és lemarad.",
+  "settings.library": "Új effektek a Concattól",
+  "settings.libraryHint": "Bekapcsolva az új effektek, szűrők és átmenetek maguktól megérkeznek a Concat indulásakor, és ezen a gépen maradnak. Kikapcsolva semmi sem töltődik le, a polcok azt tartják meg, amijük van.",
   "settings.rememberLayout": "Elrendezés megjegyzése",
   "settings.rememberLayoutHint": "Bekapcsolva a Concat ott nyitja meg a paneleket, ahol hagytad őket, és az ablakot a legutóbbi méretében. Kikapcsolva minden indítás az alapértelmezett elrendezéssel kezdődik.",
   "settings.restartLater": "Később",

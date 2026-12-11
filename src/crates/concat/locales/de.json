@@ -783,6 +783,8 @@
   "settings.portNote": "Ein Port ist eine Zahl von 1 bis 65535.",
   "settings.proxies": "Scrub-Kopien",
   "settings.proxiesHint": "Ein: Jedes Video erhält eine kleine Kopie, einmal im Hintergrund erstellt, die der Abspielkopf beim Ziehen liest – so hält das Bild mit. Etwa 50 MB Speicher pro Minute Material. Aus: Das Scrubben liest deine Dateien unverändert und hinkt hinterher.",
+  "settings.library": "Neue Effekte von Concat",
+  "settings.libraryHint": "Ein: Neue Effekte, Filter und Übergänge kommen beim Start von Concat von selbst und bleiben auf diesem Computer. Aus: Es wird nichts abgerufen, und die Regale behalten, was sie haben.",
   "settings.rememberLayout": "Layout merken",
   "settings.rememberLayoutHint": "Ein: Concat öffnet sich mit den Bereichen dort, wo du sie gelassen hast, und das Fenster in seiner letzten Größe. Aus: Jeder Start beginnt mit dem Standardlayout.",
   "settings.restartLater": "Später",

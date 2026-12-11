@@ -406,6 +406,7 @@ export component App inherits Window {
     callback settings-click-moves-playhead-changed(on: bool);
     callback settings-playhead-step-changed(index: int);
     callback settings-proxies-changed(on: bool);
+    callback settings-library-changed(on: bool);
     callback settings-remember-layout-changed(on: bool);
     callback settings-gpu-changed(on: bool);
     callback settings-magnetic-changed(on: bool);
@@ -1026,6 +1027,7 @@ export component App inherits Window {
         click-moves-playhead-changed(on) => { root.settings-click-moves-playhead-changed(on); }
         playhead-step-changed(index) => { root.settings-playhead-step-changed(index); }
         proxies-changed(on) => { root.settings-proxies-changed(on); }
+        library-changed(on) => { root.settings-library-changed(on); }
         remember-layout-changed(on) => { root.settings-remember-layout-changed(on); }
         gpu-changed(on) => { root.settings-gpu-changed(on); }
         magnetic-changed(on) => { root.settings-magnetic-changed(on); }

@@ -783,6 +783,8 @@
   "settings.portNote": "Port je broj od 1 do 65535.",
   "settings.proxies": "Kopije za pomicanje",
   "settings.proxiesHint": "Uključeno: svaki videozapis dobiva malu kopiju, izrađenu jednom u pozadini, koju glava reprodukcije čita dok je povlačite, pa slika prati ruku. Oko 50 MB diska po minuti snimke. Isključeno: pomicanje čita vaše datoteke kakve jesu i zaostaje.",
+  "settings.library": "Novi efekti iz Concata",
+  "settings.libraryHint": "Uključeno: novi efekti, filtri i prijelazi stižu sami kad se Concat pokrene i ostaju na ovom računalu. Isključeno: ništa se ne dohvaća, a police zadržavaju ono što imaju.",
   "settings.rememberLayout": "Zapamti raspored",
   "settings.rememberLayoutHint": "Uključeno: Concat se otvara s pločama ondje gdje ste ih ostavili i prozorom u zadnjoj veličini. Isključeno: svako pokretanje kreće od zadanog rasporeda.",
   "settings.restartLater": "Kasnije",

@@ -783,6 +783,8 @@
   "settings.portNote": "Un puerto es un número del 1 al 65535.",
   "settings.proxies": "Copias de desplazamiento",
   "settings.proxiesHint": "Activado: cada vídeo obtiene una copia pequeña, creada una vez en segundo plano, que el cabezal lee al arrastrarlo para que la imagen siga el ritmo. Unos 50 MB de disco por minuto de metraje. Desactivado: el desplazamiento lee tus archivos tal cual y se queda atrás.",
+  "settings.library": "Efectos nuevos de Concat",
+  "settings.libraryHint": "Activado, los efectos, filtros y transiciones nuevos llegan solos al iniciar Concat y se quedan en este equipo. Desactivado, no se descarga nada y los estantes conservan lo que tienen.",
   "settings.rememberLayout": "Recordar el diseño",
   "settings.rememberLayoutHint": "Activado, Concat se abre con los paneles donde los dejaste y la ventana con su último tamaño. Desactivado, cada inicio empieza con el diseño predeterminado.",
   "settings.restartLater": "Más tarde",

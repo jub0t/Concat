@@ -783,6 +783,8 @@
   "settings.portNote": "端口是 1 到 65535 之间的数字。",
   "settings.proxies": "拖动预览副本",
   "settings.proxiesHint": "开启后，每个视频会在后台生成一次小副本，拖动播放头时读取它，画面能跟上你的手。每分钟素材约占 50 MB 磁盘。关闭后，拖动时直接读取原文件，会跟不上。",
+  "settings.library": "来自 Concat 的新效果",
+  "settings.libraryHint": "开启后，新的效果、滤镜和转场会在 Concat 启动时自动到达，并保存在这台电脑上。关闭后不会获取任何内容，货架保持现有内容。",
   "settings.rememberLayout": "记住布局",
   "settings.rememberLayoutHint": "开启后，Concat 打开时面板保持在你上次放置的位置，窗口保持上次的大小。关闭后，每次启动都使用默认布局。",
   "settings.restartLater": "稍后",

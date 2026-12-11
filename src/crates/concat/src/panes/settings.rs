@@ -68,6 +68,9 @@ pub enum SettingsMsg {
     /// The scrub copies switch: whether every video gets a small copy that
     /// a scrub reads; see `Preferences::scrub_copies`.
     ProxiesChanged(bool),
+    /// The library switch: whether new effects, filters and transitions
+    /// are fetched at start; see `Preferences::library_sync`.
+    LibraryChanged(bool),
     /// The remember-layout switch: whether a launch opens on the last
     /// session's panels and window size.
     RememberLayoutChanged(bool),
@@ -454,6 +457,13 @@ impl SettingsPane {
                 // On, the media already in the project gets its scrub copies
                 // straight away (refresh_art's stamp holds the switch);
                 // off, playback reads the files from the next frame.
+            }
+            SettingsMsg::LibraryChanged(on) => {
+                log::info!("settings: New effects from the library {}", on_off(on));
+                studio.prefs.library_sync = Some(on);
+                studio.prefs.save(&studio.host.dirs);
+                // On, what the library holds now arrives without a restart.
+                studio.sync_library();
             }
             SettingsMsg::RememberLayoutChanged(on) => {
                 log::info!("settings: Remember layout {}", on_off(on));
@@ -1279,6 +1289,7 @@ impl SettingsPane {
             playhead_snap: studio.prefs.playhead_snaps(),
             playhead_step: studio.prefs.playhead_step().index() as i32,
             proxies: studio.prefs.scrub_copies(),
+            library: studio.prefs.syncs_library(),
             remember_layout: studio.prefs.remembers_layout(),
             gpu: !studio.prefs.draws_in_software(),
             gpu_switchable: cfg!(any(windows, target_os = "linux", target_os = "macos")),

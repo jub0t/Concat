@@ -783,6 +783,8 @@
   "settings.portNote": "Una porta è un numero da 1 a 65535.",
   "settings.proxies": "Copie di scorrimento",
   "settings.proxiesHint": "Attivo: ogni video riceve una piccola copia, creata una volta in background, che la testina legge mentre la trascini, così l'immagine tiene il passo. Circa 50 MB di disco per minuto di girato. Disattivo: lo scorrimento legge i file così come sono e resta indietro.",
+  "settings.library": "Nuovi effetti da Concat",
+  "settings.libraryHint": "Attivo: i nuovi effetti, filtri e transizioni arrivano da soli all'avvio di Concat e restano su questo computer. Disattivo: non viene scaricato nulla e gli scaffali tengono ciò che hanno.",
   "settings.rememberLayout": "Ricorda il layout",
   "settings.rememberLayoutHint": "Attivo, Concat si apre con i pannelli dove li hai lasciati e la finestra all’ultima dimensione. Disattivo, ogni avvio parte dal layout predefinito.",
   "settings.restartLater": "Più tardi",

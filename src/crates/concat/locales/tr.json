@@ -783,6 +783,8 @@
   "settings.portNote": "Bağlantı noktası 1 ile 65535 arasında bir sayıdır.",
   "settings.proxies": "Kaydırma kopyaları",
   "settings.proxiesHint": "Açık: her video, arka planda bir kez oluşturulan küçük bir kopya alır; oynatma kafası sürüklerken bunu okur, böylece görüntü elinize yetişir. Görüntünün dakikası başına yaklaşık 50 MB disk. Kapalı: kaydırma dosyalarınızı olduğu gibi okur ve geride kalır.",
+  "settings.library": "Concat'ten yeni efektler",
+  "settings.libraryHint": "Açıkken yeni efektler, filtreler ve geçişler Concat açılırken kendiliğinden gelir ve bu bilgisayarda kalır. Kapalıyken hiçbir şey indirilmez ve raflar ellerindekini korur.",
   "settings.rememberLayout": "Düzeni hatırla",
   "settings.rememberLayoutHint": "Açıkken Concat panelleri bıraktığınız yerde ve pencereyi son boyutunda açar. Kapalıyken her açılış varsayılan düzenle başlar.",
   "settings.restartLater": "Sonra",

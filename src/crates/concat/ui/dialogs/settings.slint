@@ -84,6 +84,7 @@ export struct SettingsData {
     playhead-step: int,
     /// large files get a smaller copy for playback
     proxies: bool,
+    library: bool,
     /// a launch opens with the panels and the window where the last
     /// session left them
     remember-layout: bool,
@@ -697,6 +698,7 @@ export component SettingsDialog inherits Sheet {
     /// `playhead-step`.
     callback playhead-step-changed(index: int);
     callback proxies-changed(on: bool);
+    callback library-changed(on: bool);
     callback remember-layout-changed(on: bool);
     callback gpu-changed(on: bool);
     callback magnetic-changed(on: bool);
@@ -1077,6 +1079,19 @@ export component SettingsDialog inherits Sheet {
                     on: root.data.proxies;
                     open: false;
                     switched(on) => { root.proxies-changed(on); }
+                }
+
+                // On, the effects, filters and transitions the library
+                // has gained arrive at start, in the background. Off,
+                // nothing is asked for and the shelves keep what they have.
+                DialogSection {
+                    ruled: false;
+                    title: I18n.t("settings.library");
+                    hint: I18n.t("settings.libraryHint");
+                    switchable: true;
+                    on: root.data.library;
+                    open: false;
+                    switched(on) => { root.library-changed(on); }
                 }
 
                 // On, the next launch opens with the panels where this one

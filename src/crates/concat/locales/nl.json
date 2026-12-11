@@ -783,6 +783,8 @@
   "settings.portNote": "Een poort is een getal van 1 tot 65535.",
   "settings.proxies": "Scrubkopieën",
   "settings.proxiesHint": "Aan: elke video krijgt een kleine kopie, eenmalig op de achtergrond gemaakt, die de afspeelkop leest terwijl je sleept, zodat het beeld bijblijft. Ongeveer 50 MB schijfruimte per minuut beeld. Uit: scrubben leest je bestanden zoals ze zijn en loopt achter.",
+  "settings.library": "Nieuwe effecten van Concat",
+  "settings.libraryHint": "Aan: nieuwe effecten, filters en overgangen komen vanzelf binnen als Concat start en blijven op deze computer. Uit: er wordt niets opgehaald en de planken houden wat ze hebben.",
   "settings.rememberLayout": "Indeling onthouden",
   "settings.rememberLayoutHint": "Aan: Concat opent met de panelen waar je ze liet en het venster op de laatste grootte. Uit: elke start begint met de standaardindeling.",
   "settings.restartLater": "Later",

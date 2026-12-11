@@ -783,6 +783,8 @@
   "settings.portNote": "Port adalah angka dari 1 sampai 65535.",
   "settings.proxies": "Salinan scrub",
   "settings.proxiesHint": "Aktif: setiap video mendapat salinan kecil, dibuat sekali di latar belakang, yang dibaca playhead saat Anda menyeretnya sehingga gambar tetap mengikuti. Sekitar 50 MB disk per menit rekaman. Nonaktif: scrubbing membaca file Anda apa adanya dan tertinggal.",
+  "settings.library": "Efek baru dari Concat",
+  "settings.libraryHint": "Aktif: efek, filter, dan transisi baru datang sendiri saat Concat dibuka dan tersimpan di komputer ini. Nonaktif: tidak ada yang diambil dan rak tetap berisi yang sudah ada.",
   "settings.rememberLayout": "Ingat tata letak",
   "settings.rememberLayoutHint": "Aktif, Concat terbuka dengan panel di tempat Anda meninggalkannya dan jendela dalam ukuran terakhirnya. Nonaktif, setiap peluncuran dimulai dengan tata letak bawaan.",
   "settings.restartLater": "Nanti",

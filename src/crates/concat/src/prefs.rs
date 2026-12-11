@@ -401,6 +401,11 @@ pub struct Preferences {
     /// playback only; the `false` saved under that name was that default,
     /// not anyone's choice, so it is left behind with the old name.
     pub scrub_copies: Option<bool>,
+    /// Whether the library's packs are brought level at start: the
+    /// effects, filters and transitions beyond the built-ins, fetched from
+    /// the Hub; see concat_host::packs. `None` is on. Off, no request is
+    /// made and the shelves keep the packs they already have.
+    pub library_sync: Option<bool>,
     /// Drawing in software: the window and the compositor on the
     /// platform's software rasteriser (WARP, lavapipe) instead of the GPU,
     /// as the person chose in Settings > General or with `concat
@@ -589,6 +594,11 @@ impl Preferences {
     /// Whether videos get scrub copies; see `scrub_copies`.
     pub fn scrub_copies(&self) -> bool {
         self.scrub_copies.unwrap_or(true)
+    }
+
+    /// Whether the library's packs are fetched; see `library_sync`.
+    pub fn syncs_library(&self) -> bool {
+        self.library_sync.unwrap_or(true)
     }
 
     /// Which of `names` — the theme's accents, in its order — the remembered

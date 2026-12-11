@@ -783,6 +783,8 @@
   "settings.portNote": "Uma porta é um número de 1 a 65535.",
   "settings.proxies": "Cópias de navegação",
   "settings.proxiesHint": "Ligado: cada vídeo ganha uma cópia pequena, feita uma vez em segundo plano, que o cursor de reprodução lê enquanto você o arrasta, para a imagem acompanhar. Cerca de 50 MB de disco por minuto de gravação. Desligado: a navegação lê seus arquivos como estão e fica para trás.",
+  "settings.library": "Novos efeitos do Concat",
+  "settings.libraryHint": "Ligado, novos efeitos, filtros e transições chegam sozinhos quando o Concat abre e ficam neste computador. Desligado, nada é buscado e as prateleiras mantêm o que têm.",
   "settings.rememberLayout": "Lembrar o layout",
   "settings.rememberLayoutHint": "Ativado, o Concat abre com os painéis onde você os deixou e a janela no último tamanho. Desativado, cada abertura começa no layout padrão.",
   "settings.restartLater": "Depois",

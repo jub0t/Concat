@@ -169,10 +169,15 @@ impl Studio {
     /// Brings the library's packs level with what the Hub lists, on the
     /// long lane, and reads the catalogue again when a pack arrived or
     /// changed: its effects are then on the shelves beside the built-ins,
-    /// their cards drawn as any package's are. Once a launch. Said nowhere
+    /// their cards drawn as any package's are. Once a launch, and when the
+    /// switch in Settings is turned on; nothing is asked while it is off
+    /// (`Preferences::library_sync`). Said nowhere
     /// but the log: a Hub that does not answer costs nothing, and what was
     /// kept from an earlier launch is already loaded.
     pub fn sync_library(&mut self) {
+        if !self.prefs.syncs_library() {
+            return;
+        }
         let dirs = self.host.dirs.clone();
         crate::host::spawn_long(
             move || concat_host::packs::sync(&concat_host::account::Hub::new(), &dirs),

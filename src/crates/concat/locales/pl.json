@@ -783,6 +783,8 @@
   "settings.portNote": "Port to liczba od 1 do 65535.",
   "settings.proxies": "Kopie do przewijania",
   "settings.proxiesHint": "Włączone: każdy film dostaje małą kopię, tworzoną raz w tle, którą czyta głowica podczas przeciągania, więc obraz nadąża. Około 50 MB na dysku na minutę materiału. Wyłączone: przewijanie czyta pliki takie, jakie są, i się spóźnia.",
+  "settings.library": "Nowe efekty od Concat",
+  "settings.libraryHint": "Włączone: nowe efekty, filtry i przejścia przychodzą same przy starcie Concat i zostają na tym komputerze. Wyłączone: nic nie jest pobierane, a półki zachowują to, co mają.",
   "settings.rememberLayout": "Zapamiętaj układ",
   "settings.rememberLayoutHint": "Włączone: Concat otwiera się z panelami tam, gdzie je zostawiono, i oknem w ostatnim rozmiarze. Wyłączone: każde uruchomienie zaczyna się od domyślnego układu.",
   "settings.restartLater": "Później",

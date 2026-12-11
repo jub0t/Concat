@@ -783,6 +783,8 @@
   "settings.portNote": "Port 1-dən 65535-ə qədər bir rəqəmdir.",
   "settings.proxies": "Sürüşdürmə nüsxələri",
   "settings.proxiesHint": "Açıq olduqda hər video arxa planda bir dəfə hazırlanan kiçik nüsxə alır; oxutma xətti onu sürüşdürərkən oxuyur və şəkil əlinizə çatır. Hər dəqiqə görüntü üçün diskdə təxminən 50 MB. Bağlı olduqda sürüşdürmə fayllarınızı olduğu kimi oxuyur və geri qalır.",
+  "settings.library": "Concat-dan yeni effektlər",
+  "settings.libraryHint": "Açıq olduqda yeni effektlər, filtrlər və keçidlər Concat açılanda özü gəlir və bu kompüterdə qalır. Bağlı olduqda heç nə yüklənmir və rəflər olanı saxlayır.",
   "settings.rememberLayout": "Düzəni yadda saxla",
   "settings.rememberLayoutHint": "Açıq olduqda Concat panelləri saxladığınız yerdə və pəncərəni son ölçüsündə açır. Bağlı olduqda hər açılış standart düzənlə başlayır.",
   "settings.restartLater": "Sonra",
