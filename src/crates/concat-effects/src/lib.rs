@@ -39,7 +39,9 @@ mod builtins {
 }
 
 pub use applied::{AppliedFilter, ParamKey};
-pub use catalogue::{At, Catalogue, Fixture, Package, Probe, package_folders, package_stamp};
+pub use catalogue::{
+    At, Catalogue, Fixture, Package, Probe, Refused, package_folders, package_stamp,
+};
 pub use manifest::{CardSettings, FORMAT, Kind, Manifest, Param, ParamType, Space};
 pub use shader::{Contract, Shader, TransitionShader};
 
@@ -70,6 +72,48 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
+
+    /// The library's folder may hold packages by the built-ins' author,
+    /// which a folder of the user's own may not; and a library package
+    /// whose id is already taken - by a built-in here - is passed over
+    /// without an error, the built-in standing.
+    #[test]
+    fn a_library_folder_holds_the_built_ins_author_and_yields_to_what_is_here() {
+        let dir = std::env::temp_dir().join(format!("concat-library-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mono = Catalogue::builtin().get("concat.mono").expect("built in");
+        let write = |id: &str| {
+            let folder = dir.join(id);
+            std::fs::create_dir_all(&folder).expect("folder");
+            let manifest = format!(
+                "format = {FORMAT}\n\n[effect]\nid = \"{id}\"\nname = \"Library\"\nkind = \"filter\"\ncategory = \"Mono\"\n\n[wgsl]\nentry = \"effect.wgsl\"\n"
+            );
+            std::fs::write(folder.join("effect.toml"), manifest).expect("manifest");
+            std::fs::write(
+                folder.join("effect.wgsl"),
+                "fn effect(uv: vec2<f32>) -> vec4<f32> { return sample(uv); }",
+            )
+            .expect("shader");
+            folder
+        };
+        let own = write("concat.from-the-library");
+        write("concat.mono");
+
+        assert!(
+            Package::from_folder(&own).is_err(),
+            "a folder of the user's may not take the author"
+        );
+        let mut catalogue = Catalogue::builtin().clone();
+        let errors = catalogue.load_library(&dir);
+        assert!(errors.is_empty(), "{errors:?}");
+        let package = catalogue.get("concat.from-the-library").expect("loaded");
+        assert!(package.library && package.folder.is_some());
+        let standing = catalogue.get("concat.mono").expect("still there");
+        assert!(!standing.library && standing.folder.is_none());
+        assert_eq!(standing.manifest.effect.name, mono.manifest.effect.name);
+        assert!(catalogue.load_library(&dir.join("missing")).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn applied(id: &str, params: &[(&str, f64)]) -> AppliedFilter {
         AppliedFilter {

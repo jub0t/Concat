@@ -463,6 +463,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }
     studio.reload_packages(false);
     studio.watch_packages();
+    if !safe {
+        studio.sync_library();
+    }
     let dark = studio.prefs.dark.unwrap_or(true);
     app.global::<Theme>().set_dark(dark);
     motion_tiles::install(&app);

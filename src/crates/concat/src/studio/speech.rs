@@ -98,7 +98,15 @@ impl Studio {
         // it (audit 2026-10-04, #6). A dead one is replaced for the next.
         let monitor = &self.host.monitor;
         let mut trialist = None;
-        let errors = Catalogue::install_with(&dir, &mut |package| {
+        // The library's packages are tried once each, not at every start:
+        // there may be hundreds, and a trial is a pipeline built and run.
+        let mut trials = concat_host::packs::Trials::open(&self.host.dirs);
+        let library = concat_host::packs::effects(&self.host.dirs);
+        let refused = Catalogue::install_with(&dir, &library, &mut |package| {
+            let kept = package.folder.as_deref().filter(|_| package.library);
+            if kept.is_some_and(|folder| trials.passed(folder)) {
+                return Ok(());
+            }
             for pass in package.trial_passes() {
                 if trialist.is_none() {
                     trialist = monitor.sibling();
@@ -114,8 +122,18 @@ impl Studio {
                     return Err(format!("its shader failed its trial: {why}"));
                 }
             }
+            // Only with a device to try it on: a pass given for want of
+            // one is not a trial passed.
+            if let (Some(folder), true) = (kept, trialist.is_some()) {
+                trials.pass(folder);
+            }
             Ok(())
         });
+        trials.save();
+        for error in &refused.library {
+            log::warn!("effects: a package of the library was refused: {error}; it is not offered");
+        }
+        let errors = refused.imported;
         for error in &errors {
             log::warn!("effects: an imported package was refused: {error}; it is not offered");
         }
@@ -138,7 +156,7 @@ impl Studio {
         } else if announce {
             let count = Catalogue::builtin()
                 .packages()
-                .filter(|package| package.folder.is_some())
+                .filter(|package| package.folder.is_some() && !package.library)
                 .count();
             self.notify(
                 &tf("studio.loadedCustomPackagesFrom", &[&count, &dir.display()]),
@@ -146,6 +164,39 @@ impl Studio {
             );
         }
         errors.len()
+    }
+
+    /// Brings the library's packs level with what the Hub lists, on the
+    /// long lane, and reads the catalogue again when a pack arrived or
+    /// changed: its effects are then on the shelves beside the built-ins,
+    /// their cards drawn as any package's are. Once a launch. Said nowhere
+    /// but the log: a Hub that does not answer costs nothing, and what was
+    /// kept from an earlier launch is already loaded.
+    pub fn sync_library(&mut self) {
+        let dirs = self.host.dirs.clone();
+        crate::host::spawn_long(
+            move || concat_host::packs::sync(&concat_host::account::Hub::new(), &dirs),
+            |studio, app, models, synced| match synced {
+                Ok(synced) => {
+                    log::info!(
+                        "library: {} packs listed, {} taken{}",
+                        synced.listed,
+                        synced.taken,
+                        if synced.changed {
+                            "; the shelves are read again"
+                        } else {
+                            ""
+                        }
+                    );
+                    if synced.changed {
+                        studio.reload_packages(false);
+                        studio.refresh_art();
+                        studio.publish(app, models);
+                    }
+                }
+                Err(why) => log::info!("library: not brought level this launch: {why}"),
+            },
+        );
     }
 
     /// Starts the watch on the effects folder: a poll every two seconds,

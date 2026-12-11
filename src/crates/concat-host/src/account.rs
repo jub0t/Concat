@@ -76,6 +76,11 @@ impl Hub {
         }
     }
 
+    /// Where this Hub is, with no slash at its end.
+    pub(crate) fn base(&self) -> &str {
+        &self.base
+    }
+
     /// Asks for a code to show the person.
     pub fn ask(&self) -> Result<Code, String> {
         #[derive(Deserialize)]
@@ -302,7 +307,8 @@ fn said(body: &str) -> String {
         .map_or_else(|| body.chars().take(200).collect(), str::to_owned)
 }
 
-fn agent() -> String {
+/// How Concat names itself to the Hub.
+pub(crate) fn agent() -> String {
     format!("Concat/{}", env!("CARGO_PKG_VERSION"))
 }
 

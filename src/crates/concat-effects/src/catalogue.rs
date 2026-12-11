@@ -38,6 +38,24 @@ struct Chain {
 /// look is applied, as a percent. Absent means all of it.
 pub const INTENSITY: &str = "intensity";
 
+/// What an install left out, by where it came from: the user is told of
+/// their own packages that would not load, and the library's are the
+/// app's to put right.
+#[derive(Debug, Default)]
+pub struct Refused {
+    /// From the user's folder.
+    pub imported: Vec<Error>,
+    /// From the library's.
+    pub library: Vec<Error>,
+}
+
+impl Refused {
+    /// Every package left out, the user's first.
+    pub fn all(&self) -> impl Iterator<Item = &Error> {
+        self.imported.iter().chain(&self.library)
+    }
+}
+
 /// One effect, ready to use.
 #[derive(Clone, Debug)]
 pub struct Package {
@@ -57,6 +75,9 @@ pub struct Package {
     pub probes: Vec<Probe>,
     /// The folder the package was loaded from; None for a built-in.
     pub folder: Option<std::path::PathBuf>,
+    /// Whether that folder is the library's, which the app keeps itself,
+    /// and not one of the user's own: see [`Package::from_library`].
+    pub library: bool,
     /// The table the manifest's `[lut]` names, read at load.
     lut: Option<Arc<Lut>>,
 }
@@ -394,6 +415,7 @@ impl Package {
             fixtures,
             probes,
             folder,
+            library: false,
             lut,
         };
         // Render at every bound now, so a type error in an expression is a
@@ -745,6 +767,20 @@ impl Package {
     /// Loads a package from its folder: the manifest, and beside it the
     /// fixtures, the shader and the table, whichever the manifest names.
     pub fn from_folder(folder: &Path) -> Result<Package, Error> {
+        Self::read_folder(folder, false)
+    }
+
+    /// [`Package::from_folder`] for a folder of the library's: the packs
+    /// the app fetches and keeps beside the user's own packages. These
+    /// are by the built-ins' author, so the name the user's packages may
+    /// not take is theirs to use; which of two packages with one id is
+    /// offered is settled where they are added, not here (see
+    /// [`Catalogue::load_library`]).
+    pub fn from_library(folder: &Path) -> Result<Package, Error> {
+        Self::read_folder(folder, true)
+    }
+
+    fn read_folder(folder: &Path, library: bool) -> Result<Package, Error> {
         let read = |name: &str| {
             std::fs::read_to_string(folder.join(name)).map_err(|error| Error::Io {
                 path: folder.join(name),
@@ -760,6 +796,7 @@ impl Package {
         // with the app, and which won would turn on load order.
         let reserved = std::iter::once(manifest.effect.id.as_str())
             .chain(manifest.effect.aliases.iter().map(String::as_str))
+            .filter(|_| !library)
             .find(|name| {
                 name.split_once('.')
                     .is_some_and(|(author, _)| author == BUILTIN_AUTHOR)
@@ -793,6 +830,7 @@ impl Package {
         if package.folder.is_none() {
             package.folder = Some(folder.to_path_buf());
         }
+        package.library = library;
         Ok(package)
     }
 
@@ -829,7 +867,15 @@ impl Package {
     /// here rather than in someone else's log; its id and aliases are held
     /// against `taken`, the catalogue it would join; and its fixtures run.
     pub fn check_folder(folder: &Path, taken: &Catalogue) -> Vec<String> {
-        let package = match Package::from_folder(folder) {
+        Self::check_folder_as(folder, taken, false)
+    }
+
+    /// [`Package::check_folder`], for a package of the user's own or, with
+    /// `library`, one made for the library: read as
+    /// [`Package::from_library`] reads it, so it may be by the built-ins'
+    /// author.
+    pub fn check_folder_as(folder: &Path, taken: &Catalogue, library: bool) -> Vec<String> {
+        let package = match Self::read_folder(folder, library) {
             Ok(package) => package,
             Err(error) => return vec![error.to_string()],
         };
@@ -971,13 +1017,15 @@ impl Catalogue {
         built
     }
 
-    /// Makes the packages under `dir` part of the catalogue, beside the
+    /// Makes the packages under `dir`, the user's own, and under
+    /// `library`, the library's, part of the catalogue, beside the
     /// built-ins, and reports the ones that would not load. Called at
-    /// start and again after an import; each call builds the catalogue
-    /// afresh and leaks the last one, which is a few kilobytes a time and
-    /// what keeps every caller's `&'static` honest.
-    pub fn install(dir: &Path) -> Vec<Error> {
-        Self::install_with(dir, &mut |_| Ok(()))
+    /// start and again after an import or a change to the library; each
+    /// call builds the catalogue afresh and leaks the last one, which is a
+    /// few kilobytes a time and what keeps every caller's `&'static`
+    /// honest.
+    pub fn install(dir: &Path, library: &Path) -> Refused {
+        Self::install_with(dir, library, &mut |_| Ok(()))
     }
 
     /// [`Catalogue::install`], with every package the folder holds put to
@@ -988,27 +1036,39 @@ impl Catalogue {
     /// that asks for it (audit 2026-09-23, #7).
     pub fn install_with(
         dir: &Path,
+        library: &Path,
         vet: &mut dyn FnMut(&Package) -> Result<(), String>,
-    ) -> Vec<Error> {
+    ) -> Refused {
         let mut catalogue = Catalogue::compiled_in();
-        let mut errors = if dir.is_dir() {
-            catalogue.load_dir(dir)
-        } else {
-            Vec::new()
+        let mut refused = Refused {
+            imported: if dir.is_dir() {
+                catalogue.load_dir(dir)
+            } else {
+                Vec::new()
+            },
+            library: catalogue.load_library(library),
         };
-        let refused: Vec<(String, String)> = catalogue
+        let failed: Vec<(String, String, bool)> = catalogue
             .packages
             .iter()
             .filter(|package| package.folder.is_some())
-            .filter_map(|package| vet(package).err().map(|why| (package.id().to_owned(), why)))
+            .filter_map(|package| {
+                let why = vet(package).err()?;
+                Some((package.id().to_owned(), why, package.library))
+            })
             .collect();
-        for (id, message) in refused {
+        for (id, message, library) in failed {
             catalogue.remove(&id);
-            errors.push(Error::Invalid { id, message });
+            let error = Error::Invalid { id, message };
+            if library {
+                refused.library.push(error);
+            } else {
+                refused.imported.push(error);
+            }
         }
         let built: &'static Catalogue = Box::leak(Box::new(catalogue));
         *CURRENT.write().expect("catalogue lock") = Some(built);
-        errors
+        refused
     }
 
     /// Takes a package out, by id, and reindexes what is left.
@@ -1122,6 +1182,39 @@ impl Catalogue {
             match Package::from_folder(&folder).and_then(|p| self.add(p)) {
                 Ok(()) => {}
                 Err(error) => errors.push(error),
+            }
+        }
+        self.sort();
+        errors
+    }
+
+    /// Loads every package folder directly under `dir` as the library's:
+    /// [`Catalogue::load_dir`] for the folder the app keeps the fetched
+    /// packs in, which may not be there yet. A package whose id or alias
+    /// one already here has is passed over without a word: what ships
+    /// with the app and what the user put in come first, so a library
+    /// package that a later build ships itself simply stops being read.
+    pub fn load_library(&mut self, dir: &Path) -> Vec<Error> {
+        let Ok(folders) = package_folders(dir) else {
+            return Vec::new();
+        };
+        let mut errors = Vec::new();
+        for folder in folders {
+            let package = match Package::from_library(&folder) {
+                Ok(package) => package,
+                Err(error) => {
+                    errors.push(error);
+                    continue;
+                }
+            };
+            let taken = std::iter::once(package.id())
+                .chain(package.manifest.effect.aliases.iter().map(String::as_str))
+                .any(|name| self.by_id.contains_key(name));
+            if taken {
+                continue;
+            }
+            if let Err(error) = self.add(package) {
+                errors.push(error);
             }
         }
         self.sort();

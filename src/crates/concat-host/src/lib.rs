@@ -43,6 +43,7 @@ pub mod media;
 pub mod memory;
 pub mod models;
 pub mod net;
+pub mod packs;
 pub mod playback;
 pub mod preview;
 #[cfg(test)]
