@@ -136,6 +136,7 @@ impl TitleLook {
             align: match title.align {
                 TextAlign::Left => "left",
                 TextAlign::Right => "right",
+                TextAlign::Justify => "justify",
                 TextAlign::Center | TextAlign::Unknown(_) => "center",
             }
             .to_owned(),
@@ -223,6 +224,7 @@ impl TitleLook {
             align: match self.align.as_str() {
                 "left" => TextAlign::Left,
                 "right" => TextAlign::Right,
+                "justify" => TextAlign::Justify,
                 _ => TextAlign::Center,
             },
             case: match self.case.as_str() {
