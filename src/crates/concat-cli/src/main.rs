@@ -119,6 +119,11 @@ enum Command {
         /// Repeatable.
         #[arg(long = "set", value_parser = knob)]
         set: Vec<(String, f64)>,
+        /// A folder of package folders to draw from as well as the
+        /// built-ins, read as the library's are: to look at a package
+        /// that is still being made, before it is anywhere the app reads.
+        #[arg(long, value_name = "DIR")]
+        packages: Option<PathBuf>,
     },
 
     /// Check effect packages before sharing them: load each folder the way
@@ -205,15 +210,25 @@ fn main() -> Result<(), Box<dyn Error>> {
             progress,
             moment,
             set,
-        } => preview(
-            &input,
-            &output,
-            &effect,
-            (width, height),
-            progress,
-            moment,
-            &set,
-        ),
+            packages,
+        } => {
+            if let Some(folder) = &packages {
+                let dirs = concat_host::AppDirs::locate()?;
+                let refused = concat_effects::Catalogue::install(&dirs.effects(), folder);
+                for error in refused.all() {
+                    log::warn!("effects: a package was not loaded: {error}");
+                }
+            }
+            preview(
+                &input,
+                &output,
+                &effect,
+                (width, height),
+                progress,
+                moment,
+                &set,
+            )
+        }
         Command::Check { path, library } => check(&path, library),
     };
     log::logger().flush();
