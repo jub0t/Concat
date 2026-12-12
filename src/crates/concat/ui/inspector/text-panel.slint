@@ -44,6 +44,7 @@ export component TextPanel inherits VerticalLayout {
     /// The words as typed, and the caret's byte after the edit (-1 when
     /// not typed), so a coloured word typed into stays coloured.
     callback set-words(text: string, caret: int);
+    callback split-caption(caret: int);
     /// Some words selected in the box, by the bytes at either end; the
     /// two the same is none, and the whole title is styled again.
     callback select-words(anchor: int, cursor: int);
@@ -332,6 +333,21 @@ export component TextPanel inherits VerticalLayout {
                     // preview went blank mid-sentence. They belong to the
                     // text: the start and the end of it.
                     key-pressed(event) => {
+                        // Shift+Enter keeps a line break inside the cue. A return
+                        // used to confirm an IME candidate belongs to the IME.
+                        if (root.selected.caption && event.text == Key.Return
+                                && self.anchor-position-byte-offset == self.cursor-position-byte-offset
+                                && self.preedit-text == "" && !event.modifiers.shift
+                                && !event.modifiers.control && !event.modifiers.alt
+                                && !event.modifiers.meta) {
+                            let original = root.selected.id;
+                            root.split-caption(self.cursor-position-byte-offset);
+                            if (root.selected.id != original) {
+                                self.text = root.selected.content;
+                                self.set-selection-offsets(0, 0);
+                            }
+                            return accept;
+                        }
                         if (event.text == Key.Home) {
                             self.set-selection-offsets(0, 0);
                             return accept;

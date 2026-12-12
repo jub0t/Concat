@@ -1612,6 +1612,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_clip_set_words(on_lanes!(|state, text: SharedString, caret: i32| {
         state.clip_set_words(text.as_str(), caret);
     }));
+    editor.on_split_caption(on_lanes!(|state, caret: i32| {
+        state.split_caption(caret);
+    }));
     editor.on_clip_select_words(on_lanes!(|state, anchor: i32, cursor: i32| {
         state.select_words(anchor, cursor);
     }));
