@@ -18,6 +18,42 @@ import {
     ClipField, ClipTextField, SelectedClipData, TextAlignment,
 } from "../timeline/model.slint";
 
+// Percentage offsets from a corner's normal location, in text box units.
+component CornerRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <float> dx;
+    in property <float> dy;
+    callback move-x(float);
+    callback move-y(float);
+    function seed() {
+        across.value = root.dx * 100;
+        down.value = root.dy * 100;
+    }
+    init => { root.seed(); }
+    changed dx => { root.seed(); }
+    changed dy => { root.seed(); }
+    Row {
+        label: root.label;
+        label-width: 74px;
+        across := NumberField {
+            prefix: "X";
+            suffix: "%";
+            minimum: -400;
+            maximum: 400;
+            precision: 1;
+            changed(v) => { root.move-x(v / 100); root.seed(); }
+        }
+        down := NumberField {
+            prefix: "Y";
+            suffix: "%";
+            minimum: -400;
+            maximum: 400;
+            precision: 1;
+            changed(v) => { root.move-y(v / 100); root.seed(); }
+        }
+    }
+}
+
 // The Text tab.
 //
 // A title is the one thing on the timeline that is not a file, so it gets its
@@ -25,8 +61,7 @@ import {
 // Offering those tabs would be offering panels that can only say "nothing
 // here", which is why the tab strip drops them rather than disabling them.
 //
-// Five drawers, in the order a title is made: the words, their typography,
-// the stroke around them, the box they sit in, and where the box goes.
+// The words, typography, decorations, layout, perspective and placement.
 //
 // The document keeps sizes as fractions of the output frame, never points
 // or pixels, so a title dialled in at 1080p does not move when the project
@@ -821,6 +856,74 @@ export component TextPanel inherits VerticalLayout {
             unit-scale: 100;
             changed(v) => { root.set(ClipField.tracking, v); root.commit(); }
         }
+        }
+    }
+
+    // ── perspective ──────────────────────────────────────────────────────
+    Section {
+        perspective := SectionHeader {
+            title: I18n.t("textPanel.perspective");
+            collapsible: true;
+            open: false;
+            summary: I18n.t("textPanel.dragShortcut");
+        }
+        if perspective.open: SectionBody {
+            Row {
+                Text {
+                    text: I18n.t("textPanel.perspectiveHelp");
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+            }
+            Row {
+                Button {
+                    label: I18n.t("textPanel.taperLeft");
+                    block: true;
+                    clicked => { root.set(ClipField.perspective-preset, 1); root.commit(); }
+                }
+                Button {
+                    label: I18n.t("textPanel.taperRight");
+                    block: true;
+                    clicked => { root.set(ClipField.perspective-preset, 2); root.commit(); }
+                }
+            }
+            CornerRow {
+                label: I18n.t("textPanel.topLeft");
+                dx: root.selected.perspective.tl-x;
+                dy: root.selected.perspective.tl-y;
+                move-x(v) => { root.set(ClipField.pin-tl-x, v); root.commit(); }
+                move-y(v) => { root.set(ClipField.pin-tl-y, v); root.commit(); }
+            }
+            CornerRow {
+                label: I18n.t("textPanel.topRight");
+                dx: root.selected.perspective.tr-x;
+                dy: root.selected.perspective.tr-y;
+                move-x(v) => { root.set(ClipField.pin-tr-x, v); root.commit(); }
+                move-y(v) => { root.set(ClipField.pin-tr-y, v); root.commit(); }
+            }
+            CornerRow {
+                label: I18n.t("textPanel.bottomLeft");
+                dx: root.selected.perspective.bl-x;
+                dy: root.selected.perspective.bl-y;
+                move-x(v) => { root.set(ClipField.pin-bl-x, v); root.commit(); }
+                move-y(v) => { root.set(ClipField.pin-bl-y, v); root.commit(); }
+            }
+            CornerRow {
+                label: I18n.t("textPanel.bottomRight");
+                dx: root.selected.perspective.br-x;
+                dy: root.selected.perspective.br-y;
+                move-x(v) => { root.set(ClipField.pin-br-x, v); root.commit(); }
+                move-y(v) => { root.set(ClipField.pin-br-y, v); root.commit(); }
+            }
+            Row {
+                Button {
+                    label: I18n.t("textPanel.resetPerspective");
+                    block: true;
+                    clicked => { root.set(ClipField.perspective-preset, 0); root.commit(); }
+                }
+            }
         }
     }
 

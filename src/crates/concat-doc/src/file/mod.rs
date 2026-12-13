@@ -1271,6 +1271,7 @@ fn rule_words(rule: &Rule) -> String {
             format!("it is tied to {to}, which is itself the sound of another")
         }
         Rule::IdTwice { with } => format!("its id is held by {with} too"),
+        Rule::BadPerspective => "its text corners are out of range or folded over".into(),
         Rule::BadRun { index } => format!(
             "run {} of its words is empty, past the words, or out of order",
             index + 1

@@ -251,6 +251,7 @@ impl PresetStyle {
             tracking: self.tracking.unwrap_or(0.0),
             max_width: self.max_width.unwrap_or(0.0).max(0.0),
             max_height: self.max_height.unwrap_or(0.0).max(0.0),
+            perspective: Default::default(),
             words: Vec::new(),
             word_looks: None,
         }

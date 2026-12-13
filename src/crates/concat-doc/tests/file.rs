@@ -70,6 +70,33 @@ fn small() -> Document<Model> {
 }
 
 #[test]
+fn title_perspective_round_trips_and_defaults_to_a_rectangle() {
+    use concat_doc::model::{Perspective, Title};
+    let mut fx = fixture();
+    let id = place(
+        &mut fx.doc,
+        Item::new(fx.high, at(0.0), len(2.0), Content::Title(Title::default())),
+    );
+    let plain = file::write(&fx.doc);
+    assert!(!plain.contains("perspective"));
+    let pins = Perspective([[0.0, 0.2], [0.3, -0.1], [0.0, 0.0], [-0.1, -0.2]]);
+    let warped = apply(&open(&plain), |draft| {
+        draft
+            .items
+            .update(id, |item| {
+                let Content::Title(title) = &mut item.content else {
+                    panic!("title")
+                };
+                assert_eq!(title.perspective, Perspective::default());
+                title.perspective = pins;
+            })
+            .unwrap();
+    });
+    let back = open(&file::write(&warped));
+    assert_eq!(back.tables(), warped.tables());
+}
+
+#[test]
 fn a_small_project_is_written_as_the_format_says() {
     let text = file::write(&small());
     assert_eq!(

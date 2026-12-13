@@ -1341,6 +1341,7 @@ impl Studio {
             tracking: text.tracking as f32,
             text_width: text.max_width as f32,
             text_height: text.max_height as f32,
+            perspective: text.perspective.into(),
             cutout: match cutout {
                 None => 0,
                 Some(cutout) if cutout.mode == model::CutoutMode::Auto => 1,

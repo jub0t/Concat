@@ -194,6 +194,8 @@ pub enum Rule {
         /// What else holds it.
         with: AnyId,
     },
+    /// A title's corner offsets are out of range or fold its block over itself.
+    BadPerspective,
     /// A run of a title's words is empty, past the end of the words, or
     /// overlaps or comes before the run before it.
     BadRun {
@@ -1176,6 +1178,9 @@ fn link(cx: &mut Check<'_>, id: ItemId, item: &Item, to: ItemId, kind: &LinkKind
 }
 
 fn title(cx: &mut Check<'_>, id: AnyId, title: &Title) {
+    if !title.perspective.valid() {
+        cx.fault(id, Rule::BadPerspective);
+    }
     cx.number(id, "title.font_size", title.font_size, Domain::Positive);
     cx.number(
         id,
