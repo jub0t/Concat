@@ -169,6 +169,7 @@ pub(crate) fn title(
         tracking,
         max_width,
         max_height,
+        perspective: Default::default(),
         stroke_color,
         stroke_width,
         shadow,

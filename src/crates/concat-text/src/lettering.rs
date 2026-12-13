@@ -14,6 +14,7 @@ use std::ops::Range;
 
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::perspective::Map;
 use crate::{Error, Fonts, Laid, Line, Paragraph, ParagraphBidiInfo, Setter, TitleStyle};
 
 /// One character as a person counts them - an emoji of several code points
@@ -98,9 +99,30 @@ impl LetterLine {
 pub struct Lettering {
     /// The lines, from the top.
     pub lines: Vec<LetterLine>,
+    /// The same map and rounded block dimensions as the painted frame.
+    projection: Option<(Map, f64, f64)>,
 }
 
 impl Lettering {
+    /// From a caret or selection corner to its place on the painted title.
+    pub fn project(&self, point: (f64, f64)) -> (f64, f64) {
+        self.map_point(point, false)
+    }
+
+    /// From a press on the painted title back to the lines used by `hit`.
+    pub fn unproject(&self, point: (f64, f64)) -> (f64, f64) {
+        self.map_point(point, true)
+    }
+
+    fn map_point(&self, (x, y): (f64, f64), reverse: bool) -> (f64, f64) {
+        let Some((map, w, h)) = self.projection else {
+            return (x, y);
+        };
+        let map = if reverse { map.inverse() } else { map };
+        map.project(x / w + 0.5, y / h + 0.5)
+            .map_or((x, y), |[u, v]| ((u - 0.5) * w, (v - 0.5) * h))
+    }
+
     /// The line the caret is on at `at`: at a place the box wrapped, the
     /// line that starts there.
     fn line_at(&self, at: usize) -> usize {
@@ -283,6 +305,13 @@ pub fn lettering(
         placing.first -= mid_y;
         let Laid { lines, .. } = laid;
         Lettering {
+            projection: style.corners.and_then(Map::to_quad).map(|map| {
+                (
+                    map,
+                    f64::from(placing.outer_w.round().max(1.0)),
+                    f64::from(placing.outer_h.round().max(1.0)),
+                )
+            }),
             lines: lines
                 .into_iter()
                 .enumerate()

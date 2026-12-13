@@ -41,6 +41,12 @@ On the start screen only `Ctrl` + `O`, `Ctrl` + `Q` (Windows/Linux) and `Ctrl` +
 
 `Q` and `W` cut the selected clips the playhead is over, as one undo step; with nothing selected they cut the one clip under the playhead, and ask you to select one when there are several. On a magnetic timeline the gap closes up, and after `Q` the playhead lands on the frame it was showing. Both are also in a clip's right-click menu, which is the **More** menu on a phone.
 
+## Text perspective
+
+Select a text clip and hold `Ctrl` while dragging a corner in the preview to move just that corner. Drag an edge handle with `Ctrl` to move both corners together. Hold `Shift` as well to constrain the drag to one axis.
+
+Open **Text > Perspective** to taper the left or right side, fine-tune each corner by percentage, or choose **Reset perspective**. The drag modifiers are fixed.
+
 ## Project and app
 
 | Shortcut | Action |

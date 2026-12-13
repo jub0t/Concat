@@ -360,6 +360,7 @@ impl Studio {
             | Gesture::StageRotate { .. }
             | Gesture::StageStretch { .. }
             | Gesture::StageCrop { .. }
+            | Gesture::TextPin { .. }
             | Gesture::TextWidth { .. }
             | Gesture::TextHeight { .. }
             | Gesture::StageMask { .. }
@@ -476,6 +477,7 @@ impl Studio {
             | Gesture::StageRotate { .. }
             | Gesture::StageStretch { .. }
             | Gesture::StageCrop { .. }
+            | Gesture::TextPin { .. }
             | Gesture::TextWidth { .. }
             | Gesture::TextHeight { .. }
             | Gesture::StageMask { .. }
