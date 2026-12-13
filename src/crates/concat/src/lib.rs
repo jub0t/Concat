@@ -3443,7 +3443,7 @@ fn safe_start() -> (Option<concat_host::jobs::Tripwire>, bool) {
     if preferences.draws_in_software() && std::env::var_os("CONCAT_GPU").is_none() {
         // SAFETY: on a desk the process is single-threaded here, as for the
         // scale above.
-        unsafe { std::env::set_var("CONCAT_GPU", "software") };
+        unsafe { concat_host::updates::draw_in_software() };
     }
     // Said on every launch it holds, not only the first: the person on
     // the CPU is the one who wants to know why the window is slow.
