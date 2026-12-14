@@ -1476,6 +1476,7 @@ impl Api {
             concat_speech::tts::Family::Chatterbox => "chatterbox".to_owned(),
             concat_speech::tts::Family::Kokoro => "kokoro".to_owned(),
             concat_speech::tts::Family::System => "system".to_owned(),
+            concat_speech::tts::Family::Qwen => "qwen".to_owned(),
             concat_speech::tts::Family::Pocket => "pocket".to_owned(),
         };
         Ok(ModelsInfo {

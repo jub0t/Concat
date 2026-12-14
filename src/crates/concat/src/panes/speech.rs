@@ -118,6 +118,7 @@ fn length_of(media: &Media) -> f64 {
 /// it has been timed: about what each took on a recent CPU.
 fn reading_pace(family: Family) -> f32 {
     match family {
+        Family::Qwen => 1.5,
         Family::System => 0.1,
         Family::Kokoro => 0.3,
         Family::Chatterbox => 1.6,
@@ -824,10 +825,12 @@ impl SpeechPane {
     /// speakers.
     fn sample_voice(&self) -> Option<i32> {
         match self.family {
-            Family::System | Family::Kokoro => None,
+            Family::System | Family::Kokoro | Family::Qwen => None,
             Family::Chatterbox => Some(CHATTERBOX_CLONE),
             Family::Pocket => concat_speech::tts::pocket_clone(
-                self.language.as_deref().unwrap_or(concat_speech::tts::POCKET_FIRST),
+                self.language
+                    .as_deref()
+                    .unwrap_or(concat_speech::tts::POCKET_FIRST),
             ),
         }
     }
@@ -929,6 +932,7 @@ impl SpeechPane {
     fn voice_row(&self, wanted: Option<i32>) -> usize {
         let offered = self.offered();
         let default = match self.family {
+            Family::Qwen => 5100,
             Family::System => DEFAULT_SYSTEM_VOICE,
             Family::Kokoro => DEFAULT_KOKORO_VOICE,
             Family::Chatterbox => DEFAULT_CHATTERBOX_VOICE,
@@ -1039,6 +1043,7 @@ impl SpeechPane {
         installed(&studio.settings.voices)
             .iter()
             .map(|model| match family_of(&model.id) {
+                Family::Qwen => "中文自然配音 · 五种音色".to_owned(),
                 Family::System => t("speech.builtInSpeakersFast"),
                 Family::Kokoro => t("speech.manyVoicesFast"),
                 Family::Chatterbox => t("speech.studioVoiceSlow"),
@@ -1123,6 +1128,7 @@ impl SpeechPane {
                 Family::Kokoro => 1,
                 Family::Chatterbox => 2,
                 Family::Pocket => 3,
+                Family::Qwen => 4,
             },
             speed: self.speed,
             samples_offered: self.sample_voice().is_some(),
@@ -1233,7 +1239,9 @@ impl SpeechPane {
                     // The quick voice first: it reads a saved voice in
                     // a moment where the studio voice takes a while.
                     let reads = |family: Family| {
-                        models.iter().position(|model| family_of(&model.id) == family)
+                        models
+                            .iter()
+                            .position(|model| family_of(&model.id) == family)
                     };
                     match reads(Family::Pocket).or_else(|| reads(Family::Chatterbox)) {
                         Some(row) => pick_model(self, row),

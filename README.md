@@ -1,3 +1,5 @@
+> **中文语音增强测试版**　[Windows 安装和使用](tools/concat-zh/README.md) · [试听扬州老街](tools/concat-zh/samples/yangzhou.mp3) · [查看回识字幕](tools/concat-zh/samples/yangzhou.srt)
+
 <p align="center">
   <img src="https://cdn.jsdelivr.net/gh/jub0t/Concat@main/assets/concat-mark-dark.png" alt="Concat" width="100" />
 </p>

@@ -181,6 +181,14 @@ pub fn heard_cues(heard: &[Heard], clip: Option<ItemId>, clip_start: f64, speed:
 /// over the characters of `text`: the words as heard, laid end to end
 /// with a space between, moved onto `text` where it was corrected.
 fn timed(stretch: &Heard, text: &str, speed: f64) -> Vec<TimedWord> {
+    // A Mandarin aligner may emit a token per character. If its original
+    // tokens already spell this cue exactly, preserve their spacing.
+    let compact = stretch
+        .words
+        .iter()
+        .map(|w| w.text.trim())
+        .collect::<String>()
+        == text;
     let mut joined = String::new();
     let mut words = Vec::with_capacity(stretch.words.len());
     let mut count = 0u32;
@@ -189,7 +197,7 @@ fn timed(stretch: &Heard, text: &str, speed: f64) -> Vec<TimedWord> {
         if said.is_empty() || !word.start.is_finite() || !word.end.is_finite() {
             continue;
         }
-        if !joined.is_empty() {
+        if !compact && !joined.is_empty() {
             joined.push(' ');
             count += 1;
         }

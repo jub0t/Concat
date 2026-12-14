@@ -991,6 +991,14 @@ impl Transcriber {
                     downloaded: dir.join(format!("ggml-{}.bin", model.id)).is_file(),
                 })
                 .chain(fast_model_status(dirs))
+                .chain(crate::chinese::ready("asr").then(|| ModelStatus {
+                    id: crate::chinese::ASR.to_owned(),
+                    label: "中文精准字幕 · Qwen3-ASR".into(),
+                    blurb: "普通话、中英混说、专名提示与逐字对齐。由中文组件管理。".into(),
+                    size_bytes: 0,
+                    english_only: false,
+                    downloaded: true,
+                }))
                 .collect(),
         })
     }
@@ -1070,6 +1078,9 @@ impl Transcriber {
             }
             return crate::parakeet::delete(dirs);
         }
+        if id == crate::chinese::ASR {
+            return Err("请在中文组件目录管理 Qwen 模型".into());
+        }
         let file = model_file(dirs, id)?;
         let mut loaded = self.model.try_lock().map_err(|_| {
             "a transcription is running - wait for it or cancel it first".to_owned()
@@ -1114,6 +1125,23 @@ impl Transcriber {
     ) -> Result<Vec<Segment>, Halt> {
         let job = self.gate.begin("transcription")?;
         let cancel = job.cancel_handle();
+
+        if request.model_id == crate::chinese::ASR {
+            if !request.window.is_finite() || request.window <= 0.0 {
+                return Err("请选择有效的音频范围".into());
+            }
+            progress(JobStage::Reading);
+            let samples = read_16k(
+                &request.path,
+                request.source_start,
+                Some(request.window),
+                request.audio_stream,
+            )?;
+            if samples.is_empty() {
+                return Err("片段中没有音频".into());
+            }
+            return crate::chinese::transcribe(&dirs.data, &samples, &cancel, &mut progress);
+        }
 
         // The fast model chosen hears its own languages and hands the rest
         // to whisper; see `fast_hears`.
