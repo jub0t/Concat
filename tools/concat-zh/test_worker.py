@@ -58,5 +58,17 @@ class Mandarin(unittest.TestCase):
         self.assertEqual(w.VOICES[5101][0], "Uncle_Fu")
 
 
+    def test_cer(self):
+        from evaluate import normalize, errors
+        self.assertEqual(normalize("扬州，ＡＩ 2026！"), "扬州ai2026")
+        for text, distance in [("扬州", 0), ("杨州", 1), ("扬州市", 1), ("扬", 1), ("", 2)]:
+            self.assertEqual(errors("扬州", text), distance)
+
+    def test_srt_strip(self):
+        from evaluate import transcript
+        self.assertEqual(transcript(w.ROOT / "samples" / "yangzhou.srt"),
+                         "清晨，扬州的老街慢慢醒来。你听，第一班渡船已经靠岸了。")
+
+
 if __name__ == "__main__":
     unittest.main()

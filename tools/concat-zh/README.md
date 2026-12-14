@@ -36,6 +36,6 @@
 使用 [Qwen3-ASR 1.7B 和 ForcedAligner 0.6B](https://github.com/QwenLM/Qwen3-ASR) 以及 [Qwen3-TTS 1.7B CustomVoice](https://github.com/QwenLM/Qwen3-TTS)。两个包分别固定 transformers 4.57.6 和 4.57.3，故使用两个虚拟环境。未在仓库分发模型。运行环境里的 ONNX Runtime 遥测、Gradio 分析和 Hugging Face 遥测均显式关闭或禁用。推理测试另用系统级网络隔离，Windows 启动器本身不提供网络沙箱。
 
 - Linux CPU 隔离测试使用 BF16。Serena 合成“清晨，扬州的老街慢慢醒来。你听，第一班渡船已经靠岸了。”，7.6 秒，转写得到 3 条字幕，包含标点的文本与原稿相同。试听 MP3 由合成 WAV 转码。
-- 另测 [Qwen 官方中文语音](https://qianwen-res.oss-cn-beijing.aliyuncs.com/Qwen3-ASR-Repo/asr_zh.wav)，得到“甚至出现交易几乎停滞的情况。”，0.40–3.68 秒，与其仓库对齐示例的文本相同。两个短例不能代表真实采访、重口音、背景音乐或多人重叠的准确率，也未与 Whisper 做同素材盲测。音色自然度请以试听为准。
+- 另测 [Qwen 官方中文语音](https://qianwen-res.oss-cn-beijing.aliyuncs.com/Qwen3-ASR-Repo/asr_zh.wav)，得到“甚至出现交易几乎停滞的情况。”，0.40–3.68 秒，与其仓库对齐示例的文本相同。两个短例不能代表真实采访、重口音、背景音乐或多人重叠的准确率，另有 [10 段普通话对照测试](BENCHMARK.md)。音色自然度请以试听为准。
 - 识别先在约 25–35 秒内寻找较安静处切块，跨块可能出现断词。每个字词的时间来自对齐模型，英文按词处理。无可靠时间戳时返回错误。confidence 字段为 0，表示没有经校准的置信度。
 - 运行 `.asr\Scripts\python.exe -m unittest -v` 检查字幕标点、时间、窗口覆盖与长文切分。当前未在 Windows 实机和 RTX 4060 上验收。未提供编译好的 Windows 安装包。
