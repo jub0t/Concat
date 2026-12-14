@@ -3,21 +3,26 @@
 from pathlib import Path
 import json
 import os
+import webbrowser
 import subprocess
 import tempfile
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
 from install import ROOT, interpreter
+from evaluate import normalize, errors
+
+VERSION = (ROOT / "version.txt").read_text().strip()
+SAMPLE = "清晨，扬州的老街慢慢醒来。你听，第一班渡船已经靠岸了。"
 from worker import settings, srt, VOICES
 
 
 class Desk:
     def __init__(self, win):
         self.win = win
-        win.title("Concat · 中文字幕与配音")
-        win.geometry("740x600")
-        win.minsize(620, 540)
+        win.title(f"Concat · 中文字幕与配音  v{VERSION}")
+        win.geometry("800x660")
+        win.minsize(740, 570)
         win.protocol("WM_DELETE_WINDOW", self.close)
         self.proc = None
         body = ttk.Frame(win, padding=20)
@@ -34,6 +39,11 @@ class Desk:
         ttk.Entry(body, textvariable=self.context).grid(sticky="ew")
         self.asr = ttk.Button(body, text="选择视频或音频，生成 SRT", command=lambda: self.run("asr"))
         self.asr.grid(sticky="w", pady=12)
+        self.check = ttk.Button(body, text="用内置样音测试识别",
+                                command=lambda: self.run("asr", True))
+        self.check.grid(row=3, column=0)
+        ttk.Button(body, text="试听和对比", command=lambda: webbrowser.open(
+            (ROOT / "Test.html").as_uri())).grid(row=3, column=0, sticky="e")
         ttk.Label(body, text="02    中文配音", font=("Microsoft YaHei UI", 15, "bold")).grid(sticky="w")
         row = ttk.Frame(body)
         row.grid(sticky="ew", pady=10)
@@ -48,6 +58,7 @@ class Desk:
                      values=["0.85", "0.95", "1.0", "1.05", "1.15"]).pack(side="left")
         self.script = tk.Text(body, height=6, wrap="word", font=("Microsoft YaHei UI", 12), padx=10, pady=8)
         self.script.grid(sticky="nsew")
+        ttk.Button(row, text="填入试音稿", command=self.example).pack(side="right")
         ttk.Label(body, text="语气指导（可选）    例如：像跟老朋友聊天，语速舒缓，结尾轻一点").grid(sticky="w", pady=5)
         ttk.Entry(body, textvariable=self.style).grid(sticky="ew")
         self.tts = ttk.Button(body, text="生成 WAV 配音", command=lambda: self.run("tts"))
@@ -56,18 +67,27 @@ class Desk:
         self.bar.grid(sticky="ew")
         self.status = ttk.Label(body, text="输出文件可直接导入 Concat。")
         self.status.grid(sticky="w", pady=5)
+        ready = [label for k,label in (("asr","字幕"),("tts","配音")) if (ROOT/("."+k)/"ready").exists()]
+        self.status["text"] = "已安装 " + "、".join(ready) if ready else "首次使用请双击 Install.cmd 安装模型"
         self.cancel = ttk.Button(body, text="取消任务", state="disabled", command=self.stop)
         self.cancel.grid(sticky="e")
 
-    def run(self, kind):
+    def example(self):
+        if self.script.get("1.0", "end").strip() and not messagebox.askyesno("试音稿", "替换当前文稿？"):
+            return
+        self.script.delete("1.0", "end")
+        self.script.insert("1.0", SAMPLE)
+
+    def run(self, kind, sample=False):
+        self.sample = sample
         py = interpreter(kind)
         if not py.exists() or not (ROOT / ("."+kind) / "ready").is_file():
             return messagebox.showerror("未安装", "请先运行 Install.cmd 安装对应组件。")
         if kind == "asr":
-            media = filedialog.askopenfilename(title="选择媒体文件")
+            media = str(ROOT / "samples/yangzhou.mp3") if sample else filedialog.askopenfilename(title="选择媒体文件")
             if not media:
                 return
-            req = dict(media=media, context=self.context.get())
+            req = dict(media=media, context="" if sample else self.context.get())
             ext = ".srt"
         else:
             text = self.script.get("1.0", "end").strip()
@@ -76,7 +96,9 @@ class Desk:
             req = dict(text=text, voice=list(VOICES)[self.voices.current()],
                        style=self.style.get(), speed=float(self.rate.get()))
             ext = ".wav"
-        dest = filedialog.asksaveasfilename(defaultextension=ext, filetypes=[(ext, "*"+ext)])
+        name = Path(media).stem if kind == "asr" else VOICES[req["voice"]][0]
+        dest = filedialog.asksaveasfilename(initialfile=f"{name}_v{VERSION}{ext}",
+                                             defaultextension=ext, filetypes=[(ext, "*"+ext)])
         if not dest:
             return
         self.dest = Path(dest)
@@ -93,7 +115,7 @@ class Desk:
         except OSError as exc:
             self.temp.cleanup()
             return messagebox.showerror("启动失败", str(exc))
-        self.asr["state"] = self.tts["state"] = "disabled"
+        self.check["state"] = self.asr["state"] = self.tts["state"] = "disabled"
         self.cancel["state"] = "normal"
         self.bar["value"] = 0
         self.status["text"] = "正在加载模型，首次运行请耐心等待…"
@@ -124,6 +146,11 @@ class Desk:
             os.replace(out, self.dest)
             self.bar["value"] = 100
             self.status["text"] = f"已保存 {self.dest.name}"
+            if self.sample:
+                heard = "".join(c["text"] for c in result)
+                ref = normalize(SAMPLE)
+                edits = errors(ref, normalize(heard))
+                messagebox.showinfo("本机识别结果", f"{heard}\n\n字错率 {edits/len(ref):.2%}，参考字数 {len(ref)}。\n只反映本次样音。")
             if os.name == "nt":
                 subprocess.Popen(["explorer.exe", "/select,", str(self.dest)])
         except Exception as exc:
@@ -135,7 +162,7 @@ class Desk:
     def reset(self):
         self.proc = None
         self.temp.cleanup()
-        self.asr["state"] = self.tts["state"] = "normal"
+        self.check["state"] = self.asr["state"] = self.tts["state"] = "normal"
         self.cancel["state"] = "disabled"
 
     def stop(self):

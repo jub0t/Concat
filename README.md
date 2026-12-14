@@ -1,4 +1,5 @@
-> **中文语音增强测试版**　[Windows 安装和使用](tools/concat-zh/README.md) · [试听扬州老街](tools/concat-zh/samples/yangzhou.mp3) · [查看回识字幕](tools/concat-zh/samples/yangzhou.srt)
+> **中文语音 v0.3.0**　[下载 Windows 本地测试包](https://raw.githubusercontent.com/love191954/Concat/feat/chinese-speech/tools/windows/Concat-ZH-Windows.zip) · [安装、更新与回退](tools/concat-zh/README.md) · [试听扬州老街](tools/concat-zh/samples/yangzhou.mp3)
+
 
 <p align="center">
   <img src="https://cdn.jsdelivr.net/gh/jub0t/Concat@main/assets/concat-mark-dark.png" alt="Concat" width="100" />
