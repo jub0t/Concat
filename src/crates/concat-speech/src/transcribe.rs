@@ -868,6 +868,9 @@ pub struct Segment {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct TranscribeRequest {
+    /// Optional guidance for Mandarin only.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mandarin_context: String,
     /// The media file to transcribe.
     pub path: String,
     /// Which of the file's audio streams, by index; `None` is the first -
@@ -991,13 +994,13 @@ impl Transcriber {
                     downloaded: dir.join(format!("ggml-{}.bin", model.id)).is_file(),
                 })
                 .chain(fast_model_status(dirs))
-                .chain(crate::chinese::ready("asr").then(|| ModelStatus {
+                .chain(crate::chinese::available().then(|| ModelStatus {
                     id: crate::chinese::ASR.to_owned(),
                     label: "中文精准字幕 · Qwen3-ASR".into(),
-                    blurb: "普通话、中英混说、专名提示与逐字对齐。由中文组件管理。".into(),
-                    size_bytes: 0,
+                    blurb: "普通话、中英混说、专名提示与逐字对齐。首次下载含本地推理环境。".into(),
+                    size_bytes: crate::chinese::ASR_BYTES,
                     english_only: false,
-                    downloaded: true,
+                    downloaded: crate::chinese::ready(&dirs.data, "asr"),
                 }))
                 .collect(),
         })
@@ -1016,6 +1019,9 @@ impl Transcriber {
         mut progress: impl FnMut(DownloadProgress),
     ) -> Result<(), Halt> {
         let job = self.downloads.begin("model download")?;
+        if id == crate::chinese::ASR {
+            return crate::chinese::download(&dirs.data, "asr", job.cancel_flag(), &mut progress);
+        }
         #[cfg(feature = "parakeet")]
         if id == crate::parakeet::ID {
             return crate::parakeet::download(dirs, job.cancel_flag(), &mut progress);
@@ -1079,7 +1085,12 @@ impl Transcriber {
             return crate::parakeet::delete(dirs);
         }
         if id == crate::chinese::ASR {
-            return Err("请在中文组件目录管理 Qwen 模型".into());
+            let _download = self
+                .downloads
+                .begin("model removal")
+                .map_err(|_| "请等待下载完成")?;
+            let _use = self.gate.begin("model removal").map_err(|_| "模型使用中")?;
+            return crate::chinese::remove(&dirs.data, "asr");
         }
         let file = model_file(dirs, id)?;
         let mut loaded = self.model.try_lock().map_err(|_| {
@@ -1140,7 +1151,13 @@ impl Transcriber {
             if samples.is_empty() {
                 return Err("片段中没有音频".into());
             }
-            return crate::chinese::transcribe(&dirs.data, &samples, &cancel, &mut progress);
+            return crate::chinese::transcribe(
+                &dirs.data,
+                &samples,
+                &request.mandarin_context,
+                &cancel,
+                &mut progress,
+            );
         }
 
         // The fast model chosen hears its own languages and hands the rest
@@ -2064,6 +2081,7 @@ mod tests {
             .transcribe(
                 &dirs,
                 &TranscribeRequest {
+                    mandarin_context: String::new(),
                     path,
                     audio_stream: None,
                     source_start: 0.0,
@@ -2167,6 +2185,7 @@ mod tests {
         )
         .expect("the stand-in");
         let request = TranscribeRequest {
+            mandarin_context: String::new(),
             path: scratch
                 .join("cancelled")
                 .join("take.wav")
@@ -2629,6 +2648,7 @@ mod accuracy {
                 for (name, recipe, language) in runs {
                     eprintln!("{model} / {} / {name}", if gpu { "GPU" } else { "CPU" });
                     let request = TranscribeRequest {
+                        mandarin_context: String::new(),
                         path: audio.clone(),
                         audio_stream: None,
                         source_start: 0.0,
@@ -2724,6 +2744,7 @@ mod real_audio {
         let dirs = AppDirs::locate().expect("the app's directories");
         let transcriber = Transcriber::new();
         let request = TranscribeRequest {
+            mandarin_context: String::new(),
             path: audio,
             audio_stream: None,
             source_start: 0.0,

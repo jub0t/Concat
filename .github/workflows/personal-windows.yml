@@ -1,0 +1,294 @@
+name: Concat Personal Windows
+'on':
+  push:
+    branches:
+    - feat/chinese-speech
+  workflow_dispatch: {}
+permissions:
+  contents: read
+concurrency:
+  group: concat-personal-windows
+  cancel-in-progress: false
+env:
+  CARGO_TERM_COLOR: always
+  ORT_VERSION: 1.28.0
+  GGML_NATIVE: 'OFF'
+jobs:
+  app:
+    name: ${{ matrix.platform }}-${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - platform: windows
+          arch: x86_64
+          os: windows-2022
+          target: x86_64-pc-windows-msvc
+          ffmpeg: win64
+          ort: win-x64
+          llvm: win64
+          vc: x64
+          inno: x64compatible
+          wix: x64
+          ggml: variants
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 190
+    env:
+      GGML_BACKEND_DL: ${{ matrix.ggml == 'variants' && 'ON' || 'OFF' }}
+      GGML_VULKAN: ${{ matrix.platform == 'windows' && matrix.ggml == 'variants' && 'ON' || 'OFF' }}
+      GGML_CPU_ALL_VARIANTS: ${{ matrix.ggml == 'variants' && 'ON' || 'OFF' }}
+      GGML_AVX2: ${{ matrix.ggml == 'haswell' && 'ON' || 'OFF' }}
+      GGML_FMA: ${{ matrix.ggml == 'haswell' && 'ON' || 'OFF' }}
+      GGML_F16C: ${{ matrix.ggml == 'haswell' && 'ON' || 'OFF' }}
+      GGML_BMI2: ${{ matrix.ggml == 'haswell' && 'ON' || 'OFF' }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - name: The pinned toolchain
+      id: toolchain
+      shell: bash
+      run: echo "channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' src/rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+    - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+      with:
+        toolchain: ${{ steps.toolchain.outputs.channel }}
+    - name: Read the version
+      id: version
+      shell: bash
+      run: |
+        version=$(sed -n 's/^version = "\(.*\)"/\1/p' src/Cargo.toml | head -1)
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "Building Concat $version for ${{ matrix.target }}"
+    - name: FFmpeg development libraries and LLVM (Windows)
+      if: matrix.platform == 'windows'
+      timeout-minutes: 15
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = "Stop"
+        $bash = "$env:ProgramFiles\Git\bin\bash.exe"
+        & $bash scripts/ci/fetch.sh "llvm-${{ matrix.llvm }}" llvm.exe
+        if ($LASTEXITCODE -ne 0) { throw "the LLVM download failed" }
+        Start-Process -Wait -FilePath .\llvm.exe -ArgumentList "/S", "/D=C:\llvm"
+        if (-not (Test-Path C:\llvm\bin\libclang.dll)) { throw "LLVM did not install to C:\llvm" }
+        # The installer is not needed once LLVM is in place. On Windows on
+        # ARM it can still hold its own file open after it returns, which
+        # turned the deletion into the step's failure in v0.2.7-rc.1; a
+        # left-over installer in the workspace harms nothing.
+        Remove-Item llvm.exe -ErrorAction SilentlyContinue
+        if ("${{ matrix.arch }}" -eq "aarch64") {
+          "CC=clang-cl" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "CXX=clang-cl" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "CXXFLAGS=-EHsc" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "CMAKE_GENERATOR=Ninja" | Out-File -FilePath $env:GITHUB_ENV -Append
+        }
+        "C:\llvm\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+        "LIBCLANG_PATH=C:\llvm\bin" | Out-File -FilePath $env:GITHUB_ENV -Append
+        & $bash scripts/ci/fetch.sh "ffmpeg-${{ matrix.ffmpeg }}" ffmpeg-win.zip
+        if ($LASTEXITCODE -ne 0) { throw "the FFmpeg download failed" }
+        Expand-Archive ffmpeg-win.zip -DestinationPath ffdl
+        $dir = (Get-ChildItem ffdl -Directory | Select-Object -First 1).FullName
+        "FFMPEG_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append
+        "$dir\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+    - name: Vulkan SDK (Windows)
+      if: matrix.platform == 'windows' && matrix.ggml == 'variants'
+      timeout-minutes: 15
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = "Stop"
+        & "$env:ProgramFiles\Git\bin\bash.exe" scripts/ci/fetch.sh vulkan-sdk-win64 vulkan-sdk.exe
+        if ($LASTEXITCODE -ne 0) { throw "the Vulkan SDK download failed" }
+        Start-Process -Wait -FilePath .\vulkan-sdk.exe -ArgumentList "--root", "C:\VulkanSDK", "--accept-licenses", "--default-answer", "--confirm-command", "install"
+        if (-not (Test-Path C:\VulkanSDK\Bin\glslc.exe)) { throw "the Vulkan SDK did not install to C:\VulkanSDK" }
+        if (-not (Test-Path C:\VulkanSDK\Lib\vulkan-1.lib)) { throw "the Vulkan SDK has no vulkan-1.lib" }
+        Remove-Item vulkan-sdk.exe -ErrorAction SilentlyContinue
+        "VULKAN_SDK=C:\VulkanSDK" | Out-File -FilePath $env:GITHUB_ENV -Append
+        "C:\VulkanSDK\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+    - name: ONNX Runtime (Windows)
+      if: matrix.platform == 'windows'
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = "Stop"
+        & "$env:ProgramFiles\Git\bin\bash.exe" scripts/ci/onnxruntime.sh "${{ matrix.ort }}"
+        if ($LASTEXITCODE -ne 0) { throw "the ONNX Runtime download failed" }
+        $dir = "$PWD\onnxruntime-${{ matrix.ort }}-$env:ORT_VERSION"
+        if (-not (Test-Path "$dir\lib\onnxruntime.lib")) { throw "$dir\lib\onnxruntime.lib is not there" }
+        if (-not (Test-Path "$dir\lib\onnxruntime.dll")) { throw "$dir\lib\onnxruntime.dll is not there" }
+        "ORT_LIB_LOCATION=$dir\lib" | Out-File -FilePath $env:GITHUB_ENV -Append
+        "ORT_PREFER_DYNAMIC_LINK=1" | Out-File -FilePath $env:GITHUB_ENV -Append
+        "ORT_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append
+        "$dir\lib" | Out-File -FilePath $env:GITHUB_PATH -Append
+    - name: A short path to target (Windows)
+      if: matrix.platform == 'windows'
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = "Stop"
+        New-Item -ItemType Directory -Force src\target | Out-Null
+        subst T: "$PWD\src\target"
+        if (-not (Test-Path T:\)) { throw "subst did not map T: to src\target" }
+        "CARGO_TARGET_DIR=T:\" | Out-File -FilePath $env:GITHUB_ENV -Append
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      with:
+        workspaces: src
+        key: ${{ matrix.target }}
+        env-vars: CARGO CC CFLAGS CXX CMAKE RUST GGML ORT
+    - name: Build
+      timeout-minutes: 100
+      shell: bash
+      working-directory: src
+      run: |
+        set -o pipefail
+        cargo build --locked --profile app -p concat --target ${{ matrix.target }} 2>&1 | tee build.log
+    - name: Build log to the summary (failure only)
+      if: failure()
+      shell: bash
+      run: |
+        if [ -f src/build.log ]; then
+          {
+            echo "### Build failed: ${{ matrix.target }}"
+            echo '```'
+            tail -n 150 src/build.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+        fi
+    - name: Stage (Windows)
+      if: matrix.platform == 'windows'
+      shell: pwsh
+      env:
+        VERSION: ${{ steps.version.outputs.version }}
+      run: |
+        $ErrorActionPreference = "Stop"
+        $name = "Concat-$env:VERSION-windows-${{ matrix.arch }}"
+        $dir = "stage\$name"
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        Copy-Item "src\target\${{ matrix.target }}\app\concat.exe" $dir
+        Copy-Item "$env:FFMPEG_DIR\bin\*.dll" $dir
+        Copy-Item "$env:ORT_DIR\lib\*.dll" $dir
+        # whisper's DLLs and its CPU modules, one per x86_64 generation
+        # (the job's `env` says why), from the bin\ whisper-rs-sys
+        # installed them to; see the Linux stage for why not from beside
+        # the program. Beside concat.exe Windows finds the DLLs and
+        # concat-speech's `cpu_backend` the modules.
+        if ("${{ matrix.ggml }}" -eq "variants") {
+          $built = Get-ChildItem "src\target\${{ matrix.target }}\app\build\whisper-rs-sys-*\out\bin\ggml-cpu-x64.dll" |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $built) { throw "whisper-rs-sys installed no ggml-cpu-x64.dll" }
+          Write-Host "whisper's build: $($built.DirectoryName)"
+          Copy-Item "$($built.DirectoryName)\whisper.dll", "$($built.DirectoryName)\ggml*.dll" $dir
+          foreach ($module in "x64", "sandybridge", "haswell") {
+            if (-not (Test-Path "$dir\ggml-cpu-$module.dll")) { throw "ggml-cpu-$module.dll is missing from the build" }
+          }
+          if (-not (Test-Path "$dir\ggml-vulkan.dll")) { throw "ggml-vulkan.dll is missing from the build" }
+        }
+        Copy-Item LICENSE, THIRD_PARTY_NOTICES.md $dir
+        # The Visual C++ runtime DLLs anything in the folder imports, from
+        # the newest redistributable folder Visual Studio carries.
+        $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+        $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\${{ matrix.vc }}\Microsoft.VC14*.CRT" -Directory |
+          Sort-Object FullName -Descending | Select-Object -First 1
+        if (-not $crt) { throw "no Visual C++ redistributable folder for ${{ matrix.vc }} under $vs" }
+        $dumpbin = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -find "VC\Tools\MSVC\**\bin\Host*\*\dumpbin.exe" | Select-Object -First 1
+        # Twice over: msvcp140.dll, once copied, imports vcruntime140.dll.
+        foreach ($pass in 1, 2) {
+          foreach ($pe in Get-ChildItem $dir -File -Include *.exe, *.dll -Recurse) {
+            foreach ($line in & $dumpbin /nologo /dependents $pe.FullName) {
+              $dll = $line.Trim()
+              if ($dll -match "\.dll$" -and (Test-Path "$($crt.FullName)\$dll") -and -not (Test-Path "$dir\$dll")) {
+                Write-Host "$($pe.Name) imports $dll; copying it from $($crt.FullName)"
+                Copy-Item "$($crt.FullName)\$dll" $dir
+              }
+            }
+          }
+        }
+        Get-ChildItem $dir | Format-Table Name, Length
+    - name: Smoke test (Windows)
+      if: matrix.platform == 'windows'
+      timeout-minutes: 15
+      shell: pwsh
+      env:
+        VERSION: ${{ steps.version.outputs.version }}
+      run: scripts/ci/smoke-windows.ps1 -Bundle "stage\Concat-$env:VERSION-windows-${{ matrix.arch }}"
+    - name: Bundle the embedded interpreter and test its isolated install path
+      shell: pwsh
+      env:
+        VERSION: ${{ steps.version.outputs.version }}
+      run: |
+        $ErrorActionPreference = "Stop"
+        $dir = "stage\Concat-$env:VERSION-windows-x86_64\speech-zh"
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        Copy-Item tools\concat-zh\worker.py,tools\concat-zh\settings.json,tools\concat-zh\install.py $dir
+        Invoke-WebRequest https://api.nuget.org/v3-flatcontainer/python/3.12.10/python.3.12.10.nupkg -OutFile python.zip
+        if ((Get-FileHash python.zip).Hash -ne '0eb85c2dfccccf1b17352de4c397f69194035b7d37149eacc16f1147d93de3b8') { throw "Python checksum mismatch" }
+        Expand-Archive python.zip -DestinationPath runtime
+        Move-Item runtime\tools "$dir\python"
+        $py = "$dir\python\python.exe"
+        & $py -I -X utf8 -m venv --without-pip "$env:RUNNER_TEMP\test env"
+        if ($LASTEXITCODE) { throw "venv unavailable" }
+        & $py -I -X utf8 -m pip --isolated --python "$env:RUNNER_TEMP\test env\Scripts\python.exe" --disable-pip-version-check --no-input install numpy==2.2.6
+        if ($LASTEXITCODE) { throw "pip unavailable" }
+        & "$env:RUNNER_TEMP\test env\Scripts\python.exe" -B -X utf8 -m unittest discover -s tools/concat-zh
+        if ($LASTEXITCODE) { throw "Speech checks failed" }
+    - name: Installers (Windows)
+      if: matrix.platform == 'windows'
+      shell: pwsh
+      env:
+        VERSION: ${{ steps.version.outputs.version }}
+      run: |
+        $ErrorActionPreference = "Stop"
+        $name = "Concat-$env:VERSION-windows-${{ matrix.arch }}"
+        function Sign($file) {
+          if (-not $env:SIGNING_THUMBPRINT) { return }
+          & $env:SIGNTOOL sign /sha1 $env:SIGNING_THUMBPRINT /s My /fd SHA256 `
+            /tr http://timestamp.digicert.com /td SHA256 /d Concat $file
+          if ($LASTEXITCODE -ne 0) { throw "signtool failed on $file" }
+        }
+        # The installer, from that folder: Inno Setup, which the x64
+        # image carries and the ARM image is given. See
+        # assets/windows/concat.iss.
+        $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+        if (-not (Test-Path $iscc)) {
+          Write-Host "Installing Inno Setup"
+          choco install innosetup --no-progress -y | Out-Null
+        }
+        if (-not (Test-Path $iscc)) { throw "Inno Setup is not at $iscc" }
+        & $iscc "/DVersion=$env:VERSION" "/DArch=${{ matrix.inno }}" "/DSuffix=${{ matrix.arch }}" `
+          "/DStage=$PWD\stage\$name" "/DOut=$PWD\stage" assets\windows\concat.iss
+        if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with $LASTEXITCODE" }
+        if (-not (Test-Path "stage\$name-setup.exe")) { throw "stage\$name-setup.exe is not there" }
+        Sign "stage\$name-setup.exe"
+        New-Item -ItemType Directory -Force dist | Out-Null
+        Copy-Item "stage\$name-setup.exe" "dist\Concat-Personal-Setup.exe"
+        Set-Content -NoNewline -Encoding ascii -Path dist/version.txt -Value $env:VERSION
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: personal-windows
+        path: dist/
+        if-no-files-found: error
+        retention-days: 7
+    if: github.repository == 'love191954/Concat' && github.ref == 'refs/heads/feat/chinese-speech'
+  publish:
+    runs-on: ubuntu-latest
+    needs: app
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        name: personal-windows
+    - name: Publish the checked installer and a matching update manifest
+      env:
+        GH_TOKEN: ${{ github.token }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        version=$(cat version.txt)
+        [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+        tag="v$version"
+        file=Concat-Personal-Setup.exe
+        url="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$file"
+        jq -n --arg version "$version" --arg tag "$tag" --arg file "$file" --arg url "$url" \
+          --argjson bytes "$(stat -c%s "$file")" --arg sha256 "$(sha256sum "$file" | cut -d' ' -f1)" \
+          '{schema:2, $version, $tag, binaries:{windows:{x86_64:{setup:{$file,$url,$bytes,$sha256}}}}}' > manifest.json
+        gh release create "$tag" "$file" manifest.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+          --title "Concat Personal $tag · Windows x64" \
+          --notes "首次安装请选择 Concat-Personal-Setup.exe。已安装个人版可在设置 → 版本与更新中切换。首次启用中文功能，请在设置 → 模型下载所需的 Qwen 模型。"

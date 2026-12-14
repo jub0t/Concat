@@ -1,4 +1,6 @@
-> **中文语音 v0.3.0**　[下载 Windows 本地测试包](https://raw.githubusercontent.com/love191954/Concat/feat/chinese-speech/tools/windows/Concat-ZH-Windows.zip) · [安装、更新与回退](tools/concat-zh/README.md) · [试听扬州老街](tools/concat-zh/samples/yangzhou.mp3)
+> **Concat Personal · Windows x64**　[查看个人版安装包](https://github.com/love191954/Concat/releases) · [编辑器内下载模型、测试与更新](tools/concat-zh/README.md) · [普通话识别对照](tools/concat-zh/BENCHMARK.md)
+>
+> 以下为上游项目介绍。下方官网链接提供官方版，个人版请以本仓库 Releases 中的 `Concat-Personal-Setup.exe` 为准。
 
 
 <p align="center">

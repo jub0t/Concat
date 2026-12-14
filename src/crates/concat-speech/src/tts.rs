@@ -145,8 +145,8 @@ const KNOWN_MODELS: &[KnownModel] = &[
     KnownModel {
         id: crate::chinese::TTS,
         label: "中文自然配音 · Qwen3-TTS",
-        blurb: "温柔讲述、纪录片、口播和方言。由中文组件管理。",
-        approx_bytes: 0,
+        blurb: "温柔讲述、纪录片、口播和方言。支持语气指导。",
+        approx_bytes: crate::chinese::TTS_BYTES,
     },
     KnownModel {
         id: SYSTEM_ID,
@@ -340,7 +340,7 @@ fn model_dir(dirs: &AppDirs, id: &str) -> Result<PathBuf, String> {
 /// in place, or a phone with a voice to offer.
 fn model_downloaded(dirs: &AppDirs, id: &str) -> bool {
     match family_of(id) {
-        Family::Qwen => crate::chinese::ready("tts"),
+        Family::Qwen => crate::chinese::ready(&dirs.data, "tts"),
         Family::System => system_voice().is_some(),
         #[cfg(feature = "kokoro")]
         Family::Kokoro => model_dir(dirs, id).is_ok_and(|dir| crate::kokoro::installed(&dir)),
@@ -366,7 +366,7 @@ fn model_downloaded(dirs: &AppDirs, id: &str) -> bool {
 /// a phone handed one over.
 fn offered(id: &str) -> bool {
     match family_of(id) {
-        Family::Qwen => crate::chinese::ready("tts"),
+        Family::Qwen => crate::chinese::available(),
         Family::System => system_voice().is_some(),
         _ => true,
     }
@@ -443,6 +443,9 @@ pub struct TtsStatus {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct SpeakRequest {
+    /// Optional guidance for Mandarin only.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mandarin_style: String,
     /// Which model to use, e.g. "chatterbox-turbo-q8".
     pub model_id: String,
     /// The voice, from the voices table; it must belong to the model's
@@ -642,7 +645,7 @@ impl Speech {
         let cancel = job.cancel_flag();
         let destination = model_dir(dirs, id)?;
         match family_of(id) {
-            Family::Qwen => Err("请使用中文组件安装程序".into()),
+            Family::Qwen => crate::chinese::download(&dirs.data, "tts", cancel, &mut progress),
             Family::System => Ok(()),
             #[cfg(feature = "kokoro")]
             Family::Kokoro => crate::kokoro::download(&destination, cancel, &mut progress),
@@ -688,7 +691,12 @@ impl Speech {
     /// it. The phone's voice is the phone's, and is not Concat's to remove.
     pub fn delete_model(&self, dirs: &AppDirs, id: &str) -> Result<(), String> {
         if family_of(id) == Family::Qwen {
-            return Err("请在中文组件目录管理 Qwen 模型".into());
+            let _download = self
+                .downloads
+                .begin("model removal")
+                .map_err(|_| "请等待下载完成")?;
+            let _use = self.gate.begin("model removal").map_err(|_| "模型使用中")?;
+            return crate::chinese::remove(&dirs.data, "tts");
         }
         if family_of(id) == Family::System {
             return Err("the phone's voice is part of the phone".to_owned());
@@ -823,8 +831,9 @@ impl Speech {
 
         if family == Family::Qwen {
             return crate::chinese::speak(
+                &dirs.data,
                 &file,
-                request.voice,
+                request,
                 text,
                 speed,
                 &cancel,
@@ -1480,6 +1489,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("concat-voices-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("mkdir");
         let request = |voice: i32, reference: Option<Reference>| SpeakRequest {
+            mandarin_style: String::new(),
             model_id: "chatterbox-turbo-q8".to_owned(),
             voice,
             reference,
@@ -1531,6 +1541,7 @@ mod tests {
                 "{file} is carried"
             );
             let request = SpeakRequest {
+                mandarin_style: String::new(),
                 model_id: "chatterbox-turbo-q8".to_owned(),
                 voice,
                 reference: None,

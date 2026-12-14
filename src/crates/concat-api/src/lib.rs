@@ -1214,6 +1214,7 @@ impl Api {
                 .as_ref()
                 .ok_or_else(|| ApiError::invalid(format!("clip {clip_id} has no file to hear")))?;
             let request = concat_speech::transcribe::TranscribeRequest {
+                mandarin_context: String::new(),
                 path: media.path.clone(),
                 audio_stream: clip.stream,
                 source_start: clip.source_start,
@@ -1623,6 +1624,7 @@ impl Api {
         }
         let project = self.session(path)?.path().to_owned();
         let request = concat_speech::tts::SpeakRequest {
+            mandarin_style: String::new(),
             model_id: model,
             voice,
             reference: None,

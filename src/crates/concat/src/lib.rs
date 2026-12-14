@@ -2651,6 +2651,14 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         state.handle(Msg::Speech(msg));
     }));
 
+    app.global::<ChineseSpeech>()
+        .on_context_edited(on_window!(|state, text: SharedString| {
+            state.captions.mandarin_context = text.to_string();
+        }));
+    app.global::<Speech>()
+        .on_style_edited(on_window!(|state, text: SharedString| {
+            state.speech.mandarin_style = text.to_string();
+        }));
     app.on_captions_closed(on_window!(|state| {
         state.handle(Msg::Captions(CaptionsMsg::Close));
     }));

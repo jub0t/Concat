@@ -36,6 +36,7 @@ import { Fmt } from "../util.slint";
 // again the tool shows it.
 
 export struct SpeechSheetData {
+    mandarin-style: string,
     /// The sheet is up. False while the tool is a pane: the dock shows it.
     open: bool,
     text: string,
@@ -259,6 +260,7 @@ export global Speech {
     /// every pane goes, from its switcher, and Rust hears that as the dock.
     callback closed();
     callback text-edited(text: string);
+    callback style-edited(string);
     callback voice-changed(index: int);
     callback model-changed(index: int);
     callback language-changed(index: int);
@@ -521,6 +523,14 @@ export component SpeechForm inherits VerticalLayout {
         // Speed is the phone's voice's dial: Chatterbox and the quick
         // voice read at their own pace, and a slider they would ignore is
         // a lie.
+        if root.data.family == 4: DialogRow {
+            label: "语气指导";
+            Field {
+                value: root.data.mandarin-style;
+                placeholder: "选填，例如 轻声讲述，放慢句尾";
+                edited(text) => { Speech.style-edited(text); }
+            }
+        }
         if root.data.family != 2 && root.data.family != 3: DialogRow {
             label: I18n.t("common.speed");
             Rail {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Optional local Qwen workers. Only the launcher sets the trusted install root.
+//! Optional local Qwen workers. Scripts ship alongside the editor. Models live in app data.
 //! No project, media file or RPC request supplies an executable or script path.
 use crate::{JobStage, transcribe::Segment, tts::SpeakResult};
 use concat_core::Halt;
@@ -25,24 +25,117 @@ pub(crate) const VOICES: &[(i32, &str)] = &[
     (5104, "zm_川味闲谈 · Eric"),
 ];
 
-fn installation(kind: &str) -> Option<(PathBuf, PathBuf)> {
-    let root = PathBuf::from(std::env::var_os("CONCAT_ZH_HOME")?);
-    let script = root.join("worker.py");
-    let python = root.join(format!(".{kind}")).join(if cfg!(windows) {
-        "Scripts/python.exe"
-    } else {
-        "bin/python"
-    });
-    (root.is_absolute()
-        && script.is_file()
-        && python.is_file()
-        && root.join(format!(".{kind}/ready")).is_file())
-    .then_some((python, script))
+fn bundle() -> Option<PathBuf> {
+    let dir = std::env::current_exe().ok()?.parent()?.join("speech-zh");
+    (cfg!(windows)
+        && ["worker.py", "install.py", "python/python.exe"]
+            .iter()
+            .all(|part| dir.join(part).is_file()))
+    .then_some(dir)
 }
 
-pub(crate) fn ready(kind: &str) -> bool {
-    installation(kind).is_some()
+pub(crate) fn available() -> bool {
+    bundle().is_some()
 }
+
+fn location(data: &Path, kind: &str) -> PathBuf {
+    data.join("speech-zh").join(kind)
+}
+
+pub(crate) fn ready(data: &Path, kind: &str) -> bool {
+    let dir = location(data, kind);
+    available() && dir.join("env/Scripts/python.exe").is_file() && dir.join("ready").is_file()
+}
+
+pub(crate) fn remove(data: &Path, kind: &str) -> Result<(), String> {
+    let dir = location(data, kind);
+    if dir.exists() {
+        fs::remove_dir_all(dir).map_err(|e| format!("无法删除中文模型：{e}"))?;
+    }
+    Ok(())
+}
+
+fn python(exe: &Path) -> Command {
+    let mut cmd = Command::new(exe);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    cmd.args(["-I", "-X", "utf8"]).stdin(Stdio::null());
+    cmd
+}
+
+pub(crate) fn download(
+    data: &Path,
+    kind: &str,
+    cancel: &AtomicBool,
+    progress: &mut impl FnMut(crate::DownloadProgress),
+) -> Result<(), Halt> {
+    let dir = bundle().ok_or("请安装完整的 Concat Personal Windows 版")?;
+    let dest = location(data, kind);
+    if ready(data, kind) {
+        return Ok(());
+    }
+    let job = Job::new(data)?;
+    let (id, total) = if kind == "asr" {
+        (ASR, ASR_BYTES)
+    } else {
+        (TTS, TTS_BYTES)
+    };
+    let log = job.0.join("install.log");
+    let out = fs::File::create(&log).map_err(io_error)?;
+    let mut child = python(&dir.join("python/python.exe"))
+        .arg(dir.join("install.py"))
+        .arg(kind)
+        .arg(&dest)
+        .arg(&job.0)
+        .stdout(out.try_clone().map_err(io_error)?)
+        .stderr(out)
+        .spawn()
+        .map_err(io_error)?;
+    let mut stopping = false;
+    loop {
+        if cancel.load(Ordering::Relaxed) && !stopping {
+            fs::write(job.0.join("cancel"), b"").map_err(io_error)?;
+            stopping = true;
+        }
+        let status = child.try_wait().map_err(io_error)?;
+        let bytes = fs::read_to_string(job.0.join("bytes"))
+            .ok()
+            .and_then(|s| s.parse::<u64>().ok());
+        let done = status.is_some_and(|s| s.success()) && ready(data, kind);
+        progress(crate::DownloadProgress {
+            id: id.into(),
+            received: if done {
+                total
+            } else {
+                bytes.unwrap_or(0).min(total - 1)
+            },
+            total,
+            unpacking: bytes.is_none() && !done,
+            done,
+        });
+        if status.is_some() {
+            if stopping {
+                return Err(Halt::Cancelled);
+            }
+            if done {
+                return Ok(());
+            }
+            let message = fs::read_to_string(log).unwrap_or_default();
+            return Err(format!(
+                "中文模型安装失败：{}",
+                message.lines().last().unwrap_or("请检查网络和磁盘空间")
+            )
+            .into());
+        }
+        std::thread::sleep(Duration::from_millis(450));
+    }
+}
+
+pub(crate) const ASR_BYTES: u64 = 6_534_000_000;
+pub(crate) const TTS_BYTES: u64 = 4_516_000_000;
 
 struct Job(PathBuf);
 impl Drop for Job {
@@ -71,24 +164,21 @@ impl Job {
 
     fn run<T: serde::de::DeserializeOwned>(
         &self,
+        data: &Path,
         kind: &str,
         request: serde_json::Value,
         cancel: &AtomicBool,
         progress: &mut impl FnMut(JobStage),
     ) -> Result<T, Halt> {
-        let (python, script) =
-            installation(kind).ok_or("请先运行中文组件安装程序，再用中文增强启动器打开 Concat")?;
+        let dir = bundle()
+            .filter(|_| ready(data, kind))
+            .ok_or("请先在设置中下载中文模型")?;
+        let dest = location(data, kind);
         fs::write(self.0.join("request.json"), request.to_string()).map_err(io_error)?;
         progress(JobStage::Loading);
-        let mut cmd = Command::new(python);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x08000000);
-        }
-        let mut child = cmd
-            .arg("-I")
-            .arg(script)
+        let mut child = python(&dest.join("env/Scripts/python.exe"))
+            .env("CONCAT_ZH_DATA", &dest)
+            .arg(dir.join("worker.py"))
             .arg(kind)
             .arg(&self.0)
             .stdin(Stdio::null())
@@ -141,6 +231,7 @@ impl Job {
 pub(crate) fn transcribe(
     data: &Path,
     samples: &[f32],
+    context: &str,
     cancel: &AtomicBool,
     progress: &mut impl FnMut(JobStage),
 ) -> Result<Vec<Segment>, Halt> {
@@ -157,12 +248,13 @@ pub(crate) fn transcribe(
         }
         file.flush().map_err(io_error)?;
     }
-    job.run("asr", json!({}), cancel, progress)
+    job.run(data, "asr", json!({"context":context}), cancel, progress)
 }
 
 pub(crate) fn speak(
+    data: &Path,
     file: &Path,
-    voice: i32,
+    request: &crate::tts::SpeakRequest,
     text: &str,
     speed: f32,
     cancel: &AtomicBool,
@@ -170,8 +262,9 @@ pub(crate) fn speak(
 ) -> Result<SpeakResult, Halt> {
     let job = Job::new(file.parent().ok_or("无效音频目录")?)?;
     let duration: f64 = job.run(
+        data,
         "tts",
-        json!({"voice":voice,"text":text,"speed":speed}),
+        json!({"style":request.mandarin_style,"voice":request.voice,"text":text,"speed":speed}),
         cancel,
         progress,
     )?;

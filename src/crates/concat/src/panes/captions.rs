@@ -193,6 +193,8 @@ pub struct CaptionsPane {
     pub every: bool,
     /// The script's words.
     pub text: String,
+    /// Optional per-session guidance for the local Qwen engine.
+    pub mandarin_context: String,
     /// Row in the installed transcriber list.
     pub model: usize,
     /// The language the voice speaks, by whisper's code; `None` is
@@ -940,6 +942,7 @@ impl CaptionsPane {
             return Err(t("captions.downloadTranscriberModelFirst"));
         };
         let request = concat_speech::transcribe::TranscribeRequest {
+            mandarin_context: self.mandarin_context.clone(),
             path: media.path.clone(),
             audio_stream: stream,
             source_start: doc_view::in_point_s(&clip),
@@ -1092,6 +1095,8 @@ impl CaptionsPane {
             sources: std::rc::Rc::new(slint::VecModel::from(labels)).into(),
             source,
             text: self.text.as_str().into(),
+            mandarin: self.mandarin(studio),
+            mandarin_context: self.mandarin_context.as_str().into(),
             model: self.model as i32,
             language: if language_fixed {
                 0

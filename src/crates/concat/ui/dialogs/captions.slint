@@ -436,7 +436,13 @@ export component CaptionListSection inherits DialogSection {
 // and the page shows it when it is back. On a phone, and in a window too
 // narrow for the library beside the work, it is a sheet.
 
+export global ChineseSpeech {
+    callback context-edited(string);
+}
+
 export struct CaptionsSheetData {
+    mandarin: bool,
+    mandarin-context: string,
     open: bool,
     /// "Use Sample Voice": the words come from a clip's sound.
     from-voice: bool,
@@ -601,7 +607,15 @@ export component CaptionsForm inherits VerticalLayout {
                 }
             }
 
-            DialogRow {
+            if root.data.mandarin: DialogRow {
+                label: "专名提示";
+                Field {
+                    value: root.data.mandarin-context;
+                    placeholder: "选填，例如 扬州、邗江区、瘦西湖";
+                    edited(text) => { ChineseSpeech.context-edited(text); }
+                }
+            }
+            if !root.data.mandarin: DialogRow {
                 label: I18n.t("captions.language");
                 Select {
                     options: root.languages;

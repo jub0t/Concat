@@ -220,6 +220,8 @@ pub struct SpeechPane {
     /// reads a script of its own at the playhead.
     pub clip: Option<String>,
     pub text: String,
+    /// Optional per-session guidance for the local Qwen engine.
+    pub mandarin_style: String,
     /// Row in the chosen model's voices; see [`SpeechPane::offered`].
     pub voice: usize,
     /// Row in the installed voice model list.
@@ -730,6 +732,7 @@ impl SpeechPane {
         self.pace = Pace::new(plan);
         self.reading = Some((model.clone(), chars));
         let request = concat_speech::tts::SpeakRequest {
+            mandarin_style: self.mandarin_style.clone(),
             model_id: model,
             voice,
             reference,
@@ -1097,6 +1100,7 @@ impl SpeechPane {
             // tool as its pane.
             open: self.open && !studio.dock.contains(PaneKind::Speech),
             text: self.text.as_str().into(),
+            mandarin_style: self.mandarin_style.as_str().into(),
             voice: self
                 .saved_voice
                 .filter(|row| *row < self.saved_offered())

@@ -11,7 +11,8 @@ import sys
 from contextlib import ExitStack
 
 ROOT = Path(__file__).resolve().parent
-MODELS = ROOT / "models"
+DATA = Path(os.environ.get("CONCAT_ZH_DATA", ROOT))
+MODELS = DATA / "models"
 ASR = "Qwen3-ASR-1.7B"
 ALIGN = "Qwen3-ForcedAligner-0.6B"
 TTS = "Qwen3-TTS-12Hz-1.7B-CustomVoice"
@@ -131,7 +132,7 @@ def main():
     folder = Path(directory).resolve()
     req = {**settings(), **json.loads((folder / "request.json").read_text(encoding="utf-8-sig"))}
     from filelock import FileLock
-    with FileLock(str(ROOT / ".gpu.lock"), timeout=1800):
+    with FileLock(str(DATA.parent / ".gpu.lock"), timeout=1800):
         result = synthesize(folder, req) if kind == "tts" else transcribe(folder, req)
     (folder / "result.json").write_text(json.dumps(result, ensure_ascii=False, allow_nan=False),
                                          encoding="utf-8")
