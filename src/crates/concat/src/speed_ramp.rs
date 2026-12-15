@@ -50,7 +50,7 @@ pub struct SpeedPreset {
 }
 
 /// The ready-made curves, in the order the tab lists them.
-pub const SPEED_PRESETS: [SpeedPreset; 6] = [
+pub const SPEED_PRESETS: [SpeedPreset; 16] = [
     SpeedPreset {
         id: "montage",
         points: &[(0.0, 1.0), (0.25, 3.0), (0.5, 0.5), (0.75, 3.0), (1.0, 1.0)],
@@ -75,6 +75,46 @@ pub const SPEED_PRESETS: [SpeedPreset; 6] = [
         id: "flash-out",
         points: &[(0.0, 1.0), (0.5, 1.0), (0.75, 4.0), (1.0, 8.0)],
     },
+    SpeedPreset {
+        id: "slow-in",
+        points: &[(0.0, 0.3), (0.3, 0.6), (0.6, 1.0), (1.0, 1.0)],
+    },
+    SpeedPreset {
+        id: "slow-out",
+        points: &[(0.0, 1.0), (0.4, 0.6), (0.7, 0.3), (1.0, 0.3)],
+    },
+    SpeedPreset {
+        id: "ramp-in",
+        points: &[(0.0, 1.0), (0.3, 1.5), (0.6, 2.5), (1.0, 4.0)],
+    },
+    SpeedPreset {
+        id: "ramp-out",
+        points: &[(0.0, 4.0), (0.4, 2.5), (0.7, 1.5), (1.0, 1.0)],
+    },
+    SpeedPreset {
+        id: "cinematic",
+        points: &[(0.0, 0.5), (0.2, 2.0), (0.5, 0.5), (0.8, 2.0), (1.0, 0.5)],
+    },
+    SpeedPreset {
+        id: "impact",
+        points: &[(0.0, 1.0), (0.2, 0.3), (0.5, 6.0), (0.8, 0.3), (1.0, 1.0)],
+    },
+    SpeedPreset {
+        id: "pulse",
+        points: &[(0.0, 2.0), (0.2, 0.4), (0.4, 2.0), (0.6, 0.4), (0.8, 2.0), (1.0, 0.4)],
+    },
+    SpeedPreset {
+        id: "drone",
+        points: &[(0.0, 0.5), (0.3, 3.0), (0.7, 3.0), (1.0, 0.5)],
+    },
+    SpeedPreset {
+        id: "burst",
+        points: &[(0.0, 0.3), (0.4, 8.0), (0.6, 8.0), (1.0, 0.3)],
+    },
+    SpeedPreset {
+        id: "flow",
+        points: &[(0.0, 0.5), (0.25, 1.5), (0.5, 3.0), (0.75, 1.5), (1.0, 0.5)],
+    },
 ];
 
 /// A preset's name in the interface's language.
@@ -86,6 +126,16 @@ fn preset_label(id: &str) -> String {
         "jump-cut" => t("speedRamp.jumpCut"),
         "flash-in" => t("speedRamp.flashIn"),
         "flash-out" => t("speedRamp.flashOut"),
+        "slow-in" => t("speedRamp.slowIn"),
+        "slow-out" => t("speedRamp.slowOut"),
+        "ramp-in" => t("speedRamp.rampIn"),
+        "ramp-out" => t("speedRamp.rampOut"),
+        "cinematic" => t("speedRamp.cinematic"),
+        "impact" => t("speedRamp.impact"),
+        "pulse" => t("speedRamp.pulse"),
+        "drone" => t("speedRamp.drone"),
+        "burst" => t("speedRamp.burst"),
+        "flow" => t("speedRamp.flow"),
         other => other.to_owned(),
     }
 }

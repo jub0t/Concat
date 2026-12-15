@@ -109,6 +109,9 @@ pub(super) fn shifted_mask(mask: &model::Mask, shift: TickDur) -> model::Mask {
             each(number);
         }
     }
+    if let model::MaskSource::Text { size, .. } = &mut mask.source {
+        each(size);
+    }
     mask
 }
 

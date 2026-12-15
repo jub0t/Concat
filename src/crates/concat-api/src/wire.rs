@@ -648,6 +648,19 @@ pub enum MaskSource {
         #[serde(default)]
         roundness: f64,
     },
+    /// A mask drawn from text: the text is rasterised to a matte and
+    /// used as the mask's coverage.
+    Text {
+        /// The text to render as the mask.
+        #[serde(default)]
+        content: String,
+        /// The font family.
+        #[serde(default)]
+        font: String,
+        /// Size as a fraction of frame height.
+        #[serde(default)]
+        size: Option<f64>,
+    },
 }
 
 impl Default for MaskSource {
@@ -2373,44 +2386,74 @@ fn mask(item: &m::Item, mask: &Mask) -> Result<m::Mask, String> {
         .filter(|id| held.contains(id))
         .unwrap_or_else(placeholder);
     let k = |name: &str, value: f64| keyed(item, value, mask.keys.get(name));
-    let MaskSource::Shape {
-        shape,
-        width,
-        height,
-        roundness,
-    } = &mask.source;
-    Ok(m::Mask {
-        id: mask_id,
-        name: mask.name.clone(),
-        mode: match mask.mode {
-            MaskMode::Add => m::MaskMode::Add,
-            MaskMode::Subtract => m::MaskMode::Subtract,
-            MaskMode::Intersect => m::MaskMode::Intersect,
-            MaskMode::None => m::MaskMode::None,
-        },
-        invert: mask.invert,
-        source: m::MaskSource::Shape {
-            shape: match shape {
-                MaskShape::Linear => m::MaskShape::Linear,
-                MaskShape::Mirror => m::MaskShape::Mirror,
-                MaskShape::Circle => m::MaskShape::Circle,
-                MaskShape::Rectangle => m::MaskShape::Rectangle,
-                MaskShape::Heart => m::MaskShape::Heart,
-                MaskShape::Star => m::MaskShape::Star,
+    match &mask.source {
+        MaskSource::Shape {
+            shape,
+            width,
+            height,
+            roundness,
+        } => Ok(m::Mask {
+            id: mask_id,
+            name: mask.name.clone(),
+            mode: match mask.mode {
+                MaskMode::Add => m::MaskMode::Add,
+                MaskMode::Subtract => m::MaskMode::Subtract,
+                MaskMode::Intersect => m::MaskMode::Intersect,
+                MaskMode::None => m::MaskMode::None,
             },
-            width: k("width", width.unwrap_or(0.66))?,
-            height: k("height", height.unwrap_or(0.66))?,
-            roundness: k("roundness", *roundness)?,
-        },
-        x: k("x", mask.x)?,
-        y: k("y", mask.y)?,
-        scale: k("scale", mask.scale)?,
-        rotation: k("rotation", mask.rotation)?,
-        feather: k("feather", mask.feather)?,
-        expand: k("expand", mask.expand)?,
-        opacity: k("opacity", mask.opacity)?,
-        residual: m::Residual::default(),
-    })
+            invert: mask.invert,
+            source: m::MaskSource::Shape {
+                shape: match shape {
+                    MaskShape::Linear => m::MaskShape::Linear,
+                    MaskShape::Mirror => m::MaskShape::Mirror,
+                    MaskShape::Circle => m::MaskShape::Circle,
+                    MaskShape::Rectangle => m::MaskShape::Rectangle,
+                    MaskShape::Heart => m::MaskShape::Heart,
+                    MaskShape::Star => m::MaskShape::Star,
+                },
+                width: k("width", width.unwrap_or(0.66))?,
+                height: k("height", height.unwrap_or(0.66))?,
+                roundness: k("roundness", *roundness)?,
+            },
+            x: k("x", mask.x)?,
+            y: k("y", mask.y)?,
+            scale: k("scale", mask.scale)?,
+            rotation: k("rotation", mask.rotation)?,
+            feather: k("feather", mask.feather)?,
+            expand: k("expand", mask.expand)?,
+            opacity: k("opacity", mask.opacity)?,
+            residual: m::Residual::default(),
+        }),
+        MaskSource::Text {
+            content,
+            font,
+            size,
+        } => Ok(m::Mask {
+            id: mask_id,
+            name: mask.name.clone(),
+            mode: match mask.mode {
+                MaskMode::Add => m::MaskMode::Add,
+                MaskMode::Subtract => m::MaskMode::Subtract,
+                MaskMode::Intersect => m::MaskMode::Intersect,
+                MaskMode::None => m::MaskMode::None,
+            },
+            invert: mask.invert,
+            source: m::MaskSource::Text {
+                content: content.clone(),
+                font: font.clone(),
+                size: k("size", size.unwrap_or(0.3))?,
+            },
+            x: k("x", mask.x)?,
+            y: k("y", mask.y)?,
+            scale: k("scale", mask.scale)?,
+            rotation: k("rotation", mask.rotation)?,
+            feather: k("feather", mask.feather)?,
+            expand: k("expand", mask.expand)?,
+            opacity: k("opacity", mask.opacity)?,
+            residual: m::Residual::default(),
+        }),
+        MaskSource::Unknown(raw) => Err(format!("{raw:?} is no mask source this build knows")),
+    }
 }
 
 fn mask_number(name: &str) -> Result<doc::MaskNumber, String> {
@@ -2425,6 +2468,7 @@ fn mask_number(name: &str) -> Result<doc::MaskNumber, String> {
         "width" => doc::MaskNumber::Width,
         "height" => doc::MaskNumber::Height,
         "roundness" => doc::MaskNumber::Roundness,
+        "size" => doc::MaskNumber::Size,
         other => return Err(format!("{other:?} is no number of a mask")),
     })
 }

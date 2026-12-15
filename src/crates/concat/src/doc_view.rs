@@ -1143,7 +1143,7 @@ pub fn ease_parts(ease: &Ease) -> [f64; 4] {
 
 /// Every number of a mask a key may be on, in the order of the mask's
 /// numbers.
-pub const MASK_NUMBERS: [MaskNumber; 10] = [
+pub const MASK_NUMBERS: [MaskNumber; 11] = [
     MaskNumber::X,
     MaskNumber::Y,
     MaskNumber::Scale,
@@ -1154,6 +1154,7 @@ pub const MASK_NUMBERS: [MaskNumber; 10] = [
     MaskNumber::Width,
     MaskNumber::Height,
     MaskNumber::Roundness,
+    MaskNumber::Size,
 ];
 
 /// One number of a mask; none for a box number of a mask that is not a
@@ -1178,6 +1179,12 @@ pub fn mask_number(mask: &Mask, number: MaskNumber) -> Option<&Animated<f64>> {
                 MaskNumber::Height => height,
                 _ => roundness,
             },
+            MaskSource::Text { .. } => return None,
+            MaskSource::Unknown(_) => return None,
+        },
+        MaskNumber::Size => match &mask.source {
+            MaskSource::Text { size, .. } => size,
+            MaskSource::Shape { .. } => return None,
             MaskSource::Unknown(_) => return None,
         },
     })
@@ -1204,6 +1211,12 @@ pub fn mask_number_mut(mask: &mut Mask, number: MaskNumber) -> Option<&mut Anima
                 MaskNumber::Height => height,
                 _ => roundness,
             },
+            MaskSource::Text { .. } => return None,
+            MaskSource::Unknown(_) => return None,
+        },
+        MaskNumber::Size => match &mut mask.source {
+            MaskSource::Text { size, .. } => size,
+            MaskSource::Shape { .. } => return None,
             MaskSource::Unknown(_) => return None,
         },
     })
@@ -1228,7 +1241,7 @@ pub fn mask_clamp(number: MaskNumber, value: f64) -> f64 {
         MaskNumber::Width | MaskNumber::Height => value.clamp(0.01, 4.0),
         MaskNumber::Roundness | MaskNumber::Feather | MaskNumber::Opacity => value.clamp(0.0, 1.0),
         MaskNumber::Expand => value.clamp(-0.5, 0.5),
-        MaskNumber::Scale => value.max(0.01),
+        MaskNumber::Scale | MaskNumber::Size => value.max(0.01),
         MaskNumber::Rotation => value,
     }
 }
@@ -1238,6 +1251,7 @@ pub fn mask_clamp(number: MaskNumber, value: f64) -> f64 {
 pub fn mask_shape(mask: &Mask) -> Option<concat_core::mask::MaskShape> {
     match &mask.source {
         MaskSource::Shape { shape, .. } => engine_mask_shape(shape),
+        MaskSource::Text { .. } => None,
         MaskSource::Unknown(_) => None,
     }
 }

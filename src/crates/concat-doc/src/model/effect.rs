@@ -110,6 +110,17 @@ pub enum MaskSource {
         /// How round a box's corners are, from 0 to 1.
         roundness: Animated<f64>,
     },
+    /// A mask drawn from text: the text is rasterised to a matte and
+    /// used as the mask's coverage. `content` is the text, `font` the
+    /// font family and `size` its size as a fraction of frame height.
+    Text {
+        /// The text to render as the mask.
+        content: String,
+        /// The font family.
+        font: String,
+        /// Size as a fraction of frame height.
+        size: Animated<f64>,
+    },
     /// A source this build does not know.
     Unknown(Raw),
 }

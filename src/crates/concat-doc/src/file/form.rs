@@ -822,11 +822,41 @@ impl Form for MaskSource {
                 always(out, &mut obj, "roundness", roundness);
                 out.close(obj);
             }),
+            MaskSource::Text {
+                content,
+                font,
+                size,
+            } => put_choice(out, "text", |out| {
+                let mut obj = out.open();
+                always(out, &mut obj, "content", content);
+                always(out, &mut obj, "font", font);
+                always(out, &mut obj, "size", size);
+                out.close(obj);
+            }),
             MaskSource::Unknown(raw) => out.raw(raw.as_str()),
         }
     }
     fn get(node: &Node<'_>, cx: &mut Cx) -> R<Self> {
         let Some(("shape", value)) = choice(node) else {
+            if let Some(("text", value)) = choice(node) {
+                return get_choice("text", value, cx, |value, cx| {
+                    let (mut content, mut font, mut size) = (None, None, None);
+                    fields(value, cx, |key, node, cx| {
+                        match key {
+                            "content" => content = Some(String::get(node, cx)?),
+                            "font" => font = Some(String::get(node, cx)?),
+                            "size" => size = Some(Animated::get(node, cx)?),
+                            _ => return Ok(false),
+                        }
+                        Ok(true)
+                    })?;
+                    Ok(MaskSource::Text {
+                        content: need(content, "content")?,
+                        font: need(font, "font")?,
+                        size: need(size, "size")?,
+                    })
+                });
+            }
             return Ok(MaskSource::Unknown(cx.raw(node)));
         };
         get_choice("shape", value, cx, |value, cx| {

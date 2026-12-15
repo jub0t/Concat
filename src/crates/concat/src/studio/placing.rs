@@ -524,7 +524,7 @@ impl Studio {
     /// outgoing side of the cut a transition into `clip` rides. `None` when
     /// nothing is adjacent, which is when a transition has nothing to
     /// dissolve from.
-    fn outgoing_of(&self, clip: &Item) -> Option<&Item> {
+    pub(super) fn outgoing_of(&self, clip: &Item) -> Option<&Item> {
         let frame = self.frame_seconds();
         let start = doc_view::start_s(clip);
         doc_view::on_lane(self.doc(), clip.lane)

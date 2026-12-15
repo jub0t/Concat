@@ -374,68 +374,98 @@ fn chain(entries: &[Entry<Effect>], share: &impl Fn(Tick) -> f64) -> Vec<wire::A
 
 /// A mask as `updateClip` takes it; none for one this build cannot spell.
 fn mask(mask: &Mask, share: &impl Fn(Tick) -> f64) -> Option<wire::Mask> {
-    let MaskSource::Shape {
-        shape,
-        width,
-        height,
-        roundness,
-    } = &mask.source
-    else {
-        return None;
-    };
-    let shape = match shape {
-        MaskShape::Linear => wire::MaskShape::Linear,
-        MaskShape::Mirror => wire::MaskShape::Mirror,
-        MaskShape::Circle => wire::MaskShape::Circle,
-        MaskShape::Rectangle => wire::MaskShape::Rectangle,
-        MaskShape::Heart => wire::MaskShape::Heart,
-        MaskShape::Star => wire::MaskShape::Star,
-        MaskShape::Unknown(_) => return None,
-    };
-    let mode = match mask.mode {
-        MaskMode::Add => wire::MaskMode::Add,
-        MaskMode::Subtract => wire::MaskMode::Subtract,
-        MaskMode::Intersect => wire::MaskMode::Intersect,
-        MaskMode::None => wire::MaskMode::None,
-        MaskMode::Unknown(_) => return None,
-    };
-    let numbers: [(&str, &Animated<f64>); 10] = [
-        ("x", &mask.x),
-        ("y", &mask.y),
-        ("scale", &mask.scale),
-        ("rotation", &mask.rotation),
-        ("feather", &mask.feather),
-        ("expand", &mask.expand),
-        ("opacity", &mask.opacity),
-        ("width", width),
-        ("height", height),
-        ("roundness", roundness),
-    ];
-    let ridden: BTreeMap<String, Vec<wire::ParamKey>> = numbers
-        .into_iter()
-        .filter(|(_, number)| number.is_keyed())
-        .map(|(name, number)| (name.to_owned(), keys(&number.keys, share)))
-        .collect();
-    Some(wire::Mask {
-        id: mask.id.to_string(),
-        name: mask.name.clone(),
-        mode,
-        invert: mask.invert,
-        source: wire::MaskSource::Shape {
+    match &mask.source {
+        MaskSource::Shape {
             shape,
-            width: Some(width.value),
-            height: Some(height.value),
-            roundness: roundness.value,
-        },
-        x: mask.x.value,
-        y: mask.y.value,
-        scale: mask.scale.value,
-        rotation: mask.rotation.value,
-        feather: mask.feather.value,
-        expand: mask.expand.value,
-        opacity: mask.opacity.value,
-        keys: ridden,
-    })
+            width,
+            height,
+            roundness,
+        } => {
+            let shape = match shape {
+                MaskShape::Linear => wire::MaskShape::Linear,
+                MaskShape::Mirror => wire::MaskShape::Mirror,
+                MaskShape::Circle => wire::MaskShape::Circle,
+                MaskShape::Rectangle => wire::MaskShape::Rectangle,
+                MaskShape::Heart => wire::MaskShape::Heart,
+                MaskShape::Star => wire::MaskShape::Star,
+                MaskShape::Unknown(_) => return None,
+            };
+            let mode = match mask.mode {
+                MaskMode::Add => wire::MaskMode::Add,
+                MaskMode::Subtract => wire::MaskMode::Subtract,
+                MaskMode::Intersect => wire::MaskMode::Intersect,
+                MaskMode::None => wire::MaskMode::None,
+                MaskMode::Unknown(_) => return None,
+            };
+            let numbers: [(&str, &Animated<f64>); 10] = [
+                ("x", &mask.x),
+                ("y", &mask.y),
+                ("scale", &mask.scale),
+                ("rotation", &mask.rotation),
+                ("feather", &mask.feather),
+                ("expand", &mask.expand),
+                ("opacity", &mask.opacity),
+                ("width", width),
+                ("height", height),
+                ("roundness", roundness),
+            ];
+            let ridden: BTreeMap<String, Vec<wire::ParamKey>> = numbers
+                .into_iter()
+                .filter(|(_, number)| number.is_keyed())
+                .map(|(name, number)| (name.to_owned(), keys(&number.keys, share)))
+                .collect();
+            Some(wire::Mask {
+                id: mask.id.to_string(),
+                name: mask.name.clone(),
+                mode,
+                invert: mask.invert,
+                source: wire::MaskSource::Shape {
+                    shape,
+                    width: Some(width.value),
+                    height: Some(height.value),
+                    roundness: roundness.value,
+                },
+                x: mask.x.value,
+                y: mask.y.value,
+                scale: mask.scale.value,
+                rotation: mask.rotation.value,
+                feather: mask.feather.value,
+                expand: mask.expand.value,
+                opacity: mask.opacity.value,
+                keys: ridden,
+            })
+        }
+        MaskSource::Text {
+            content,
+            font,
+            size,
+        } => Some(wire::Mask {
+            id: mask.id.to_string(),
+            name: mask.name.clone(),
+            mode: match mask.mode {
+                MaskMode::Add => wire::MaskMode::Add,
+                MaskMode::Subtract => wire::MaskMode::Subtract,
+                MaskMode::Intersect => wire::MaskMode::Intersect,
+                MaskMode::None => wire::MaskMode::None,
+                MaskMode::Unknown(_) => return None,
+            },
+            invert: mask.invert,
+            source: wire::MaskSource::Text {
+                content: content.clone(),
+                font: font.clone(),
+                size: Some(size.value),
+            },
+            x: mask.x.value,
+            y: mask.y.value,
+            scale: mask.scale.value,
+            rotation: mask.rotation.value,
+            feather: mask.feather.value,
+            expand: mask.expand.value,
+            opacity: mask.opacity.value,
+            keys: BTreeMap::new(),
+        }),
+        MaskSource::Unknown(_) => None,
+    }
 }
 
 fn motion(motion: &Motion) -> wire::ClipMotion {

@@ -2261,6 +2261,14 @@ impl Studio {
                 "",
                 self.merge_blocked().is_none(),
             ),
+            // Add Cross Dissolve transition when there's an adjacent clip before this one
+            action(
+                "add-transition",
+                t("studio.addTransition"),
+                Glyph::Transition,
+                "",
+                !locked && self.outgoing_of(clip).is_some() && kind.is_visual(),
+            ),
             action(
                 "freeze",
                 t("studio.freezeFrame"),

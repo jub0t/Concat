@@ -19,6 +19,84 @@ pub use concat_render::WgpuCompositor;
 use crate::jobs::{Job, SingleFlight};
 use crate::session::Session;
 
+/// A social-media export preset: the frame size, rate, codec and quality a
+/// platform asks uploads at. Picked in the export sheet, it overrides the
+/// sheet's resolution, rate, codec and bitrate fields.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ExportPreset {
+    #[default]
+    None,
+    TikTok,
+    Reels,
+    Shorts,
+    YouTube,
+}
+
+impl ExportPreset {
+    /// The presets the sheet offers, in order.
+    pub const ALL: [ExportPreset; 4] = [
+        ExportPreset::TikTok,
+        ExportPreset::Reels,
+        ExportPreset::Shorts,
+        ExportPreset::YouTube,
+    ];
+
+    /// The name shown in the preset picker.
+    pub fn name(self) -> &'static str {
+        match self {
+            ExportPreset::None => "None",
+            ExportPreset::TikTok => "TikTok",
+            ExportPreset::Reels => "Reels",
+            ExportPreset::Shorts => "Shorts",
+            ExportPreset::YouTube => "YouTube",
+        }
+    }
+
+    /// The output frame size the preset renders at: width × height.
+    pub fn size(self) -> (u32, u32) {
+        match self {
+            ExportPreset::TikTok | ExportPreset::Reels | ExportPreset::Shorts => (1080, 1920),
+            ExportPreset::YouTube => (1920, 1080),
+            ExportPreset::None => (0, 0),
+        }
+    }
+
+    /// The frame rate the preset renders at, as a num/den pair.
+    pub fn rate(self) -> (i64, i64) {
+        match self {
+            ExportPreset::TikTok | ExportPreset::Reels | ExportPreset::Shorts | ExportPreset::YouTube => (30, 1),
+            ExportPreset::None => (0, 1),
+        }
+    }
+
+    /// The codec the preset encodes in.
+    pub fn codec(self) -> VideoCodec {
+        match self {
+            ExportPreset::TikTok | ExportPreset::Reels | ExportPreset::Shorts | ExportPreset::YouTube => {
+                VideoCodec::H264
+            }
+            ExportPreset::None => VideoCodec::H264,
+        }
+    }
+
+    /// The constant rate factor the preset uses.
+    pub fn crf(self) -> u8 {
+        match self {
+            ExportPreset::TikTok | ExportPreset::Reels | ExportPreset::Shorts | ExportPreset::YouTube => 20,
+            ExportPreset::None => 20,
+        }
+    }
+
+    /// The target bitrate in kbps, or 0 for VBR.
+    pub fn bitrate_kbps(self) -> u32 {
+        match self {
+            ExportPreset::TikTok | ExportPreset::Reels | ExportPreset::Shorts => 5_000,
+            ExportPreset::YouTube => 8_000,
+            ExportPreset::None => 0,
+        }
+    }
+}
+
 /// What the window decides about an export: where it goes, how good it is,
 /// and any rasterised titles rejoining as image clips.
 #[derive(Clone, Debug, Default)]
@@ -46,6 +124,9 @@ pub struct ExportSpec {
     /// An HDR timeline written as HDR, its own HLG or PQ, rather than
     /// tone-mapped to SDR. Nothing for an SDR timeline.
     pub hdr: bool,
+    /// A social-media preset: TikTok, Reels, Shorts or YouTube. When set,
+    /// it overrides the sheet's resolution, rate, codec and bitrate.
+    pub export_preset: ExportPreset,
 }
 
 /// One progress report: which frame of how many, in which stage.
@@ -112,6 +193,10 @@ pub fn request_for(
         color_range: spec.color_range,
         color_space: concat_export::ColorSpace::of(&frame.color),
         hdr: spec.hdr,
+        export_preset: match spec.export_preset {
+            ExportPreset::None => None,
+            p => Some(p.name().to_owned()),
+        },
         effect_time_offset: 0.0,
         canvas: [canvas.r, canvas.g, canvas.b, canvas.a],
         clips,
