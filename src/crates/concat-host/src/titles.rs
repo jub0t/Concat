@@ -1451,6 +1451,7 @@ fn title_style(style: &Title) -> TitleStyle {
             TextAlign::Left => Align::Left,
             TextAlign::Center | TextAlign::Unknown(_) => Align::Center,
             TextAlign::Right => Align::Right,
+            TextAlign::Justify => Align::Justify,
         },
         stroke_width: style.stroke_width,
         stroke_color: hex(style.stroke_color),

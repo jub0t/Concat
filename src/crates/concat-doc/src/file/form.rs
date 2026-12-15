@@ -501,7 +501,7 @@ names!(MaskShape {
 });
 names!(WordMotionKind { Pop = "pop", Bounce = "bounce", Rise = "rise", Fade = "fade" });
 names!(VarietyOrder { Sequence = "sequence", Shuffle = "shuffle" });
-names!(TextAlign { Left = "left", Center = "center", Right = "right" });
+names!(TextAlign { Left = "left", Center = "center", Right = "right", Justify = "justify" });
 names!(TextCase { Upper = "upper", Lower = "lower", Sentence = "sentence", Original = "original" });
 names!(ShapeKind {
     Square = "square",
