@@ -362,6 +362,9 @@ fn pick_cadence(rate: Rational, grid: Option<Rational>) -> Rational {
 }
 
 #[cfg(test)]
+mod rate_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

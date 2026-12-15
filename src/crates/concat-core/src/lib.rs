@@ -27,6 +27,10 @@ pub mod motion;
 pub mod retime;
 pub mod shader;
 #[cfg(test)]
+mod curve_tidy_tests;
+#[cfg(test)]
+mod frame_rate_tests;
+#[cfg(test)]
 mod speed_curve_tests;
 pub mod time;
 pub mod timeline;

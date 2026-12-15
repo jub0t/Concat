@@ -40,6 +40,8 @@
 
 mod colour_glyphs;
 #[cfg(test)]
+mod decoration_tests;
+#[cfg(test)]
 mod emoji_tests;
 mod shape;
 pub use shape::{
