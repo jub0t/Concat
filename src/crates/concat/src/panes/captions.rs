@@ -193,6 +193,8 @@ pub struct CaptionsPane {
     pub every: bool,
     /// The script's words.
     pub text: String,
+    /// Optional per-session guidance for the local Qwen engine.
+    pub mandarin_context: String,
     /// Row in the installed transcriber list.
     pub model: usize,
     /// The language the voice speaks, by whisper's code; `None` is
@@ -345,7 +347,16 @@ impl CaptionsPane {
                         // Each caption with its words timed, where they
                         // were heard.
                         let layout = caption_layout(studio, self.split);
-                        let heard: Vec<Heard> = in_split(segments, layout)
+                        // Preserve Mandarin punctuation and character boundaries. The generic
+                        // reflow inserts spaces between every pair of aligned characters.
+                        let segments = if subject.model == concat_speech::chinese::ASR
+                            && layout.words_per_line != Some(1)
+                        {
+                            segments
+                        } else {
+                            in_split(segments, layout)
+                        };
+                        let heard: Vec<Heard> = segments
                             .into_iter()
                             .map(|segment| Heard {
                                 start: segment.start,
@@ -931,14 +942,19 @@ impl CaptionsPane {
             return Err(t("captions.downloadTranscriberModelFirst"));
         };
         let request = concat_speech::transcribe::TranscribeRequest {
+            mandarin_context: self.mandarin_context.clone(),
             path: media.path.clone(),
             audio_stream: stream,
             source_start: doc_view::in_point_s(&clip),
             window,
             model_id: model.clone(),
-            language: (!concat_speech::transcribe::english_only(&model))
-                .then(|| self.language.clone())
-                .flatten(),
+            language: if model == concat_speech::chinese::ASR {
+                Some("zh".into())
+            } else if concat_speech::transcribe::english_only(&model) {
+                None
+            } else {
+                self.language.clone()
+            },
         };
         let dirs = studio.host.dirs.clone();
         let transcriber = Arc::clone(&studio.host.transcriber);
@@ -1003,7 +1019,13 @@ impl CaptionsPane {
         Ok(())
     }
 
-    /// Whether the model the sheet has chosen hears only English.
+    /// This worker always uses Mandarin, including mixed English phrases.
+    fn mandarin(&self, studio: &Studio) -> bool {
+        installed(&studio.settings.transcribers)
+            .get(self.model)
+            .is_some_and(|model| model.id == concat_speech::chinese::ASR)
+    }
+
     fn english_only(&self, studio: &Studio) -> bool {
         installed(&studio.settings.transcribers)
             .get(self.model)
@@ -1017,6 +1039,9 @@ impl CaptionsPane {
     pub fn language_rows(&self, studio: &Studio) -> Vec<slint::SharedString> {
         if !self.open && !self.shown {
             return Vec::new();
+        }
+        if self.mandarin(studio) {
+            return vec!["中文".into()];
         }
         if self.english_only(studio) {
             return vec![ENGLISH.into()];
@@ -1063,20 +1088,22 @@ impl CaptionsPane {
             },
             None => -1.0,
         };
-        let english_only = self.english_only(studio);
+        let language_fixed = self.english_only(studio) || self.mandarin(studio);
         CaptionsSheetData {
             open: self.open,
             from_voice: self.from_voice,
             sources: std::rc::Rc::new(slint::VecModel::from(labels)).into(),
             source,
             text: self.text.as_str().into(),
+            mandarin: self.mandarin(studio),
+            mandarin_context: self.mandarin_context.as_str().into(),
             model: self.model as i32,
-            language: if english_only {
+            language: if language_fixed {
                 0
             } else {
                 language_row(self.language.as_deref()) as i32
             },
-            language_fixed: english_only,
+            language_fixed,
             split: self.split as i32,
             running: self.running,
             progress: before + share * self.pace.floor,

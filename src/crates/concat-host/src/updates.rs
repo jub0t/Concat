@@ -36,15 +36,15 @@ use crate::dirs::AppDirs;
 use crate::models;
 
 /// The repository the releases are read from.
-pub const REPO: &str = "jub0t/Concat";
+pub const REPO: &str = "love191954/Concat";
 
 /// The first release with a Version page: the earliest one a person can
 /// come back from, so the earliest one offered.
-pub const FIRST_SWITCHABLE: Version = Version::new(0, 2, 5);
+pub const FIRST_SWITCHABLE: Version = Version::new(0, 4, 0);
 
 /// GitHub's list of the repository's releases, newest first. A hundred
 /// covers years of releases at this pace.
-const RELEASES_URL: &str = "https://api.github.com/repos/jub0t/Concat/releases?per_page=100";
+const RELEASES_URL: &str = "https://api.github.com/repos/love191954/Concat/releases?per_page=100";
 
 /// A release's number: `0.2.5`. A tag carries a `v` in front of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -137,6 +137,9 @@ pub fn releases_from_json(json: &str) -> Result<Vec<Release>, String> {
             }
             let tag = entry.get("tag_name")?.as_str()?;
             let version = Version::parse(tag)?;
+            if tag != version.tag() {
+                return None;
+            }
             if version < FIRST_SWITCHABLE {
                 return None;
             }
@@ -172,7 +175,23 @@ fn github_message(value: &serde_json::Value) -> String {
 
 /// Asks GitHub for the releases; see [`releases_from_json`].
 pub fn fetch_releases() -> Result<Vec<Release>, String> {
-    releases_from_json(&get_text(RELEASES_URL)?)
+    let json = get_text(RELEASES_URL)?;
+    // Ignore tags copied from upstream and incomplete uploads.
+    let mut entries: serde_json::Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+    if let Some(rows) = entries.as_array_mut() {
+        rows.retain(|row| {
+            let Some(assets) = row.get("assets").and_then(|v| v.as_array()) else {
+                return false;
+            };
+            let has = |name: &str| {
+                assets.iter().any(|asset| {
+                    asset["name"].as_str() == Some(name) && asset["state"] == "uploaded"
+                })
+            };
+            has("manifest.json") && has("Concat-Personal-Setup.exe")
+        });
+    }
+    releases_from_json(&entries.to_string())
 }
 
 /// Where this build sits among the releases.
@@ -418,12 +437,29 @@ pub fn manifest_url(tag: &str) -> String {
 
 /// The package of `kind` for this machine in `release`, from its manifest.
 pub fn fetch_package(release: &Release, kind: PackageKind) -> Result<Package, String> {
-    package_from_manifest(
+    if release.tag != release.version.tag() {
+        return Err("无效的个人版更新标签".into());
+    }
+    let package = package_from_manifest(
         &get_text(&manifest_url(&release.tag))?,
         std::env::consts::OS,
         std::env::consts::ARCH,
         kind,
-    )
+    )?;
+    let expected = format!(
+        "https://github.com/{REPO}/releases/download/{}/Concat-Personal-Setup.exe",
+        release.tag
+    );
+    if kind != PackageKind::Setup
+        || package.file != "Concat-Personal-Setup.exe"
+        || package.url != expected
+        || package.bytes == 0
+        || package.sha256.len() != 64
+        || !package.sha256.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err("更新包与个人版发布渠道不匹配，已停止安装".into());
+    }
+    Ok(package)
 }
 
 /// Where packages are downloaded to.
@@ -768,12 +804,12 @@ mod tests {
 
     const RELEASES: &str = r#"[
         {"tag_name": "nightly", "draft": false, "prerelease": true, "published_at": "2026-10-03T01:00:00Z"},
-        {"tag_name": "v0.2.7", "draft": true, "prerelease": false, "published_at": null},
+        {"tag_name": "v0.4.2", "draft": true, "prerelease": false, "published_at": null},
         {"tag_name": "v0.3.0-beta.1", "draft": false, "prerelease": true, "published_at": "2026-10-02T12:00:00Z"},
-        {"tag_name": "v0.2.5", "draft": false, "prerelease": false, "published_at": "2026-09-28T09:30:00Z"},
-        {"tag_name": "v0.2.6", "draft": false, "prerelease": false, "published_at": "2026-10-01T17:34:02Z"},
+        {"tag_name": "v0.4.0", "draft": false, "prerelease": false, "published_at": "2026-09-28T09:30:00Z"},
+        {"tag_name": "v0.4.1", "draft": false, "prerelease": false, "published_at": "2026-10-01T17:34:02Z"},
         {"tag_name": "v0.2.4", "draft": false, "prerelease": false, "published_at": "2026-09-24T17:34:02Z"},
-        {"tag_name": "v0.2.6", "draft": false, "prerelease": false, "published_at": "2026-10-01T17:34:02Z"}
+        {"tag_name": "v0.4.1", "draft": false, "prerelease": false, "published_at": "2026-10-01T17:34:02Z"}
     ]"#;
 
     #[test]
@@ -783,8 +819,8 @@ mod tests {
             .iter()
             .map(|release| release.version.to_string())
             .collect();
-        assert_eq!(versions, ["0.2.6", "0.2.5"]);
-        assert_eq!(releases[0].tag, "v0.2.6");
+        assert_eq!(versions, ["0.4.1", "0.4.0"]);
+        assert_eq!(releases[0].tag, "v0.4.1");
         assert_eq!(releases[0].published, "2026-10-01");
         assert_eq!(releases[1].published, "2026-09-28");
         assert!(releases_from_json("[]").expect("reads").is_empty());
@@ -802,12 +838,12 @@ mod tests {
     fn standing_says_where_this_build_sits() {
         let releases = releases_from_json(RELEASES).expect("reads");
         assert_eq!(
-            standing(Version::new(0, 2, 5), &releases),
-            Standing::Behind(Version::new(0, 2, 6))
+            standing(Version::new(0, 4, 0), &releases),
+            Standing::Behind(Version::new(0, 4, 1))
         );
-        assert_eq!(standing(Version::new(0, 2, 6), &releases), Standing::Latest);
-        assert_eq!(standing(Version::new(0, 2, 7), &releases), Standing::Ahead);
-        assert_eq!(standing(Version::new(0, 2, 6), &[]), Standing::NoReleases);
+        assert_eq!(standing(Version::new(0, 4, 1), &releases), Standing::Latest);
+        assert_eq!(standing(Version::new(0, 4, 2), &releases), Standing::Ahead);
+        assert_eq!(standing(Version::new(0, 4, 1), &[]), Standing::NoReleases);
     }
 
     const MANIFEST: &str = r#"{
@@ -902,7 +938,7 @@ mod tests {
         }
         assert_eq!(
             manifest_url("v0.2.6"),
-            "https://github.com/jub0t/Concat/releases/download/v0.2.6/manifest.json"
+            "https://github.com/love191954/Concat/releases/download/v0.2.6/manifest.json"
         );
     }
 

@@ -1,0 +1,6 @@
+.asr
+.tts
+models
+.gpu.lock
+__pycache__/
+ffmpeg.exe

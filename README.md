@@ -1,3 +1,8 @@
+> **Concat Personal · Windows x64**　[查看个人版安装包](https://github.com/love191954/Concat/releases) · [编辑器内下载模型、测试与更新](tools/concat-zh/README.md) · [普通话识别对照](tools/concat-zh/BENCHMARK.md)
+>
+> 以下为上游项目介绍。下方官网链接提供官方版，个人版请以本仓库 Releases 中的 `Concat-Personal-Setup.exe` 为准。
+
+
 <p align="center">
   <img src="https://cdn.jsdelivr.net/gh/jub0t/Concat@main/assets/concat-mark-dark.png" alt="Concat" width="100" />
 </p>

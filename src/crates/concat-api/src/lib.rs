@@ -1214,6 +1214,7 @@ impl Api {
                 .as_ref()
                 .ok_or_else(|| ApiError::invalid(format!("clip {clip_id} has no file to hear")))?;
             let request = concat_speech::transcribe::TranscribeRequest {
+                mandarin_context: String::new(),
                 path: media.path.clone(),
                 audio_stream: clip.stream,
                 source_start: clip.source_start,
@@ -1476,6 +1477,7 @@ impl Api {
             concat_speech::tts::Family::Chatterbox => "chatterbox".to_owned(),
             concat_speech::tts::Family::Kokoro => "kokoro".to_owned(),
             concat_speech::tts::Family::System => "system".to_owned(),
+            concat_speech::tts::Family::Qwen => "qwen".to_owned(),
             concat_speech::tts::Family::Pocket => "pocket".to_owned(),
         };
         Ok(ModelsInfo {
@@ -1622,6 +1624,7 @@ impl Api {
         }
         let project = self.session(path)?.path().to_owned();
         let request = concat_speech::tts::SpeakRequest {
+            mandarin_style: String::new(),
             model_id: model,
             voice,
             reference: None,

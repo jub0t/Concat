@@ -51,6 +51,8 @@ pub enum Family {
     /// Kyutai's Pocket TTS: a voice is a recording, read in one of its
     /// languages, quickly on a plain CPU.
     Pocket,
+    /// Local Mandarin CustomVoice worker.
+    Qwen,
     /// The phone's own text-to-speech engine, in the phone's voice.
     System,
 }
@@ -71,7 +73,9 @@ pub const POCKET_FIRST: &str = "en";
 
 /// The family a model id belongs to.
 pub fn family_of(id: &str) -> Family {
-    if id == SYSTEM_ID {
+    if id == crate::chinese::TTS {
+        Family::Qwen
+    } else if id == SYSTEM_ID {
         Family::System
     } else if id == KOKORO_ID {
         Family::Kokoro
@@ -137,6 +141,12 @@ const KNOWN_MODELS: &[KnownModel] = &[
         label: "Quick voice",
         blurb: "Reads in any voice from a few seconds of it, quicker than it plays on most computers. English, German, Spanish, Italian and Portuguese; a language comes down the first time you read in it.",
         approx_bytes: crate::pocket::BYTES,
+    },
+    KnownModel {
+        id: crate::chinese::TTS,
+        label: "中文自然配音 · Qwen3-TTS",
+        blurb: "温柔讲述、纪录片、口播和方言。支持语气指导。",
+        approx_bytes: crate::chinese::TTS_BYTES,
     },
     KnownModel {
         id: SYSTEM_ID,
@@ -268,7 +278,9 @@ fn kokoro_voice(voice: i32) -> Option<&'static str> {
 
 /// Which family a voice id belongs to.
 pub fn voice_family(voice: i32) -> Option<Family> {
-    if kokoro_voice(voice).is_some() {
+    if crate::chinese::VOICES.iter().any(|(id, _)| *id == voice) {
+        Some(Family::Qwen)
+    } else if kokoro_voice(voice).is_some() {
         Some(Family::Kokoro)
     } else if CHATTERBOX_VOICES.iter().any(|(id, _, _)| *id == voice) {
         Some(Family::Chatterbox)
@@ -283,6 +295,9 @@ pub fn voice_family(voice: i32) -> Option<Family> {
 
 /// The name of a voice, in either family.
 fn voice_name(voice: i32) -> Option<&'static str> {
+    if voice_family(voice) == Some(Family::Qwen) {
+        return Some("qwen-zh");
+    }
     kokoro_voice(voice).or_else(|| {
         CHATTERBOX_VOICES
             .iter()
@@ -325,6 +340,7 @@ fn model_dir(dirs: &AppDirs, id: &str) -> Result<PathBuf, String> {
 /// in place, or a phone with a voice to offer.
 fn model_downloaded(dirs: &AppDirs, id: &str) -> bool {
     match family_of(id) {
+        Family::Qwen => crate::chinese::ready(&dirs.data, "tts"),
         Family::System => system_voice().is_some(),
         #[cfg(feature = "kokoro")]
         Family::Kokoro => model_dir(dirs, id).is_ok_and(|dir| crate::kokoro::installed(&dir)),
@@ -349,7 +365,11 @@ fn model_downloaded(dirs: &AppDirs, id: &str) -> bool {
 /// Whether this build offers a model at all: the phone's voice only where
 /// a phone handed one over.
 fn offered(id: &str) -> bool {
-    family_of(id) != Family::System || system_voice().is_some()
+    match family_of(id) {
+        Family::Qwen => crate::chinese::available(),
+        Family::System => system_voice().is_some(),
+        _ => true,
+    }
 }
 
 /// One model, as the settings panel shows it.
@@ -423,6 +443,9 @@ pub struct TtsStatus {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct SpeakRequest {
+    /// Optional guidance for Mandarin only.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mandarin_style: String,
     /// Which model to use, e.g. "chatterbox-turbo-q8".
     pub model_id: String,
     /// The voice, from the voices table; it must belong to the model's
@@ -564,21 +587,35 @@ impl Speech {
                 .collect(),
             voices: pocket_voices()
                 .into_iter()
-                .chain(CHATTERBOX_VOICES
-                .iter()
-                .filter(|_| {
-                    KNOWN_MODELS
+                .chain(
+                    CHATTERBOX_VOICES
                         .iter()
-                        .any(|model| family_of(model.id) == Family::Chatterbox)
-                })
-                .map(|(id, name, _)| VoiceInfo {
-                    id: *id,
-                    name: (*name).to_owned(),
-                    language: None,
-                    family: Family::Chatterbox,
-                    avatar: None,
-                }))
+                        .filter(|_| {
+                            KNOWN_MODELS
+                                .iter()
+                                .any(|model| family_of(model.id) == Family::Chatterbox)
+                        })
+                        .map(|(id, name, _)| VoiceInfo {
+                            id: *id,
+                            name: (*name).to_owned(),
+                            language: None,
+                            family: Family::Chatterbox,
+                            avatar: None,
+                        }),
+                )
                 .chain(kokoro_voices())
+                .chain(
+                    crate::chinese::VOICES
+                        .iter()
+                        .filter(|_| offered(crate::chinese::TTS))
+                        .map(|(id, name)| VoiceInfo {
+                            id: *id,
+                            name: (*name).to_owned(),
+                            language: Some("zh".to_owned()),
+                            family: Family::Qwen,
+                            avatar: None,
+                        }),
+                )
                 .chain(
                     SYSTEM_VOICES
                         .iter()
@@ -608,6 +645,7 @@ impl Speech {
         let cancel = job.cancel_flag();
         let destination = model_dir(dirs, id)?;
         match family_of(id) {
+            Family::Qwen => crate::chinese::download(&dirs.data, "tts", cancel, &mut progress),
             Family::System => Ok(()),
             #[cfg(feature = "kokoro")]
             Family::Kokoro => crate::kokoro::download(&destination, cancel, &mut progress),
@@ -624,12 +662,9 @@ impl Speech {
                 Err("The studio voice is not part of this build".into())
             }
             #[cfg(feature = "pocket")]
-            Family::Pocket => crate::pocket::download(
-                &destination,
-                crate::pocket::FIRST,
-                cancel,
-                &mut progress,
-            ),
+            Family::Pocket => {
+                crate::pocket::download(&destination, crate::pocket::FIRST, cancel, &mut progress)
+            }
             #[cfg(not(feature = "pocket"))]
             Family::Pocket => {
                 let _ = (destination, cancel, &mut progress);
@@ -655,6 +690,14 @@ impl Speech {
     /// Removes a downloaded model folder, unless the engine is speaking from
     /// it. The phone's voice is the phone's, and is not Concat's to remove.
     pub fn delete_model(&self, dirs: &AppDirs, id: &str) -> Result<(), String> {
+        if family_of(id) == Family::Qwen {
+            let _download = self
+                .downloads
+                .begin("model removal")
+                .map_err(|_| "请等待下载完成")?;
+            let _use = self.gate.begin("model removal").map_err(|_| "模型使用中")?;
+            return crate::chinese::remove(&dirs.data, "tts");
+        }
         if family_of(id) == Family::System {
             return Err("the phone's voice is part of the phone".to_owned());
         }
@@ -678,10 +721,9 @@ impl Speech {
         }
         #[cfg(feature = "pocket")]
         if family_of(id) == Family::Pocket {
-            *self
-                .pocket
-                .try_lock()
-                .map_err(|_| "speech is being generated - wait for it or cancel it first".to_owned())? = None;
+            *self.pocket.try_lock().map_err(|_| {
+                "speech is being generated - wait for it or cancel it first".to_owned()
+            })? = None;
             concat_infer::forget(&dir);
         }
         std::fs::remove_dir_all(&dir)
@@ -787,6 +829,17 @@ impl Speech {
         let voice_name = voice_name(request.voice).unwrap_or("voice");
         let file = out_dir.join(format!("speech-{voice_name}-{stamp}.wav"));
 
+        if family == Family::Qwen {
+            return crate::chinese::speak(
+                &dirs.data,
+                &file,
+                request,
+                text,
+                speed,
+                &cancel,
+                &mut progress,
+            );
+        }
         if family == Family::Kokoro {
             #[cfg(feature = "kokoro")]
             {
@@ -1436,6 +1489,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("concat-voices-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("mkdir");
         let request = |voice: i32, reference: Option<Reference>| SpeakRequest {
+            mandarin_style: String::new(),
             model_id: "chatterbox-turbo-q8".to_owned(),
             voice,
             reference,
@@ -1487,6 +1541,7 @@ mod tests {
                 "{file} is carried"
             );
             let request = SpeakRequest {
+                mandarin_style: String::new(),
                 model_id: "chatterbox-turbo-q8".to_owned(),
                 voice,
                 reference: None,

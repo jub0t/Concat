@@ -193,7 +193,13 @@ impl ModelState {
             } else {
                 0.0
             },
-            transferred: if self.unpacking {
+            transferred: if self.unpacking
+                && matches!(
+                    self.id.as_str(),
+                    concat_speech::chinese::ASR | concat_speech::chinese::TTS
+                ) {
+                "正在准备中文推理环境…".into()
+            } else if self.unpacking {
                 t("settings.unpacking").into()
             } else {
                 tf(
@@ -637,9 +643,15 @@ impl SettingsPane {
                 match result {
                     Ok(()) => {
                         studio.notify(&t("settings.modelReady"), false);
-                        if self.is_transcriber(&id) && studio.prefs.transcriber_model.is_none() {
+                        if self.is_transcriber(&id)
+                            && (id == concat_speech::chinese::ASR
+                                || studio.prefs.transcriber_model.is_none())
+                        {
                             studio.prefs.transcriber_model = Some(id.clone());
-                        } else if !self.is_transcriber(&id) && studio.prefs.tts_model.is_none() {
+                        } else if !self.is_transcriber(&id)
+                            && (id == concat_speech::chinese::TTS
+                                || studio.prefs.tts_model.is_none())
+                        {
                             studio.prefs.tts_model = Some(id.clone());
                         }
                         studio.prefs.save(&studio.host.dirs);
@@ -1131,9 +1143,13 @@ impl SettingsPane {
                         concat_speech::tts::Family::Chatterbox => {
                             (t("settings.voiceStudio"), t("settings.voiceStudioNote"))
                         }
-                        concat_speech::tts::Family::Kokoro => (t("settings.voiceMany"), t("settings.voiceManyNote")),
-                        concat_speech::tts::Family::Pocket => (t("settings.voiceQuick"), t("settings.voiceQuickNote")),
-                        concat_speech::tts::Family::System => {
+                        concat_speech::tts::Family::Kokoro => {
+                            (t("settings.voiceMany"), t("settings.voiceManyNote"))
+                        }
+                        concat_speech::tts::Family::Pocket => {
+                            (t("settings.voiceQuick"), t("settings.voiceQuickNote"))
+                        }
+                        concat_speech::tts::Family::Qwen | concat_speech::tts::Family::System => {
                             (model.label.clone(), model.blurb.clone())
                         }
                     };
