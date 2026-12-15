@@ -51,6 +51,14 @@ pub enum MobileError {
     },
 }
 
+impl From<concat_host::projects::CreateError> for MobileError {
+    fn from(error: concat_host::projects::CreateError) -> Self {
+        MobileError::Failed {
+            reason: error.to_string(),
+        }
+    }
+}
+
 impl From<String> for MobileError {
     fn from(reason: String) -> Self {
         MobileError::Failed { reason }

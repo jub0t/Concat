@@ -417,6 +417,7 @@ impl StartPane {
                     "project: making {name} failed: {error}; the new-project sheet stays up"
                 );
             })
+            .map_err(|error| error.to_string())
             .and_then(|info| studio.open_project(info));
         self.busy = false;
         match opened {

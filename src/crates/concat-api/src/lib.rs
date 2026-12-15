@@ -681,6 +681,25 @@ impl Api {
         }
     }
 
+    /// The location a project is made in, held to the contract both
+    /// `project.create` and `template.instantiate` state: one that
+    /// is there but is not a folder gets Invalid. One that is not
+    /// there is left to the write, which makes it; a write that
+    /// fails carries its own kind up, so a location that cannot be
+    /// written to names the refusal instead of reporting itself as
+    /// a missing file (#598). Kept here rather than in
+    /// `projects::create`: the start screen relies on a missing
+    /// default folder being created.
+    fn folder_location(&self, location: &str) -> Result<(), ApiError> {
+        match std::fs::metadata(location) {
+            Ok(meta) if !meta.is_dir() => Err(ApiError::new(
+                ErrorCode::Invalid,
+                format!("the location {location} is not a folder"),
+            )),
+            _ => Ok(()),
+        }
+    }
+
     /// [`Request::ProjectCreate`]: the folder, its manifest, and a session
     /// on it, remembered in recents like a project the window made.
     pub fn create(
@@ -690,6 +709,7 @@ impl Api {
         video: VideoSettings,
     ) -> Result<EditorView, ApiError> {
         self.writable(location)?;
+        self.folder_location(location)?;
         let frame = video.doc().map_err(ApiError::invalid)?;
         let info = projects::create(
             location,
@@ -700,7 +720,24 @@ impl Api {
             video.rate_den,
             video.canvas_rgba().map_err(ApiError::invalid)?,
         )
-        .map_err(ApiError::failed)?;
+        .map_err(|error| match error.kind() {
+            // The host's failed write carries its own kind: the write
+            // not allowed, the folder read-only, or a sandbox reporting
+            // its block as a missing path (#598). Those are the refusals
+            // a caller can act on, and they earn their own code.
+            Some(
+                std::io::ErrorKind::NotFound
+                | std::io::ErrorKind::PermissionDenied
+                | std::io::ErrorKind::ReadOnlyFilesystem,
+            ) => ApiError::new(
+                ErrorCode::NotWritable,
+                format!(
+                    "could not write to {location}: {}",
+                    error.source().unwrap_or_default()
+                ),
+            ),
+            _ => ApiError::failed(error),
+        })?;
         let path = info.path.clone();
         let view = self.adopt(info)?;
         // The colour the timeline is output in is the document's, not the
@@ -834,6 +871,7 @@ impl Api {
         fills: Vec<Fill>,
     ) -> Result<EditorView, ApiError> {
         self.writable(location)?;
+        self.folder_location(location)?;
         // Every file is probed before anything is made, so a bad path
         // refuses the whole request rather than leaving a folder behind.
         let fills = fills
@@ -3894,6 +3932,87 @@ mod tests {
             height: Some(9),
         }));
         assert_eq!(refused.code, ErrorCode::Invalid);
+    }
+
+    #[test]
+    fn create_makes_a_location_that_is_not_there() {
+        // A location that is not there is made, the way the corpus
+        // bench and the window's own create rely on; only a write
+        // that fails is refused, with the write's own word for why.
+        let (mut api, scratch, _events) = api();
+        let missing = scratch.path().join("nope").to_string_lossy().into_owned();
+        ok(api.dispatch(Request::ProjectCreate {
+            location: missing.clone(),
+            name: "Nope".to_owned(),
+            video: None,
+        }));
+        assert!(
+            scratch.path().join("nope").join("Nope").is_dir(),
+            "the project folder is there"
+        );
+    }
+
+    #[test]
+    fn create_names_a_location_that_is_not_a_folder() {
+        let (mut api, scratch, _events) = api();
+        let file = scratch.path().join("afile");
+        std::fs::write(&file, b"x").expect("file");
+        let refused = err(api.dispatch(Request::ProjectCreate {
+            location: file.to_string_lossy().into_owned(),
+            name: "Nope".to_owned(),
+            video: None,
+        }));
+        assert_eq!(refused.code, ErrorCode::Invalid);
+        assert!(
+            refused.message.contains("is not a folder"),
+            "{}",
+            refused.message
+        );
+    }
+
+    #[test]
+    fn instantiate_names_a_location_that_is_not_a_folder() {
+        // The same location check as project.create, through the helper
+        // both methods call: it fires before the template is even read.
+        let (mut api, scratch, _events) = api();
+        let file = scratch.path().join("afile");
+        std::fs::write(&file, b"x").expect("file");
+        let refused = err(api.dispatch(Request::TemplateInstantiate {
+            template: "nope".to_owned(),
+            location: file.to_string_lossy().into_owned(),
+            name: "Nope".to_owned(),
+            fills: Vec::new(),
+        }));
+        assert_eq!(refused.code, ErrorCode::Invalid);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn create_names_a_location_that_refuses_the_write() {
+        // A location that is there and is a folder, but will not take
+        // the write, gets its own code, not Failed (#598). Unix only:
+        // the read-only folder is how a refusal is staged here, and
+        // Windows stages it with ACLs instead.
+        use std::os::unix::fs::PermissionsExt;
+
+        let (mut api, scratch, _events) = api();
+        let sealed = scratch.path().join("sealed");
+        std::fs::create_dir(&sealed).expect("sealed dir");
+        std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o555)).expect("seal it");
+        let refused = err(api.dispatch(Request::ProjectCreate {
+            location: sealed.to_string_lossy().into_owned(),
+            name: "Nope".to_owned(),
+            video: None,
+        }));
+        std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o755))
+            .expect("unseal it");
+        assert_eq!(refused.code, ErrorCode::NotWritable);
+        assert!(
+            refused.message.contains("could not write to"),
+            "{}",
+            refused.message
+        );
+        assert!(!sealed.join("Nope").exists(), "nothing made");
     }
 
     #[test]
