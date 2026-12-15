@@ -1831,24 +1831,25 @@ impl Studio {
                 .into_iter()
                 .map(|recent| {
                     let project = &recent.info;
+                    let facts = self.cards.get(&project.path);
                     RecentProjectData {
                         path: project.path.as_str().into(),
                         name: project.name.as_str().into(),
-                        frame: format!("{} × {}", project.width, project.height).into(),
+                        size: facts
+                            .and_then(|facts| facts.bytes)
+                            .map(|count| crate::format::bytes(count as f32))
+                            .unwrap_or_default()
+                            .into(),
                         // When it was last worked on, which is what a
                         // person means by recent; when it was last opened
                         // where the file keeps no time.
                         when: when_phrase(recent.edited_at.unwrap_or(project.opened_at)).into(),
-                        length: self
-                            .lengths
-                            .get(&project.path)
-                            .copied()
-                            .flatten()
+                        length: facts
+                            .and_then(|facts| facts.seconds)
                             .filter(|seconds| *seconds > 0.0)
                             .map(running_time)
                             .unwrap_or_default()
                             .into(),
-                        ratio: project.width as f32 / project.height.max(1) as f32,
                         missing: !recent.present,
                         poster: self.posters.get(&project.path).cloned().unwrap_or_default(),
                     }

@@ -432,7 +432,7 @@ impl Studio {
         // edit just made may have moved its first frame and its length.
         // The old poster stays up until the new one replaces it.
         if let Some(session) = self.session.as_ref() {
-            self.lengths.remove(session.path());
+            self.cards.remove(session.path());
         }
         if let Some(session) = self.session.as_ref() {
             self.host.open_projects.release(session.path());
@@ -478,15 +478,15 @@ impl Studio {
         self.recents = projects::recents(&self.host.dirs.config);
     }
 
-    /// Posters, and the running time, for the recents not yet looked at,
-    /// read on a worker. A missing folder has neither to give.
+    /// Posters, the running time and the size on disk, for the recents not
+    /// yet looked at, read on a worker. A missing folder has none to give.
     pub(super) fn request_posters(&mut self) {
         let wanted: Vec<String> = self
             .recents
             .iter()
             .filter(|recent| recent.present)
             .map(|recent| recent.info.path.clone())
-            .filter(|path| !self.lengths.contains_key(path) && !self.posters_pending.contains(path))
+            .filter(|path| !self.cards.contains_key(path) && !self.posters_pending.contains(path))
             .collect();
         for path in wanted {
             self.posters_pending.insert(path.clone());
@@ -496,15 +496,18 @@ impl Studio {
                     // A project with no poster - nothing on it, or nothing
                     // but black - keeps the film mark; see `poster_frame`.
                     let made = media::poster_frame(&path).is_ok();
-                    let length = media::timeline_seconds(&path);
-                    (path, made.then_some(cached), length)
+                    let facts = ProjectFacts {
+                        seconds: media::timeline_seconds(&path),
+                        bytes: media::folder_bytes(std::path::Path::new(&path)),
+                    };
+                    (path, made.then_some(cached), facts)
                 },
-                |studio, _, _, (path, cached, length)| {
+                |studio, _, _, (path, cached, facts)| {
                     studio.posters_pending.remove(&path);
                     if let Some(poster) = cached.and_then(|cached| image_at(&cached)) {
                         studio.posters.insert(path.clone(), poster);
                     }
-                    studio.lengths.insert(path, length);
+                    studio.cards.insert(path, facts);
                 },
             );
         }

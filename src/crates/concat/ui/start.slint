@@ -26,7 +26,7 @@ import { SegmentedControl } from "primitives/segmented-control.slint";
 //   CapCut has drafts on this machine. The window takes a drop too - a
 //   project folder opens, media starts a new project with it;
 // - the projects: every one this machine has opened, as a grid of posters
-//   with their running time, edit time and frame, hover actions to show
+//   with their running time, edit time and size, hover actions to show
 //   one in its folder or forget it, a missing folder shown as missing, and
 //   a search and a sort once there are more than a page of them;
 // - the links: the guides, the shortcuts, the repository, the Discord and
@@ -84,15 +84,14 @@ export struct RecentProjectData {
     /// name.
     path: string,
     name: string,
-    /// "1080 × 1920"
-    frame: string,
+    /// What its folder takes on the disk, "136 MB"; empty until it has been
+    /// added up.
+    size: string,
     /// When it was last worked on: "2 hours ago", "yesterday".
     when: string,
     /// How long its timeline runs, "1:05"; empty until it has been read,
     /// or when there is nothing on it.
     length: string,
-    /// The frame's width over its height.
-    ratio: float,
     /// Its folder is not there: a drive unplugged, the folder moved.
     missing: bool,
     /// A frame from the earliest clip on its timeline, once something has
@@ -798,34 +797,6 @@ component CreateTile inherits Pressable {
     }
 }
 
-// A project's frame, at the end of the line under its name: the shape,
-// drawn, and the numbers beside it.
-component FrameFact inherits HorizontalLayout {
-    in property <string> frame;
-    in property <float> ratio;
-
-    horizontal-stretch: 0;
-    spacing: 5px;
-
-    VerticalLayout {
-        alignment: center;
-        FrameShape {
-            room: 10px;
-            ratio: root.ratio;
-            fill: Colors.transparent;
-            tint: Theme.fg-dim;
-        }
-    }
-
-    Text {
-        text: root.frame;
-        color: Theme.fg-dim;
-        font-family: Theme.font-technical;
-        font-size: Theme.fs-sm;
-        vertical-alignment: center;
-    }
-}
-
 // A small round button over a poster: Show in folder, Remove from list.
 // Dark glass under a white mark whatever the theme, because what is under
 // it is a picture, not the page.
@@ -867,10 +838,9 @@ component PosterAction inherits Rectangle {
 
 // One project: its poster, inset in the card like a print on a mount, its
 // running time over the poster's corner, and under it its name, when it
-// was last worked on, and its frame - drawn as a shape beside the numbers,
-// since the poster is cut to the card's shape and cannot say upright from
-// wide. Flat on the panel until the pointer is on it. Show in folder and Remove come up over the poster on hover - or
-// stay there, where there is no hover. A project whose folder has gone
+// was last worked on, and what it takes on the disk. Flat on the panel
+// until the pointer is on it. Show in folder and Remove come up over the
+// poster on hover - or stay there, where there is no hover. A project whose folder has gone
 // keeps its card, greyed, saying so, with Remove always up.
 component PosterCard inherits Pressable {
     in property <RecentProjectData> project;
@@ -1017,9 +987,11 @@ component PosterCard inherits Pressable {
                 overflow: elide;
             }
 
-            if !root.project.missing: FrameFact {
-                frame: root.project.frame;
-                ratio: root.project.ratio;
+            if !root.project.missing: Text {
+                horizontal-stretch: 0;
+                text: root.project.size;
+                color: Theme.fg-dim;
+                font-size: Theme.fs-sm;
             }
         }
     }
@@ -1162,9 +1134,11 @@ component ProjectRow inherits Pressable {
                     overflow: elide;
                 }
 
-                if !root.project.missing: FrameFact {
-                    frame: root.project.frame;
-                    ratio: root.project.ratio;
+                if !root.project.missing: Text {
+                    horizontal-stretch: 0;
+                    text: root.project.size;
+                    color: Theme.fg-dim;
+                    font-size: Theme.fs-sm;
                 }
             }
         }

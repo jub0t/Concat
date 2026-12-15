@@ -871,6 +871,29 @@ pub fn timeline_seconds(project: &str) -> Option<f64> {
     Some(document.end_of(sequence).display_seconds())
 }
 
+/// What a project's folder takes on the disk: every file in it, the
+/// previews and other work files with the project itself. Footage that lives
+/// elsewhere is not in the folder and not counted, so this is what deleting
+/// the project gives back. Links are not followed. A part that cannot be
+/// read counts for nothing; None when the folder itself cannot be.
+pub fn folder_bytes(folder: &Path) -> Option<u64> {
+    let mut total = 0;
+    let mut waiting = vec![std::fs::read_dir(folder).ok()?];
+    while let Some(entries) = waiting.pop() {
+        for entry in entries.flatten() {
+            // The entry's own metadata: a link is its own few bytes here,
+            // never what it points at.
+            let Ok(meta) = entry.metadata() else { continue };
+            if meta.is_dir() {
+                waiting.extend(std::fs::read_dir(entry.path()));
+            } else {
+                total += meta.len();
+            }
+        }
+    }
+    Some(total)
+}
+
 /// Below this mean brightness, out of 255, a frame is a black one: a
 /// leader, the foot of a fade, a lens cap. A night scene is well above it.
 const DEAD_BELOW: u32 = 10;
@@ -1144,6 +1167,27 @@ mod tests {
     /// FFmpeg's `image2` demuxer, which reads JPEGs, states the one frame's
     /// length as the file's duration; a JPEG is still a still. A GIF that
     /// runs for seconds is not.
+    #[test]
+    fn a_folder_weighs_every_file_in_it_and_nothing_it_links_to() {
+        let away = tempfile::tempdir().expect("a folder");
+        std::fs::write(away.path().join("footage.mp4"), vec![0; 9_000]).expect("written");
+        let project = tempfile::tempdir().expect("a folder");
+        std::fs::write(project.path().join("concat.json"), vec![0; 100]).expect("written");
+        let deep = project.path().join("cache").join("previews");
+        std::fs::create_dir_all(&deep).expect("made");
+        std::fs::write(deep.join("one.mp4"), vec![0; 2_000]).expect("written");
+        assert_eq!(folder_bytes(project.path()), Some(2_100));
+
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(away.path(), project.path().join("linked")).expect("linked");
+            let weighed = folder_bytes(project.path()).expect("read");
+            assert!((2_100..9_000).contains(&weighed), "{weighed}");
+        }
+
+        assert_eq!(folder_bytes(&project.path().join("gone")), None);
+    }
+
     #[test]
     fn a_picture_that_lasts_one_frame_is_a_still() {
         use FileKind as MediaKind;
