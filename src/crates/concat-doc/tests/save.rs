@@ -352,6 +352,58 @@ fn a_project_saved_through_any_failure_opens_as_it_was_before_or_after() {
 }
 
 #[test]
+fn a_save_that_lands_after_one_left_waiting_is_the_one_the_next_open_reads() {
+    let (before, after) = before_and_after();
+    let waiting = companion(&project(), ".new");
+    let mut disk = FakeDisk::with(&project(), file::write(&before).as_bytes());
+
+    // Another program holds the file through one save, then lets go.
+    disk.refuse_replace = u32::MAX;
+    let held = save::save_document_on(&mut disk, &project(), &before);
+    assert!(matches!(held, Err(SaveError::Held { .. })), "{held:?}");
+    assert!(disk.files.contains_key(&waiting));
+    disk.refuse_replace = 0;
+    save::save_document_on(&mut disk, &project(), &after).expect("the later save");
+    assert!(
+        !disk.files.contains_key(&waiting),
+        "the older save waits on"
+    );
+
+    let opened = save::open_on(&mut disk, &project()).expect("opens");
+    assert!(same(&opened.document, &after), "the older save was opened");
+    assert_eq!(opened.notes, []);
+    assert_eq!(disk.files[&project()], file::write(&after).into_bytes());
+}
+
+#[test]
+fn on_the_real_disk_a_later_save_retires_the_one_left_waiting() {
+    let (before, after) = before_and_after();
+    let folder = tempfile::tempdir().expect("a folder");
+    let path = folder.path().join("project.concat");
+    save::save_document(&path, &before).expect("first");
+    std::fs::write(companion(&path, ".new"), file::write(&before)).expect("left waiting");
+
+    save::save_document(&path, &after).expect("the later save");
+    assert!(save::pending(&path).is_none());
+    let opened = save::open(&path).expect("opens");
+    assert!(same(&opened.document, &after));
+}
+
+#[test]
+fn a_save_leaves_a_waiting_file_it_cannot_open_alone() {
+    let (before, after) = before_and_after();
+    let waiting = companion(&project(), ".new");
+    let mut disk = FakeDisk::with(&project(), file::write(&before).as_bytes());
+    disk.files
+        .insert(waiting.clone(), b"not a project".to_vec());
+
+    save::save_document_on(&mut disk, &project(), &after).expect("saved");
+    assert_eq!(disk.files[&waiting], b"not a project");
+    let opened = save::open_on(&mut disk, &project()).expect("opens");
+    assert!(same(&opened.document, &after));
+}
+
+#[test]
 fn a_waiting_save_that_does_not_open_is_left_where_it_is_and_said() {
     let (before, _) = before_and_after();
     let mut disk = FakeDisk::with(&project(), file::write(&before).as_bytes());
