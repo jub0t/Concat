@@ -1,23 +1,70 @@
-# Colours in the working space: linear light, 1.0 the white of an SDR
-# picture. A cut from one colour to another, and its middle pixel.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Jareer Abdullah
+
+# Each expectation is worked out in double precision from the dip itself,
+# not read off a render: with k = 1 - |1 - 2p|, the shot on screen (the
+# outgoing one before the middle, the incoming one from it on) is encoded,
+# scaled by 1 - k and decoded again, its alpha untouched.
 
 [[probe]]
-name = "default"
-input = [0.8, 0.5, 0.3, 1]
-to = [0.05, 0.15, 0.4, 1]
-progress = 0.25
-expect = [0.15157, 0.09473, 0.05684, 1]
+name = "first frame: the outgoing shot as it is"
+input = [0.7, 0.45, 0.2, 1]
+to = [0.1, 0.25, 0.6, 1]
+progress = 0
+expect = [0.7, 0.45, 0.2, 1]
 
 [[probe]]
-name = "black at the middle of the cut"
-input = [0.8, 0.5, 0.3, 1]
-to = [0.05, 0.15, 0.4, 1]
+name = "a tenth in: the outgoing shot a fifth of the way down"
+input = [0.7, 0.45, 0.2, 1]
+to = [0.1, 0.25, 0.6, 1]
+progress = 0.1
+expect = [0.40975, 0.26341, 0.11707, 1]
+
+[[probe]]
+name = "the middle: black, with the incoming shot's alpha"
+input = [0.7, 0.45, 0.2, 1]
+to = [0.1, 0.25, 0.6, 1]
 progress = 0.5
 expect = [0, 0, 0, 1]
 
 [[probe]]
-name = "the incoming shot fading up"
-input = [0.8, 0.5, 0.3, 1]
-to = [0.05, 0.15, 0.4, 1]
-progress = 0.75
-expect = [0.00947, 0.02842, 0.07579, 1]
+name = "nine tenths in: the incoming shot nearly up"
+input = [0.7, 0.45, 0.2, 1]
+to = [0.1, 0.25, 0.6, 1]
+progress = 0.9
+expect = [0.058535, 0.14634, 0.35121, 1]
+
+[[probe]]
+name = "last point: the incoming shot as it is"
+input = [0.7, 0.45, 0.2, 1]
+to = [0.1, 0.25, 0.6, 1]
+progress = 1
+expect = [0.1, 0.25, 0.6, 1]
+
+[[probe]]
+name = "a light three times white is scaled down with the rest"
+input = [3, 3, 3, 1]
+to = [0.1, 0.25, 0.6, 1]
+progress = 0.25
+expect = [0.56839, 0.56839, 0.56839, 1]
+
+[[probe]]
+name = "a half-clear outgoing shot keeps its alpha on the way down"
+input = [0.6, 0.6, 0.6, 0.5]
+to = [0.2, 0.2, 0.2, 1]
+progress = 0.4
+expect = [0.012607, 0.012607, 0.012607, 0.5]
+
+[[probe]]
+name = "a half-clear outgoing shot is gone by the middle"
+input = [0.6, 0.6, 0.6, 0.5]
+to = [0.2, 0.2, 0.2, 1]
+progress = 0.5
+expect = [0, 0, 0, 1]
+
+[[probe]]
+name = "a channel below zero shrinks towards zero"
+input = [0.7, 0.45, 0.2, 1]
+to = [1.1, 0.9, -0.04, 1]
+progress = 0.8
+expect = [0.32282, 0.26412, -0.011739, 1]

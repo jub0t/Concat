@@ -1,48 +1,133 @@
-# A flat picture survives both Gaussian passes unchanged, so on a flat
-# input the whole effect is closed form and these are pinned from a
-# model of the shader in doubles. What they hold:
-#
-#  - a grey under the threshold haloes not at all, at any radius;
-#  - a white at the defaults lays red-orange light on itself and
-#    climbs past white, because halation lands in the display encoding;
-#  - a blown highlight keeps its level, its colour taking the halo;
-#  - amount at zero is the picture as it came;
-#  - alpha does not fade the halo - it is the picture's own light.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Jareer Abdullah
+
+# Every expectation is worked out in double precision from the closed form
+# for a picture of one colour, never read off a render. The blur hands a
+# flat picture back as it was, so the halo is the light of one pixel: with
+# d the colour in the display encoding, the gate opens along a smoothstep
+# from Threshold/100 to a quarter above it (never past 1) as the level,
+# luma(d with negatives as 0) x alpha, rises; the bloom is the luma of the
+# colour in light x gate x alpha; and the output is d + (1, 0.42 + 0.30 s,
+# 0.16 + 0.12 s) x bloom x Amount/100 x 1.6, decoded, for s = Tint/100,
+# with the alpha as it came. A half-clear pixel's light falls with the
+# square of its alpha, and its level with its alpha, so it often stays
+# under the threshold. Radius has nothing to change on a flat picture.
 
 [[probe]]
-name = "default, a mid grey under the threshold"
-input = [0.18, 0.18, 0.18, 1]
-expect = [0.18, 0.18, 0.18, 1]
+name = "default, a dim grey under the threshold"
+input = [0.2, 0.2, 0.2, 1]
+expect = [0.2, 0.2, 0.2, 1]
 
 [[probe]]
-name = "default, a white"
-input = [1, 1, 1, 1]
-expect = [3.67509, 1.88533, 1.29911, 1]
+name = "default, a grey part way up the knee"
+input = [0.4, 0.4, 0.4, 1]
+expect = [0.65774, 0.49921, 0.43628, 1]
 
 [[probe]]
-name = "default, a blown highlight"
-input = [4, 1, 0.05, 1]
-expect = [12.9995, 2.53962, 0.161479, 1]
+name = "default, a bright near-white"
+input = [0.9, 0.9, 0.9, 1]
+expect = [3.113, 1.641, 1.152, 1]
 
 [[probe]]
-name = "default, half transparent"
-input = [1, 0.6, 0.2, 0.5]
-expect = [1, 0.6, 0.2, 0.5]
+name = "default, a light twice white"
+input = [2, 2, 2, 1]
+expect = [11.582, 4.9038, 2.9309, 1]
 
 [[probe]]
-name = "min, a white, amount at zero"
+name = "a low threshold opens on a dark grey"
+params = { threshold = 20 }
+input = [0.2, 0.2, 0.2, 1]
+expect = [0.36276, 0.26154, 0.22231, 1]
+
+[[probe]]
+name = "the tightest radius leaves a flat picture's halo alone"
+params = { radius = 4 }
+input = [0.9, 0.9, 0.9, 1]
+expect = [3.113, 1.641, 1.152, 1]
+
+[[probe]]
+name = "the widest radius leaves a flat picture's halo alone"
+params = { radius = 60 }
+input = [0.9, 0.9, 0.9, 1]
+expect = [3.113, 1.641, 1.152, 1]
+
+[[probe]]
+name = "the full amount"
+params = { amount = 100 }
+input = [0.95, 0.95, 0.95, 1]
+expect = [9.007, 3.1701, 1.6181, 1]
+
+[[probe]]
+name = "tint at its reddest"
+params = { tint = -100 }
+input = [0.95, 0.95, 0.95, 1]
+expect = [3.3888, 1.1525, 1.015, 1]
+
+[[probe]]
+name = "tint at its most orange"
+params = { tint = 100 }
+input = [0.95, 0.95, 0.95, 1]
+expect = [3.3888, 2.5264, 1.4587, 1]
+
+[[probe]]
+name = "default, a half-clear grey falls under the threshold"
+input = [0.6, 0.6, 0.6, 0.5]
+expect = [0.6, 0.6, 0.6, 0.5]
+
+[[probe]]
+name = "default, a half-clear light far past white still glows"
+input = [8, 8, 8, 0.5]
+expect = [53.71, 21.461, 12.237, 0.5]
+
+[[probe]]
+name = "default, a colour with a channel below zero keeps it below"
+input = [1.2, 1, -0.05, 1]
+expect = [3.9633, 1.8505, -0.015387, 1]
+
+[[probe]]
+name = "every knob at its least: nothing is added"
 at = "min"
-input = [1, 1, 1, 1]
-expect = [1, 1, 1, 1]
+input = [3, 2, 1, 1]
+expect = [3, 2, 1, 1]
 
 [[probe]]
-name = "max, a mid grey under the threshold"
+name = "every knob at its most: a mid grey is below the threshold"
 at = "max"
-input = [0.18, 0.18, 0.18, 1]
-expect = [0.18, 0.18, 0.18, 1]
+input = [0.5, 0.5, 0.5, 1]
+expect = [0.5, 0.5, 0.5, 1]
 
 [[probe]]
-name = "max, a white"
+name = "every knob at its most: a light past white"
 at = "max"
-input = [1, 1, 1, 1]
-expect = [9.90686, 6.29247, 2.43133, 1]
+input = [3, 2, 1, 1]
+expect = [47.709, 24.64, 5.0214, 1]
+
+[[probe]]
+name = "a threshold past its range is held at 95"
+params = { threshold = 150 }
+input = [0.5, 0.5, 0.5, 1]
+expect = [0.5, 0.5, 0.5, 1]
+
+[[probe]]
+name = "an amount past its range is held at 100"
+params = { amount = 1000 }
+input = [0.95, 0.95, 0.95, 1]
+expect = [9.007, 3.1701, 1.6181, 1]
+
+[[probe]]
+name = "a negative amount is held at 0"
+params = { amount = -50 }
+input = [0.95, 0.95, 0.95, 1]
+expect = [0.95, 0.95, 0.95, 1]
+
+[[probe]]
+name = "a radius of nothing is held at 4"
+params = { radius = 0 }
+input = [0.9, 0.9, 0.9, 1]
+expect = [3.113, 1.641, 1.152, 1]
+
+[[probe]]
+name = "a tint past its range is held at 100"
+params = { tint = 500 }
+input = [0.95, 0.95, 0.95, 1]
+expect = [3.3888, 2.5264, 1.4587, 1]

@@ -1,55 +1,56 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Jareer Abdullah
+
 format = 2
 
 [effect]
 id = "concat.halation"
 name = "Halation"
-version = 3
 kind = "effect"
 category = "Film"
 order = 150
+version = 3
 intensity = "amount"
 aliases = ["halation"]
-description = "The red-orange halo film lays around its blown highlights, where light passes through the emulsion, scatters off the backing and comes back."
+description = "Bright lights bleed a warm red-orange rim into the picture around them, as they do on film stock."
 
 [[param]]
 key = "threshold"
 label = "Threshold"
+unit = "%"
 min = 20
 max = 95
-default = 55
 step = 1
-unit = "%"
+default = 55
 
 [[param]]
 key = "radius"
 label = "Radius"
+unit = "%"
 min = 4
 max = 60
-default = 22
 step = 1
-unit = "%"
+default = 22
 
 [[param]]
 key = "amount"
 label = "Amount"
+unit = "%"
 min = 0
 max = 100
-default = 45
 step = 1
-unit = "%"
+default = 45
 
+# The rim's colour: at -100 almost pure red, at 0 red-orange, at 100 a warm
+# orange.
 [[param]]
 key = "tint"
 label = "Tint"
+unit = "%"
 min = -100
 max = 100
-default = 0
 step = 1
-unit = "%"
-# A parameter carries no description field of its own (Param has no such
-# key, and the manifest denies unknown fields): negative is the deep red of
-# a dense negative, positive the orange of a print, zero the red-orange of
-# the stock.
+default = 0
 
 [wgsl]
 entry = "effect.wgsl"
@@ -62,12 +63,12 @@ target = "light"
 shrink = ["4", "4"]
 
 [[wgsl.pass]]
-target = "across"
+target = "blur_h"
 shrink = ["4", "4"]
 
 [[wgsl.pass]]
-target = "down"
+target = "blur_v"
 shrink = ["4", "4"]
 
 [card]
-params = { threshold = 38, amount = 75 }
+params = { amount = 75, threshold = 38 }
