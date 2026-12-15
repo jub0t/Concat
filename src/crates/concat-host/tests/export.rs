@@ -1256,6 +1256,7 @@ fn fades_and_wipes_reach_the_picture() {
             one_or_other(left) && one_or_other(right) && near(left, red) != near(right, red),
             "{kind} halfway: the two pictures side by side, not {left:?} and {right:?}"
         );
+        wiped.expect_colours(2.75, &[((0.5, 0.5), blue)]);
         wiped.expect_colours(2.9, &[((0.5, 0.5), blue)]);
     }
 

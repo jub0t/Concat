@@ -1866,6 +1866,9 @@ fn shape_style(style: &ShapeStyle) -> concat_text::ShapeStyle {
 }
 
 #[cfg(test)]
+mod decoration_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_doc::{Doc, at, long};

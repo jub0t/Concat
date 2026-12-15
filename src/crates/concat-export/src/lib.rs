@@ -27,6 +27,8 @@ pub mod parts;
 mod resolve;
 pub mod rgba;
 #[cfg(test)]
+mod handle_tests;
+#[cfg(test)]
 mod speed_curve_tests;
 #[cfg(test)]
 mod test_doc;

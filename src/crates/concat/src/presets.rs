@@ -438,6 +438,9 @@ pub fn install_font(dirs: &AppDirs, preset: &TextPreset) -> Option<(String, Stri
 }
 
 #[cfg(test)]
+mod decoration_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
