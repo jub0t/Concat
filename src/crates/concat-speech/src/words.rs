@@ -151,6 +151,20 @@ fn chars(text: &str) -> usize {
 /// to the next caption's start when that is less than a [`PAUSE`] later,
 /// so the screen does not blink empty between them.
 pub fn captions(words: &[Word], layout: Layout) -> Vec<Segment> {
+    captions_with_limits(words, layout, 1, usize::MAX)
+}
+
+/// The words laid into captions with a soft minimum and a hard maximum
+/// number of words per caption. Sentence ends, pauses and the layout's
+/// line/time limits still take precedence over the minimum.
+pub fn captions_with_limits(
+    words: &[Word],
+    layout: Layout,
+    min_words: usize,
+    max_words: usize,
+) -> Vec<Segment> {
+    let max_words = max_words.max(1);
+    let min_words = min_words.max(1).min(max_words);
     let words: Vec<&Word> = words
         .iter()
         .filter(|word| !word.text.trim().is_empty())
@@ -163,10 +177,12 @@ pub fn captions(words: &[Word], layout: Layout) -> Vec<Segment> {
         let next = words.get(index + 1);
         let pause = next.is_some_and(|next| next.start - word.end >= PAUSE);
         if next.is_none() || pause || ends_sentence(word.text.trim()) {
-            lay(&phrase, layout, &mut out);
+            lay(&phrase, layout, min_words, max_words, &mut out);
             phrase.clear();
         }
     }
+    // Keep the established behaviour: a caption stays up until the next
+    // one when the gap is shorter than a pause, so the screen does not blink.
     for at in 1..out.len() {
         let next = out[at].start;
         let caption = &mut out[at - 1];
@@ -236,33 +252,43 @@ impl Room {
 /// sum of each screen's length squared - least when they are even - less
 /// [`CLAUSE_WORTH`] for each cut at a comma, and [`LEAN_COST`] more for
 /// each after a leaning word. Each screen's lines are broken as evenly.
-fn lay(phrase: &[&Word], layout: Layout, out: &mut Vec<Segment>) {
+fn lay(
+    phrase: &[&Word],
+    layout: Layout,
+    min_words: usize,
+    max_words: usize,
+    out: &mut Vec<Segment>,
+) {
     let n = phrase.len();
     if n == 0 {
         return;
     }
     let room = Room::of(layout);
     let lengths: Vec<usize> = phrase.iter().map(|word| chars(word.text.trim())).collect();
-    // best[j]: the fewest screens and least cost for the first j words,
-    // and where the last of them starts. Of two as good, the one whose
-    // last screen starts later: the earlier ones fuller.
-    let mut best: Vec<Option<(usize, f64, usize)>> = vec![None; n + 1];
-    best[0] = Some((0, 0.0, 0));
+    // Minimise the number of screens first, then the words each screen
+    // falls short of the soft minimum, then the existing visual balance.
+    let mut best: Vec<Option<(usize, usize, f64, usize)>> = vec![None; n + 1];
+    best[0] = Some((0, 0, 0.0, 0));
     for end in 1..=n {
         let mut length = 0;
         for start in (0..end).rev() {
             length += lengths[start] + usize::from(start + 1 < end);
+            let count_here = end - start;
+            if count_here > max_words {
+                break;
+            }
             let seconds = phrase[end - 1].end - phrase[start].start;
-            let one = end - start == 1;
+            let one = count_here == 1;
             if !one
                 && (seconds > layout.max_seconds
                     || room.lines_for(&lengths[start..end]) > room.lines)
             {
                 break;
             }
-            let Some((count, cost, _)) = best[start] else {
+            let Some((count, shortfall, cost, _)) = best[start] else {
                 continue;
             };
+            let shortfall = shortfall + min_words.saturating_sub(count_here);
             let mut cost = cost + (length * length) as f64;
             if end < n {
                 let last = phrase[end - 1].text.trim();
@@ -273,18 +299,18 @@ fn lay(phrase: &[&Word], layout: Layout, out: &mut Vec<Segment>) {
                     cost -= CLAUSE_WORTH;
                 }
             }
-            let better = best[end].is_none_or(|(held_count, held_cost, _)| {
-                (count + 1, cost) < (held_count, held_cost)
+            let better = best[end].is_none_or(|(held_count, held_shortfall, held_cost, _)| {
+                (count + 1, shortfall, cost) < (held_count, held_shortfall, held_cost)
             });
             if better {
-                best[end] = Some((count + 1, cost, start));
+                best[end] = Some((count + 1, shortfall, cost, start));
             }
         }
     }
     let mut cuts = Vec::new();
     let mut end = n;
     while end > 0 {
-        let Some((_, _, start)) = best[end] else {
+        let Some((_, _, _, start)) = best[end] else {
             break;
         };
         cuts.push(start..end);
@@ -664,6 +690,91 @@ mod tests {
             let span = caption.words.last().unwrap().end - caption.words[0].start;
             assert!(span <= 3.0, "{span}");
         }
+    }
+
+    #[test]
+    fn captions_honour_soft_minimum_and_hard_maximum_word_counts() {
+        let layout = Layout {
+            chars_per_line: 200,
+            lines: 6,
+            words_per_line: None,
+            max_seconds: 30.0,
+        };
+        let words = said("one two three four five six seven");
+        let captions = captions_with_limits(&words, layout, 2, 3);
+        assert_eq!(captions.len(), 3, "{captions:?}");
+        assert!(
+            captions
+                .iter()
+                .all(|caption| (2..=3).contains(&caption.words.len())),
+            "{captions:?}"
+        );
+        let heard: Vec<&str> = captions
+            .iter()
+            .flat_map(|caption| caption.text.split_whitespace())
+            .collect();
+        assert_eq!(
+            heard,
+            ["one", "two", "three", "four", "five", "six", "seven"]
+        );
+    }
+
+    #[test]
+    fn maximum_word_count_is_kept_when_the_minimum_cannot_be_met() {
+        let layout = Layout {
+            chars_per_line: 200,
+            lines: 6,
+            words_per_line: None,
+            max_seconds: 30.0,
+        };
+        let captions = captions_with_limits(&said("one two three"), layout, 2, 2);
+        assert!(captions.iter().all(|caption| caption.words.len() <= 2));
+        assert_eq!(
+            captions
+                .iter()
+                .map(|caption| caption.words.len())
+                .collect::<Vec<_>>(),
+            [2, 1]
+        );
+    }
+
+    #[test]
+    fn maximum_word_count_is_hard_even_when_the_minimum_is_higher() {
+        let layout = Layout {
+            chars_per_line: 200,
+            lines: 6,
+            words_per_line: None,
+            max_seconds: 30.0,
+        };
+        let captions = captions_with_limits(&said("one two three four"), layout, 3, 2);
+        assert_eq!(
+            captions
+                .iter()
+                .map(|caption| caption.words.len())
+                .collect::<Vec<_>>(),
+            [2, 2]
+        );
+    }
+
+    #[test]
+    fn hard_maximum_is_honoured_across_a_long_phrase() {
+        let layout = Layout {
+            chars_per_line: 200,
+            lines: 6,
+            words_per_line: None,
+            max_seconds: 30.0,
+        };
+        let captions =
+            captions_with_limits(&said("one two three four five six seven"), layout, 1, 2);
+        assert!(captions.iter().all(|caption| caption.words.len() <= 2));
+        assert_eq!(captions.len(), 4, "{captions:?}");
+    }
+
+    #[test]
+    fn one_word_layout_stays_one_word_when_the_minimum_is_higher() {
+        let captions = captions_with_limits(&said("one two three"), Layout::ONE_WORD, 3, 3);
+        assert_eq!(texts(&captions), ["one", "two", "three"]);
+        assert!(captions.iter().all(|caption| caption.words.len() == 1));
     }
 
     #[test]
