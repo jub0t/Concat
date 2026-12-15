@@ -811,6 +811,9 @@ pub struct TextStyle {
     pub max_width: f64,
     /// Tallest; zero for no limit.
     pub max_height: f64,
+    /// Corner offsets in block widths and heights, clockwise from top left.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub perspective: Option<[[f64; 2]; 4]>,
     /// Outline colour.
     pub stroke_color: String,
     /// Outline thickness.
@@ -1090,6 +1093,8 @@ impl TextStyle {
             tracking: title.tracking,
             max_width: title.max_width,
             max_height: title.max_height,
+            perspective: (title.perspective != m::Perspective::default())
+                .then_some(title.perspective.0),
             stroke_color: hex(title.stroke_color),
             stroke_width: title.stroke_width,
             shadow: title.shadow,
@@ -1168,6 +1173,7 @@ impl TextStyle {
             tracking: self.tracking,
             max_width: self.max_width,
             max_height: self.max_height,
+            perspective: m::Perspective(self.perspective.unwrap_or_default()),
             stroke_color: colour(&self.stroke_color)?,
             stroke_width: self.stroke_width,
             shadow: self.shadow,

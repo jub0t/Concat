@@ -185,6 +185,8 @@ export enum ClipField {
     flip-h, flip-v, blend, crop-left, crop-top, crop-right, crop-bottom,
     font-size, font-weight, italic, underline, strikethrough, text-case, text-opacity, align,
     stroke-width, shadow, line-height, tracking, text-width, text-height,
+    pin-tl-x, pin-tl-y, pin-tr-x, pin-tr-y, pin-br-x, pin-br-y, pin-bl-x, pin-bl-y,
+    perspective-preset,
     stroke-opacity,
     /// the background's opacity is its colour's alpha, as the stroke's is;
     /// its corner radius is a fraction of frame height
@@ -398,7 +400,14 @@ export struct MaskRowData {
     keyed: bool,
 }
 
+/// Text corner offsets in unrotated block widths and heights.
+export struct CornerOffsets {
+    tl-x: float, tl-y: float, tr-x: float, tr-y: float,
+    br-x: float, br-y: float, bl-x: float, bl-y: float,
+}
+
 export struct SelectedClipData {
+    perspective: CornerOffsets,
     present: bool,
     /// how many clips the panel writes to: one, or every selected title
     /// when several are selected together, shown by the first's values
@@ -673,6 +682,7 @@ export struct SelectedClipData {
 /// list to test against — the hit-test itself is Rust's, because a rotated
 /// box is not something a TouchArea can be the shape of.
 export struct StageItemData {
+    perspective: CornerOffsets,
     id: string,
     kind: ClipKind,
     selected: bool,

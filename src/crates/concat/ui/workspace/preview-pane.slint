@@ -325,9 +325,19 @@ component StageItem inherits Rectangle {
     property <float> s: Math.sin(root.turn);
     /// How far the rotation handle stands off the top edge.
     property <length> stem: 22px;
-    /// The half-height of the box's axis-aligned bounds: where a readout can
-    /// sit without the rotated box ever crossing it.
-    property <length> below: (root.bw * Math.abs(root.s) + root.bh * Math.abs(root.c)) / 2;
+    // The four transformed handles are shared by the outline, edge grips
+    // and readout. Offsets are zero on pictures and ordinary titles.
+    property <length> tl-x: root.px((root.item.perspective.tl-x - 0.5) * root.bw, (root.item.perspective.tl-y - 0.5) * root.bh);
+    property <length> tl-y: root.py((root.item.perspective.tl-x - 0.5) * root.bw, (root.item.perspective.tl-y - 0.5) * root.bh);
+    property <length> tr-x: root.px((root.item.perspective.tr-x + 0.5) * root.bw, (root.item.perspective.tr-y - 0.5) * root.bh);
+    property <length> tr-y: root.py((root.item.perspective.tr-x + 0.5) * root.bw, (root.item.perspective.tr-y - 0.5) * root.bh);
+    property <length> br-x: root.px((root.item.perspective.br-x + 0.5) * root.bw, (root.item.perspective.br-y + 0.5) * root.bh);
+    property <length> br-y: root.py((root.item.perspective.br-x + 0.5) * root.bw, (root.item.perspective.br-y + 0.5) * root.bh);
+    property <length> bl-x: root.px((root.item.perspective.bl-x - 0.5) * root.bw, (root.item.perspective.bl-y + 0.5) * root.bh);
+    property <length> bl-y: root.py((root.item.perspective.bl-x - 0.5) * root.bw, (root.item.perspective.bl-y + 0.5) * root.bh);
+    property <length> lowest: Math.max(Math.max(root.tl-y, root.tr-y), Math.max(root.br-y, root.bl-y));
+    property <length> top-x: (root.tl-x + root.tr-x) / 2;
+    property <length> top-y: (root.tl-y + root.tr-y) / 2;
 
     // A point in the box's own frame — `lx` across, `ly` down, both from the
     // centre — turned clockwise and placed. The same forward map the GPU
@@ -350,11 +360,13 @@ component StageItem inherits Rectangle {
     /// and before one for as long as the key that makes a grip trim is held,
     /// so what a press is about to do is seen before it is made.
     property <bool> white: root.crop || (root.trim-held && root.item.croppable);
+    property <bool> pinning: root.trim-held && root.item.kind == ClipKind.text;
     /// The grip a press on grip `grip` is, as Rust numbers them: forty on
     /// for a crop - every grip while cropping, and any other time one
     /// pressed with the command key down on a picture that can be cropped.
     pure function code(grip: int, trim: bool) -> int {
-        return root.crop || (trim && root.item.croppable) ? grip + 40 : grip;
+        return trim && root.item.kind == ClipKind.text ? grip + 60
+            : root.crop || (trim && root.item.croppable) ? grip + 40 : grip;
     }
 
     background: transparent;
@@ -372,8 +384,22 @@ component StageItem inherits Rectangle {
         border-color: #ffffff66;
     }
 
-    // The outline.
-    Rectangle {
+    // Keep the grips mounted throughout a drag, including its first
+    // movement away from a rectangle.
+    if root.item.kind == ClipKind.text: Path {
+        x: 0; y: 0;
+        width: root.width; height: root.height;
+        viewbox-width: root.width / 1px;
+        viewbox-height: root.height / 1px;
+        stroke: root.pinning ? #ffffff : Theme.accent;
+        stroke-width: 1.5px;
+        MoveTo { x: root.tl-x / 1px; y: root.tl-y / 1px; }
+        LineTo { x: root.tr-x / 1px; y: root.tr-y / 1px; }
+        LineTo { x: root.br-x / 1px; y: root.br-y / 1px; }
+        LineTo { x: root.bl-x / 1px; y: root.bl-y / 1px; }
+        LineTo { x: root.tl-x / 1px; y: root.tl-y / 1px; }
+    }
+    if root.item.kind != ClipKind.text: Rectangle {
         x: root.cx - self.width / 2;
         y: root.cy - self.height / 2;
         width: root.bw;
@@ -405,8 +431,8 @@ component StageItem inherits Rectangle {
 
     // The stem the rotation handle hangs off, from the top edge's midpoint.
     if !root.crop: Rectangle {
-        x: root.px(0px, -root.bh / 2 - root.stem / 2) - self.width / 2;
-        y: root.py(0px, -root.bh / 2 - root.stem / 2) - self.height / 2;
+        x: root.top-x + root.s * root.stem / 2 - self.width / 2;
+        y: root.top-y - root.c * root.stem / 2 - self.height / 2;
         width: 1.5px;
         height: root.stem;
         transform-rotation: root.turn;
@@ -416,7 +442,7 @@ component StageItem inherits Rectangle {
     // The readout, clear of the box on whichever side is down.
     Rectangle {
         x: root.cx - self.width / 2;
-        y: root.cy + root.below + 8px;
+        y: root.lowest + 8px;
         width: readout.preferred-width + 12px;
         height: 18px;
         border-radius: Theme.r-sm;
@@ -439,44 +465,44 @@ component StageItem inherits Rectangle {
 
     // The corners, clockwise from top-left, as Rust numbers them.
     Grip {
-        at-x: root.px(-root.bw / 2, -root.bh / 2);
-        at-y: root.py(-root.bw / 2, -root.bh / 2);
+        at-x: root.tl-x;
+        at-y: root.tl-y;
         stage-w: root.width; stage-h: root.height;
-        cursor: MouseCursor.nwse-resize;
-        plain: root.white;
+        cursor: root.pinning ? MouseCursor.crosshair : MouseCursor.nwse-resize;
+        plain: root.white || root.pinning;
         key(held) => { root.trim-key(held); }
         pressed(x, y) => { root.grip-pressed(root.code(0, self.trim), x, y); }
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
         released => { root.released(); }
     }
     Grip {
-        at-x: root.px(root.bw / 2, -root.bh / 2);
-        at-y: root.py(root.bw / 2, -root.bh / 2);
+        at-x: root.tr-x;
+        at-y: root.tr-y;
         stage-w: root.width; stage-h: root.height;
-        cursor: MouseCursor.nesw-resize;
-        plain: root.white;
+        cursor: root.pinning ? MouseCursor.crosshair : MouseCursor.nesw-resize;
+        plain: root.white || root.pinning;
         key(held) => { root.trim-key(held); }
         pressed(x, y) => { root.grip-pressed(root.code(1, self.trim), x, y); }
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
         released => { root.released(); }
     }
     Grip {
-        at-x: root.px(root.bw / 2, root.bh / 2);
-        at-y: root.py(root.bw / 2, root.bh / 2);
+        at-x: root.br-x;
+        at-y: root.br-y;
         stage-w: root.width; stage-h: root.height;
-        cursor: MouseCursor.nwse-resize;
-        plain: root.white;
+        cursor: root.pinning ? MouseCursor.crosshair : MouseCursor.nwse-resize;
+        plain: root.white || root.pinning;
         key(held) => { root.trim-key(held); }
         pressed(x, y) => { root.grip-pressed(root.code(2, self.trim), x, y); }
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
         released => { root.released(); }
     }
     Grip {
-        at-x: root.px(-root.bw / 2, root.bh / 2);
-        at-y: root.py(-root.bw / 2, root.bh / 2);
+        at-x: root.bl-x;
+        at-y: root.bl-y;
         stage-w: root.width; stage-h: root.height;
-        cursor: MouseCursor.nesw-resize;
-        plain: root.white;
+        cursor: root.pinning ? MouseCursor.crosshair : MouseCursor.nesw-resize;
+        plain: root.white || root.pinning;
         key(held) => { root.trim-key(held); }
         pressed(x, y) => { root.grip-pressed(root.code(3, self.trim), x, y); }
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
@@ -486,44 +512,44 @@ component StageItem inherits Rectangle {
     // The edges' midpoints, top, right, bottom, left as Rust numbers them:
     // a pull on one stretches that axis alone.
     Grip {
-        at-x: root.px(0px, -root.bh / 2);
-        at-y: root.py(0px, -root.bh / 2);
+        at-x: (root.tl-x + root.tr-x) / 2;
+        at-y: (root.tl-y + root.tr-y) / 2;
         stage-w: root.width; stage-h: root.height;
-        cursor: MouseCursor.ns-resize;
-        plain: root.white;
+        cursor: root.pinning ? MouseCursor.crosshair : MouseCursor.ns-resize;
+        plain: root.white || root.pinning;
         key(held) => { root.trim-key(held); }
         pressed(x, y) => { root.grip-pressed(root.code(5, self.trim), x, y); }
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
         released => { root.released(); }
     }
     Grip {
-        at-x: root.px(root.bw / 2, 0px);
-        at-y: root.py(root.bw / 2, 0px);
+        at-x: (root.tr-x + root.br-x) / 2;
+        at-y: (root.tr-y + root.br-y) / 2;
         stage-w: root.width; stage-h: root.height;
-        cursor: MouseCursor.ew-resize;
-        plain: root.white;
+        cursor: root.pinning ? MouseCursor.crosshair : MouseCursor.ew-resize;
+        plain: root.white || root.pinning;
         key(held) => { root.trim-key(held); }
         pressed(x, y) => { root.grip-pressed(root.code(6, self.trim), x, y); }
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
         released => { root.released(); }
     }
     Grip {
-        at-x: root.px(0px, root.bh / 2);
-        at-y: root.py(0px, root.bh / 2);
+        at-x: (root.br-x + root.bl-x) / 2;
+        at-y: (root.br-y + root.bl-y) / 2;
         stage-w: root.width; stage-h: root.height;
-        cursor: MouseCursor.ns-resize;
-        plain: root.white;
+        cursor: root.pinning ? MouseCursor.crosshair : MouseCursor.ns-resize;
+        plain: root.white || root.pinning;
         key(held) => { root.trim-key(held); }
         pressed(x, y) => { root.grip-pressed(root.code(7, self.trim), x, y); }
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
         released => { root.released(); }
     }
     Grip {
-        at-x: root.px(-root.bw / 2, 0px);
-        at-y: root.py(-root.bw / 2, 0px);
+        at-x: (root.bl-x + root.tl-x) / 2;
+        at-y: (root.bl-y + root.tl-y) / 2;
         stage-w: root.width; stage-h: root.height;
-        cursor: MouseCursor.ew-resize;
-        plain: root.white;
+        cursor: root.pinning ? MouseCursor.crosshair : MouseCursor.ew-resize;
+        plain: root.white || root.pinning;
         key(held) => { root.trim-key(held); }
         pressed(x, y) => { root.grip-pressed(root.code(8, self.trim), x, y); }
         dragged(x, y, snap) => { root.dragged(x, y, snap); }
@@ -533,8 +559,8 @@ component StageItem inherits Rectangle {
     // The rotation handle, above the top edge.
     if !root.crop: Grip {
         turn: true;
-        at-x: root.px(0px, -root.bh / 2 - root.stem);
-        at-y: root.py(0px, -root.bh / 2 - root.stem);
+        at-x: root.top-x + root.s * root.stem;
+        at-y: root.top-y - root.c * root.stem;
         stage-w: root.width; stage-h: root.height;
         cursor: MouseCursor.grab;
         pressed(x, y) => { root.grip-pressed(4, x, y); }

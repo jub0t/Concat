@@ -43,6 +43,7 @@ mod colour_glyphs;
 mod decoration_tests;
 #[cfg(test)]
 mod emoji_tests;
+mod perspective;
 mod shape;
 pub use shape::{
     Align as StrokeAlign, Dash, Figure, Gradient, Head, Shadow, ShapeStyle, render_shape,
@@ -129,6 +130,9 @@ pub struct TitleStyle {
     /// own. With a height the block is a box that tall, at least, and the
     /// words sit centred in it.
     pub max_height: f64,
+    /// Destinations of the block corners in unit coordinates, clockwise
+    /// from the top left. None keeps the original raster untouched.
+    pub corners: Option<[[f64; 2]; 4]>,
     /// Stretches of the words in a look of their own over the rest; see
     /// [`TitleRun`]. Empty for a title in one look.
     pub runs: Vec<TitleRun>,
@@ -2125,12 +2129,12 @@ fn paint(fonts: &Fonts, style: &TitleStyle, width: u32, height: u32) -> Result<P
         colour_glyphs::lay(&mut canvas, &line.marks, origin);
     }
 
-    Ok((
-        canvas,
-        (outer_w.round() as u32, outer_h.round() as u32, block_dx, 0),
-        word_rects,
-        run_rects,
-    ))
+    let block = (outer_w.round() as u32, outer_h.round() as u32, block_dx, 0);
+    let painted = (canvas, block, word_rects, run_rects);
+    match style.corners {
+        Some(corners) => perspective::warp(painted, corners, ink, width, height),
+        None => Ok(painted),
+    }
 }
 
 /// A rectangle with rounded corners, radius clamped to half the short side.
@@ -2381,8 +2385,55 @@ mod tests {
             tracking: 0.0,
             max_width: 0.0,
             max_height: 0.0,
+            corners: None,
             runs: Vec::new(),
         }
+    }
+
+    #[test]
+    fn perspective_tapers_the_ink_and_matches_the_export_png() {
+        let fonts = Fonts::bundled();
+        let mut look = style("I'LL");
+        look.background = "#204080".to_owned();
+        look.background_radius = 0.0;
+        look.max_width = 0.6;
+        look.max_height = 0.4;
+        look.shadow = false;
+        let plain = render_frame(&fonts, &look, 640, 360).unwrap();
+        look.corners = Some([[0.0, 0.25], [1.0, 0.0], [1.0, 1.0], [0.0, 0.75]]);
+        let live = render_frame(&fonts, &look, 640, 360).unwrap();
+        let height = |x: usize| {
+            (0..360)
+                .filter(|y| live.rgba[(y * 640 + x) * 4 + 3] > 128)
+                .count()
+        };
+        assert!(height(145) < height(495) * 2 / 3);
+        assert!(height(145) > 65);
+        assert_eq!(plain.block_width, live.block_width);
+        assert_ne!(plain.words, live.words);
+        let disk = render(&fonts, &look, 640, 360).unwrap();
+        assert_eq!(live.words, disk.words);
+        let mut reader = png::Decoder::new(std::io::Cursor::new(&disk.png))
+            .read_info()
+            .unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut pixels).unwrap();
+        assert_eq!(pixels, live.rgba);
+    }
+
+    #[test]
+    fn perspective_keeps_stretched_ink_outside_the_frame() {
+        let mut look = style("Title");
+        look.background = "#ffffff".to_owned();
+        look.max_width = 0.6;
+        look.corners = Some([[0.0, 0.0], [1.5, 0.0], [1.5, 1.0], [0.0, 1.0]]);
+        let live = render_frame(&Fonts::bundled(), &look, 640, 360).unwrap();
+        assert!(live.width >= 768 && live.overscan > 1.0);
+        let x = live.width / 2 + 350;
+        assert_eq!(
+            live.rgba[((live.height / 2 * live.width + x) * 4 + 3) as usize],
+            255
+        );
     }
 
     #[test]

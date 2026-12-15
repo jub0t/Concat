@@ -508,6 +508,44 @@ fn set_title(text: &mut Title, field: ClipField, value: f64) {
         ClipField::Tracking => text.tracking = value.clamp(-0.05, 0.3),
         ClipField::TextWidth => text.max_width = value.clamp(0.0, 2.0),
         ClipField::TextHeight => text.max_height = value.clamp(0.0, 2.0),
+        ClipField::PerspectivePreset => {
+            let mut next = model::Perspective::default();
+            // Narrow the distant end of the title, keeping its middle level.
+            match value as i32 {
+                1 => {
+                    next.0[0][1] = 0.22;
+                    next.0[3][1] = -0.22;
+                }
+                2 => {
+                    next.0[1][1] = 0.22;
+                    next.0[2][1] = -0.22;
+                }
+                _ => {}
+            }
+            text.perspective = next;
+        }
+        ClipField::PinTlX
+        | ClipField::PinTlY
+        | ClipField::PinTrX
+        | ClipField::PinTrY
+        | ClipField::PinBrX
+        | ClipField::PinBrY
+        | ClipField::PinBlX
+        | ClipField::PinBlY => {
+            let pin = match field {
+                ClipField::PinTlX | ClipField::PinTlY => 0,
+                ClipField::PinTrX | ClipField::PinTrY => 1,
+                ClipField::PinBrX | ClipField::PinBrY => 2,
+                _ => 3,
+            };
+            let axis = usize::from(matches!(
+                field,
+                ClipField::PinTlY | ClipField::PinTrY | ClipField::PinBrY | ClipField::PinBlY
+            ));
+            let mut delta = [0.0; 2];
+            delta[axis] = value - text.perspective.0[pin][axis];
+            text.perspective = text::move_pin(text.perspective, pin, delta);
+        }
         // The outline's opacity is its colour's alpha.
         ClipField::StrokeOpacity => {
             text.stroke_color.a = (value.clamp(0.0, 1.0) * 255.0).round() as u8;
@@ -699,6 +737,27 @@ fn set_shape(shape: &mut model::ShapeStyle, field: ClipField, value: f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn perspective_handles_and_numeric_fields_share_one_shape() {
+        let mut title = Title::default();
+        let plain = title.clone();
+        title.perspective = text::move_pin(title.perspective, 0, [-0.25, 0.0]);
+        assert!(title.perspective.contains([-0.1, 0.1]));
+        assert!(!title.perspective.contains([-0.1, 0.95]));
+        set_title(&mut title, ClipField::PinTlY, 0.25);
+        title.perspective = text::move_pin(title.perspective, 6, [0.5, -0.25]);
+        assert_eq!(
+            title.perspective.0,
+            [[-0.25, 0.25], [0.5, -0.25], [0.5, -0.25], [0.0, 0.0]]
+        );
+        let limited = text::move_pin(title.perspective, 0, [2.0, 2.0]);
+        assert!(limited.valid());
+        assert!(limited.0[0][0] > -0.25);
+        assert_eq!(limited.0[1..], title.perspective.0[1..]);
+        set_title(&mut title, ClipField::PerspectivePreset, 0.0);
+        assert_eq!(title, plain);
+    }
 
     fn titled(words: &str, runs: &[(u32, u32)]) -> Title {
         Title {

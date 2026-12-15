@@ -4,6 +4,60 @@
 
 use super::*;
 
+impl From<model::Perspective> for CornerOffsets {
+    fn from(p: model::Perspective) -> Self {
+        let [tl, tr, br, bl] = p.0;
+        Self {
+            tl_x: tl[0] as f32,
+            tl_y: tl[1] as f32,
+            tr_x: tr[0] as f32,
+            tr_y: tr[1] as f32,
+            br_x: br[0] as f32,
+            br_y: br[1] as f32,
+            bl_x: bl[0] as f32,
+            bl_y: bl[1] as f32,
+        }
+    }
+}
+
+/// A side (5..=8) takes its two corners together. Stop at the last
+/// convex position on the pointer's path, even for a single long jump.
+pub(super) fn move_pin(
+    start: model::Perspective,
+    grip: usize,
+    delta: [f64; 2],
+) -> model::Perspective {
+    let [dx, dy] = delta;
+    let at = |amount: f64| {
+        let mut next = start;
+        let mut shift = |i: usize| {
+            next.0[i][0] += dx * amount;
+            next.0[i][1] += dy * amount;
+        };
+        if grip < 4 {
+            shift(grip);
+        } else {
+            shift(grip - 5);
+            shift((grip - 4) % 4);
+        }
+        next
+    };
+    let wanted = at(1.0);
+    if wanted.valid() {
+        return wanted;
+    }
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..24 {
+        let mid = (lo + hi) * 0.5;
+        if at(mid).valid() {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    if lo == 0.0 { start } else { at(lo) }
+}
+
 impl Studio {
     // ── fonts ──
 

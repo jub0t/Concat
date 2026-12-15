@@ -1462,6 +1462,7 @@ fn title_style(style: &Title) -> TitleStyle {
         line_height: style.line_height,
         max_width: style.max_width,
         max_height: style.max_height,
+        corners: (style.perspective != Default::default()).then(|| style.perspective.corners()),
         tracking: style.tracking,
         runs: runs
             .into_iter()

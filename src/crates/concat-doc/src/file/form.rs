@@ -34,11 +34,11 @@ use crate::model::{
     Entry, Font, Frame, Gradient, GraphFault, Heard, HeldId, Item, ItemId, Key, Lane, LaneId,
     LineHead, Link, LinkKind, Loop, Marker, MarkerId, Mask, MaskId, MaskMode, MaskShape,
     MaskSource, Media, MediaCut, MediaId, MediaKind, MediaOrigin, Motion, Move, Nest, OrderKey,
-    Param, Picture, Raw, Residual, Sequence, SequenceId, ShapeKind, ShapeShadow, ShapeStyle, Size,
-    Sound, SoundStream, Speed, SpeedGraph, SpeedPoint, Stabilize, Stroke, StrokeAlign, StrokeDash,
-    Subject, Take, TextAlign, TextCase, TextRun, TimeCurve, TimeMap, TimePoint, TimedWord, Title,
-    VarietyOrder, VoiceKind, VoiceMix, WordLook, WordLooks, WordMotion, WordMotionKind,
-    WordVariety,
+    Param, Perspective, Picture, Raw, Residual, Sequence, SequenceId, ShapeKind, ShapeShadow,
+    ShapeStyle, Size, Sound, SoundStream, Speed, SpeedGraph, SpeedPoint, Stabilize, Stroke,
+    StrokeAlign, StrokeDash, Subject, Take, TextAlign, TextCase, TextRun, TimeCurve, TimeMap,
+    TimePoint, TimedWord, Title, VarietyOrder, VoiceKind, VoiceMix, WordLook, WordLooks,
+    WordMotion, WordMotionKind, WordVariety,
 };
 use crate::time::{Rate, Tick, TickDur, TickLen};
 
@@ -421,6 +421,21 @@ impl Form for [f64; 2] {
             [x, y] => Ok([f64::get(x, cx)?, f64::get(y, cx)?]),
             _ => wrong("is not two numbers"),
         }
+    }
+}
+
+impl Form for Perspective {
+    fn put<'d>(&'d self, out: &mut Out<'d>) {
+        out.list(&self.0, |out, point| {
+            out.list(point, |out, v| out.float(*v))
+        });
+    }
+    fn get(node: &Node<'_>, cx: &mut Cx) -> R<Self> {
+        let [a, b, c, d] = array(node)? else {
+            return wrong("expected four title corner offsets");
+        };
+        let mut pair = |p| <[f64; 2]>::get(p, cx);
+        Ok(Self([pair(a)?, pair(b)?, pair(c)?, pair(d)?]))
     }
 }
 
@@ -1174,7 +1189,7 @@ over!(Picture = Picture::default();
     crop, cutout, stabilize, background, motion);
 over!(Title = Title::default();
     content, font_family, font_size, font_weight, italic, underline, strikethrough, color,
-    opacity, align, case, line_height, tracking, max_width, max_height, stroke_color,
+    opacity, align, case, line_height, tracking, max_width, max_height, perspective, stroke_color,
     stroke_width, shadow, plate, plate_padding_x, plate_padding_y, plate_radius, runs, words,
     word_looks);
 over!(ShapeStyle = ShapeStyle::default();

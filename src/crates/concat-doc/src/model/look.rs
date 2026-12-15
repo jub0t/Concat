@@ -11,6 +11,42 @@
 use super::ids::Raw;
 use super::sequence::Color;
 
+/// Offsets from a title's four original corners, clockwise from top left.
+/// Each pair is measured in widths and heights of the unturned text block.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct Perspective(pub [[f64; 2]; 4]);
+
+impl Perspective {
+    /// Destinations in the unit square's coordinate system.
+    pub fn corners(self) -> [[f64; 2]; 4] {
+        let [a, b, c, d] = self.0;
+        [
+            a,
+            [1.0 + b[0], b[1]],
+            [1.0 + c[0], 1.0 + c[1]],
+            [d[0], 1.0 + d[1]],
+        ]
+    }
+
+    /// A finite, convex quad, with a little room before a corner folds
+    /// across its opposite edge and the projective map becomes singular.
+    pub fn valid(self) -> bool {
+        let p = self.corners();
+        self.0.iter().flatten().all(|v| v.abs() <= 4.0)
+            && (0..4).all(|i| Self::side(p[i], p[(i + 1) % 4], p[(i + 2) % 4]) >= 0.01)
+    }
+
+    /// Whether a point in block coordinates is on the warped title.
+    pub fn contains(self, point: [f64; 2]) -> bool {
+        let p = self.corners();
+        (0..4).all(|i| Self::side(p[i], p[(i + 1) % 4], point) >= -1e-9)
+    }
+
+    fn side(a: [f64; 2], b: [f64; 2], p: [f64; 2]) -> f64 {
+        (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+    }
+}
+
 /// A title: its words and their look.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Title {
@@ -47,6 +83,8 @@ pub struct Title {
     pub max_width: f64,
     /// The block's height; zero is the words' own.
     pub max_height: f64,
+    /// Where the four corners of the painted block land.
+    pub perspective: Perspective,
     /// The outline's colour.
     pub stroke_color: Color,
     /// The outline's thickness; zero is none.
@@ -93,6 +131,7 @@ impl Default for Title {
             tracking: 0.0,
             max_width: 0.0,
             max_height: 0.0,
+            perspective: Perspective::default(),
             stroke_color: Color::BLACK,
             stroke_width: 0.0,
             shadow: true,

@@ -2160,6 +2160,21 @@ fn a_badly_timed_word_is_refused() {
 }
 
 #[test]
+fn text_perspective_cannot_fold_or_collapse() {
+    let mut fx = fixture();
+    let title = Item::new(fx.high, at(0.0), len(2.0), Content::Title(Title::default()));
+    let clip = place(&mut fx.doc, title);
+    for corner in [[1.0, 0.0], [0.8, 0.8], [f64::NAN, 0.0], [-5.0, 0.0]] {
+        assert_refused(&fx.doc, clip, Rule::BadPerspective, |draft| {
+            draft
+                .items
+                .update(clip, |item| title_of(item).perspective.0[0] = corner)
+                .unwrap();
+        });
+    }
+}
+
+#[test]
 fn a_bad_run_of_words_is_refused() {
     let mut fx = fixture();
     let mut title = Item::new(fx.high, at(0.0), len(2.0), Content::Title(Title::default()));

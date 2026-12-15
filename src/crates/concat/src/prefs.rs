@@ -235,6 +235,7 @@ impl TitleLook {
             tracking: finite(self.tracking, 0.0),
             max_width: finite(self.max_width, 0.0).max(0.0),
             max_height: finite(self.max_height, 0.0).max(0.0),
+            perspective: Default::default(),
             stroke_color: colour(&self.stroke_color, base.stroke_color),
             stroke_width: finite(self.stroke_width, 0.0).max(0.0),
             shadow: self.shadow,

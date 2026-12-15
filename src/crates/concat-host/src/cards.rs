@@ -357,6 +357,7 @@ impl Painter {
             tracking: 0.0,
             max_width: 0.0,
             max_height: 0.0,
+            corners: None,
             runs: Vec::new(),
         };
         let fonts = concat_text::Fonts::new();

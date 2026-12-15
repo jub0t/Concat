@@ -203,6 +203,9 @@ impl Studio {
                     w: footprint.w as f32,
                     h: footprint.h as f32,
                     rotation: footprint.rotation as f32,
+                    perspective: doc_view::title(clip)
+                        .map(|t| t.perspective.into())
+                        .unwrap_or_default(),
                     scale: clip.picture.scale.value as f32,
                     mask: -1,
                     ..Default::default()
@@ -479,7 +482,23 @@ impl Studio {
             .rev()
             .filter(|(_, clip)| !self.lane_locked(clip.lane))
             .filter(|(id, _)| !off || self.selection.contains(id))
-            .find(|(_, clip)| self.footprint(clip).contains(x, y, frame))
+            .find(|(_, clip)| {
+                let bounds = self.footprint(clip);
+                if let Some(title) = doc_view::title(clip)
+                    && title.perspective != model::Perspective::default()
+                {
+                    let (width, height) = (f64::from(frame.0), f64::from(frame.1));
+                    let (dx, dy) = crop::along(
+                        ((x - bounds.cx) * width, (y - bounds.cy) * height),
+                        bounds.rotation,
+                    );
+                    return title.perspective.contains([
+                        0.5 + dx / (bounds.w * width),
+                        0.5 + dy / (bounds.h * height),
+                    ]);
+                }
+                bounds.contains(x, y, frame)
+            })
             .map(|(id, _)| id)
     }
 
@@ -714,7 +733,17 @@ impl Studio {
         let rotation = clip.picture.rotation.value;
         self.flush_commit();
         self.begin_echo();
-        self.gesture = if grip == 4 {
+        self.gesture = if matches!(grip, 60..=63 | 65..=68)
+            && let Some(title) = doc_view::title(&clip)
+        {
+            Gesture::TextPin {
+                clip: id.to_owned(),
+                grip: (grip - 60) as usize,
+                start: title.perspective,
+                footprint,
+                from: (f64::from(x), f64::from(y)),
+            }
+        } else if grip == 4 {
             Gesture::StageRotate {
                 clip: id.to_owned(),
                 rotation: shown_at(&clip, KeyProperty::Rotation, at),
@@ -984,6 +1013,34 @@ impl Studio {
                     }
                 });
             }
+            Gesture::TextPin {
+                clip,
+                grip,
+                start,
+                footprint,
+                from,
+            } => {
+                let (w, h) = (f64::from(width), f64::from(height));
+                let (mut dx, mut dy) =
+                    crop::along(((x - from.0) * w, (y - from.1) * h), footprint.rotation);
+                if snap {
+                    if dx.abs() >= dy.abs() {
+                        dy = 0.0;
+                    } else {
+                        dx = 0.0;
+                    }
+                }
+                let delta = [
+                    dx / (footprint.w * w).max(1.0),
+                    dy / (footprint.h * h).max(1.0),
+                ];
+                let next = text::move_pin(*start, *grip, delta);
+                self.echo_edit(clip, |clip| {
+                    if let Some(text) = doc_view::title_mut(clip) {
+                        text.perspective = next;
+                    }
+                });
+            }
             Gesture::TextWidth {
                 clip,
                 centre,
@@ -1157,6 +1214,7 @@ impl Studio {
             | Gesture::StageStretch { clip, .. }
             | Gesture::StageCrop { clip, .. }
             | Gesture::StageMask { clip, .. }
+            | Gesture::TextPin { clip, .. }
             | Gesture::TextWidth { clip, .. }
             | Gesture::TextHeight { clip, .. } => vec![clip],
             Gesture::Paint {
@@ -1282,7 +1340,7 @@ impl Studio {
                     },
                 });
             }
-            // A title's wrap width or box height, from its grips.
+            // A title's wrap width, box height or perspective from its grips.
             if let Some(text) = doc_view::title(after)
                 && doc_view::title(before) != Some(text)
             {

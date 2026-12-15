@@ -589,6 +589,14 @@ pub enum Gesture {
         /// The picture's turn, to project the pointer onto its axes.
         rotation: f64,
     },
+    /// A modified drag moves a corner or the two ends of an edge together.
+    TextPin {
+        clip: String,
+        grip: usize,
+        start: model::Perspective,
+        footprint: Footprint,
+        from: (f64, f64),
+    },
     /// A side grip on a title pulls the width its words wrap at, not the
     /// glyphs: the box edge follows the pointer and the words reflow into
     /// it. The width is twice the pointer's distance from the centre along
