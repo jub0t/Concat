@@ -2044,6 +2044,7 @@ fn command_kind(command: &Command) -> &'static str {
         Command::MoveClipsToNewTrack { .. } => "Move to a new lane",
         Command::TrimClip { .. } => "Trim",
         Command::SplitClips { .. } => "Split",
+        Command::SplitCaption { .. } => "Split caption",
         Command::DuplicateClips { .. } => "Duplicate",
         Command::ReplaceClipMedia { .. } => "Replace clip's file",
         Command::SetClipEnhanced { on: true, .. } => "Enhance on",
