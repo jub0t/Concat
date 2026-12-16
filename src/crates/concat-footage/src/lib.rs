@@ -21,6 +21,8 @@
 //! planning from it is not, and can follow a slider as it is dragged.
 
 pub mod edits;
+pub mod fillers;
 pub mod pauses;
 pub mod sound;
 pub mod store;
+pub mod words;

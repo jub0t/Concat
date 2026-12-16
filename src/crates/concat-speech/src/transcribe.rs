@@ -1556,6 +1556,21 @@ fn fast_hears(dirs: &AppDirs, fast_chosen: bool, language: Option<&str>) -> bool
     }
 }
 
+/// Which model will hear a run that asks for `model` in `language`, and
+/// whether its words are timed well enough to cut by: the fast model times
+/// each word to a few hundredths of a second. Whisper times a line well
+/// and its words roughly - on a test line it gave four words no length at
+/// all - which a caption forgives and a cut does not.
+pub fn hearing(dirs: &AppDirs, model: &str, language: Option<&str>) -> (String, bool) {
+    let language = language.filter(|code| !code.is_empty() && *code != "auto");
+    #[cfg(feature = "parakeet")]
+    if fast_hears(dirs, is_fast(model), language) {
+        return (crate::parakeet::ID.to_owned(), true);
+    }
+    let _ = (dirs, language);
+    (model.to_owned(), false)
+}
+
 /// The fast model's row in Settings, where the build has it.
 fn fast_model_status(dirs: &AppDirs) -> Option<ModelStatus> {
     #[cfg(feature = "parakeet")]
