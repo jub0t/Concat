@@ -525,11 +525,11 @@ impl Studio {
         editor.set_picture_selected(picture_selected);
         editor.set_freezable(freezable);
         editor.set_reversible(reversible);
-        editor.set_merge_label(self.merge_label().into());
         editor.set_merge_blocked_because(match self.merge_blocked() {
             Some(reason) => reason.into(),
             None => SharedString::new(),
         });
+        editor.set_merge_label(self.merge_label().into());
 
         // The selected clip's chains, as the inspector's two stacks.
         let sole = self.sole_selection();

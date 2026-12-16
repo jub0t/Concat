@@ -64,14 +64,13 @@ fn colour_of_showing(doc: &Doc) -> model::ColorSpace {
 
 mod backdrop;
 mod beats;
-mod consolidate;
 mod crop;
-use consolidate::MergeJob;
 mod masking;
 mod masks;
 use masking::{MaskFrame, MaskGrip};
 mod bin;
 mod chains;
+mod consolidate;
 #[cfg(test)]
 mod copy_tests;
 mod edit;
@@ -1445,8 +1444,8 @@ pub struct Studio {
     enhance_ticked: HashSet<String>,
     /// Reverse writing a clip's backwards copy, by clip: how far along.
     reverse_jobs: HashMap<String, f32>,
-    /// A selection being rendered into one clip, with its own cancel flag.
-    merge_job: Option<MergeJob>,
+    /// The merge of the selection being rendered, if one is.
+    merging: Option<consolidate::Merging>,
     /// The smart stroke being read, by the same name, while one is.
     region_job: Option<String>,
     /// The last smart stroke as the stage drew it, kept on screen from the
@@ -3141,7 +3140,7 @@ impl Studio {
             enhance_previewing: None,
             enhance_ticked: HashSet::new(),
             reverse_jobs: HashMap::new(),
-            merge_job: None,
+            merging: None,
             region_job: None,
             pending_stroke: None,
             tripped_strokes: HashSet::new(),

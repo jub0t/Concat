@@ -416,7 +416,7 @@ impl Studio {
         self.enhance_previewing = None;
         self.enhance_ticked.clear();
         self.reverse_jobs.clear();
-        self.cancel_merge();
+        self.let_merge_go();
         self.cutout_jobs.clear();
         self.stabilize_jobs.clear();
         self.stabilize_retry.clear();

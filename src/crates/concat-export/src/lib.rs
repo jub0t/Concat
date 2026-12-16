@@ -589,11 +589,6 @@ pub struct ExportRequest {
     /// say.
     #[serde(default)]
     pub hdr: bool,
-    /// Original timeline origin when rendering a selection moved to zero.
-    /// Preserves the global video frame grid and shader clock; audio, clip
-    /// clocks and keyframe fractions keep their local timing.
-    #[serde(default)]
-    pub effect_time_offset: f64,
     /// What shows where no picture covers the frame, straight
     /// `[r, g, b, a]`; opaque black when a request does not say. See
     /// `VideoSettings::canvas`.
@@ -601,6 +596,13 @@ pub struct ExportRequest {
     pub canvas: [u8; 4],
     /// The flattened clip list to render.
     pub clips: Vec<ExportClip>,
+    /// Where, in seconds, the clips' zero sits on the timeline they were
+    /// cut from: a stretch rendered on its own, moved to start at zero,
+    /// keeps that timeline's frame grid and the clock its effects and
+    /// transitions animate by, so the file matches the same stretch of a
+    /// whole export frame for frame. Zero for a whole timeline.
+    #[serde(default)]
+    pub effect_time_offset: f64,
     /// What lets this export be taken up again where it stopped, when
     /// whoever flattened it can say what the edit is; see [`parts`].
     /// None: an export that stops starts over.
@@ -775,6 +777,10 @@ fn resolve_transitions(clips: &mut Vec<ExportClip>, rate: FrameRate) -> Vec<Tran
     resolve_transitions_at(clips, rate, 0.0)
 }
 
+/// [`resolve_transitions`] for clips moved `origin` seconds earlier than
+/// the timeline they were cut from: each span's ends land on that
+/// timeline's frame grid, where its clips' ends land (see
+/// [`resolve::quantise_at`]).
 fn resolve_transitions_at(
     clips: &mut Vec<ExportClip>,
     rate: FrameRate,
@@ -1096,6 +1102,9 @@ pub fn render_on(
     } else {
         request
     };
+    // Every frame's place on the grid and every effect's clock are worked
+    // out from the offset; one that is no time on any timeline would put
+    // them nowhere.
     if !request.effect_time_offset.is_finite()
         || request.effect_time_offset.abs()
             > (concat_doc::model::TICK_LIMIT / concat_doc::TICKS_PER_SECOND) as f64
@@ -1964,7 +1973,6 @@ fn render_picture(
     reporter: &mut Reporter<'_>,
     spent: &mut Spent,
 ) -> Result<(), Halt> {
-    let effect_offset = quantise(request.effect_time_offset, rate);
     // Whether the window lent its device: a death under the export is then
     // answered on that device again before anything else (see `recovered`).
     let lent = compositor.is_some();
@@ -2043,6 +2051,10 @@ fn render_picture(
         && request.codec != VideoCodec::Mpeg4;
     let delivery = Delivery { hdr, deep_sdr };
     delivery.ask(compositor.compositor());
+    // The frames are planned on the render's own clock, from zero; the
+    // shaders see the timeline's, so an effect that moves with time moves
+    // as it does in a whole export.
+    let effect_offset = quantise(request.effect_time_offset, rate);
 
     // A clip whose speed changes, or runs backwards, cannot be followed by a
     // paced decoder: each of its frames is sought by its own source time,
@@ -2859,24 +2871,35 @@ fn passes_at(
     Catalogue::builtin().shader_passes_at(effects, at, reveal_maps.get(&clip).cloned())
 }
 
-/// Only the shader clock moves. Planning, source decoding, animated effect
-/// parameters and transition progress use the selection's local timeline.
-struct EffectClock<'a> {
-    inner: &'a mut dyn Compositor,
-    offset: Rational,
+/// A compositor whose shaders tell time by the timeline a render was cut
+/// from rather than by the render's own clock, which starts at zero: a
+/// pulse, a flicker or a drift keeps the phase it has at that place on the
+/// timeline. Only what is drawn is moved; which frame is read, where a
+/// key is and how far a transition has got are settled before a plan
+/// reaches here.
+pub(crate) struct EffectClock<'a> {
+    pub(crate) inner: &'a mut dyn Compositor,
+    /// The render's zero on the timeline, on its frame grid.
+    pub(crate) offset: Rational,
 }
 
 impl EffectClock<'_> {
     /// `plan` on the shader clock: borrowed as it is when the clock is the
     /// timeline's own.
     fn shifted<'p>(&self, plan: &'p FramePlan) -> std::borrow::Cow<'p, FramePlan> {
-        if self.offset == Rational::ZERO {
+        if self.offset.is_zero() {
             return std::borrow::Cow::Borrowed(plan);
         }
+        // Moved together, a clip's own clock - the time since it started -
+        // is the same on both.
         let mut shifted = plan.clone();
         shifted.time += self.offset;
         for layer in &mut shifted.layers {
             layer.clip_start += self.offset;
+        }
+        let seconds = self.offset.as_f64();
+        for treatment in &mut shifted.treatments {
+            treatment.start += seconds;
         }
         std::borrow::Cow::Owned(shifted)
     }
@@ -2910,14 +2933,20 @@ impl Compositor for EffectClock<'_> {
         to: &Frame,
         pass: &concat_core::shader::TransitionPass,
     ) -> Option<Frame> {
-        self.inner.combine(
-            width,
-            height,
-            time + self.offset.as_f64() as f32,
-            from,
-            to,
-            pass,
-        )
+        let time = time + self.offset.as_f64() as f32;
+        self.inner.combine(width, height, time, from, to, pass)
+    }
+
+    fn deliver_hdr(&mut self, on: bool) {
+        self.inner.deliver_hdr(on);
+    }
+
+    fn deliver_deep_sdr(&mut self, on: bool) {
+        self.inner.deliver_deep_sdr(on);
+    }
+
+    fn lost(&self) -> bool {
+        self.inner.lost()
     }
 }
 
@@ -3030,7 +3059,6 @@ impl Held {
     }
 }
 
-/// The export's device and what it takes to keep one: the compositor, the
 /// What the export's frames come back as, asked of every compositor that
 /// draws them, the first and any that takes over from a lost one: for an
 /// HDR file, or sixteen bits a channel for a ten-bit SDR one, or neither.
@@ -3047,6 +3075,7 @@ impl Delivery {
     }
 }
 
+/// The export's device and what it takes to keep one: the compositor, the
 /// shader clock's offset, and what a device lost under the export needs to
 /// find the next (see `recovered`).
 struct Device<'a> {
@@ -3671,9 +3700,9 @@ pub fn preview_plan(
         color_range: concat_media::ColorRange::Limited,
         color_space,
         hdr: false,
-        effect_time_offset: 0.0,
         canvas,
         clips: Vec::new(),
+        effect_time_offset: 0.0,
         resume: None,
     };
     PreviewPlan {
@@ -5095,8 +5124,8 @@ mod tests {
             color_range: concat_media::ColorRange::Limited,
             color_space: ColorSpace::Sdr,
             hdr: false,
-            effect_time_offset: 0.0,
             clips: vec![footage],
+            effect_time_offset: 0.0,
             resume: None,
         };
         assert!(!nested.exists());
@@ -5267,8 +5296,8 @@ mod tests {
             color_range: concat_media::ColorRange::Limited,
             color_space: ColorSpace::Sdr,
             hdr: false,
-            effect_time_offset: 0.0,
             clips: vec![footage],
+            effect_time_offset: 0.0,
             resume: None,
         };
         let cancel = AtomicBool::new(false);

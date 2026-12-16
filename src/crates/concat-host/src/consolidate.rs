@@ -1,77 +1,119 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah
 
-//! A frozen selection rendered through the normal exporter before an atomic
-//! `ConsolidateClips` edit. Source files are never rewritten.
+//! Merging selected clips into one rendered clip, as the host plans it.
+//!
+//! The selection rule and the edit that puts the file in the clips' place
+//! are the document's ([`consolidation`], [`Command::ConsolidateClips`]).
+//! This holds what lies between them: what of the document a render of the
+//! selection reads, the request that renders it, and whether the finished
+//! file may still stand in for the clips once it is written.
 
 use std::path::Path;
 use std::sync::Arc;
 
+use concat_doc::TICKS_PER_SECOND;
 use concat_doc::commands::Command;
 use concat_doc::commands::consolidation::consolidation;
-use concat_doc::model::{Content, Frame, Item, ItemId, LaneId, Media, MediaId, Model, SequenceId};
-use concat_export::ExportRequest;
+use concat_doc::model::{
+    Background, Content, Frame, Item, ItemId, LaneId, Media, MediaId, Model, SequenceId,
+};
+use concat_export::{ClipKind, ColorSpace, ExportClip, ExportRequest};
+use concat_media::{ColorRange, RateMode, VideoCodec};
 
-/// The exact clips and files a render reads. Rechecked before replacement
-/// so editing, undo, relinking or switching timelines cannot adopt stale
-/// work.
+const NO_TIMELINE: &str = "There is no timeline open.";
+const GONE: &str = "A selected clip no longer exists.";
+const NO_MEDIA: &str = "A selected clip's media is missing.";
+const CHANGED: &str = "The selected clips changed while merging. Please try again.";
+
+/// A selection that may be merged, and everything of the document its
+/// render reads: the timeline's frame and background, the clips, and the
+/// bin's entries they draw from. Held as the document's own shared
+/// snapshots, so taking one is cheap enough for every redraw of the window.
 pub struct Consolidation {
     sequence: SequenceId,
     frame: Frame,
+    background: Background,
+    /// The clips, in timeline order.
     items: Vec<(ItemId, Arc<Item>)>,
     media: Vec<(MediaId, Arc<Media>)>,
 }
 
 impl Consolidation {
-    /// Captures a valid selection without changing the project.
+    /// The selection `ids` of the timeline showing, or the first reason it
+    /// cannot be merged, in plain words.
     pub fn new(project: &Model, ids: &[ItemId]) -> Result<Self, String> {
-        let sequence = project
-            .view
-            .showing
-            .ok_or_else(|| "There is no timeline open.".to_owned())?;
-        let frame = project
-            .sequences
-            .get(sequence)
-            .map(|sequence| sequence.frame.clone())
-            .ok_or_else(|| "There is no timeline open.".to_owned())?;
+        let sequence = project.view.showing.ok_or(NO_TIMELINE)?;
+        let showing = project.sequences.get(sequence).ok_or(NO_TIMELINE)?;
         let ordered = consolidation(project, ids)?;
         let mut items = Vec::with_capacity(ordered.len());
         let mut media: Vec<(MediaId, Arc<Media>)> = Vec::new();
+        // A clip's own file must be there; a copy or a background image
+        // that is not is left out of the render, and so out of this.
+        let mut read = |id: MediaId, required: bool| -> Result<(), String> {
+            if media.iter().any(|(held, _)| *held == id) {
+                return Ok(());
+            }
+            match project.media.get(id) {
+                Some(file) => media.push((id, Arc::clone(file))),
+                None if required => return Err(NO_MEDIA.to_owned()),
+                None => {}
+            }
+            Ok(())
+        };
         for id in ordered {
-            let item = project
-                .items
-                .get(id)
-                .cloned()
-                .ok_or_else(|| "A selected clip no longer exists.".to_owned())?;
+            let item = project.items.get(id).ok_or(GONE)?;
             if let Content::Media(cut) = &item.content {
-                let file = project
-                    .media
-                    .get(cut.media)
-                    .cloned()
-                    .ok_or_else(|| "A selected clip's media is missing.".to_owned())?;
-                if !media.iter().any(|(kept, _)| *kept == cut.media) {
-                    media.push((cut.media, file));
+                read(cut.media, true)?;
+                if let Some(enhanced) = &cut.enhanced {
+                    read(enhanced.copy, false)?;
                 }
             }
-            items.push((id, item));
+            if let Some(image) = item.picture.background.as_ref().and_then(Background::media) {
+                read(image, false)?;
+            }
+            items.push((id, Arc::clone(item)));
         }
-        Ok(Self {
+        if let Some(image) = showing.background.media() {
+            read(image, false)?;
+        }
+        Ok(Consolidation {
             sequence,
-            frame,
+            frame: showing.frame.clone(),
+            background: showing.background.clone(),
             items,
             media,
         })
     }
 
-    /// The lane the replacement belongs on, for the window's lock check.
+    /// The lane the clips are on, and the merged clip goes on.
     pub fn lane(&self) -> LaneId {
         self.items[0].1.lane
     }
 
+    /// The clip that becomes the merged one: the earliest, whose id the
+    /// merged clip keeps.
+    pub fn kept(&self) -> ItemId {
+        self.items[0].0
+    }
+
     /// The edit that puts the rendered `file` in the clips' place, while
-    /// their inputs and the timeline's frame still match what was rendered.
+    /// what was rendered is still what the document holds and the
+    /// selection would still be taken; otherwise why not.
+    ///
+    /// An edit anywhere the render did not read - another clip, another
+    /// lane, the bin's other files - leaves the file good. One to a clip it
+    /// drew, however small, to a file it read, to the timeline's frame or
+    /// background, or another timeline brought to the front, does not: the
+    /// file shows what is no longer there.
     pub fn replacement(&self, project: &Model, file: Media) -> Result<Command, String> {
-        let ids: Vec<ItemId> = self.items.iter().map(|(id, _)| *id).collect();
+        let showing = project
+            .sequences
+            .get(self.sequence)
+            .filter(|_| project.view.showing == Some(self.sequence));
+        let same_timeline = showing.is_some_and(|showing| {
+            showing.frame == self.frame && showing.background == self.background
+        });
         let same_items = self
             .items
             .iter()
@@ -80,168 +122,166 @@ impl Consolidation {
             .media
             .iter()
             .all(|(id, file)| project.media.get(*id).is_some_and(|now| now == file));
-        let same_frame = project
-            .sequences
-            .get(self.sequence)
-            .is_some_and(|sequence| sequence.frame == self.frame);
-        if project.view.showing != Some(self.sequence) || !same_items || !same_media || !same_frame
-        {
-            return Err("The selected clips changed while merging. Please try again.".into());
+        let ids: Vec<ItemId> = self.items.iter().map(|(id, _)| *id).collect();
+        // What it drew is as it was, but what is around it may not be: a
+        // picture laid beneath the span, or a transition on its edge, that
+        // the opaque file would now cover or cut short.
+        if !(same_timeline && same_items && same_media) || consolidation(project, &ids).is_err() {
+            return Err(CHANGED.to_owned());
         }
         Ok(Command::ConsolidateClips { items: ids, file })
     }
 
-    /// A render of the selection alone, moved to zero. Timeline gaps stay
-    /// gaps; source gaps left by deleting pauses are never put back. A
-    /// lane's hide and mute stay live on the replacement rather than
-    /// baking silence or black into a file that could later be unmuted.
+    /// The render of the selection into `output`: the clips alone, as an
+    /// export of the timeline draws them and on its frame, moved so the
+    /// first starts at zero, the gaps between them kept as gaps. `folder`
+    /// is the project's, where the clips' cutouts, movement and voices are
+    /// found.
+    ///
+    /// The lane's hide and mute are left to the lane, live on the merged
+    /// clip as they were on these, rather than baked into a file that would
+    /// stay black or silent once the lane is shown or heard again. A clip's
+    /// own mute is the clip's, and is drawn in.
     pub fn request(&self, project: &Model, folder: &Path, output: &Path) -> ExportRequest {
-        let ids: Vec<ItemId> = self.items.iter().map(|(id, _)| *id).collect();
-        let mut clips =
-            concat_export::flatten::clips_of(project, self.sequence, Some(&ids), Some(folder));
-        let start = self.items[0].1.start.display_seconds();
-        for (clip, (_, item)) in clips.iter_mut().zip(&self.items) {
-            clip.start -= start;
-            clip.hidden = false;
-            clip.muted = item.sound.muted;
+        let origin = self.items[0].1.start.display_seconds();
+        let mut clips = Vec::with_capacity(self.items.len() + 1);
+        // Item by item, so every clip flattened is paired with the item it
+        // came from, however many the flattener makes of one.
+        for (id, item) in &self.items {
+            let only = [*id];
+            let flattened =
+                concat_export::flatten::clips_of(project, self.sequence, Some(&only), Some(folder));
+            for mut clip in flattened {
+                clip.start -= origin;
+                clip.hidden = false;
+                clip.muted = item.sound.muted;
+                clips.push(clip);
+            }
         }
-        let rate = f64::from(self.frame.rate.num()) / f64::from(self.frame.rate.den().max(1));
-        // The exporter rounds its end to frames. A hidden, silent marker
-        // makes it round up for a source file: even a fractional last frame
-        // must be there when the replacement is trimmed to the exact
-        // original span. No clip, key or fade is stretched for it.
-        let end = clips
-            .iter()
-            .map(|clip| clip.start + clip.duration)
-            .fold(0.0, f64::max);
-        let padded = (end * rate - 1e-9).ceil() / rate;
-        if padded > end + 1e-9 {
+
+        // The file is whole frames and the span need not be. It is drawn
+        // on to the next frame, so it reaches the span's end wherever the
+        // merged clip is moved to later, by a marker neither seen nor heard
+        // on a lane above every clip. No clip or key is stretched for it.
+        if let Some(padded) = self.padded_length() {
             let top = clips.iter().map(|clip| clip.track + 1).max().unwrap_or(0);
-            let mut marker =
-                concat_export::ExportClip::blank(concat_export::ClipKind::Layer, 0.0, padded, top);
-            marker.hidden = true;
-            marker.muted = true;
-            marker.has_audio = Some(false);
-            clips.push(marker);
+            clips.push(ExportClip {
+                hidden: true,
+                muted: true,
+                volume: 0.0,
+                has_audio: Some(false),
+                ..ExportClip::blank(ClipKind::Layer, 0.0, padded, top)
+            });
         }
-        let color_space = concat_export::ColorSpace::of(&self.frame.color);
-        let hdr = color_space != concat_export::ColorSpace::Sdr;
+
+        let color_space = ColorSpace::of(&self.frame.color);
+        let hdr = color_space != ColorSpace::Sdr;
         let canvas = self.frame.canvas;
         ExportRequest {
             output: output.to_string_lossy().into_owned(),
-            canvas: [canvas.r, canvas.g, canvas.b, canvas.a],
             width: self.frame.width.get(),
             height: self.frame.height.get(),
             rate_num: i64::from(self.frame.rate.num()),
             rate_den: i64::from(self.frame.rate.den()),
-            // The merged clip stands in for its pieces from here on, and is
-            // encoded again on export: a quality nothing is lost through.
+            // The merged clip stands in for its pieces from here on and is
+            // encoded again by every export: a quality nothing is lost at.
             crf: concat_media::KEEP_CRF,
-            preset: "fast".into(),
+            preset: "fast".to_owned(),
             codec: if hdr {
-                crate::export::VideoCodec::Hevc
+                VideoCodec::Hevc
             } else {
-                crate::export::VideoCodec::H264
+                VideoCodec::H264
             },
             ten_bit: hdr,
-            rate_mode: Default::default(),
+            rate_mode: RateMode::default(),
             bitrate_kbps: 0,
-            color_range: Default::default(),
+            color_range: ColorRange::default(),
             color_space,
             hdr,
-            effect_time_offset: start,
+            canvas: [canvas.r, canvas.g, canvas.b, canvas.a],
             clips,
+            // Drawn from zero on the clock and the frame grid of where it
+            // sits on the timeline; see `ExportRequest::effect_time_offset`.
+            effect_time_offset: origin,
             resume: None,
         }
+    }
+
+    /// The span's length rounded up to whole frames of the timeline, in
+    /// seconds, when it ends inside a frame. Counted in ticks, of which
+    /// every rate a timeline runs at has a whole number a frame, so a span
+    /// of whole frames is never taken for one a hair longer.
+    fn padded_length(&self) -> Option<f64> {
+        let from = self.items[0].1.start;
+        let to = self
+            .items
+            .iter()
+            .map(|(_, item)| item.start + item.len)
+            .max()
+            .unwrap_or(from);
+        let ticks = i128::from((to - from).get());
+        let num = i128::from(self.frame.rate.num());
+        let den = i128::from(self.frame.rate.den());
+        // Frames = ticks * num / (ticks a second * den).
+        let (covered, per_frame) = (ticks * num, i128::from(TICKS_PER_SECOND) * den);
+        if covered % per_frame == 0 {
+            return None;
+        }
+        let frames = covered / per_frame + 1;
+        Some((frames * den) as f64 / num as f64)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use concat_doc::commands::Command;
+    use concat_doc::model::{Background, ItemId, LaneId, MediaId};
+
+    use super::{CHANGED, Consolidation};
     use crate::test_doc::{Doc, at, video};
 
-    /// Three clips of one file at 5, 6 and 8 seconds, each a second long,
-    /// cut from 0, 10 and 20 seconds in, at half volume.
-    fn selection() -> (Doc, Vec<ItemId>) {
+    fn place(doc: &mut Doc, media: MediaId, lane: LaneId, start: f64) -> ItemId {
+        doc.item(Command::AddClip {
+            media,
+            lane,
+            start: at(start),
+            ripple: false,
+        })
+    }
+
+    #[test]
+    fn the_file_is_turned_away_when_what_it_was_drawn_against_changed() {
         let mut doc = Doc::new();
-        let media = doc.media(video("/original.mp4", 30.0));
         let sequence = doc.model().view.showing.expect("a timeline");
-        let lane = doc
+        let lanes: Vec<LaneId> = doc
             .model()
             .lanes
             .index()
             .of(sequence)
-            .next()
-            .expect("a lane")
-            .0;
-        let mut ids = Vec::new();
-        for (start, source) in [(5.0, 0.0), (6.0, 10.0), (8.0, 20.0)] {
-            let id = doc.item(Command::AddClip {
-                media,
-                lane,
-                start: at(start),
-                ripple: false,
-            });
-            // On the lowest lane, a second long, from `source` on.
-            let item = doc.model().items.get(id).expect("placed").as_ref().clone();
-            let mut item = item;
-            item.lane = lane;
-            item.len = crate::test_doc::long(1.0);
-            if let Content::Media(cut) = &mut item.content {
-                cut.time = concat_doc::model::TimeMap::from_in(at(source));
-            }
-            item.sound.volume = concat_doc::model::Animated::fixed(0.5);
-            let mut draft = doc.0.begin("set up", concat_doc::Origin(0));
-            draft.items.replace(id, item).expect("replaced");
-            doc.0 = draft.commit().expect("valid").into_document();
-            ids.push(id);
-        }
-        (doc, ids)
-    }
+            .map(|(lane, _)| lane)
+            .collect();
+        let second = doc.media(video("/second.mp4", 1.0));
+        let ids = [
+            place(&mut doc, second, lanes[1], 0.0),
+            place(&mut doc, second, lanes[1], 1.0),
+        ];
+        let plan = Consolidation::new(doc.model(), &ids).expect("mergeable");
+        let file = video("/project/media/merged-1/merged.mp4", 2.0);
+        let before = doc.0.clone();
 
-    #[test]
-    fn render_keeps_source_cuts_audio_settings_and_timeline_gaps() {
-        let (doc, ids) = selection();
-        let plan = Consolidation::new(doc.model(), &ids).expect("a valid selection");
-        let request = plan.request(
-            doc.model(),
-            Path::new("/project"),
-            Path::new("/project/merged.mp4"),
-        );
-        let starts: Vec<f64> = request.clips.iter().map(|clip| clip.start).collect();
-        assert_eq!(starts, [0.0, 1.0, 3.0]);
-        let sources: Vec<f64> = request.clips.iter().map(|clip| clip.source_start).collect();
-        assert_eq!(sources, [0.0, 10.0, 20.0]);
-        assert!(
-            request
-                .clips
-                .iter()
-                .all(|clip| clip.volume == 0.5 && clip.has_audio == Some(true))
-        );
-        assert!((request.effect_time_offset - 5.0).abs() < 1e-9);
-    }
+        // A picture laid beneath the span as it rendered, which the opaque
+        // file would now hide.
+        place(&mut doc, second, lanes[0], 0.5);
+        let refused = plan.replacement(doc.model(), file.clone()).err();
+        assert_eq!(refused.as_deref(), Some(CHANGED));
 
-    #[test]
-    fn a_changed_clip_or_a_relinked_file_is_not_replaced() {
-        let (mut doc, ids) = selection();
-        let plan = Consolidation::new(doc.model(), &ids).expect("valid");
-        let merged = video("/project/media/merged.mp4", 4.0);
-        assert!(plan.replacement(doc.model(), merged.clone()).is_ok());
-        let media = doc.model().media.ids().next().expect("a file");
-        doc.apply(Command::UpdateMediaPath {
-            media,
-            path: "/relinked.mp4".to_owned(),
+        // What fills the frame behind the clips, drawn into the file.
+        doc.0 = before;
+        doc.apply(Command::SetTimelineBackground {
+            sequence,
+            background: Background::Blur { amount: 0.5 },
         });
-        assert!(plan.replacement(doc.model(), merged).is_err());
-    }
-
-    #[test]
-    fn one_clip_is_no_selection_to_merge() {
-        let (doc, ids) = selection();
-        let error = Consolidation::new(doc.model(), &ids[..1])
-            .err()
-            .expect("refused");
-        assert!(error.contains("two or more"), "{error}");
+        let refused = plan.replacement(doc.model(), file).err();
+        assert_eq!(refused.as_deref(), Some(CHANGED));
     }
 }

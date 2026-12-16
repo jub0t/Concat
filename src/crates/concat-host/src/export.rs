@@ -112,9 +112,9 @@ pub fn request_for(
         color_range: spec.color_range,
         color_space: concat_export::ColorSpace::of(&frame.color),
         hdr: spec.hdr,
-        effect_time_offset: 0.0,
         canvas: [canvas.r, canvas.g, canvas.b, canvas.a],
         clips,
+        effect_time_offset: 0.0,
         resume,
     }
 }

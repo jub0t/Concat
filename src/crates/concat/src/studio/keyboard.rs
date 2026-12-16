@@ -185,6 +185,9 @@ impl Studio {
                 self.split_at(at, true);
             }
             "freeze" => self.freeze_at_playhead(),
+            // The selection, as the tray's button takes it: a merge is of
+            // two clips or more, never of the one right-clicked alone.
+            "merge" => self.merge(),
             // The clip right-clicked, or the selection when it is one of
             // it, as Delete takes it.
             "delete-left" | "delete-right" => {
@@ -201,7 +204,6 @@ impl Studio {
                 };
                 self.delete_clips_to_playhead(&ids, side);
             }
-            "merge" => self.merge(),
             // On the clip that was right-clicked, which becomes the
             // selection, as Enhance's row makes it.
             "fit" | "fill" => {

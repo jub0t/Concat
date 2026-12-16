@@ -173,6 +173,8 @@ export component TimelineTray inherits Rectangle {
     in property <bool> can-redo;
     /// Empty when the selection can be merged; otherwise why it cannot.
     in property <string> merge-blocked-because;
+    /// Merge's label when it is not blocked: what it does, or how far a
+    /// running one has got.
     in property <string> merge-label;
     /// What the selection offers the sound and word tools. Each is one
     /// clip's worth of truth, decided by Rust; see the Editor global.

@@ -56,34 +56,34 @@ fn every_line_a_merge_shows_is_in_english() {
             .to_owned()
     };
     for (key, words) in [
-        ("studio.mergeSelected", "Merge selected clips"),
-        ("studio.mergeCancelProgress", "Cancel merging ({0}%)"),
+        ("studio.mergeSelected", "Merge into one clip"),
+        ("studio.mergeCancelProgress", "Stop merging ({0}%)"),
         (
             "studio.mergeStarted",
-            "Merging selected clips. Click Merge again to cancel.",
+            "Merging your clips. Press Merge again to stop.",
         ),
         (
             "studio.mergeCancelled",
-            "Merging cancelled. The original clips are unchanged.",
+            "Merge stopped. Your clips are as they were.",
         ),
         (
             "studio.mergeFinished",
-            "Selected clips merged. Undo restores the original clips.",
+            "Merged into one clip. Undo brings the separate clips back.",
         ),
-        ("studio.mergeFailed", "Could not merge clips: {0}"),
+        ("studio.mergeFailed", "These clips could not be merged: {0}"),
         (
             "studio.mergeCouldNotReplace",
-            "Could not replace the selected clips.",
+            "The merged clip could not take your clips' place.",
         ),
         (
             "studio.mergeExportBusy",
-            "Wait for the current export before merging clips.",
+            "An export is running. Merge once it is done.",
         ),
         (
             "studio.mergeTrackLocked",
-            "Unlock the track before merging clips.",
+            "This track is locked. Unlock it to merge its clips.",
         ),
-        ("studio.mergedClips", "Merged clips"),
+        ("studio.mergedClips", "Merged clip"),
     ] {
         assert_eq!(line(key), words, "{key}");
     }

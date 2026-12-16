@@ -612,19 +612,29 @@ fn overscan_of(clip: &ExportClip) -> f64 {
 }
 
 pub(crate) fn quantise(seconds: f64, rate: FrameRate) -> Rational {
-    rate.time_of_frame((seconds * rate.fps().as_f64()).round().max(0.0) as i64)
+    rate.time_of_frame(frame_of(seconds, rate))
+}
+
+/// The frame nearest `seconds`, never before the first.
+fn frame_of(seconds: f64, rate: FrameRate) -> i64 {
+    (seconds * rate.fps().as_f64()).round().max(0.0) as i64
+}
+
+/// `seconds` on a render that starts `origin` seconds into the timeline it
+/// was cut from, rounded onto that timeline's frame grid and counted from
+/// the render's first frame. Rounded on the render's own grid instead, a
+/// stretch starting between two frames would have its cuts a frame off
+/// where a whole export puts them. At an origin of zero it is
+/// [`quantise`].
+pub(crate) fn quantise_at(seconds: f64, rate: FrameRate, origin: f64) -> Rational {
+    let frames = frame_of(seconds + origin, rate) - frame_of(origin, rate);
+    rate.time_of_frame(frames.max(0))
 }
 
 /// Where a clip ends on the frame grid: its end rounded as its start is,
 /// so the clip after it, starting where it ends, starts on the same frame.
 pub(crate) fn clip_end(clip: &ExportClip, rate: FrameRate, origin: f64) -> Rational {
     quantise_at(clip.start + clip.duration, rate, origin)
-}
-
-/// Rebase a frame-grid timestamp without rounding a raw subtraction. Audio
-/// keeps the raw local placement; video retains its original global grid.
-pub(crate) fn quantise_at(seconds: f64, rate: FrameRate, origin: f64) -> Rational {
-    quantise(seconds + origin, rate) - quantise(origin, rate)
 }
 
 #[cfg(test)]
