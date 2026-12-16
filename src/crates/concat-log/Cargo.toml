@@ -13,7 +13,7 @@ log = { version = "0.4", features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]
 # console.rs: colours in a Windows terminal are a mode to be switched on.
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_System_Console",
 ] }
