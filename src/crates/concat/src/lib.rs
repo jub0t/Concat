@@ -242,6 +242,27 @@ pub(crate) fn close_window(
     closed
 }
 
+/// The window's ways out, as one: the layout kept, the project saved and
+/// let go, and `leave` run once that landed - the close button, Close
+/// Window, the system's close, and on a Mac ⌘Q, the Dock's Quit and a
+/// log-out. A save that fails keeps the window and the project, and asks
+/// whether to quit without saving. Returns whether the way out went ahead.
+fn close_or_offer(shell: &Shell, app: &App, leave: impl FnOnce()) -> bool {
+    shell.studio.borrow_mut().save_layout(app.window());
+    let closed = close_window(|| shell.studio.borrow_mut().close_project(), leave);
+    let Err(error) = closed else {
+        return true;
+    };
+    log::debug!("close: not closing, project could not be saved: {error}");
+    {
+        let mut studio = shell.studio.borrow_mut();
+        studio.offer_quit_without_saving(error);
+        studio.refresh_art();
+    }
+    shell.studio.borrow().publish(app, &shell.models);
+    false
+}
+
 /// [`run_with_project`], or [`smoke`] when `smoke` is set.
 /// The frames the caches keep between them once the app has gone quiet:
 /// a few seconds of scrubbing around where the monitor is, at its size.
@@ -380,10 +401,13 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                 }
             });
         },
-        // The loop ending. On a Mac, ⌘Q and the Dock's Quit end it inside
-        // the system's terminate, past every close road, and `run` never
-        // returns: the project is saved here or not at all. Every other way
-        // out has released the session by now, so this does nothing there.
+        // The loop ending. On a Mac, ⌘Q, the Dock's Quit and a log-out end
+        // it inside the system's terminate, and `run` never returns. macOS
+        // asks first (`platform::ask_before_quitting`, below), and that
+        // answer saves and lets the project go - or keeps the window when
+        // the save fails - so by now every way out has released the
+        // session. Should a terminate ever come without asking, the
+        // project is saved here, as the last chance there is.
         // https://github.com/jub0t/Concat/issues/437
         || {
             let terminating = std::cell::Cell::new(false);
@@ -427,6 +451,33 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             }
         },
     )?;
+
+    // ⌘Q, the Dock's Quit, a log-out or a shut-down: the same gate as the
+    // window's close button, asked before macOS ends the process. A save
+    // that fails keeps Concat open and offers to quit without saving.
+    platform::ask_before_quitting(|| {
+        let mut quit = true;
+        Shell::with(|shell, app| {
+            closing("by Quit");
+            // The studio held by a callback of the window's own, which
+            // only a loop of the system's run inside it could interrupt:
+            // no save can be made now, so nothing is let go either.
+            if shell.studio.try_borrow_mut().is_err() {
+                log::warn!(
+                    "close: asked to quit in the middle of an edit; not quitting, nothing is lost"
+                );
+                CLOSING.store(false, std::sync::atomic::Ordering::Relaxed);
+                quit = false;
+                return;
+            }
+            // macOS ends the process itself once told yes; the loop's
+            // own ending, above, runs on its way.
+            quit = close_or_offer(shell, &app, || {
+                log::debug!("close: project closed, macOS quits");
+            });
+        });
+        quit
+    });
 
     let host = match Host::start(gpu) {
         Ok(host) => host,
@@ -808,22 +859,12 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_titlebar_close(|| {
         closing("by the window's close button");
         Shell::with(|shell, app| {
-            shell.studio.borrow_mut().save_layout(app.window());
-            let closed = close_window(
-                || shell.studio.borrow_mut().close_project(),
-                || {
-                    log::debug!("close: project closed, hiding window");
-                    app.window().hide().ok();
-                    slint::quit_event_loop().ok();
-                    log::debug!("close: quit_event_loop called");
-                },
-            );
-            if let Err(error) = closed {
-                log::debug!("close: not closing, project could not be saved: {error}");
-                shell.studio.borrow_mut().offer_quit_without_saving(error);
-                shell.studio.borrow_mut().refresh_art();
-                shell.studio.borrow().publish(&app, &shell.models);
-            }
+            close_or_offer(shell, &app, || {
+                log::debug!("close: project closed, hiding window");
+                app.window().hide().ok();
+                slint::quit_event_loop().ok();
+                log::debug!("close: quit_event_loop called");
+            });
         });
     });
     // Alt+F4, the taskbar, the red button. The window stays up until the
@@ -832,18 +873,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         closing("by the system");
         let mut answer = slint::CloseRequestResponse::HideWindow;
         Shell::with(|shell, app| {
-            shell.studio.borrow_mut().save_layout(app.window());
-            let closed = close_window(
-                || shell.studio.borrow_mut().close_project(),
-                || {
-                    slint::quit_event_loop().ok();
-                },
-            );
-            if let Err(error) = closed {
-                log::debug!("close: not closing, project could not be saved: {error}");
-                shell.studio.borrow_mut().offer_quit_without_saving(error);
-                shell.studio.borrow_mut().refresh_art();
-                shell.studio.borrow().publish(&app, &shell.models);
+            let closed = close_or_offer(shell, &app, || {
+                slint::quit_event_loop().ok();
+            });
+            if !closed {
                 answer = slint::CloseRequestResponse::KeepWindowShown;
             }
         });
@@ -2920,22 +2953,13 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                 }
                 if action == "close-window" {
                     closing("by Close Window");
-                    shell.studio.borrow_mut().save_layout(app.window());
-                    let closed = close_window(
-                        || shell.studio.borrow_mut().close_project(),
-                        || {
-                            app.window().hide().ok();
-                            slint::quit_event_loop().ok();
-                        },
-                    );
-                    if let Err(error) = closed {
-                        log::debug!("close: not closing, project could not be saved: {error}");
-                        shell.studio.borrow_mut().offer_quit_without_saving(error);
-                        shell.studio.borrow_mut().refresh_art();
-                        shell.studio.borrow().publish(&app, &shell.models);
-                        return;
+                    let closed = close_or_offer(shell, &app, || {
+                        app.window().hide().ok();
+                        slint::quit_event_loop().ok();
+                    });
+                    if closed {
+                        log::debug!("close: quit_event_loop called (menu)");
                     }
-                    log::debug!("close: quit_event_loop called (menu)");
                     return;
                 }
                 // After any row, not the preview's alone: closing the

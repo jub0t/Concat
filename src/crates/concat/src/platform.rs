@@ -558,6 +558,134 @@ pub fn select_backend(
     Ok(gpu)
 }
 
+/// Has macOS ask `decide` before the app is terminated: ⌘Q and the app
+/// menu's Quit, the Dock's Quit, a log-out, a restart or a shut-down. True
+/// lets it go ahead; false keeps Concat running, and a log-out or a
+/// shut-down is called off with it, which macOS says.
+///
+/// Those all reach `-[NSApplication terminate:]`, and the window's close
+/// roads are not on its way. It asks the app's delegate
+/// `applicationShouldTerminate:` and, with no answer, ends the process:
+/// the delegate is the event loop's (winit), which answers nothing, so the
+/// project was saved at the last moment or not at all, and a save that
+/// failed quit anyway. The answer is put on that delegate's class here, once
+/// the backend - and with it the delegate - exists. Nothing off a Mac.
+pub fn ask_before_quitting(decide: impl Fn() -> bool + 'static) {
+    #[cfg(target_os = "macos")]
+    terminate::install(Box::new(decide));
+    #[cfg(not(target_os = "macos"))]
+    drop(decide);
+}
+
+/// The Objective-C side of [`ask_before_quitting`]: four functions of the
+/// runtime every Mac app links, rather than a binding crate for them.
+#[cfg(target_os = "macos")]
+mod terminate {
+    use std::cell::RefCell;
+    use std::ffi::{c_char, c_void};
+
+    type Object = *mut c_void;
+    type Selector = *const c_void;
+
+    /// `NSApplicationTerminateReply`'s two answers used here.
+    const CANCEL: usize = 0;
+    const NOW: usize = 1;
+
+    #[link(name = "objc", kind = "dylib")]
+    unsafe extern "C" {
+        fn objc_getClass(name: *const c_char) -> Object;
+        fn sel_registerName(name: *const c_char) -> Selector;
+        fn object_getClass(object: Object) -> Object;
+        fn class_addMethod(
+            class: Object,
+            name: Selector,
+            implementation: *const c_void,
+            types: *const c_char,
+        ) -> i8;
+        fn objc_msgSend();
+    }
+
+    thread_local! {
+        /// The question, asked on the main thread, where AppKit asks.
+        static DECIDE: RefCell<Option<Box<dyn Fn() -> bool>>> = const { RefCell::new(None) };
+    }
+
+    /// `[receiver selector]` for a message with no arguments that returns
+    /// an object.
+    unsafe fn send(receiver: Object, selector: &std::ffi::CStr) -> Object {
+        // SAFETY: `objc_msgSend` is called with the signature of the
+        // method it dispatches to; every caller names such a method.
+        unsafe {
+            let send: unsafe extern "C" fn(Object, Selector) -> Object =
+                std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+            send(receiver, sel_registerName(selector.as_ptr()))
+        }
+    }
+
+    /// `[receiver selector:argument]` for a message that returns nothing.
+    unsafe fn send_with(receiver: Object, selector: &std::ffi::CStr, argument: Object) {
+        // SAFETY: as in `send`.
+        unsafe {
+            let send: unsafe extern "C" fn(Object, Selector, Object) =
+                std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+            send(receiver, sel_registerName(selector.as_ptr()), argument)
+        }
+    }
+
+    pub(super) fn install(decide: Box<dyn Fn() -> bool>) {
+        DECIDE.with(|slot| *slot.borrow_mut() = Some(decide));
+        // SAFETY: on the main thread, after the event loop set its
+        // delegate; every pointer is checked before it is used.
+        let added = unsafe {
+            let application = objc_getClass(c"NSApplication".as_ptr());
+            let shared = if application.is_null() {
+                std::ptr::null_mut()
+            } else {
+                send(application, c"sharedApplication")
+            };
+            let delegate = if shared.is_null() {
+                std::ptr::null_mut()
+            } else {
+                send(shared, c"delegate")
+            };
+            let added = !delegate.is_null()
+                && class_addMethod(
+                    object_getClass(delegate),
+                    sel_registerName(c"applicationShouldTerminate:".as_ptr()),
+                    should_terminate as *const c_void,
+                    // NSApplicationTerminateReply (an NSUInteger), self,
+                    // _cmd, the sender.
+                    c"Q@:@".as_ptr(),
+                ) != 0;
+            // Handed over again, so an application that notes what its
+            // delegate answers when it is set sees the new answer. The
+            // event loop keeps its own hold on the delegate meanwhile.
+            if added {
+                send_with(shared, c"setDelegate:", std::ptr::null_mut());
+                send_with(shared, c"setDelegate:", delegate);
+            }
+            added
+        };
+        if added {
+            log::debug!("close: macOS asks before quitting");
+        } else {
+            log::warn!(
+                "close: could not have macOS ask before quitting; Quit saves on the way out instead"
+            );
+        }
+    }
+
+    extern "C" fn should_terminate(_this: Object, _cmd: Selector, _sender: Object) -> usize {
+        // Nothing may unwind out of here into AppKit: with the slot
+        // somehow taken, the answer is the safe one.
+        let quit = DECIDE.with(|slot| match slot.try_borrow() {
+            Ok(decide) => decide.as_ref().is_none_or(|decide| decide()),
+            Err(_) => false,
+        });
+        if quit { NOW } else { CANCEL }
+    }
+}
+
 /// Tells the user the window could not start, in a dialog of the platform's
 /// own, because the console the error would otherwise go to is not one a
 /// double-clicked build has: on Windows a GUI subsystem binary has no
