@@ -899,6 +899,10 @@ pub struct TranscribeRequest {
     /// English-only model hears English whatever this says.
     #[serde(default)]
     pub language: Option<String>,
+    /// Where somebody speaks in the window, in seconds from its start, when
+    /// that was found before: it is then not looked for again.
+    #[serde(default)]
+    pub speech: Option<Vec<(f64, f64)>>,
 }
 
 struct LoadedModel {
@@ -1185,7 +1189,14 @@ impl Transcriber {
         // whisper hears the whole of the sound. A clip that is silence
         // throughout has nothing to caption: whisper given silence alone is
         // where "thanks for watching" came from.
-        let (reel, speech) = hear(&samples, speech_spans(dirs, &samples, threads), recipe);
+        let (reel, speech) = hear(
+            &samples,
+            request
+                .speech
+                .clone()
+                .or_else(|| speech_spans(dirs, &samples, threads)),
+            recipe,
+        );
         if reel.samples.is_empty() {
             return Ok(Vec::new());
         }
@@ -2071,6 +2082,7 @@ mod tests {
                     window,
                     model_id,
                     language: std::env::var("CONCAT_CAPTION_LANGUAGE").ok(),
+                    speech: None,
                 },
                 |_| {},
             )
@@ -2178,6 +2190,7 @@ mod tests {
             window: 1.0,
             model_id: model.to_owned(),
             language: None,
+            speech: None,
         };
         (scratch, dirs, request)
     }
@@ -2636,6 +2649,7 @@ mod accuracy {
                         window: 3600.0,
                         model_id: model.to_owned(),
                         language,
+                        speech: None,
                     };
                     // The model's load is timed apart from the work: it is
                     // paid once per session, not per run.
@@ -2735,6 +2749,7 @@ mod real_audio {
             model_id: std::env::var("CONCAT_TRANSCRIBE_MODEL")
                 .unwrap_or_else(|_| "tiny.en".to_owned()),
             language: None,
+            speech: None,
         };
         let started = std::time::Instant::now();
         // CONCAT_TRANSCRIBE_CPU keeps whisper off the GPU, as it runs on

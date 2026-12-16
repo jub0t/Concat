@@ -1688,6 +1688,7 @@ pub(crate) mod tests {
                 window: f64::from(seconds),
                 model_id: crate::parakeet::ID.to_owned(),
                 language: Some(code),
+                speech: None,
             };
             let segments = crate::Transcriber::new()
                 .transcribe(&dirs, &request, |_| {})
@@ -1817,6 +1818,7 @@ pub(crate) mod tests {
                     window: samples.len() as f64 / f64::from(SAMPLE_RATE) + 1.0,
                     model_id: model.clone(),
                     language: None,
+                    speech: None,
                 },
                 |_| {},
             );

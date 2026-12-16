@@ -34,7 +34,7 @@ impl Default for Pauses {
 
 /// How far under the speech's own level a sound is part of a pause: a
 /// breath, a fan, a room.
-const UNDER: i32 = 12;
+pub(crate) const UNDER: i32 = 12;
 /// A sound that is not speech is heard when it goes on this long: a laugh,
 /// a door, applause. A click or a lip smack does not.
 const HEARD: f64 = 0.2;

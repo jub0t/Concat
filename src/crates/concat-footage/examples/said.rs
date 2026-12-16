@@ -35,6 +35,7 @@ fn main() -> Result<(), String> {
             window,
             model_id: model.clone(),
             language: Some("en".into()),
+            speech: None,
         };
         transcriber.transcribe(&dirs, &request, |_| {})
     };

@@ -107,10 +107,20 @@ impl Said {
             } else {
                 Vec::new()
             };
-            said.add((from, to), words);
+            said.add((from, to), sound.settled(words));
             store.put(&key, &which, &said);
         }
         Ok(said)
+    }
+
+    /// How many seconds of `wanted` were not listened to yet: none once
+    /// every stretch of it somebody speaks in was.
+    pub fn left(&self, wanted: &[(f64, f64)], sound: &Sound) -> f64 {
+        self.missing(wanted, sound)
+            .into_iter()
+            .filter(|(from, to)| sound.speech.iter().any(|s| s.0 < *to && s.1 > *from))
+            .map(|(from, to)| to - from)
+            .sum()
     }
 
     /// The stretches of `wanted` not listened to yet, each begun and ended
@@ -243,6 +253,8 @@ fn takes(word: &Word) -> f64 {
         .sum()
 }
 
+/// How far a word may be timed from the speech it was said in.
+const ASTRAY: f64 = 1.0;
 /// The longest pause left where something was cut out.
 const BREATH: f64 = 0.4;
 /// How far from the place worked out a cut may move to a quieter one.
@@ -304,6 +316,69 @@ impl Sound {
             .iter()
             .find(|s| s.0 - 0.05 <= start && s.1 > start + 0.05)
             .map_or(end, |s| end.min(s.1))
+    }
+
+    /// The words, none of them where nothing is heard. A recogniser hears a
+    /// word and times it a little off: "it." after the voice has stopped, or
+    /// a sentence's first word before it begins. Left there, the pause
+    /// beside it would take the word along.
+    fn settled(&self, mut words: Vec<Word>) -> Vec<Word> {
+        let Some(level) = self.speech_level() else {
+            return words;
+        };
+        let quiet = i32::from(level) - crate::pauses::UNDER;
+        for index in 0..words.len() {
+            let word = &words[index];
+            let middle = (word.start + word.end) / 2.0;
+            let after = self.speech.partition_point(|s| s.1 <= middle);
+            let next = self.speech.get(after);
+            // In speech, or in a sound the detector did not take for it.
+            if next.is_some_and(|s| s.0 <= middle)
+                || self
+                    .levels_in(word.start, word.end)
+                    .iter()
+                    .any(|level| i32::from(*level) > quiet)
+                    && !self
+                        .speech
+                        .iter()
+                        .any(|s| s.0 < word.end && s.1 > word.start)
+            {
+                continue;
+            }
+            let last = after.checked_sub(1).map(|index| self.speech[index]);
+            let back = last.map_or(f64::INFINITY, |s| (word.start - s.1).max(0.0));
+            let on = next.map_or(f64::INFINITY, |s| (s.0 - word.end).max(0.0));
+            let long = takes(word).clamp(0.1, 0.5);
+            if back.min(on) > ASTRAY {
+                continue;
+            }
+            if let Some(speech) = last.filter(|_| back <= on) {
+                // The end of what was said, shared with the word before it.
+                let floor = index
+                    .checked_sub(1)
+                    .map_or(speech.0, |before| words[before].start)
+                    .max(speech.0);
+                let start = (speech.1 - long).max((floor + speech.1) / 2.0);
+                if let Some(before) = index.checked_sub(1) {
+                    let before = &mut words[before];
+                    before.end = before.end.min(start);
+                }
+                words[index].start = start;
+                words[index].end = speech.1;
+            } else if let Some(speech) = next {
+                let ceiling = words
+                    .get(index + 1)
+                    .map_or(speech.1, |next| next.end)
+                    .min(speech.1);
+                let end = (speech.0 + long).min((speech.0 + ceiling.max(speech.0)) / 2.0);
+                if let Some(next) = words.get_mut(index + 1) {
+                    next.start = next.start.max(end).min(next.end);
+                }
+                words[index].start = speech.0;
+                words[index].end = end;
+            }
+        }
+        words
     }
 
     /// The nearest moment at or before `at` when nobody speaks, no more
@@ -393,6 +468,28 @@ mod tests {
         assert_eq!(sound.said_until(4.0, 5.4), 4.5);
         assert_eq!(sound.said_until(1.0, 1.4), 1.4);
         assert_eq!(sound.said_until(4.7, 4.9), 4.9, "in no speech");
+    }
+
+    #[test]
+    fn a_word_timed_into_a_pause_goes_back_to_its_speech() {
+        let mut sound = talk(10.0);
+        sound.levels[450..500].fill(-60);
+        let words = vec![
+            word(3.8, 4.5, "keep"),
+            word(4.55, 4.9, "it."),
+            word(5.0, 5.3, "He"),
+        ];
+        let settled = sound.settled(words.clone());
+        assert_eq!(settled[1].end, 4.5);
+        assert!(settled[0].end <= settled[1].start && settled[0].start < settled[0].end);
+        assert_eq!(settled[2], words[2]);
+        // Timed early, before the voice begins.
+        let settled = sound.settled(vec![word(4.7, 4.95, "He"), word(5.1, 5.6, "hands")]);
+        assert_eq!(settled[0].start, 5.0);
+        assert!(settled[0].end <= settled[1].start);
+        // A sound the detector missed is where it was heard.
+        sound.levels[455..490].fill(-20);
+        assert_eq!(sound.settled(words.clone()), words);
     }
 
     #[test]
