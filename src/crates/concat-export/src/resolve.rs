@@ -288,6 +288,8 @@ pub(crate) fn build_timeline(
         // not the start and the length: two clips that touch then touch on
         // the grid too, where a start and a length rounded apart left a
         // frame between them black (#756) or drew one frame twice over.
+        // Both are rounded on the grid of the timeline the clips were cut
+        // from, so a stretch rendered alone cuts where a whole export does.
         let start = quantise_at(clip.start, rate, request.effect_time_offset);
         let duration = clip_end(clip, rate, request.effect_time_offset) - start;
         if duration.is_zero() {

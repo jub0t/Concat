@@ -45,7 +45,7 @@ fn resolved(outgoing: ExportClip, incoming: ExportClip) -> (ExportClip, ExportCl
             ..ExportClip::blank(ClipKind::Transition, 1.5, 1.0, 1)
         },
     ];
-    let spans = resolve_transitions(&mut clips, FrameRate::THIRTY);
+    let spans = resolve_transitions(&mut clips, FrameRate::THIRTY, 0.0);
     assert_eq!(spans.len(), 1, "one transition");
     let side = |incoming: bool| {
         clips

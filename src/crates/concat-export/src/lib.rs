@@ -773,15 +773,13 @@ pub(crate) fn transitions_at(shapes: &[TransitionShape], frame: i64) -> Vec<Tran
 /// made a transition clip centred on that cut on a lane of its own just
 /// above, so a document written that way plays the same through this one
 /// path until the editor stops writing it.
-fn resolve_transitions(clips: &mut Vec<ExportClip>, rate: FrameRate) -> Vec<TransitionSpan> {
-    resolve_transitions_at(clips, rate, 0.0)
-}
-
-/// [`resolve_transitions`] for clips moved `origin` seconds earlier than
-/// the timeline they were cut from: each span's ends land on that
-/// timeline's frame grid, where its clips' ends land (see
-/// [`resolve::quantise_at`]).
-fn resolve_transitions_at(
+///
+/// The spans land on the frame grid as the clips do: `origin` is where the
+/// clips' zero sits on the timeline they were cut from, zero for a whole
+/// one, and each end is rounded on that timeline's grid (see
+/// `quantise_at`), so a stretch rendered alone starts and ends its
+/// transitions on the frames a whole export does.
+fn resolve_transitions(
     clips: &mut Vec<ExportClip>,
     rate: FrameRate,
     origin: f64,
@@ -1102,13 +1100,14 @@ pub fn render_on(
     } else {
         request
     };
-    // Every frame's place on the grid and every effect's clock are worked
-    // out from the offset; one that is no time on any timeline would put
-    // them nowhere.
-    if !request.effect_time_offset.is_finite()
-        || request.effect_time_offset.abs()
-            > (concat_doc::model::TICK_LIMIT / concat_doc::TICKS_PER_SECOND) as f64
-    {
+    // The offset is a place on the timeline the clips were cut from, so it
+    // is held to the bounds the document holds every time to. One past
+    // them, or not a number at all, would put the frame grid and every
+    // shader's clock where no timeline reaches: it is refused before
+    // anything is drawn rather than drawn wrong.
+    let limit = (concat_doc::model::TICK_LIMIT / concat_doc::TICKS_PER_SECOND) as f64;
+    let offset = request.effect_time_offset;
+    if !offset.is_finite() || offset.abs() > limit {
         return Err("the effect timeline offset is not a valid time".into());
     }
     if request.clips.is_empty() {
@@ -1160,7 +1159,7 @@ pub fn render_on(
     // else reads the clip list, so the picture and sound paths below never
     // know transitions exist.
     let mut resolved = request.clips.clone();
-    let transitions = resolve_transitions_at(&mut resolved, rate, request.effect_time_offset);
+    let transitions = resolve_transitions(&mut resolved, rate, request.effect_time_offset);
 
     // Stills composite exactly like footage; they only differ in how they are
     // decoded, which is handled where the decoder is opened.
@@ -2896,42 +2895,44 @@ fn passes_at(
 /// timeline. Only what is drawn is moved; which frame is read, where a
 /// key is and how far a transition has got are settled before a plan
 /// reaches here.
-pub(crate) struct EffectClock<'a> {
-    pub(crate) inner: &'a mut dyn Compositor,
-    /// The render's zero on the timeline, on its frame grid.
-    pub(crate) offset: Rational,
+struct EffectClock<'a> {
+    /// What draws.
+    inner: &'a mut dyn Compositor,
+    /// Where the render's zero sits on that timeline, on its frame grid.
+    offset: Rational,
 }
 
 impl EffectClock<'_> {
-    /// `plan` on the shader clock: borrowed as it is when the clock is the
-    /// timeline's own.
-    fn shifted<'p>(&self, plan: &'p FramePlan) -> std::borrow::Cow<'p, FramePlan> {
+    /// `plan` as the shaders are to see it: its instant moved on by the
+    /// offset, and with it where each clip and each treatment starts, so
+    /// the time into a clip a one-shot look sizes itself by is the same as
+    /// in a whole export. Borrowed as it is at no offset, as every whole
+    /// export is: the copy is a whole plan's worth of layers and passes.
+    fn moved<'p>(&self, plan: &'p FramePlan) -> std::borrow::Cow<'p, FramePlan> {
         if self.offset.is_zero() {
             return std::borrow::Cow::Borrowed(plan);
         }
-        // Moved together, a clip's own clock - the time since it started -
-        // is the same on both.
-        let mut shifted = plan.clone();
-        shifted.time += self.offset;
-        for layer in &mut shifted.layers {
+        let mut moved = plan.clone();
+        moved.time += self.offset;
+        for layer in &mut moved.layers {
             layer.clip_start += self.offset;
         }
         let seconds = self.offset.as_f64();
-        for treatment in &mut shifted.treatments {
+        for treatment in &mut moved.treatments {
             treatment.start += seconds;
         }
-        std::borrow::Cow::Owned(shifted)
+        std::borrow::Cow::Owned(moved)
     }
 }
 
 impl Compositor for EffectClock<'_> {
     fn render(&mut self, plan: &FramePlan) -> Frame {
-        let plan = self.shifted(plan);
+        let plan = self.moved(plan);
         self.inner.render(&plan)
     }
 
     fn submit(&mut self, plan: &FramePlan) -> bool {
-        let plan = self.shifted(plan);
+        let plan = self.moved(plan);
         self.inner.submit(&plan)
     }
 
@@ -2943,6 +2944,8 @@ impl Compositor for EffectClock<'_> {
         self.inner.planar(layout);
     }
 
+    /// The pass's progress was settled on the render's own clock; only the
+    /// time its shader animates by is moved.
     fn combine(
         &mut self,
         width: u32,
@@ -2952,7 +2955,7 @@ impl Compositor for EffectClock<'_> {
         to: &Frame,
         pass: &concat_core::shader::TransitionPass,
     ) -> Option<Frame> {
-        let time = time + self.offset.as_f64() as f32;
+        let time = (f64::from(time) + self.offset.as_f64()) as f32;
         self.inner.combine(width, height, time, from, to, pass)
     }
 
@@ -3704,7 +3707,8 @@ pub fn preview_plan(
     // none; the document opens with a sane rate (VideoSettings::or) anyway.
     let rate = FrameRate::checked(rate_num, rate_den).unwrap_or(FrameRate::THIRTY);
     let mut resolved = clips.to_vec();
-    let transitions = resolve_transitions(&mut resolved, rate);
+    // A preview is of a whole timeline, its clips' zero at the timeline's.
+    let transitions = resolve_transitions(&mut resolved, rate, 0.0);
     let visible: Vec<&ExportClip> = resolved
         .iter()
         .filter(|clip| (clip.kind.is_visual() || clip.kind == ClipKind::Layer) && !clip.hidden)
@@ -4155,7 +4159,7 @@ mod tests {
         for footage in &mut clips[..2] {
             footage.media_duration = Some(10.0);
         }
-        let spans = resolve_transitions(&mut clips, FrameRate::THIRTY);
+        let spans = resolve_transitions(&mut clips, FrameRate::THIRTY, 0.0);
         assert_eq!(spans.len(), 1);
         let span = &spans[0];
         assert!((span.start.as_f64() - 1.5).abs() < 1e-6, "{:?}", span.start);
@@ -4288,7 +4292,7 @@ mod tests {
         ];
         clips[0].media_duration = Some(2.0);
         clips[1].media_duration = Some(10.0);
-        resolve_transitions(&mut clips, FrameRate::THIRTY);
+        resolve_transitions(&mut clips, FrameRate::THIRTY, 0.0);
         let after = clips
             .iter()
             .find(|clip| clip.stack_at.is_some() && clip.roles == vec![(0, false)])
@@ -4312,7 +4316,7 @@ mod tests {
             clip("video", 0, 0.0, 4.0, 0.0),
             transition_clip("concat.zoom-transition", 1.0, 1.0, 1),
         ];
-        let spans = resolve_transitions(&mut clips, FrameRate::THIRTY);
+        let spans = resolve_transitions(&mut clips, FrameRate::THIRTY, 0.0);
         assert_eq!(spans.len(), 1);
         assert_eq!(spans[0].track, 1);
         assert!(clips[0].roles.is_empty());
@@ -4337,7 +4341,7 @@ mod tests {
         for one in [hidden, empty, tiny] {
             let mut clips = footage();
             clips.push(one);
-            assert!(resolve_transitions(&mut clips, FrameRate::THIRTY).is_empty());
+            assert!(resolve_transitions(&mut clips, FrameRate::THIRTY, 0.0).is_empty());
             assert!(clips.iter().all(|clip| clip.roles.is_empty()));
         }
     }
