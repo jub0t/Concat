@@ -991,6 +991,7 @@
   "start.droppedOneFile": "놓은 파일은 프로젝트를 만들 때 추가됩니다.",
   "start.folderMissing": "{0}이(가) 더 이상 없습니다. 드라이브가 분리되었거나 폴더가 이동 또는 삭제되었을 수 있습니다.",
   "start.folderNotFound": "폴더를 찾을 수 없음",
+  "start.gpuHung": "지난번 그리는 도중 그래픽 카드가 응답을 멈췄습니다. 이는 컴퓨터 전체를 멈추게 할 수 있어 Concat은 지금 소프트웨어로 그리고 있습니다. 느리지만 안정적입니다. 카드를 다시 시도하려면 설정 > 일반에서 GPU로 그리기를 켜세요.",
   "start.importCapcut": "CapCut에서 가져오기",
   "start.keyboardShortcuts": "키보드 단축키",
   "start.location": "위치",

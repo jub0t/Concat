@@ -991,6 +991,7 @@
   "start.droppedOneFile": "Tệp đã thả sẽ được đưa vào dự án này khi tạo xong.",
   "start.folderMissing": "{0} không còn ở đó: có thể ổ đĩa đã bị rút, hoặc thư mục đã bị di chuyển hay xóa.",
   "start.folderNotFound": "Không tìm thấy thư mục",
+  "start.gpuHung": "Lần trước card đồ họa ngừng phản hồi khi đang vẽ, điều này có thể làm treo cả máy tính, nên giờ Concat vẽ bằng phần mềm: chậm hơn, nhưng ổn định. Để thử lại card, hãy bật Vẽ bằng GPU trong Cài đặt > Chung.",
   "start.importCapcut": "Nhập từ CapCut",
   "start.keyboardShortcuts": "Phím tắt",
   "start.location": "Vị trí",

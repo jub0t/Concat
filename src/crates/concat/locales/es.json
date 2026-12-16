@@ -991,6 +991,7 @@
   "start.droppedOneFile": "El archivo soltado se añadirá a este proyecto cuando se cree.",
   "start.folderMissing": "{0} ya no está: puede que su unidad esté desconectada, o que la carpeta se haya movido o eliminado.",
   "start.folderNotFound": "Carpeta no encontrada",
+  "start.gpuHung": "La última vez la tarjeta gráfica dejó de responder mientras dibujaba, lo que puede congelar todo el ordenador, así que Concat ahora dibuja por software: más lento, pero estable. Para volver a probar la tarjeta, activa Dibujar en la GPU en Ajustes > General.",
   "start.importCapcut": "Importar de CapCut",
   "start.keyboardShortcuts": "Atajos de teclado",
   "start.location": "Ubicación",

@@ -485,6 +485,12 @@ impl SettingsPane {
                 );
                 studio.prefs.software_gpu = !on;
                 studio.prefs.software_after_crash = None;
+                // On again is the person's own go at the card that hung.
+                if on && let Some(card) = studio.prefs.gpu_hung.take() {
+                    log::info!(
+                        "settings: Draw on the GPU tries {card} again, which once did not finish a frame"
+                    );
+                }
                 studio.prefs.save(&studio.host.dirs);
                 // Read only at launch: offered as a restart now, which
                 // saves and reopens the project, or later.

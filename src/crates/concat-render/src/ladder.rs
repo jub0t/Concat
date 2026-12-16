@@ -31,7 +31,7 @@ pub struct Ladder {
     at: usize,
     /// The rung `at` has been opened again after a loss on it.
     reopened: bool,
-    /// Adapters that died twice, by name and API.
+    /// Adapters that died twice, or hung once, by name and API.
     dead: Vec<(String, wgpu::Backend)>,
     /// Devices asked for, all told.
     opened: usize,
@@ -109,7 +109,14 @@ impl Ladder {
     fn recover(&mut self) {
         let Some(gpu) = self.gpu.take() else { return };
         let info = gpu.adapter_info();
+        // A device that never finished a frame has hung, and another
+        // opened on its adapter hangs the same way: thirty seconds of a
+        // frozen machine for each try (#994). Stepped past at once.
+        let hung = gpu.hung();
         drop(gpu);
+        if hung {
+            self.reopened = true;
+        }
         if self.reopened {
             self.dead.push((info.name.clone(), info.backend));
             self.at += 1;
@@ -121,7 +128,9 @@ impl Ladder {
             "gpu: previews let go of the lost device on {} ({:?}); {}",
             info.name,
             info.backend,
-            if self.reopened {
+            if hung {
+                "it never finished a frame, so the next adapter"
+            } else if self.reopened {
                 "opening it once more"
             } else {
                 "it died twice, so the next adapter"
@@ -150,6 +159,13 @@ impl Ladder {
             }
             self.at += 1;
             self.reopened = false;
+        }
+        if self.rungs.is_empty() {
+            log::warn!(
+                "gpu: previews draw on the CPU, with no GPU, as drawing in software asks; \
+                 effects are left out of them"
+            );
+            return;
         }
         log::warn!(
             "gpu: previews draw on the CPU from here, since no adapter opens a device that lasts; \
@@ -261,6 +277,31 @@ mod tests {
             assert!(is_red(&frame));
         }
         assert_eq!(ladder.opened, asked, "no device asked for per frame");
+    }
+
+    /// A device that never finished a frame is not opened again, where a
+    /// lost one is: its adapter is stepped past at once, since each try
+    /// on it was another thirty seconds of a frozen machine (#994).
+    #[test]
+    fn a_device_that_hung_is_stepped_past_at_once() {
+        let plan = red();
+        let mut ladder = Ladder::new();
+        let Some(gpu) = ladder.gpu.as_ref() else {
+            return;
+        };
+        let before = gpu.adapter_info();
+        gpu.mark_hung();
+        let (frame, _) = ladder.draw(|compositor| compositor.render(&plan));
+        assert!(is_red(&frame), "drawn again, not black");
+        assert!(
+            ladder.dead.contains(&(before.name.clone(), before.backend)),
+            "{:?}",
+            ladder.dead
+        );
+        if let Some(now) = ladder.gpu.as_ref() {
+            let now = now.adapter_info();
+            assert_ne!((before.name, before.backend), (now.name, now.backend));
+        }
     }
 
     /// The CPU says when it left something out of a frame.

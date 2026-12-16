@@ -1977,33 +1977,52 @@ fn render_picture(
     // answered on that device again before anything else (see `recovered`).
     let lent = compositor.is_some();
     let gpu = match compositor {
-        Some(lent) => lent,
-        None => best_compositor()?,
+        Some(lent) => Some(lent),
+        None => match best_compositor() {
+            Ok(gpu) => Some(gpu),
+            // Asked to draw in software where there is no software
+            // adapter - a Mac - there is no device at all, and the CPU
+            // draws the file, as the previews' last rung does (#994).
+            Err(_) if concat_render::gpu::software_asked() => None,
+            Err(error) => return Err(error.into()),
+        },
     };
-    // Which chip and API the file is drawn on: the first thing a report of
-    // an export gone wrong needs to say, and until now could not (#202).
-    let adapter = gpu.adapter_info();
-    log::info!(
-        "export: drawing on {} ({:?}, {:?})",
-        adapter.name,
-        adapter.device_type,
-        adapter.backend
-    );
-    spent.adapter = format!(
-        "{} ({:?}, {:?})",
-        adapter.name, adapter.device_type, adapter.backend
-    );
-    // The request was held to the document's ceiling; a phone's GPU can
-    // hold less, and a frame past it is said here rather than failed on.
-    let most = gpu.max_side();
-    if request.width > most || request.height > most {
-        return Err(format!(
-            "{}×{} is more than {} can draw; the most it takes is {most} a side",
-            request.width, request.height, adapter.name
-        )
-        .into());
-    }
-    let mut compositor = Held(Some(Drawer::Gpu(Box::new(gpu))));
+    let drawer = match gpu {
+        Some(gpu) => {
+            // Which chip and API the file is drawn on: the first thing a
+            // report of an export gone wrong needs to say, and until now
+            // could not (#202).
+            let adapter = gpu.adapter_info();
+            log::info!(
+                "export: drawing on {} ({:?}, {:?})",
+                adapter.name,
+                adapter.device_type,
+                adapter.backend
+            );
+            spent.adapter = format!(
+                "{} ({:?}, {:?})",
+                adapter.name, adapter.device_type, adapter.backend
+            );
+            // The request was held to the document's ceiling; a phone's
+            // GPU can hold less, and a frame past it is said here rather
+            // than failed on.
+            let most = gpu.max_side();
+            if request.width > most || request.height > most {
+                return Err(format!(
+                    "{}×{} is more than {} can draw; the most it takes is {most} a side",
+                    request.width, request.height, adapter.name
+                )
+                .into());
+            }
+            Drawer::Gpu(Box::new(gpu))
+        }
+        None => {
+            log::info!("export: drawing on the CPU, with no GPU, as drawing in software asks");
+            spent.adapter = "the CPU, as drawing in software asks".to_owned();
+            Drawer::Cpu(concat_render::CpuRung::default())
+        }
+    };
+    let mut compositor = Held(Some(drawer));
     let BuiltTimeline {
         timeline,
         stills,
@@ -3132,6 +3151,14 @@ impl Device<'_> {
             frame = draw(&mut self.clock());
         }
         if self.compositor.left_out() {
+            if *self.losses == 0 {
+                return Err(format!(
+                    "Concat draws in software, with no GPU, and the frame at {:.3}s has effects \
+                     or HDR that only the GPU draws; the export stops rather than write it \
+                     without them. Draw on the GPU in Settings > General exports it",
+                    time.as_f64()
+                ));
+            }
             return Err(format!(
                 "the GPU device was lost {} time{} part way through the export, and the frame \
                  at {:.3}s has effects or HDR that only the GPU draws; the export stops rather \

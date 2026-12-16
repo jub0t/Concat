@@ -991,6 +991,7 @@
   "start.droppedOneFile": "Upuszczony plik trafi do tego projektu po jego utworzeniu.",
   "start.folderMissing": "{0} już tam nie ma: dysk może być odłączony albo folder został przeniesiony lub usunięty.",
   "start.folderNotFound": "Nie znaleziono folderu",
+  "start.gpuHung": "Ostatnio karta graficzna przestała odpowiadać podczas rysowania, co może zamrozić cały komputer, więc Concat rysuje teraz programowo: wolniej, ale stabilnie. Aby znów spróbować karty, włącz Rysuj na GPU w Ustawienia > Ogólne.",
   "start.importCapcut": "Importuj z CapCut",
   "start.keyboardShortcuts": "Skróty klawiszowe",
   "start.location": "Lokalizacja",

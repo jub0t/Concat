@@ -991,6 +991,7 @@
   "start.droppedOneFile": "O arquivo solto vai para este projeto quando ele for criado.",
   "start.folderMissing": "{0} não está mais lá: a unidade pode estar desconectada, ou a pasta foi movida ou excluída.",
   "start.folderNotFound": "Pasta não encontrada",
+  "start.gpuHung": "Da última vez, a placa de vídeo parou de responder enquanto desenhava, o que pode travar o computador inteiro, então o Concat agora desenha por software: mais lento, mas estável. Para tentar a placa de novo, ligue Desenhar na GPU em Configurações > Geral.",
   "start.importCapcut": "Importar do CapCut",
   "start.keyboardShortcuts": "Atalhos de teclado",
   "start.location": "Local",

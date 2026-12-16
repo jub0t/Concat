@@ -45,6 +45,11 @@ fn main() -> Result<(), slint::PlatformError> {
     // the window copies into its own, and its answers on standard output.
     if let Ok(Launch::Worker(job)) = &launch {
         let _ = concat_host::logs::open_console(None);
+        // An export's frames are waited for here, on a GPU that may hang:
+        // written down as the window's are (see `concat_host::gpu_hang`).
+        if let Ok(dirs) = concat_host::AppDirs::locate() {
+            concat_host::gpu_hang::install(&dirs);
+        }
         let table = [
             concat_worker::entry::<concat_host::export_apart::Export>(),
             concat_worker::entry::<concat_speech::apart::Transcribe>(),

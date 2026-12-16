@@ -991,6 +991,7 @@
   "start.droppedOneFile": "Le fichier déposé ira dans ce projet à sa création.",
   "start.folderMissing": "{0} n'est plus là : son disque est peut-être débranché, ou le dossier a été déplacé ou supprimé.",
   "start.folderNotFound": "Dossier introuvable",
+  "start.gpuHung": "La dernière fois, la carte graphique a cessé de répondre pendant qu'elle dessinait, ce qui peut figer tout l'ordinateur ; Concat dessine donc maintenant de façon logicielle : plus lent, mais stable. Pour réessayer la carte, activez Dessiner avec le GPU dans Réglages > Général.",
   "start.importCapcut": "Importer depuis CapCut",
   "start.keyboardShortcuts": "Raccourcis clavier",
   "start.location": "Emplacement",

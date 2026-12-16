@@ -374,6 +374,13 @@ fn whisper_gpu() -> Result<String, String> {
     use whisper_rs::whisper_rs_sys as sys;
 
     fn ask() -> Result<String, String> {
+        // Drawing in software - the person's choice, or a start after the
+        // GPU hung or killed a launch - keeps every GPU out of the app,
+        // whisper's too: the device that froze the machine is the one it
+        // would run on.
+        if std::env::var("CONCAT_GPU").is_ok_and(|v| v.trim().eq_ignore_ascii_case("software")) {
+            return Err("Concat draws in software, which keeps the GPU out of it".to_owned());
+        }
         // SAFETY: lookups in ggml's registry of devices, which ggml guards
         // itself; descriptions are C strings ggml owns for the life of the
         // process.

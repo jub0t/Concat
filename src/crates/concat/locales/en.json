@@ -991,6 +991,7 @@
   "start.droppedOneFile": "The dropped file goes into this project when it is made.",
   "start.folderMissing": "{0} is not there any more: its drive may be unplugged, or the folder was moved or deleted.",
   "start.folderNotFound": "Folder not found",
+  "start.gpuHung": "Last time the graphics card stopped answering while it drew, which can freeze the whole computer, so Concat draws in software now: slower, but steady. To try the card again, turn on Draw on the GPU in Settings > General.",
   "start.importCapcut": "Import from CapCut",
   "start.keyboardShortcuts": "Keyboard shortcuts",
   "start.location": "Location",

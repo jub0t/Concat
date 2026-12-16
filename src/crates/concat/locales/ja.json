@@ -991,6 +991,7 @@
   "start.droppedOneFile": "ドロップしたファイルは、プロジェクトの作成時に追加されます。",
   "start.folderMissing": "{0} はもうありません。ドライブが外されたか、フォルダーが移動または削除された可能性があります。",
   "start.folderNotFound": "フォルダーが見つかりません",
+  "start.gpuHung": "前回、描画中にグラフィックカードが応答しなくなりました。これはコンピューター全体を固まらせることがあるため、Concat は現在ソフトウェアで描画しています。遅くなりますが、安定しています。カードをもう一度試すには、設定 > 一般 で「GPU で描画」をオンにしてください。",
   "start.importCapcut": "CapCut から読み込む",
   "start.keyboardShortcuts": "キーボードショートカット",
   "start.location": "場所",

@@ -991,6 +991,7 @@
   "start.droppedOneFile": "拖放的文件将在项目创建时加入其中。",
   "start.folderMissing": "{0} 已不在原处：所在驱动器可能已拔出，或文件夹已被移动或删除。",
   "start.folderNotFound": "找不到文件夹",
+  "start.gpuHung": "上次显卡在绘制时停止响应，这可能让整台电脑卡住，因此 Concat 现在改用软件绘制：较慢，但稳定。要再次尝试使用显卡，请在“设置 > 通用”中打开“使用 GPU 绘制”。",
   "start.importCapcut": "从 CapCut 导入",
   "start.keyboardShortcuts": "键盘快捷键",
   "start.location": "位置",

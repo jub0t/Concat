@@ -99,6 +99,16 @@ pub fn accelerator() -> Option<Provider> {
         if concat_vision::runtime::ready().is_err() {
             return None;
         }
+        // Drawing in software keeps every GPU out of a desktop's app, the
+        // models' too: the device that hung or killed a launch is the one
+        // the accelerator runs on. A phone's safe start means OpenGL ES
+        // for the pictures, not this, and keeps its accelerator.
+        if !cfg!(target_os = "android")
+            && std::env::var("CONCAT_GPU").is_ok_and(|v| v.trim().eq_ignore_ascii_case("software"))
+        {
+            log::info!("infer: Concat draws in software; models run on the CPU");
+            return None;
+        }
         let found = platform_accelerator();
         match found {
             Some(provider) => log::info!("infer: the runtime offers {provider}"),

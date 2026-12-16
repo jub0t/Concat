@@ -424,6 +424,14 @@ pub struct Preferences {
     /// the stray dxcompiler.dll of #418 - or a driver that a later one did
     /// would otherwise leave Concat on the CPU for good.
     pub software_after_crash: Option<String>,
+    /// The graphics card a frame was left unfinished on - one it never
+    /// finished, or a run that ended waiting for one, most likely with the
+    /// machine frozen (see `concat_host::gpu_hang`) - which keeps Concat
+    /// in software, every GPU left alone, until the person turns Draw on
+    /// the GPU back on. Not undone by an update, as a crash while starting
+    /// is: a card that hangs takes the whole machine with it, on every
+    /// try (#994).
+    pub gpu_hung: Option<String>,
     /// Who was signed in to the Hub when Concat last heard: their name,
     /// their name on the Hub and their page there. Only what the account
     /// button and its menu show, so they are right before the Hub answers
@@ -742,9 +750,10 @@ impl Preferences {
         true
     }
 
-    /// Whether this launch draws in software, by choice or after a crash.
+    /// Whether this launch draws in software: by choice, after a crash
+    /// while starting, or after a frame the GPU never finished.
     pub fn draws_in_software(&self) -> bool {
-        self.software_gpu || self.software_after_crash.is_some()
+        self.software_gpu || self.software_after_crash.is_some() || self.gpu_hung.is_some()
     }
 
     /// Settles how this launch draws, from whether the last one died while
@@ -1452,6 +1461,24 @@ mod tests {
         assert!(!chosen.settle_start(false, "b"));
         assert!(chosen.draws_in_software());
         assert_eq!(chosen.software_after_crash, None);
+    }
+
+    /// A card that never finished a frame keeps the window in software on
+    /// every build after, until the person turns the GPU back on.
+    #[test]
+    fn a_card_that_hung_keeps_software_across_builds() {
+        let mut prefs = Preferences {
+            gpu_hung: Some("Radeon Pro 580X".to_owned()),
+            ..Preferences::default()
+        };
+        assert!(prefs.draws_in_software());
+        prefs.settle_start(false, "a");
+        prefs.settle_start(false, "b");
+        assert!(prefs.draws_in_software(), "an update does not undo it");
+        let text = serde_json::to_string(&prefs).unwrap();
+        assert!(text.contains("\"gpuHung\":\"Radeon Pro 580X\""), "{text}");
+        let back: Preferences = serde_json::from_str(&text).unwrap();
+        assert!(back.draws_in_software());
     }
 
     /// The `softwareGpu` key 0.2.8 wrote is let go, safe start's and the

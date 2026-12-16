@@ -991,6 +991,7 @@
   "start.droppedOneFile": "Die abgelegte Datei kommt in dieses Projekt, sobald es erstellt ist.",
   "start.folderMissing": "{0} ist nicht mehr da: Das Laufwerk ist vielleicht nicht angeschlossen, oder der Ordner wurde verschoben oder gelöscht.",
   "start.folderNotFound": "Ordner nicht gefunden",
+  "start.gpuHung": "Beim letzten Mal hat die Grafikkarte beim Zeichnen nicht mehr geantwortet, was den ganzen Computer einfrieren kann. Deshalb zeichnet Concat jetzt in Software: langsamer, aber stabil. Um die Grafikkarte wieder zu versuchen, schalte „Auf der GPU zeichnen“ unter Einstellungen > Allgemein ein.",
   "start.importCapcut": "Aus CapCut importieren",
   "start.keyboardShortcuts": "Tastenkürzel",
   "start.location": "Speicherort",

@@ -991,6 +991,7 @@
   "start.droppedOneFile": "Buraxılmış fayl layihə yaradılanda ona daxil edilir.",
   "start.folderMissing": "{0} artıq orada deyil: diski çıxarılmış ola bilər, ya da qovluq köçürülüb və ya silinib.",
   "start.folderNotFound": "Qovluq tapılmadı",
+  "start.gpuHung": "Keçən dəfə qrafik kart çəkərkən cavab verməyi dayandırdı və bu, bütün kompüteri dondura bilər, ona görə Concat indi proqram vasitəsilə çəkir: daha yavaş, lakin sabit. Kartı yenidən sınamaq üçün Ayarlar > Ümumi bölməsində GPU-da çək seçimini aktiv edin.",
   "start.importCapcut": "CapCut-dan idxal et",
   "start.keyboardShortcuts": "Klaviatura qısayolları",
   "start.location": "Yer",

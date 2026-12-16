@@ -991,6 +991,7 @@
   "start.droppedOneFile": "Ispuštena datoteka ući će u ovaj projekt kad se stvori.",
   "start.folderMissing": "{0} više nije ondje: disk je možda isključen, ili je mapa premještena ili izbrisana.",
   "start.folderNotFound": "Mapa nije pronađena",
+  "start.gpuHung": "Prošli put grafička kartica prestala je odgovarati dok je crtala, što može zamrznuti cijelo računalo, pa Concat sada crta softverski: sporije, ali stabilno. Da ponovno isprobaš karticu, uključi Crtaj na GPU-u u Postavke > Općenito.",
   "start.importCapcut": "Uvezi iz CapCuta",
   "start.keyboardShortcuts": "Tipkovnički prečaci",
   "start.location": "Lokacija",

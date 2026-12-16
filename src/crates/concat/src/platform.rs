@@ -444,14 +444,15 @@ pub fn select_backend(
     // A Mac asked to draw in software has no software adapter to find
     // (`Gpu::acquire` comes back empty), and Slint's own choice would be
     // Skia on Metal again - the device that would not open (#600). Skia's
-    // own rasteriser draws the window instead, as on WARP.
+    // own rasteriser draws the window instead, as on WARP, and the
+    // compositor opens no device either: the CPU draws (#994).
     let asked = cfg!(target_vendor = "apple")
         && std::env::var("CONCAT_GPU")
             .is_ok_and(|value| value.trim().eq_ignore_ascii_case("software"));
     let software = asked || gpu.as_ref().is_some_and(Gpu::is_software);
     if asked {
         log::warn!(
-            "gpu: the window draws on the CPU, as asked at start, and the monitor on a Metal device of its own"
+            "gpu: the window and the monitor draw on the CPU, as asked at start, with no Metal device"
         );
     } else if software {
         log::warn!(

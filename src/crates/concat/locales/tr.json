@@ -991,6 +991,7 @@
   "start.droppedOneFile": "Bırakılan dosya, proje oluşturulduğunda bu projeye eklenir.",
   "start.folderMissing": "{0} artık orada değil: sürücüsü çıkarılmış olabilir ya da klasör taşınmış veya silinmiş.",
   "start.folderNotFound": "Klasör bulunamadı",
+  "start.gpuHung": "Geçen sefer ekran kartı çizerken yanıt vermeyi bıraktı; bu tüm bilgisayarı dondurabilir, bu yüzden Concat şimdi yazılımla çiziyor: daha yavaş, ama kararlı. Kartı yeniden denemek için Ayarlar > Genel bölümünde GPU'da çiz seçeneğini açın.",
   "start.importCapcut": "CapCut'tan içe aktar",
   "start.keyboardShortcuts": "Klavye kısayolları",
   "start.location": "Konum",

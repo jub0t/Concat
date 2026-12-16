@@ -991,6 +991,7 @@
   "start.droppedOneFile": "拖放的檔案會在專案建立時加入其中。",
   "start.folderMissing": "{0} 已不在原處：所在磁碟機可能已拔除，或資料夾已被移動或刪除。",
   "start.folderNotFound": "找不到資料夾",
+  "start.gpuHung": "上次顯示卡在繪製時停止回應，這可能讓整台電腦卡住，因此 Concat 現在改用軟體繪製：較慢，但穩定。若要再次嘗試使用顯示卡，請在「設定 > 一般」中開啟「使用 GPU 繪製」。",
   "start.importCapcut": "從 CapCut 匯入",
   "start.keyboardShortcuts": "鍵盤快速鍵",
   "start.location": "位置",

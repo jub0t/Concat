@@ -349,8 +349,14 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     let (startup_mark, safe) = if smoke == Smoke::No {
         safe_start()
     } else {
-        (None, false)
+        (None, SafeStart::No)
     };
+    // Every frame this process waits too long for on a GPU is written
+    // down as it waits, so one that freezes the machine is known on the
+    // next start (see `concat_host::gpu_hang`, and `safe_start`).
+    if let Ok(dirs) = concat_host::AppDirs::locate() {
+        concat_host::gpu_hang::install(&dirs);
+    }
 
     // The shell doesn't exist yet - it needs the window the backend is about
     // to help create - but `Shell::with` is a no-op until `Shell::install`
@@ -499,8 +505,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // frame. One that will not load is skipped, and its reason is the
     // first thing the window says.
     let mut studio = Studio::new(host);
-    if safe {
+    if safe == SafeStart::Crashed {
         studio.notify(&i18n::t("start.safeMode"), false);
+    } else if safe == SafeStart::Hung {
+        studio.notify(&i18n::t("start.gpuHung"), false);
     } else if platform::no_graphics_driver() {
         // The machine's own state, not a choice: what makes Concat slow
         // here, and what fixes it, said once.
@@ -508,7 +516,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }
     studio.reload_packages(false);
     studio.watch_packages();
-    if !safe {
+    if safe != SafeStart::Crashed {
         studio.sync_library();
     }
     let dark = studio.prefs.dark.unwrap_or(true);
@@ -3460,21 +3468,38 @@ fn stop_exports() {
 /// Task Manager kill or a crash an update fixed left fast machines drawing
 /// every hover on it (#476). Settings > General's GPU switch goes back
 /// sooner. On Windows and Linux, which have a software rasteriser to draw
-/// on. A Mac draws the window on Skia's own
-/// rasteriser and keeps the compositor on Metal: an Iris Pro or a patched
-/// Radeon whose Metal compiler failed as the device opened never showed a
-/// window at all (#600, #423).
-fn safe_start() -> (Option<concat_host::jobs::Tripwire>, bool) {
+/// on. A Mac has none: there the window draws on Skia's own rasteriser and
+/// the compositor on the CPU, with no Metal device at all - an Iris Pro or
+/// a patched Radeon whose Metal compiler failed as the device opened never
+/// showed a window (#600, #423), and a Radeon that never finished a frame
+/// froze the machine on every start while the compositor stayed on Metal
+/// (#994).
+///
+/// A frame a GPU never finished, on an earlier run, keeps the launch in
+/// software the same way, on every build, until the person turns Draw on
+/// the GPU back on: see `concat_host::gpu_hang`.
+fn safe_start() -> (Option<concat_host::jobs::Tripwire>, SafeStart) {
     if !cfg!(any(windows, target_os = "linux", target_os = "macos")) {
-        return (None, false);
+        return (None, SafeStart::No);
     }
     let Ok(dirs) = concat_host::AppDirs::locate() else {
-        return (None, false);
+        return (None, SafeStart::No);
     };
     let mark = dirs.data.join("startup");
     let mut preferences = prefs::Preferences::load(&dirs);
     let died = concat_host::jobs::Tripwire::tripped(&mark);
-    let changed = preferences.settle_start(died, &concat_host::machine::build());
+    let mut changed = preferences.settle_start(died, &concat_host::machine::build());
+    // A frame a GPU never finished since the last start, or a run that
+    // ended waiting for one: the machine froze, or nearly. Kept off for
+    // everything until the person turns the GPU back on (#994).
+    let hung = concat_host::gpu_hang::take_last(&dirs);
+    if let Some(card) = hung.clone() {
+        log::warn!(
+            "start: {card} did not finish a frame last time; Concat keeps off the GPU and draws in software until Draw on the GPU is turned back on"
+        );
+        preferences.gpu_hung = Some(card);
+        changed = true;
+    }
     if changed {
         preferences.save(&dirs);
     }
@@ -3496,6 +3521,12 @@ fn safe_start() -> (Option<concat_host::jobs::Tripwire>, bool) {
                 );
             }
         }
+        Err(_) if preferences.gpu_hung.is_some() => {
+            log::info!(
+                "start: {how} · {} did not finish a frame on an earlier run",
+                preferences.gpu_hung.as_deref().unwrap_or_default()
+            );
+        }
         // The setting does not record who turned it off: the switch in
         // Settings, `--software`, or Concat 0.2.8, which turned it off for
         // good after any start that failed. So the line says all three.
@@ -3515,10 +3546,36 @@ fn safe_start() -> (Option<concat_host::jobs::Tripwire>, bool) {
         // scale above.
         unsafe { std::env::set_var("CONCAT_GPU", "software") };
     }
-    // Said on every launch it holds, not only the first: the person on
-    // the CPU is the one who wants to know why the window is slow.
-    let safe = preferences.software_after_crash.is_some() && !preferences.software_gpu;
+    // A crash while starting is said on every launch it holds, not only
+    // the first: the person on the CPU is the one who wants to know why
+    // the window is slow, and it ends with the next update. A card that
+    // hung is said once, on the launch that keeps off it: it holds until
+    // the person turns the GPU back on, and Settings shows it off.
+    let safe = if preferences.software_gpu {
+        SafeStart::No
+    } else if hung.is_some() {
+        SafeStart::Hung
+    } else if preferences.gpu_hung.is_some() {
+        SafeStart::No
+    } else if preferences.software_after_crash.is_some() {
+        SafeStart::Crashed
+    } else {
+        SafeStart::No
+    };
     (Some(concat_host::jobs::Tripwire::arm(&mark)), safe)
+}
+
+/// Why a launch draws in software by itself, for the notice that says so
+/// once as the window opens; see [`safe_start`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum SafeStart {
+    /// Nothing to say: it draws as the person chose, or as it was said
+    /// before.
+    No,
+    /// The last launch of this build closed while starting.
+    Crashed,
+    /// A frame a GPU never finished, on the run before.
+    Hung,
 }
 
 /// `concat --software`: Settings > General's GPU switch turned off before

@@ -95,9 +95,15 @@ impl Studio {
         // The trials run on a compositor of their own on the window's
         // device, never the monitor's: one that times out is dead from
         // then on, and a refused package must not take the preview with
-        // it (audit 2026-10-04, #6). A dead one is replaced for the next.
+        // it (audit 2026-10-04, #6). They run on the window's thread, so
+        // one that times out is the last of this round: a device that
+        // ran a trial past its time is not one to wait on again, and a
+        // round of them on a device that has stopped held the window for
+        // the whole round, a trial's time each. The rest are offered
+        // untried, as with no device, and tried at the next start.
         let monitor = &self.host.monitor;
         let mut trialist = None;
+        let mut gave_up = false;
         // The library's packages are tried once each, not at every start:
         // there may be hundreds, and a trial is a pipeline built and run.
         let mut trials = concat_host::packs::Trials::open(&self.host.dirs);
@@ -108,7 +114,7 @@ impl Studio {
                 return Ok(());
             }
             for pass in package.trial_passes() {
-                if trialist.is_none() {
+                if trialist.is_none() && !gave_up {
                     trialist = monitor.sibling();
                 }
                 let Some(gpu) = trialist.as_mut() else {
@@ -117,6 +123,7 @@ impl Studio {
                 let tried = gpu.trial_at(&pass, TRIAL_SIDE, TRIAL_TIMEOUT);
                 if gpu.is_dead() {
                     trialist = None;
+                    gave_up = true;
                 }
                 if let Err(why) = tried {
                     return Err(format!("its shader failed its trial: {why}"));
