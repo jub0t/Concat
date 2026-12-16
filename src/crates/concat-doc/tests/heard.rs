@@ -651,3 +651,99 @@ fn captions_stay_on_their_words_when_stretches_are_cut_out() {
         ]
     );
 }
+
+#[test]
+fn a_caption_a_cut_goes_through_says_what_is_left() {
+    let (mut h, clip, lane) = captioned();
+    // "two" goes and "three" goes: one stretch across two captions. Then
+    // "five", from the beginning of its caption.
+    let out = exec(
+        &mut h,
+        Command::CutOut {
+            items: vec![clip],
+            spans: vec![(secs(2.5), secs(3.5)), (secs(5.0), secs(5.5))],
+        },
+    );
+    let pieces = out.selection.unwrap();
+    assert_eq!(
+        captions(&h, lane),
+        vec![
+            seen(2.0, 2.5, "one", Some(pieces[0])),
+            seen(2.5, 3.0, "four", Some(pieces[1])),
+            seen(4.0, 4.5, "six", Some(pieces[2])),
+            seen(7.5, 8.5, "nine ten", Some(pieces[2])),
+        ]
+    );
+    assert_eq!(words(&saying(&h, lane, "six").1), [(0.0, 0.4)]);
+    // They are tied to the pieces they are said in.
+    move_to(&mut h, pieces[2], 20.0);
+    let after = captions(&h, lane);
+    assert_eq!(after[3].text, "nine ten");
+    assert!(after[2].start > 19.0, "{after:?}");
+}
+
+#[test]
+fn a_word_cut_from_the_middle_leaves_one_caption() {
+    let (mut h, _, clip) = project();
+    let said = |start: f64, long: f64, from: u32, to: u32| TimedWord {
+        start,
+        end: start + long,
+        from,
+        to,
+        keyword: false,
+    };
+    let lane = created(&exec(
+        &mut h,
+        Command::PlaceCaptions {
+            cues: vec![Cue {
+                start: secs(2.0),
+                len: len(5.0),
+                words: "so I, um\nthink, uh yes.".into(),
+                times: vec![
+                    said(0.0, 0.8, 0, 2),
+                    said(1.0, 0.8, 3, 5),
+                    said(2.0, 0.8, 6, 8),
+                    said(3.0, 0.8, 9, 15),
+                    said(3.9, 0.3, 16, 18),
+                    said(4.2, 0.8, 19, 23),
+                ],
+                heard: Some(clip),
+            }],
+            look: CaptionLook::default(),
+            lane: None,
+        },
+    ));
+    exec(
+        &mut h,
+        Command::CutOut {
+            items: vec![clip],
+            spans: vec![(secs(4.0), secs(5.0)), (secs(5.8), secs(6.2))],
+        },
+    );
+    let before = captions(&h, lane);
+    // "I," is followed by a comma that was its own; the line break stays.
+    assert_eq!(before.len(), 1, "{before:?}");
+    assert_eq!((before[0].start, before[0].end), (2.0, 5.6));
+    assert_eq!(before[0].text, "so I,\nthink, yes.");
+    assert_eq!(before[0].heard, None, "said across three pieces");
+    let (_, caption) = saying(&h, lane, "so I,\nthink, yes.");
+    assert_eq!(
+        words(&caption),
+        [(0.0, 0.8), (1.0, 1.8), (2.0, 2.8), (2.8, 3.6)]
+    );
+    // And another cut still goes through it.
+    let first = m(&h)
+        .items
+        .index()
+        .on_lane(item(&h, clip).lane)
+        .map(|(id, _, _)| id)
+        .collect::<Vec<_>>();
+    exec(
+        &mut h,
+        Command::CutOut {
+            items: first,
+            spans: vec![(secs(3.0), secs(4.0))],
+        },
+    );
+    assert_eq!(captions(&h, lane)[0].text, "so\nthink, yes.");
+}

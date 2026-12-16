@@ -18,14 +18,18 @@
 //!   follows: a clip there that plays over a stretch taken out is shorter
 //!   by as much, at its tail, so it still ends with what it ended with;
 //!   one that lay wholly inside the stretch goes with it.
-//! - Captions heard in a clip are left to [`super::heard`], which places
-//!   them where the pieces play their words.
+//! - A caption a stretch is taken out of loses the words that were said in
+//!   it and stays one caption of the rest, timed to where they now are.
+//! - The other captions heard in a clip are left to [`super::heard`],
+//!   which places them where the pieces play their words.
 
 use std::collections::BTreeSet;
 
-use crate::model::{ItemId, LaneId};
+use crate::model::{Content, ItemId, LaneId, SequenceId, TimedWord};
 use crate::time::{Tick, TickDur};
 
+use super::captions::{keep_words, seconds};
+use super::heard::heard_at;
 use super::place::lanes;
 use super::{CommandError, Ed};
 
@@ -55,6 +59,17 @@ impl Spans {
             .iter()
             .take_while(|(from, _)| *from < t)
             .fold(TickDur::ZERO, |sum, (from, to)| sum + (t.min(*to) - *from))
+    }
+
+    /// Whether any of `[from, to)` is taken out.
+    fn touch(&self, from: Tick, to: Tick) -> bool {
+        self.before(to) > self.before(from)
+    }
+
+    /// Whether the moment `t` is taken out.
+    fn holds(&self, t: Tick) -> bool {
+        let next = self.0.partition_point(|(_, to)| *to <= t);
+        self.0.get(next).is_some_and(|(from, _)| *from <= t)
     }
 
     /// Where the moment `t` is once they are out.
@@ -121,10 +136,14 @@ impl Ed<'_> {
         for id in &targets {
             kept.extend(self.carve(*id, &spans)?);
         }
+        let mended = self.mend_captions(&sequences, &targets, &on, &spans, &kept)?;
         // Then everything on those lanes, by the one rule.
         for lane in &on {
             let there: Vec<(ItemId, Tick, Tick)> = self.d.items.index().on_lane(*lane).collect();
             for (id, start, end) in there {
+                if mended.contains(&id) {
+                    continue;
+                }
                 let item = self.item(id)?;
                 let follows = item
                     .heard
@@ -147,10 +166,97 @@ impl Ed<'_> {
                 }
             }
         }
+        for id in mended {
+            self.hear_mended(id, &kept)?;
+        }
         for sequence in sequences {
             self.sweep_transitions(sequence)?;
         }
         self.out.selection = Some(kept);
+        Ok(())
+    }
+
+    /// The captions `spans` takes some of the words out of, without them
+    /// and where they go: those heard in a clip that is cut, and those
+    /// heard in nothing on a lane that closes up. One that loses every word
+    /// is left to what becomes of it anyway.
+    fn mend_captions(
+        &mut self,
+        sequences: &BTreeSet<SequenceId>,
+        targets: &BTreeSet<ItemId>,
+        on: &BTreeSet<LaneId>,
+        spans: &Spans,
+        kept: &[ItemId],
+    ) -> Result<BTreeSet<ItemId>, CommandError> {
+        let mut mended = BTreeSet::new();
+        let all: Vec<LaneId> = sequences.iter().flat_map(|id| lanes(self.d, *id)).collect();
+        for lane in all {
+            let there: Vec<(ItemId, Tick, Tick)> = self
+                .d
+                .items
+                .index()
+                .on_lane(lane)
+                .filter(|(_, start, end)| spans.touch(*start, *end))
+                .collect();
+            for (id, start, end) in there {
+                let item = self.item(id)?;
+                let cut = match item.heard {
+                    Some(heard) => targets.contains(&heard.clip) || kept.contains(&heard.clip),
+                    None => on.contains(&lane),
+                };
+                let Content::Title(title) = &item.content else {
+                    continue;
+                };
+                let Some(len) = (spans.closed(end) - spans.closed(start)).to_len() else {
+                    continue;
+                };
+                if !cut || title.words.is_empty() {
+                    continue;
+                }
+                let zero = start - (item.offset - Tick::ZERO);
+                let at =
+                    |seconds: f64| Some(zero + (Tick::from_display_seconds(seconds)? - Tick::ZERO));
+                let left = |word: &TimedWord| {
+                    at((word.start + word.end) / 2.0)
+                        .is_some_and(|t| (start..end).contains(&t) && !spans.holds(t))
+                };
+                let Some(mut title) = keep_words(title, left) else {
+                    continue;
+                };
+                let from = spans.closed(start);
+                let now = |seconds: f64| {
+                    at(seconds).map_or(0.0, |t| {
+                        self::seconds(spans.closed(t.clamp(start, end)) - from)
+                    })
+                };
+                for word in &mut title.words {
+                    (word.start, word.end) = (now(word.start), now(word.end));
+                }
+                self.update(id, |item| {
+                    item.start = from;
+                    item.offset = Tick::ZERO;
+                    item.len = len;
+                    item.content = Content::Title(title);
+                })?;
+                mended.insert(id);
+            }
+        }
+        Ok(mended)
+    }
+
+    /// Ties a mended caption to the piece that plays all of it. One said
+    /// across two pieces is heard in neither: it is right where it is, and
+    /// goes where its lane goes.
+    fn hear_mended(&mut self, id: ItemId, kept: &[ItemId]) -> Result<(), CommandError> {
+        let item = self.item(id)?;
+        if item.heard.is_none() {
+            return Ok(());
+        }
+        let (lane, start, len) = (item.lane, item.start, item.len);
+        let heard = kept
+            .iter()
+            .find_map(|piece| heard_at(self.d, *piece, lane, start, len));
+        self.update(id, |item| item.heard = heard)?;
         Ok(())
     }
 
