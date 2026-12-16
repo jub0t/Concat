@@ -79,6 +79,10 @@ export global Transcript {
     in property <int> short-length: 1;
     in property <int> short-frame;
     in property <bool> short-captions: true;
+    /// The people in the shorts asked for are being looked for, and how
+    /// much of them was.
+    in property <bool> framing;
+    in property <float> framed;
 
     /// The word being said: its line and its place there, or -1.
     in property <int> playing-line: -1;
@@ -116,6 +120,7 @@ export global Transcript {
     callback make-offered(index: int);
     callback make-short();
     callback make-shorts();
+    callback cancel-framing();
     callback find-edited(text: string);
     callback find-next(forward: bool);
 
@@ -497,9 +502,52 @@ export component TranscriptPage inherits Rectangle {
                 }
                 Button {
                     label: I18n.t("transcript.makeAll");
-                    enabled: Transcript.shorts.length > 0;
+                    enabled: Transcript.shorts.length > 0 && !Transcript.framing;
                     clicked => { Transcript.make-shorts(); }
                 }
+            }
+        }
+
+        // Outside the section, which may be closed: a selection is made a
+        // short of from the bar under the text too.
+        if Transcript.framing: VerticalLayout {
+            vertical-stretch: 0;
+            max-height: self.preferred-height;
+            padding: 14px;
+            padding-top: 0px;
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: I18n.t("transcript.findingPeople");
+                    color: Theme.fg;
+                    font-size: Theme.fs;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: "\{Math.floor(Transcript.framed * 100)}%";
+                    color: Theme.fg-muted;
+                    font-family: Theme.font-technical;
+                    font-size: Theme.fs;
+                    vertical-alignment: center;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Button {
+                        square: true;
+                        ghost: true;
+                        glyph: Glyph.close;
+                        label: I18n.t("common.cancel");
+                        clicked => { Transcript.cancel-framing(); }
+                    }
+                }
+            }
+            Progress {
+                value: Transcript.framed;
+                ceiling: Math.min(1.0, Transcript.framed + 0.1);
+                step: 2s;
+                live: true;
             }
         }
 

@@ -1230,6 +1230,7 @@
   "transcript.downloading": "Letöltés",
   "transcript.findWords": "Szavak keresése",
   "transcript.findingPauses": "Szünetek keresése",
+  "transcript.findingPeople": "Személyek keresése a képen",
   "transcript.hesitations": "Öö, hm",
   "transcript.longerThan": "Hosszabb, mint",
   "transcript.makeAll": "Összes létrehozása",

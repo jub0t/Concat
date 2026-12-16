@@ -203,6 +203,8 @@ impl Studio {
         page.set_short_length(pane.short_length as i32);
         page.set_short_frame(pane.short_frame as i32);
         page.set_short_captions(pane.short_captions);
+        page.set_framing(pane.framing().is_some());
+        page.set_framed(pane.framing().unwrap_or(0.0));
         let (find, finds) = pane
             .find_of()
             .map_or((-1, 0), |(at, count)| (at as i32, count as i32));

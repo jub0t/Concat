@@ -1295,6 +1295,7 @@ dependencies = [
  "concat-log",
  "concat-media",
  "concat-speech",
+ "concat-vision",
  "log",
  "serde",
  "serde_json",

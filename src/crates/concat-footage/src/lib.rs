@@ -25,7 +25,13 @@ pub mod edits;
 pub mod fillers;
 pub mod moments;
 pub mod pauses;
+pub mod people;
+pub mod picture;
+pub mod reframe;
+pub mod shots;
 pub mod sound;
 pub mod store;
+#[cfg(test)]
+mod synthetic;
 pub mod transcript;
 pub mod words;

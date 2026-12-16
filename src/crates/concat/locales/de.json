@@ -1230,6 +1230,7 @@
   "transcript.downloading": "Wird geladen",
   "transcript.findWords": "Wörter suchen",
   "transcript.findingPauses": "Pausen werden gesucht",
+  "transcript.findingPeople": "Personen im Bild werden gesucht",
   "transcript.hesitations": "Äh, ähm",
   "transcript.longerThan": "Länger als",
   "transcript.makeAll": "Alle erstellen",

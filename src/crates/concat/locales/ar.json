@@ -1230,6 +1230,7 @@
   "transcript.downloading": "جارٍ التنزيل",
   "transcript.findWords": "البحث عن كلمات",
   "transcript.findingPauses": "جارٍ البحث عن فترات الصمت",
+  "transcript.findingPeople": "البحث عن الأشخاص في الصورة",
   "transcript.hesitations": "آه، أمم",
   "transcript.longerThan": "أطول من",
   "transcript.makeAll": "إنشاء الكل",

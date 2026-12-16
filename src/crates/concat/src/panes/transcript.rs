@@ -17,13 +17,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use concat_core::Halt;
-use concat_doc::commands::{Command, Cue};
+use concat_doc::commands::{Command, Cue, made};
 use concat_doc::model::{CaptionLook, ItemId, Model, SequenceId};
-use concat_doc::{Tick, TickDur};
+use concat_doc::{Document, Tick, TickDur};
 use concat_footage::edits::{Plan, seconds, window};
 use concat_footage::fillers::{self, Kind};
 use concat_footage::moments::{self, Lengths, Moment};
 use concat_footage::pauses::Pauses;
+use concat_footage::people::People;
+use concat_footage::reframe;
+use concat_footage::shots::Shots;
 use concat_footage::sound::Sound;
 use concat_footage::transcript::{self, Facts, Known, Line, Placed, Source};
 use concat_footage::words::{Listener, Said, Word};
@@ -105,6 +108,28 @@ pub enum TranscriptMsg {
     MakeShort,
     /// Every short offered, made.
     MakeShorts,
+    /// How far the looking for people is.
+    Framing(f32),
+    /// What was found of who is in the shorts asked for.
+    Framed(Result<Pictured, Halt>),
+    /// Stop looking, and make no short.
+    CancelFraming,
+}
+
+/// A stretch of a file's picture: the file, and from where to where in
+/// thousandths of its seconds.
+type Seen = (String, i64, i64);
+
+/// Who is in the stretches looked at, and where those are cut.
+pub type Pictured = BTreeMap<Seen, (People, Shots)>;
+
+/// Shorts asked for, while the people in them are looked for.
+struct Asked {
+    /// The edits that make them.
+    commands: Vec<Command>,
+    cancel: Arc<AtomicBool>,
+    /// How much was looked at.
+    progress: f32,
 }
 
 /// The lengths the shorts offered may have, in seconds.
@@ -255,6 +280,7 @@ pub struct TranscriptPane {
     pub short_length: usize,
     pub short_frame: usize,
     pub short_captions: bool,
+    asked: Option<Asked>,
     /// The words to find, where they are, and the one gone to.
     query: String,
     finds: Vec<(Place, Place)>,
@@ -289,6 +315,7 @@ impl Default for TranscriptPane {
             short_length: 1,
             short_frame: 0,
             short_captions: true,
+            asked: None,
             query: String::new(),
             finds: Vec::new(),
             find: 0,
@@ -469,6 +496,30 @@ impl TranscriptPane {
                 shorts.sort_by_key(|short| short.from);
                 self.make_shorts(&shorts, studio);
             }
+            TranscriptMsg::Framing(done) => {
+                if let Some(asked) = &mut self.asked {
+                    asked.progress = done;
+                }
+            }
+            TranscriptMsg::Framed(found) => {
+                let Some(asked) = self.asked.take() else {
+                    return;
+                };
+                let found = match found {
+                    Ok(found) => found,
+                    Err(Halt::Cancelled) => return,
+                    Err(Halt::Failed(error)) => {
+                        log::warn!("transcript: the shorts are framed from the middle: {error}");
+                        Pictured::new()
+                    }
+                };
+                self.make_framed(asked.commands, &found, studio);
+            }
+            TranscriptMsg::CancelFraming => {
+                if let Some(asked) = self.asked.take() {
+                    asked.cancel.store(true, Ordering::Relaxed);
+                }
+            }
         }
     }
 
@@ -526,8 +577,8 @@ impl TranscriptPane {
         })
     }
 
-    /// Makes each of `shorts` a timeline of its own, all in one step, and
-    /// shows the first.
+    /// Makes each of `shorts` a timeline of its own. In a frame that shows
+    /// less than the picture, the people in it are looked for first.
     fn make_shorts(&mut self, shorts: &[Moment], studio: &mut Studio) {
         let Some(sequence) = doc_view::showing(studio.committed()) else {
             return;
@@ -545,22 +596,72 @@ impl TranscriptPane {
                 captions: self.captions_for(short, studio),
             })
             .collect();
-        if commands.is_empty() {
+        if commands.is_empty() || self.asked.is_some() {
             return;
         }
+        let wanted: BTreeSet<Seen> = studio
+            .session
+            .as_ref()
+            .and_then(|session| shorts_of(&session.document(), &commands))
+            .map(|(after, shorts)| {
+                shorts
+                    .iter()
+                    .flat_map(|short| reframe::overflowing(after.tables(), *short))
+                    .map(|clip| seen(&clip))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if wanted.is_empty() {
+            self.make_framed(commands, &Pictured::new(), studio);
+            return;
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.asked = Some(Asked {
+            commands,
+            cancel: Arc::clone(&cancel),
+            progress: 0.0,
+        });
+        let dirs = studio.host.dirs.clone();
+        let epoch = crate::host::project_epoch();
+        spawn_long_in_project(
+            move || pictured(&dirs, wanted, &cancel, epoch),
+            |studio, _, _, found| {
+                studio.handle(Msg::Transcript(TranscriptMsg::Framed(found)));
+            },
+        );
+    }
+
+    /// Makes the shorts with the people found in them kept in the frame,
+    /// all in one step, and shows the first.
+    fn make_framed(&mut self, mut commands: Vec<Command>, found: &Pictured, studio: &mut Studio) {
+        let count = commands.len();
+        if !found.is_empty()
+            && let Some(session) = studio.session.as_ref()
+            && let Some((after, shorts)) = shorts_of(&session.document(), &commands)
+        {
+            let after = after.tables();
+            for clip in shorts
+                .iter()
+                .flat_map(|short| reframe::overflowing(after, *short))
+            {
+                if let Some((people, shots)) = found.get(&seen(&clip)) {
+                    commands.extend(reframe::command(after, clip.clip, shots, people));
+                }
+            }
+        }
         let before = studio.committed().view.tabs.len();
-        log::info!("transcript: {} shorts made", commands.len());
+        log::info!("transcript: {count} shorts made");
         let _told = crate::studio::Asked::told();
         if studio.apply(Command::Batch { commands }).is_none() {
             return;
         }
         studio.selection.clear();
         self.selected = None;
-        if shorts.len() > 1
+        if count > 1
             && let Some(first) = studio.committed().view.tabs.get(before).copied()
         {
             studio.apply(Command::SelectTimeline { sequence: first });
-            studio.notify(&tf("transcript.shortsMade", &[&shorts.len()]), false);
+            studio.notify(&tf("transcript.shortsMade", &[&count]), false);
         }
         studio.seek(0.0);
         self.follow(studio);
@@ -621,6 +722,9 @@ impl TranscriptPane {
     /// about them. The page and its settings stay.
     pub fn forget(&mut self) {
         self.cancel.store(true, Ordering::Relaxed);
+        if let Some(asked) = &self.asked {
+            asked.cancel.store(true, Ordering::Relaxed);
+        }
         *self = TranscriptPane {
             shown: self.shown,
             settings: self.settings,
@@ -1014,6 +1118,12 @@ impl TranscriptPane {
         told(self.fillers.as_ref())
     }
 
+    /// How far the looking for people in the shorts asked for is, while it
+    /// runs.
+    pub fn framing(&self) -> Option<f32> {
+        self.asked.as_ref().map(|asked| asked.progress)
+    }
+
     /// What the page offers now.
     pub fn stage(&self, studio: &Studio) -> Stage {
         let files = files(studio.committed());
@@ -1047,6 +1157,72 @@ impl TranscriptPane {
 /// A plan as the page tells it.
 fn told(plan: Option<&Plan>) -> (usize, f64) {
     plan.map_or((0, 0.0), |plan| (plan.spans.len(), seconds(plan.saved())))
+}
+
+/// The document with `commands` made on it, and the timelines they made: a
+/// look ahead, with the names the edit itself will give them.
+fn shorts_of(
+    document: &Document<Model>,
+    commands: &[Command],
+) -> Option<(Document<Model>, Vec<SequenceId>)> {
+    let before = document.tables().view.tabs.len();
+    let commands = commands.to_vec();
+    let (after, _) = made(document, &Command::Batch { commands })
+        .inspect_err(|error| log::warn!("transcript: no shorts can be made: {error:?}"))
+        .ok()?;
+    let shorts = after.tables().view.tabs.get(before..)?.to_vec();
+    Some((after, shorts))
+}
+
+/// The stretch of a file a clip shows, as [`Pictured`] names it.
+fn seen(clip: &reframe::Overflow) -> Seen {
+    let ms = |at: f64| (at * 1000.0).round() as i64;
+    (clip.path.clone(), ms(clip.window.0), ms(clip.window.1))
+}
+
+/// Looks for the people in each stretch. A file that cannot be looked at
+/// is left out: its clips stay framed from the middle.
+fn pictured(
+    dirs: &concat_host::dirs::AppDirs,
+    wanted: BTreeSet<Seen>,
+    cancel: &AtomicBool,
+    epoch: u64,
+) -> Result<Pictured, Halt> {
+    let threads = std::thread::available_parallelism().map_or(4, |count| count.get());
+    let whole: i64 = wanted.iter().map(|(_, from, to)| to - from).sum();
+    let mut before = 0;
+    let mut found = Pictured::new();
+    for stretch in wanted {
+        let (path, from, to) = &stretch;
+        let long = to - from;
+        let mut told = 0.0;
+        let mut progress = |done: f32| {
+            let share = (before as f32 + done * long as f32) / whole.max(1) as f32;
+            if share - told >= 0.01 {
+                told = share;
+                tell(epoch, TranscriptMsg::Framing(share));
+            }
+        };
+        let window = (*from as f64 / 1000.0, *to as f64 / 1000.0);
+        match People::within(
+            dirs,
+            Path::new(path),
+            window,
+            threads,
+            cancel,
+            &mut progress,
+        ) {
+            Ok(seen) => {
+                found.insert(stretch.clone(), seen);
+            }
+            Err(Halt::Cancelled) => return Err(Halt::Cancelled),
+            Err(Halt::Failed(error)) => {
+                log::warn!("transcript: nobody was looked for in a file: {error}");
+            }
+        }
+        before += long;
+    }
+    Ok(found)
 }
 
 /// Hands a worker's message to the page, while its project is open.

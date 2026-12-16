@@ -1903,6 +1903,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         page.on_make_short(on_window!(|state| {
             state.handle(Msg::Transcript(M::MakeShort));
         }));
+        page.on_cancel_framing(on_window!(|state| {
+            state.handle(Msg::Transcript(M::CancelFraming));
+        }));
         page.on_make_shorts(on_window!(|state| {
             state.handle(Msg::Transcript(M::MakeShorts));
         }));

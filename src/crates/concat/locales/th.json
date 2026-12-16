@@ -1230,6 +1230,7 @@
   "transcript.downloading": "กำลังดาวน์โหลด",
   "transcript.findWords": "ค้นหาคำ",
   "transcript.findingPauses": "กำลังหาช่วงเงียบ",
+  "transcript.findingPeople": "กำลังค้นหาคนในภาพ",
   "transcript.hesitations": "เอ่อ, อืม",
   "transcript.longerThan": "นานกว่า",
   "transcript.makeAll": "สร้างทั้งหมด",
