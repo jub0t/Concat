@@ -1,0 +1,22 @@
+[package]
+name = "concat-footage"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "What is in a file: where somebody speaks and what they say, how loud it is, where the picture cuts. Found once, kept for every project, and read by the edits that act on it."
+
+[dependencies]
+concat-core.workspace = true
+concat-doc.workspace = true
+concat-host.workspace = true
+concat-log.workspace = true
+concat-media.workspace = true
+concat-speech.workspace = true
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+
+[lints]
+workspace = true

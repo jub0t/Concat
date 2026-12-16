@@ -502,6 +502,20 @@ fn speech_spans(dirs: &AppDirs, samples: &[f32], threads: usize) -> Option<Vec<(
         .ok()
 }
 
+/// Where somebody speaks in `samples`, 16 kHz mono: stretches in seconds
+/// from their start, in order. What the footage store keeps of a file.
+pub fn speech_in(dirs: &AppDirs, samples: &[f32]) -> Result<Vec<(f64, f64)>, String> {
+    cpu_backend()?;
+    speech_spans(dirs, samples, voice_threads())
+        .ok_or_else(|| "the voice detector did not run; the log says why".to_owned())
+}
+
+/// Threads the voice detector is given: it hears a thirtieth of a second
+/// at a time, and more threads than a few only wait for one another.
+fn voice_threads() -> usize {
+    std::thread::available_parallelism().map_or(2, |count| count.get().clamp(1, 4))
+}
+
 /// What whisper is given to hear: the speech of the sound, cut out and
 /// laid end to end, and where each piece of it came from - so a time in
 /// what whisper heard can be told as a time in the sound.
