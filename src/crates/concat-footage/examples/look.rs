@@ -2,15 +2,17 @@
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah
 
 //! Where a file's picture cuts, and how long finding it took:
-//! `cargo run -p concat-footage --example look -- <file> [--cores] [--people]`.
+//! `cargo run -p concat-footage --example look -- <file> [--cores] [--people] [--tall]`.
 //! `--cores` reads on the CPU alone, without the decoder chip beside it;
-//! `--people` looks for people in the same reading.
+//! `--people` looks for people in the same reading, and `--tall` prints
+//! where a 9:16 crop kept on them sits, twice a second.
 
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
-use concat_footage::people::{People, Silhouettes};
+use concat_footage::people::{Onlooker, People};
 use concat_footage::picture::Reading;
+use concat_footage::reframe::plan;
 use concat_footage::shots::{SIDE, Shots};
 
 fn main() {
@@ -23,8 +25,9 @@ fn main() {
     let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
     concat_media::set_hardware_decode(!args.iter().any(|a| a == "--cores"));
     let begun = std::time::Instant::now();
-    if args.iter().any(|a| a == "--people") {
-        people(path, cores, begun);
+    let tall = args.iter().any(|a| a == "--tall");
+    if tall || args.iter().any(|a| a == "--people") {
+        people(path, cores, begun, tall);
         return;
     }
     let found = Reading::of(path, SIDE, cores).and_then(|(reading, seconds)| {
@@ -63,10 +66,10 @@ fn main() {
     }
 }
 
-/// The people in `path`, as [`People::find`] reads them with the person
-/// mask compiled in.
-fn people(path: &Path, cores: usize, begun: std::time::Instant) {
-    let finder = match Silhouettes::new() {
+/// The people in `path`, as [`People::find`] reads them with the
+/// finder that ships.
+fn people(path: &Path, cores: usize, begun: std::time::Instant, tall: bool) {
+    let finder = match Onlooker::new() {
         Ok(finder) => finder,
         Err(error) => {
             eprintln!("{error}");
@@ -109,5 +112,17 @@ fn people(path: &Path, cores: usize, begun: std::time::Instant) {
             shot.to,
             moments.len()
         );
+    }
+    if !tall {
+        return;
+    }
+    let Ok((reading, _)) = Reading::of(path, SIDE, cores) else {
+        return;
+    };
+    let picture = f64::from(reading.size.0) / f64::from(reading.size.1.max(1));
+    let plan = plan(&shots, &people, picture, 9.0 / 16.0, 0.0, shots.seconds);
+    for k in 0..(shots.seconds * 2.0) as usize {
+        let at = k as f64 / 2.0;
+        println!("crop {at:.1} {:.4} {:.4}", plan.centre(at).0, plan.size.0);
     }
 }

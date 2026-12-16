@@ -11,17 +11,16 @@
 //! person and not whoever is nearest. A cut forgets everyone: whoever is
 //! in the next shot is somebody new, since nothing here knows a face.
 //!
-//! The finder that ships needs nothing downloaded: the person mask
-//! compiled into the app ([`Silhouettes`]), read as shapes. Each patch of
-//! it is a person, or several side by side, told apart by their heads -
-//! the tops of the patch with a dip between them - and a head is the top
-//! of a patch down to where the shoulders widen it. That mask was made
-//! for people near the camera, which is the footage a tall crop is made
-//! from: one or two people talking, a vlog, an interview. It loses people
-//! small in a wide shot, reads two people overlapping as one, and cannot
-//! say who is speaking. A face finder answers the first two and drops in
-//! behind the same [`Finder`]; the store keeps each finder's answers
-//! apart, so a better one finds everything again.
+//! The finder that ships ([`Onlooker`]) needs nothing downloaded. It looks
+//! for faces first: a face is a person for certain, told from whoever is
+//! beside them, near or small in a wide shot. Where no face shows - a back
+//! turned, a helmet - it falls back on the person mask compiled into the
+//! app ([`Silhouettes`]), read as shapes: each patch of it is a person, or
+//! several side by side, told apart by their heads - the tops of the patch
+//! with a dip between them - and a head is the top of a patch down to
+//! where the shoulders widen it. The mask takes a flag or a chair for
+//! somebody now and then, which is why it is asked second. The store keeps
+//! each finder's answers apart, so a better one finds everything again.
 //!
 //! When nobody is in the picture, the moment says where its interest is
 //! instead: what moves against the rest of it, and where its detail is.
@@ -31,11 +30,13 @@
 //! the size the finder wants, and the shots are found in them shrunk.
 
 use std::path::Path;
+use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 
 use concat_core::Halt;
 use concat_core::frame::{BYTES_PER_PIXEL, Frame};
 use concat_host::dirs::AppDirs;
+use concat_vision::faces::{Face, Faces};
 use concat_vision::mask::Mask;
 use concat_vision::segment::Segmenter;
 use serde::{Deserialize, Serialize};
@@ -46,7 +47,8 @@ use crate::store::{Fact, Key, Store};
 
 /// Moments looked at a second.
 pub const RATE: f64 = 4.0;
-/// The longer side frames are read at: the mask model's own size.
+/// The longer side frames are read at: the mask model's own size, and
+/// enough for a face a twentieth of the picture.
 const SIDE: u32 = 256;
 
 /// Where the people are in a file's picture.
@@ -175,10 +177,10 @@ impl People {
         let store = Store::open(dirs);
         let key = Key::of(path)?;
         let shots: Option<Shots> = store.get(&key, "0");
-        if let (Some(people), Some(shots)) = (store.get(&key, Silhouettes::NAME), &shots) {
+        if let (Some(people), Some(shots)) = (store.get(&key, Onlooker::NAME), &shots) {
             return Ok((people, shots.clone()));
         }
-        let finder = Silhouettes::new().map_err(Halt::from)?;
+        let finder = Onlooker::new().map_err(Halt::from)?;
         let begun = std::time::Instant::now();
         let known = shots.is_some();
         let (people, shots) = People::find(path, &finder, threads, shots, cancel, progress)?;
@@ -210,13 +212,13 @@ impl People {
         let key = Key::of(path)?;
         let ms = |t: f64| (t * 1000.0).round() as i64;
         let part = format!("@{}-{}", ms(from), ms(to));
-        let parts = (format!("{}{part}", Silhouettes::NAME), format!("0{part}"));
-        for (people, shots) in [(Silhouettes::NAME, "0"), (&*parts.0, &*parts.1)] {
+        let parts = (format!("{}{part}", Onlooker::NAME), format!("0{part}"));
+        for (people, shots) in [(Onlooker::NAME, "0"), (&*parts.0, &*parts.1)] {
             if let (Some(people), Some(shots)) = (store.get(&key, people), store.get(&key, shots)) {
                 return Ok((people, shots));
             }
         }
-        let finder = Silhouettes::new().map_err(Halt::from)?;
+        let finder = Onlooker::new().map_err(Halt::from)?;
         let begun = std::time::Instant::now();
         let (reading, seconds) = Reading::of(path, SIDE, threads)?;
         let aspect = reading.size.0 as f32 / reading.size.1.max(1) as f32;
@@ -296,7 +298,89 @@ impl People {
     }
 }
 
-// ----- The finder that needs nothing downloaded -----
+// ----- The finder that ships -----
+
+/// People found by their faces, and by their shape where none shows.
+pub struct Onlooker {
+    faces: Faces,
+    /// Loaded when a picture without a face asks for it.
+    shapes: OnceLock<Result<Silhouettes, String>>,
+}
+
+impl Onlooker {
+    /// The name its answers are kept under.
+    pub const NAME: &'static str = "faces-192-silhouettes-256";
+
+    /// Loads the model: a few milliseconds.
+    pub fn new() -> Result<Onlooker, String> {
+        Ok(Onlooker {
+            faces: Faces::new()?,
+            shapes: OnceLock::new(),
+        })
+    }
+}
+
+impl Finder for Onlooker {
+    fn name(&self) -> &'static str {
+        Onlooker::NAME
+    }
+
+    fn find(&self, frame: &Frame, aspect: f32) -> Result<Vec<Found>, String> {
+        let faces = self.faces.find(frame)?;
+        if !faces.is_empty() {
+            return Ok(faces.iter().filter_map(of_face).collect());
+        }
+        match self.shapes.get_or_init(Silhouettes::new) {
+            Ok(shapes) => shapes.find(frame, aspect),
+            Err(error) => Err(error.clone()),
+        }
+    }
+}
+
+/// How far above its brows a face's head goes on, in heights of the face.
+const CROWN: f32 = 0.35;
+/// How far past its sides, in widths of it.
+const EARS: f32 = 0.08;
+/// A body's width in heads, and how many heads it goes down under one.
+const SHOULDERS: f32 = 2.6;
+const DOWN: f32 = 6.0;
+
+/// Whoever has this face, as much of them as is in the picture: their
+/// head from crown to chin, and the body under it as people are built.
+fn of_face(face: &Face) -> Option<Found> {
+    let [left, top, right, bottom] = face.bounds;
+    let (w, h) = (right - left, bottom - top);
+    let within = |area: Area| {
+        let area = Area {
+            left: area.left.clamp(0.0, 1.0),
+            top: area.top.clamp(0.0, 1.0),
+            right: area.right.clamp(0.0, 1.0),
+            bottom: area.bottom.clamp(0.0, 1.0),
+        };
+        (area.width() > 0.0 && area.height() > 0.0).then_some(area)
+    };
+    let head = Area {
+        left: left - EARS * w,
+        top: top - CROWN * h,
+        right: right + EARS * w,
+        bottom,
+    };
+    let reach = SHOULDERS * head.width() / 2.0;
+    let middle = head.centre().0;
+    let body = Area {
+        left: middle - reach,
+        top: head.top,
+        right: middle + reach,
+        bottom: bottom + DOWN * head.height(),
+    };
+    Some(Found {
+        head: within(head)?,
+        body: within(body)?,
+        sure: face.sure,
+    })
+}
+
+// ----- People by their shape -----
 
 /// People read from the person mask compiled into the app.
 pub struct Silhouettes {
@@ -1163,6 +1247,28 @@ mod tests {
         assert!((head.width() - 48.0 / 256.0).abs() < 0.04, "{head:?}");
     }
 
+    #[test]
+    fn a_face_is_a_head_over_a_body_inside_the_picture() {
+        let face = |bounds| Face {
+            bounds,
+            mouth: (0.0, 0.0),
+            nose: (0.0, 0.0),
+            sure: 0.9,
+        };
+        let found = of_face(&face([0.4, 0.2, 0.5, 0.4])).expect("in the picture");
+        assert!(
+            found.head.top < 0.2 && found.head.bottom == 0.4,
+            "{found:?}"
+        );
+        assert!((found.head.centre().0 - 0.45).abs() < 1e-6, "{found:?}");
+        assert!(found.body.width() > 2.0 * found.head.width(), "{found:?}");
+        assert!(found.body.bottom <= 1.0, "{found:?}");
+        // One at the edge is cut there, and one past it is nobody.
+        let edge = of_face(&face([-0.05, 0.2, 0.05, 0.4])).expect("half of it is in");
+        assert_eq!(edge.head.left, 0.0);
+        assert_eq!(of_face(&face([1.1, 0.2, 1.2, 0.4])), None);
+    }
+
     fn moment(at: f64, heads: &[f32]) -> Moment {
         Moment {
             at,
@@ -1347,7 +1453,7 @@ mod tests {
 
     #[test]
     fn the_shipped_finder_finds_nobody_in_an_empty_picture() {
-        let finder = Silhouettes::new().expect("the model is compiled in");
+        let finder = Onlooker::new().expect("the models are compiled in");
         let mut grey = Frame::black(256, 144);
         for pixel in grey.pixels_mut().chunks_exact_mut(4) {
             pixel[..3].copy_from_slice(&[128, 128, 128]);

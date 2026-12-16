@@ -31,6 +31,9 @@
 //! host infers and writes them. [`onnx`] says whether this machine can run
 //! the runtime at all, which an Intel Mac older than its runtime cannot.
 //!
+//! Where the faces are is [`faces`]: a second small model, compiled in
+//! too, for whatever keeps people in a frame.
+//!
 //! Stabilization is [`stabilize`]: the camera's movement measured by
 //! tracking corners from frame to frame, cached beside the masks, and the
 //! correction worked out from it live. Plain arithmetic, no model.
@@ -49,6 +52,8 @@ pub mod apply;
 pub mod brush;
 pub mod compact;
 pub mod enhance;
+#[cfg(feature = "infer")]
+pub mod faces;
 pub mod int8;
 pub mod mask;
 pub mod models;
@@ -66,6 +71,8 @@ pub use apply::{Mapping, cut, highlight};
 pub use brush::{Brush, Embedding};
 #[cfg(feature = "infer")]
 pub use enhance::Enhancer;
+#[cfg(feature = "infer")]
+pub use faces::{Face, Faces};
 pub use mask::Mask;
 pub use models::ModelId;
 #[cfg(feature = "infer")]

@@ -304,6 +304,12 @@ except the first:
   export published at https://huggingface.co/Xenova/slimsam-77-uniform
   (Apache-2.0), downloaded on first use. The brushes' model.
 
+The face finder that keeps people in the frame of a short is Google's
+MediaPipe BlazeFace (Full Range) (Apache-2.0,
+https://huggingface.co/litert-community/MediaPipe-FaceDetector-BlazeFace-Full-Range),
+converted to ONNX and compiled into the same crate; see the same
+`NOTICE.md`.
+
 Downloaded models live in the app's data directory under `cutout-models`
 and are never bundled; the three that are downloaded come from Concat's own
 mirror of the sources named above, described below. They are all run by
