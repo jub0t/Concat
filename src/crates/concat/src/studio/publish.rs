@@ -82,10 +82,18 @@ impl Studio {
         }
         let page = app.global::<Transcript>();
         let length = |seconds: f64| SharedString::from(format!("{seconds:.1} s"));
+        let clock = |at: concat_doc::Tick| -> SharedString {
+            let at = doc_view::secs(at).max(0.0) as u64;
+            if at >= 3600 {
+                format!("{}:{:02}:{:02}", at / 3600, at / 60 % 60, at % 60)
+            } else {
+                format!("{}:{:02}", at / 60, at % 60)
+            }
+            .into()
+        };
         let held = &mut *models.transcript_rows.borrow_mut();
         if held.0 != pane.laid {
             let line = |row: &crate::panes::transcript::Row| {
-                let at = doc_view::secs(row.at).max(0.0) as u64;
                 let words: Vec<TranscriptWordData> = row
                     .pieces
                     .iter()
@@ -105,12 +113,7 @@ impl Studio {
                     })
                     .collect();
                 TranscriptLineData {
-                    time: if at >= 3600 {
-                        format!("{}:{:02}:{:02}", at / 3600, at / 60 % 60, at % 60)
-                    } else {
-                        format!("{}:{:02}", at / 60, at % 60)
-                    }
-                    .into(),
+                    time: clock(row.at),
                     words: ModelRc::from(Rc::new(VecModel::from(words))),
                 }
             };
@@ -186,6 +189,20 @@ impl Studio {
             }
             None => page.set_from_line(-1),
         }
+        let shorts: Vec<crate::ui::TranscriptShortData> = pane
+            .shorts
+            .iter()
+            .map(|short| crate::ui::TranscriptShortData {
+                title: short.title.as_str().into(),
+                time: clock(short.from),
+                length: length(concat_footage::edits::seconds(short.to - short.from)),
+            })
+            .collect();
+        super::sync(&models.transcript_shorts, shorts);
+        page.set_turned(pane.turned);
+        page.set_short_length(pane.short_length as i32);
+        page.set_short_frame(pane.short_frame as i32);
+        page.set_short_captions(pane.short_captions);
         let (find, finds) = pane
             .find_of()
             .map_or((-1, 0), |(at, count)| (at as i32, count as i32));

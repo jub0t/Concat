@@ -752,6 +752,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             .set_rows(ModelRc::from(models.caption_rows.clone()));
         let transcript = app.global::<crate::ui::Transcript>();
         transcript.set_lines(ModelRc::from(models.transcript_lines.clone()));
+        transcript.set_shorts(ModelRc::from(models.transcript_shorts.clone()));
         transcript.set_languages(ModelRc::from(models.caption_languages.clone()));
     }
 
@@ -1872,6 +1873,35 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         }));
         page.on_cut_selected(on_window!(|state| {
             state.handle(Msg::Transcript(M::CutSelected));
+        }));
+        page.on_short_length_changed(on_window!(|state, index: i32| {
+            if let Ok(index) = usize::try_from(index) {
+                state.handle(Msg::Transcript(M::ShortLength(index)));
+            }
+        }));
+        page.on_short_frame_changed(on_window!(|state, index: i32| {
+            if let Ok(index) = usize::try_from(index) {
+                state.handle(Msg::Transcript(M::ShortFrame(index)));
+            }
+        }));
+        page.on_short_captions_toggled(on_window!(|state| {
+            state.handle(Msg::Transcript(M::ShortCaptions));
+        }));
+        page.on_short_chosen(on_window!(|state, index: i32| {
+            if let Ok(index) = usize::try_from(index) {
+                state.handle(Msg::Transcript(M::ShortChosen(index)));
+            }
+        }));
+        page.on_make_offered(on_window!(|state, index: i32| {
+            if let Ok(index) = usize::try_from(index) {
+                state.handle(Msg::Transcript(M::MakeOffered(index)));
+            }
+        }));
+        page.on_make_short(on_window!(|state| {
+            state.handle(Msg::Transcript(M::MakeShort));
+        }));
+        page.on_make_shorts(on_window!(|state| {
+            state.handle(Msg::Transcript(M::MakeShorts));
         }));
         page.on_find_edited(on_window!(|state, text: SharedString| {
             state.handle(Msg::Transcript(M::Find(text.to_string())));

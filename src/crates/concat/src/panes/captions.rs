@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use concat_core::Halt;
 use concat_doc::commands::{CaptionEdit, Command, Cue};
-use concat_doc::model::{ItemId, LaneId, Title};
+use concat_doc::model::{CaptionLook, ItemId, LaneId, Title};
 use concat_host::captions::{
     CAPTION_OFFSETS, CAPTION_SIZES, CaptionRow, Heard, HeardWord, caption_rows, heard_cues,
     place_captions,
@@ -36,7 +36,7 @@ use concat_host::caption_styles::CaptionPackage;
 use concat_host::captions::{Layout, LayoutChange};
 use concat_speech::JobStage;
 use concat_speech::transcribe::Segment;
-use concat_speech::words::captions;
+use concat_speech::words::{Word, captions};
 
 use crate::host::{on_ui_in_project, spawn_long_in_project};
 use crate::i18n::{t, tf};
@@ -345,25 +345,9 @@ impl CaptionsPane {
                         // Each caption with its words timed, where they
                         // were heard.
                         let layout = caption_layout(studio, self.split);
-                        let heard: Vec<Heard> = in_split(segments, layout)
-                            .into_iter()
-                            .map(|segment| Heard {
-                                start: segment.start,
-                                end: segment.end,
-                                text: segment.text,
-                                words: segment
-                                    .words
-                                    .into_iter()
-                                    .map(|word| HeardWord {
-                                        start: word.start,
-                                        end: word.end,
-                                        text: word.text,
-                                        keyword: word.keyword,
-                                    })
-                                    .collect(),
-                            })
-                            .collect();
-                        let cues = heard_cues(&heard, subject.clip, subject.start, subject.speed);
+                        let lines: Vec<Heard> =
+                            in_split(segments, layout).into_iter().map(heard).collect();
+                        let cues = heard_cues(&lines, subject.clip, subject.start, subject.speed);
                         log::info!(
                             "captions: heard {} captions in the clip at {:.2} s",
                             cues.len(),
@@ -1289,6 +1273,25 @@ fn source_label(name: &str, start: f64) -> String {
     }
 }
 
+/// A line heard, with its words timed.
+fn heard(segment: Segment) -> Heard {
+    Heard {
+        start: segment.start,
+        end: segment.end,
+        text: segment.text,
+        words: segment
+            .words
+            .into_iter()
+            .map(|word| HeardWord {
+                start: word.start,
+                end: word.end,
+                text: word.text,
+                keyword: word.keyword,
+            })
+            .collect(),
+    }
+}
+
 /// The look captions are set in, before their own size and place: the
 /// picked caption style's, with its words' looks, and the style's own
 /// size as a multiple of the middle one.
@@ -1296,6 +1299,45 @@ fn caption_base(studio: &Studio) -> (Option<Title>, f64) {
     match picked_style(studio) {
         Some(style) => (Some(style.title(CAPTION_SIZES[1])), style.size),
         None => (None, 1.0),
+    }
+}
+
+/// The captions of words heard, each run of them in one clip and timed on
+/// the timeline, and the look they are set in: the picked style's. In a
+/// `frame` no wider than it is high they are the few large words a phone is
+/// read by, clear of what its apps lay over the bottom.
+pub fn cues_for(
+    studio: &Studio,
+    runs: &[(ItemId, Vec<Word>)],
+    frame: Option<f64>,
+) -> Option<(Vec<Cue>, CaptionLook)> {
+    let (base, scale) = caption_base(studio);
+    let mut layout = caption_layout(studio, 0);
+    let mut look = (CAPTION_OFFSETS[0], CAPTION_SIZES[1] * scale);
+    if let Some(frame) = frame.filter(|frame| *frame <= 1.0) {
+        look = (0.2, 0.095 * frame * scale);
+        layout = layout.with(LayoutChange {
+            chars_per_line: Some(18.min(layout.chars_per_line)),
+            lines: None,
+            words_per_line: None,
+        });
+    }
+    let cues: Vec<Cue> = runs
+        .iter()
+        .flat_map(|(clip, words)| {
+            let heard: Vec<Heard> = captions(words, layout).into_iter().map(heard).collect();
+            heard_cues(&heard, Some(*clip), 0.0, 1.0)
+        })
+        .collect();
+    match place_captions(cues, look, base.as_ref())? {
+        Command::PlaceCaptions { cues, mut look, .. } => {
+            if frame.is_some() {
+                // A long word in a large style wraps inside the frame.
+                look.title.max_width = 0.9;
+            }
+            Some((cues, look))
+        }
+        _ => None,
     }
 }
 

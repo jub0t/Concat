@@ -22,6 +22,7 @@
 
 pub mod edits;
 pub mod fillers;
+pub mod moments;
 pub mod pauses;
 pub mod sound;
 pub mod store;

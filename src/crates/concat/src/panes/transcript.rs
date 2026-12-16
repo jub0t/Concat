@@ -11,20 +11,22 @@
 //! which takes seconds; the words are listened for when asked.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU32;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use concat_core::Halt;
-use concat_doc::commands::Command;
-use concat_doc::model::{ItemId, Model};
+use concat_doc::commands::{Command, Cue};
+use concat_doc::model::{CaptionLook, ItemId, Model, SequenceId};
 use concat_doc::{Tick, TickDur};
 use concat_footage::edits::{Plan, seconds, window};
 use concat_footage::fillers::{self, Kind};
+use concat_footage::moments::{self, Lengths, Moment};
 use concat_footage::pauses::Pauses;
 use concat_footage::sound::Sound;
 use concat_footage::transcript::{self, Facts, Known, Line, Placed, Source};
-use concat_footage::words::{Listener, Said};
+use concat_footage::words::{Listener, Said, Word};
 use concat_speech::JobStage;
 use concat_speech::transcribe::{TranscribeRequest, hearing};
 
@@ -88,7 +90,45 @@ pub enum TranscriptMsg {
     Find(String),
     /// The next place they are said, or the one before.
     FindNext(bool),
+    /// How long the shorts offered are: a place in [`LENGTHS`].
+    ShortLength(usize),
+    /// The frame they are made in: a place in [`FRAMES`], or past it for
+    /// the timeline's own.
+    ShortFrame(usize),
+    /// Captions on them, or not.
+    ShortCaptions,
+    /// A short offered, chosen: its words selected, the playhead there.
+    ShortChosen(usize),
+    /// A short offered, made.
+    MakeOffered(usize),
+    /// The selection made a short of.
+    MakeShort,
+    /// Every short offered, made.
+    MakeShorts,
 }
+
+/// The lengths the shorts offered may have, in seconds.
+pub const LENGTHS: [Lengths; 3] = [
+    Lengths {
+        least: 12.0,
+        most: 30.0,
+    },
+    Lengths {
+        least: 30.0,
+        most: 60.0,
+    },
+    Lengths {
+        least: 60.0,
+        most: 90.0,
+    },
+];
+
+/// The frames a short is made in: what phones show whole.
+pub const FRAMES: [(u32, u32); 3] = [(1080, 1920), (1080, 1350), (1080, 1080)];
+
+/// The most shorts offered at once: the best of them. Further down the
+/// list nothing stands out, and it is not read.
+const OFFERED: usize = 12;
 
 /// What a worker found out about one file's sound.
 #[derive(Debug)]
@@ -207,6 +247,14 @@ pub struct TranscriptPane {
     /// How much shorter taking the selection out leaves the video, in
     /// seconds.
     pub saving: f64,
+    /// The timeline the text is of, and how many times it was another.
+    of: Option<SequenceId>,
+    pub turned: i32,
+    /// The shorts offered, the best first, and how they are made.
+    pub shorts: Vec<Moment>,
+    pub short_length: usize,
+    pub short_frame: usize,
+    pub short_captions: bool,
     /// The words to find, where they are, and the one gone to.
     query: String,
     finds: Vec<(Place, Place)>,
@@ -235,6 +283,12 @@ impl Default for TranscriptPane {
             counts: [0; 3],
             selected: None,
             saving: 0.0,
+            of: None,
+            turned: 0,
+            shorts: Vec::new(),
+            short_length: 1,
+            short_frame: 0,
+            short_captions: true,
             query: String::new(),
             finds: Vec::new(),
             find: 0,
@@ -388,7 +442,179 @@ impl TranscriptPane {
                     self.go_to_find(studio);
                 }
             }
+            TranscriptMsg::ShortLength(length) => {
+                self.short_length = length.min(LENGTHS.len() - 1);
+                self.lay(studio);
+            }
+            TranscriptMsg::ShortFrame(frame) => self.short_frame = frame.min(FRAMES.len()),
+            TranscriptMsg::ShortCaptions => self.short_captions = !self.short_captions,
+            TranscriptMsg::ShortChosen(index) => {
+                if let Some(short) = self.shorts.get(index) {
+                    let (from, to) = (short.from, short.to);
+                    self.selected = self.said_in(from, to);
+                    studio.seek(doc_view::secs(from) as f32);
+                }
+            }
+            TranscriptMsg::MakeOffered(index) => {
+                let short = self.shorts.get(index).cloned();
+                self.make_shorts(short.as_slice(), studio);
+            }
+            TranscriptMsg::MakeShort => {
+                let short = self.selected_moment();
+                self.make_shorts(short.as_slice(), studio);
+            }
+            TranscriptMsg::MakeShorts => {
+                // In the order they are said, so their tabs are too.
+                let mut shorts = self.shorts.clone();
+                shorts.sort_by_key(|short| short.from);
+                self.make_shorts(&shorts, studio);
+            }
         }
+    }
+
+    /// The first word and the last said from `from` to `to`.
+    fn said_in(&self, from: Tick, to: Tick) -> Option<(Place, Place)> {
+        let mut places = self
+            .said()
+            .filter(|(_, word)| word.from >= from && word.to <= to)
+            .map(|(place, _)| place);
+        let first = places.next()?;
+        Some((first, places.last().unwrap_or(first)))
+    }
+
+    /// Every word of the text with its place, in order.
+    fn said(&self) -> impl Iterator<Item = (Place, &Placed)> {
+        self.rows.iter().enumerate().flat_map(|(line, row)| {
+            row.pieces
+                .iter()
+                .enumerate()
+                .filter_map(move |(word, piece)| match piece {
+                    Piece::Said(said) => Some(((line, word), said)),
+                    Piece::Pause(_) => None,
+                })
+        })
+    }
+
+    /// The selection as a moment: from its first word to its last, with a
+    /// breath either side. One of those offered is that one.
+    fn selected_moment(&self) -> Option<Moment> {
+        let range = self.selected_range()?;
+        if let Some(short) = self
+            .shorts
+            .iter()
+            .find(|short| self.said_in(short.from, short.to) == Some(range))
+        {
+            return Some(short.clone());
+        }
+        let within = |place: &Place| (range.0..=range.1).contains(place);
+        let mut words = self.said().filter(|(place, _)| within(place));
+        let (first, opening) = words.next()?;
+        let (last, closing) = words.last().unwrap_or((first, opening));
+        let before = self.said().take_while(|(place, _)| *place < first).last();
+        let after = self.said().find(|(place, _)| *place > last);
+        let (from, to) = moments::aired(
+            (opening.from, closing.to),
+            before.map(|(_, word)| word.to),
+            after.map(|(_, word)| word.from),
+        );
+        let said = self.said().filter(|(place, _)| within(place));
+        Some(Moment {
+            from,
+            to,
+            title: moments::title(said.map(|(_, word)| &*word.text)),
+            weight: 0.0,
+        })
+    }
+
+    /// Makes each of `shorts` a timeline of its own, all in one step, and
+    /// shows the first.
+    fn make_shorts(&mut self, shorts: &[Moment], studio: &mut Studio) {
+        let Some(sequence) = doc_view::showing(studio.committed()) else {
+            return;
+        };
+        let size = FRAMES.get(self.short_frame).and_then(|(width, height)| {
+            Some((NonZeroU32::new(*width)?, NonZeroU32::new(*height)?))
+        });
+        let commands: Vec<Command> = shorts
+            .iter()
+            .map(|short| Command::ExcerptTimeline {
+                sequence,
+                span: Some((short.from, short.to)),
+                name: short.title.clone(),
+                size,
+                captions: self.captions_for(short, studio),
+            })
+            .collect();
+        if commands.is_empty() {
+            return;
+        }
+        let before = studio.committed().view.tabs.len();
+        log::info!("transcript: {} shorts made", commands.len());
+        let _told = crate::studio::Asked::told();
+        if studio.apply(Command::Batch { commands }).is_none() {
+            return;
+        }
+        studio.selection.clear();
+        self.selected = None;
+        if shorts.len() > 1
+            && let Some(first) = studio.committed().view.tabs.get(before).copied()
+        {
+            studio.apply(Command::SelectTimeline { sequence: first });
+            studio.notify(&tf("transcript.shortsMade", &[&shorts.len()]), false);
+        }
+        studio.seek(0.0);
+        self.follow(studio);
+    }
+
+    /// The captions of a short, when they are wanted and the timeline has
+    /// none of its own there.
+    fn captions_for(&self, short: &Moment, studio: &Studio) -> Option<(Vec<Cue>, CaptionLook)> {
+        if !self.short_captions {
+            return None;
+        }
+        let doc = studio.committed();
+        let sequence = doc_view::showing(doc)?;
+        let captioned = doc.lanes.index().of(sequence).any(|(lane, _)| {
+            doc.lanes
+                .get(lane)
+                .is_some_and(|lane| lane.captions.is_some())
+                && !doc
+                    .items
+                    .index()
+                    .overlapping(lane, short.from, short.to)
+                    .is_empty()
+        });
+        if captioned {
+            return None;
+        }
+        // Each clip's words are heard in it, and a caption is of one clip.
+        let mut runs: Vec<(ItemId, Vec<Word>)> = Vec::new();
+        for (_, word) in self.said().filter(|(_, word)| {
+            word.from >= short.from
+                && word.to <= short.to
+                && !word.text.is_empty()
+                && word.filler != Some(Kind::Hesitation)
+        }) {
+            let said = Word {
+                start: doc_view::secs(word.from),
+                end: doc_view::secs(word.to),
+                text: word.text.clone(),
+                confidence: 1.0,
+                keyword: false,
+            };
+            match runs.last_mut() {
+                Some((clip, run)) if *clip == word.spot.clip => run.push(said),
+                _ => runs.push((word.spot.clip, vec![said])),
+            }
+        }
+        // A sentence picked out of a longer one begins like any other.
+        if let Some(first) = runs.first_mut().and_then(|(_, run)| run.first_mut()) {
+            first.text = moments::capital(&first.text);
+        }
+        let frame = FRAMES
+            .get(self.short_frame)
+            .map(|(width, height)| f64::from(*width) / f64::from(*height));
+        crate::panes::captions::cues_for(studio, &runs, frame)
     }
 
     /// Lets go of a project's files, and stops what is being found out
@@ -399,7 +625,11 @@ impl TranscriptPane {
             shown: self.shown,
             settings: self.settings,
             kinds: self.kinds,
+            short_length: self.short_length,
+            short_frame: self.short_frame,
+            short_captions: self.short_captions,
             laid: self.laid + 1,
+            turned: self.turned,
             ..TranscriptPane::default()
         };
     }
@@ -603,6 +833,9 @@ impl TranscriptPane {
         let Some(sequence) = doc_view::showing(doc) else {
             return;
         };
+        if self.of.replace(sequence) != Some(sequence) {
+            self.turned += 1;
+        }
         self.lines = transcript::lines(doc, sequence, &self.facts);
         let pauses = transcript::pauses(doc, sequence, &self.facts, &self.settings);
         let rows = laid(&self.lines, &pauses.spans);
@@ -617,6 +850,15 @@ impl TranscriptPane {
         let gone = transcript::fillers(&self.lines, &wanted);
         self.fillers = Some(transcript::strike(doc, &self.facts, &gone));
         self.pauses = Some(pauses);
+        let lengths = LENGTHS[self.short_length];
+        // One that is short already is not offered as a short of itself.
+        self.shorts = if doc_view::secs(doc_view::duration(doc)) <= lengths.most {
+            Vec::new()
+        } else {
+            let language = language(studio);
+            moments::find(doc, &self.lines, &self.facts, lengths, language.as_deref())
+        };
+        self.shorts.truncate(OFFERED);
         if rows != self.rows {
             self.rows = rows;
             self.laid += 1;

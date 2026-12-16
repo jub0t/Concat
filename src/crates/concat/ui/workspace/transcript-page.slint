@@ -37,11 +37,20 @@ export struct TranscriptLineData {
     words: [TranscriptWordData],
 }
 
+/// A stretch of the talk that would make a short.
+export struct TranscriptShortData {
+    title: string,
+    time: string,
+    length: string,
+}
+
 /// What the page has to offer.
 export enum TranscriptStage { silent, looking, no-model, fetching, ready, listening, heard }
 
 export global Transcript {
     in property <[TranscriptLineData]> lines;
+    /// Changes as another timeline's text takes the page.
+    in property <int> turned;
     in property <TranscriptStage> stage;
     /// How far the download or the listening is, and where its step ends.
     in property <float> progress;
@@ -63,6 +72,13 @@ export global Transcript {
     in property <string> fillers-time;
     in property <[int]> counts: [0, 0, 0];
     in property <[bool]> kinds: [true, true, false];
+
+    /// The shorts offered, the best first, and how they are made: places
+    /// in the lists of lengths and of frames, and captions on them or not.
+    in property <[TranscriptShortData]> shorts;
+    in property <int> short-length: 1;
+    in property <int> short-frame;
+    in property <bool> short-captions: true;
 
     /// The word being said: its line and its place there, or -1.
     in property <int> playing-line: -1;
@@ -93,6 +109,13 @@ export global Transcript {
     callback select-all();
     callback select-none();
     callback cut-selected();
+    callback short-length-changed(index: int);
+    callback short-frame-changed(index: int);
+    callback short-captions-toggled();
+    callback short-chosen(index: int);
+    callback make-offered(index: int);
+    callback make-short();
+    callback make-shorts();
     callback find-edited(text: string);
     callback find-next(forward: bool);
 
@@ -294,6 +317,58 @@ component CutRow inherits HorizontalLayout {
     }
 }
 
+/// A short offered: pressed, its words are selected and the playhead goes
+/// there.
+component ShortRow inherits Rectangle {
+    in property <TranscriptShortData> short;
+    in property <int> index;
+
+    height: 28px;
+    border-radius: Theme.r-xs;
+    background: touch.has-hover ? Theme.field-hover : transparent;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Transcript.short-chosen(root.index); }
+    }
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 8px;
+        spacing: 6px;
+        Text {
+            width: 40px;
+            text: root.short.time;
+            color: Theme.fg-dim;
+            font-family: Theme.font-technical;
+            font-size: Theme.fs-sm;
+            vertical-alignment: center;
+        }
+        Text {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            text: root.short.title;
+            color: Theme.fg;
+            font-size: Theme.fs;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            text: root.short.length;
+            color: Theme.fg-muted;
+            font-family: Theme.font-technical;
+            font-size: Theme.fs-sm;
+            vertical-alignment: center;
+        }
+        Button {
+            square: true;
+            ghost: true;
+            glyph: Glyph.plus;
+            label: I18n.t("transcript.makeShort");
+            clicked => { Transcript.make-offered(root.index); }
+        }
+    }
+}
+
 export component TranscriptPage inherits Rectangle {
     init => { Transcript.shown(true); }
 
@@ -362,6 +437,69 @@ export component TranscriptPage inherits Rectangle {
                 count: Transcript.fillers;
                 time: Transcript.fillers-time;
                 cut => { Transcript.cut-fillers(); }
+            }
+        }
+
+        if root.has-text: DialogSection {
+            title: I18n.t("transcript.makeShorts");
+            collapsible: true;
+            open: false;
+            summary: Transcript.shorts.length > 0 ? Transcript.shorts.length : "";
+
+            // What each is set to says what it is.
+            DialogRow {
+                Select {
+                    options: ["12–30 s", "30–60 s", "60–90 s"];
+                    current: Transcript.short-length;
+                    changed(index) => { Transcript.short-length-changed(index); }
+                }
+                Select {
+                    options: ["9:16", "4:5", "1:1", I18n.t("previewPane.cropOriginal")];
+                    current: Transcript.short-frame;
+                    changed(index) => { Transcript.short-frame-changed(index); }
+                }
+            }
+            if Transcript.shorts.length == 0: Text {
+                text: I18n.t("transcript.noShorts");
+                color: Theme.fg-dim;
+                font-size: Theme.fs;
+                wrap: word-wrap;
+            }
+            // Three at a time: the text under them is what they select in.
+            if Transcript.shorts.length > 0: ListView {
+                height: Math.min(Transcript.shorts.length, 3.5) * 28px;
+                for short[index] in Transcript.shorts: ShortRow {
+                    short: short;
+                    index: index;
+                }
+            }
+            HorizontalLayout {
+                height: 28px;
+                spacing: 8px;
+                VerticalLayout {
+                    alignment: center;
+                    Check {
+                        checked: Transcript.short-captions;
+                        toggled => { Transcript.short-captions-toggled(); }
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: I18n.t("captions.captions");
+                    color: Theme.fg;
+                    font-size: Theme.fs;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Transcript.short-captions-toggled(); }
+                    }
+                }
+                Button {
+                    label: I18n.t("transcript.makeAll");
+                    enabled: Transcript.shorts.length > 0;
+                    clicked => { Transcript.make-shorts(); }
+                }
             }
         }
 
@@ -513,7 +651,7 @@ export component TranscriptPage inherits Rectangle {
 
         if root.has-text: keys := FocusScope {
             vertical-stretch: 1;
-            min-height: 120px;
+            min-height: 40px;
             key-pressed(event) => {
                 // Never past the page, with nothing selected in it: up there
                 // the key deletes clips.
@@ -552,6 +690,8 @@ export component TranscriptPage inherits Rectangle {
                 property <int> now: Transcript.playing-line;
                 property <int> seen: -1;
                 changed now => { far.running = self.now >= 0; }
+                property <int> turned: Transcript.turned;
+                changed turned => { self.content-y = 0px; }
 
                 for line[index] in Transcript.lines: Line {
                     line: line;
@@ -620,6 +760,13 @@ export component TranscriptPage inherits Rectangle {
                     font-family: Theme.font-technical;
                     font-size: Theme.fs;
                     vertical-alignment: center;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Button {
+                        label: I18n.t("transcript.makeShort");
+                        clicked => { Transcript.make-short(); }
+                    }
                 }
                 VerticalLayout {
                     alignment: center;
