@@ -25,4 +25,5 @@ pub mod fillers;
 pub mod pauses;
 pub mod sound;
 pub mod store;
+pub mod transcript;
 pub mod words;
