@@ -17,6 +17,7 @@ import { ContextMenu, MenuItemData } from "../primitives/context-menu.slint";
 import { SourcePreview } from "source-preview.slint";
 import { Sounds, SoundList, VoiceList } from "audio-page.slint";
 import { CaptionsForm, CaptionsSheetData } from "../dialogs/captions.slint";
+import { Transcript, TranscriptPage } from "transcript-page.slint";
 
 export { SourcePreview }
 
@@ -1697,7 +1698,10 @@ export component MediaPane inherits Rectangle {
     property <int> tab;
     /// The Audio page is up, or not: a drop of sound files on the window
     /// goes into the library while it is.
-    changed tab => { Sounds.shown(root.tab == 8); }
+    changed tab => {
+        Sounds.shown(root.tab == 8);
+        if (root.tab != 10) { Transcript.shown(false); }
+    }
     /// The Audio page's shelf: 0 = Mine, 10 = Voices, 11 = Styles. 1 was
     /// Concat's own sounds, off the page until their list is published (#60).
     property <int> audio-category;
@@ -1851,6 +1855,12 @@ export component MediaPane inherits Rectangle {
                             clicked => { root.tab = 9; }
                         }
                         LibraryTab {
+                            glyph: Glyph.rows;
+                            label: I18n.t("transcript.transcript");
+                            current: root.tab == 10;
+                            clicked => { root.tab = 10; }
+                        }
+                        LibraryTab {
                             glyph: Glyph.sticker;
                             label: I18n.t("mediaPane.stickers");
                             current: root.tab == 2;
@@ -1944,6 +1954,7 @@ export component MediaPane inherits Rectangle {
             // name — so it was also the one most likely to be wrong for a
             // given page at a given window width.
             HairlineSplitter {
+                visible: root.tab != 10;
                 x: root.sidebar;
                 y: 0;
                 height: parent.height;
@@ -1962,6 +1973,7 @@ export component MediaPane inherits Rectangle {
             // shelves than a short pane is tall, and a clipped column hid
             // Audio Effects below the fold with no way down to it.
             PaneScroll {
+                visible: root.tab != 10;
                 // Pinned: an element with an explicit width but no x is
                 // CENTRED in its parent by Slint's default geometry, and this
                 // column spent two rounds of debugging drifting into the card
@@ -2309,7 +2321,16 @@ export component MediaPane inherits Rectangle {
                 }
             }
 
+            // One thing and no shelves: the whole page is its own, its text
+            // scrolling under what cuts it.
+            if root.tab == 10: TranscriptPage {
+                x: 0;
+                width: parent.width;
+                height: parent.height;
+            }
+
             pages := PaneScroll {
+                visible: root.tab != 10;
                 x: root.sidebar + 1px;
                 width: Math.max(0px, parent.width - root.sidebar - 1px);
                 height: parent.height;

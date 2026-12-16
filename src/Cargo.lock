@@ -1159,6 +1159,7 @@ dependencies = [
  "concat-doc",
  "concat-effects",
  "concat-export",
+ "concat-footage",
  "concat-host",
  "concat-log",
  "concat-mcp",

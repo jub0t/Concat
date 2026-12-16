@@ -219,6 +219,7 @@ impl Studio {
                 self.ensure_stabilizers();
                 self.ensure_voices();
                 self.ensure_regions();
+                self.follow_transcript();
 
                 // Effects this build no longer has, named once as the project
                 // opens: their links stay in the clips, marked not installed.
@@ -444,6 +445,7 @@ impl Studio {
         self.art_stamp = None;
         self.proxied.clear();
         self.captions.running = false;
+        self.transcript.forget();
         self.captions.pace = Default::default();
         self.speech.running = false;
         self.speech.pace = Default::default();
@@ -530,6 +532,10 @@ impl Studio {
                 let mut pane = std::mem::take(&mut self.settings);
                 pane.update(msg, self);
                 self.settings = pane;
+                // What the Transcript page was waiting for may be here.
+                if self.transcript.waits() {
+                    self.follow_transcript();
+                }
             }
             crate::panes::Msg::Captions(msg) => {
                 let mut pane = std::mem::take(&mut self.captions);
@@ -551,6 +557,11 @@ impl Studio {
                 let mut pane = std::mem::take(&mut self.sounds);
                 pane.update(msg, self);
                 self.sounds = pane;
+            }
+            crate::panes::Msg::Transcript(msg) => {
+                let mut pane = std::mem::take(&mut self.transcript);
+                pane.update(msg, self);
+                self.transcript = pane;
             }
             crate::panes::Msg::Account(msg) => {
                 let mut pane = std::mem::take(&mut self.account);

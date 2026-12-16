@@ -576,6 +576,14 @@ impl Studio {
         self.ensure_stabilizers();
         self.ensure_voices();
         self.ensure_regions();
+        self.follow_transcript();
+    }
+
+    /// Brings the Transcript page up to the timeline, while it is up.
+    pub(super) fn follow_transcript(&mut self) {
+        let mut pane = std::mem::take(&mut self.transcript);
+        pane.follow(self);
+        self.transcript = pane;
     }
 
     pub fn undo(&mut self) {

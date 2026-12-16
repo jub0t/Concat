@@ -2012,6 +2012,7 @@ impl Studio {
                 list.set_on_caption(on_caption);
             }
         }
+        self.publish_transcript(app, models);
         // The captions' look: the caption styles as cards, built-in and
         // installed, the same list the phone offers.
         let styles = concat_host::caption_styles::all(&self.host.dirs);

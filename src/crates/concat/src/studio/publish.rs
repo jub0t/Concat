@@ -69,6 +69,145 @@ impl Studio {
         self.publish_dock(app, models);
     }
 
+    /// The Transcript page: its lines when they were laid out again, and
+    /// what its buttons would do.
+    pub(super) fn publish_transcript(&self, app: &App, models: &Models) {
+        use crate::panes::transcript::{Piece, Stage, best_model, fetched};
+        use crate::ui::{
+            Transcript, TranscriptKind, TranscriptLineData, TranscriptStage, TranscriptWordData,
+        };
+        let pane = &self.transcript;
+        if !pane.shown {
+            return;
+        }
+        let page = app.global::<Transcript>();
+        let length = |seconds: f64| SharedString::from(format!("{seconds:.1} s"));
+        let held = &mut *models.transcript_rows.borrow_mut();
+        if held.0 != pane.laid {
+            let line = |row: &crate::panes::transcript::Row| {
+                let at = doc_view::secs(row.at).max(0.0) as u64;
+                let words: Vec<TranscriptWordData> = row
+                    .pieces
+                    .iter()
+                    .map(|piece| match piece {
+                        Piece::Said(word) => TranscriptWordData {
+                            text: word.text.as_str().into(),
+                            kind: match word.filler {
+                                _ if word.text.is_empty() => TranscriptKind::Sound,
+                                Some(_) => TranscriptKind::Filler,
+                                None => TranscriptKind::Word,
+                            },
+                        },
+                        Piece::Pause((from, to)) => TranscriptWordData {
+                            text: length(concat_footage::edits::seconds(*to - *from)),
+                            kind: TranscriptKind::Pause,
+                        },
+                    })
+                    .collect();
+                TranscriptLineData {
+                    time: if at >= 3600 {
+                        format!("{}:{:02}:{:02}", at / 3600, at / 60 % 60, at % 60)
+                    } else {
+                        format!("{}:{:02}", at / 60, at % 60)
+                    }
+                    .into(),
+                    words: ModelRc::from(Rc::new(VecModel::from(words))),
+                }
+            };
+            // A line that did not change keeps its words: the page stays
+            // where it was scrolled to as the text is cut.
+            let lines = &models.transcript_lines;
+            for (index, row) in pane.rows.iter().enumerate() {
+                if index >= lines.row_count() {
+                    lines.push(line(row));
+                } else if held.1.get(index) != Some(row) {
+                    lines.set_row_data(index, line(row));
+                }
+            }
+            while lines.row_count() > pane.rows.len() {
+                lines.remove(lines.row_count() - 1);
+            }
+            *held = (pane.laid, pane.rows.clone());
+        }
+        let stage = pane.stage(self);
+        page.set_stage(match stage {
+            Stage::Silent => TranscriptStage::Silent,
+            Stage::Looking => TranscriptStage::Looking,
+            Stage::NoModel => TranscriptStage::NoModel,
+            Stage::Fetching => TranscriptStage::Fetching,
+            Stage::Ready => TranscriptStage::Ready,
+            Stage::Listening => TranscriptStage::Listening,
+            Stage::Heard => TranscriptStage::Heard,
+        });
+        let (done, next) = match stage {
+            Stage::Fetching => {
+                let part = fetched(self).unwrap_or(0.0);
+                (part, part)
+            }
+            _ => pane.progress,
+        };
+        page.set_progress(done);
+        page.set_ceiling(next);
+        page.set_message(pane.message.as_str().into());
+        if stage == Stage::NoModel {
+            let id = best_model(self);
+            let size = self
+                .settings
+                .transcribers
+                .iter()
+                .find(|model| model.id == id)
+                .map_or(0.0, |model| model.megabytes);
+            page.set_download_size(format!("{size:.0}").into());
+        }
+        page.set_language(crate::panes::captions::language_row(
+            self.prefs.caption_language.as_deref(),
+        ) as i32);
+        let (count, time) = pane.pauses();
+        page.set_pauses(count as i32);
+        page.set_pauses_time(length(time));
+        page.set_shortest(pane.shortest() as f32);
+        let (count, time) = pane.fillers();
+        page.set_fillers(count as i32);
+        page.set_fillers_time(length(time));
+        let counts = pane.counts.map(|count| count as i32);
+        if !page.get_counts().iter().eq(counts) {
+            page.set_counts(ModelRc::from(counts));
+        }
+        if !page.get_kinds().iter().eq(pane.kinds) {
+            page.set_kinds(ModelRc::from(pane.kinds));
+        }
+        match pane.selected_range() {
+            Some(((from_line, from_word), (to_line, to_word))) => {
+                page.set_from_line(from_line as i32);
+                page.set_from_word(from_word as i32);
+                page.set_to_line(to_line as i32);
+                page.set_to_word(to_word as i32);
+                page.set_selected_time(length(pane.saving));
+            }
+            None => page.set_from_line(-1),
+        }
+        let (find, finds) = pane
+            .find_of()
+            .map_or((-1, 0), |(at, count)| (at as i32, count as i32));
+        page.set_find(find);
+        page.set_finds(finds);
+    }
+
+    /// The word the Transcript page lights: the one being said.
+    fn publish_spoken(&self, app: &App) {
+        if !self.transcript.shown {
+            return;
+        }
+        let page = app.global::<crate::ui::Transcript>();
+        let (line, word) = self
+            .transcript
+            // What begins within the frame shown is in it.
+            .playing(self.playhead + 1.0 / self.frame_rate().max(1.0))
+            .map_or((-1, -1), |(line, word)| (line as i32, word as i32));
+        page.set_playing_line(line);
+        page.set_playing_word(word);
+    }
+
     /// The bin's cards and nothing else: what the scrub copies' progress
     /// needs redrawn while they are written, without the lanes and the
     /// rest of the window a whole publish would rebuild twice a second.
@@ -489,6 +628,7 @@ impl Studio {
             .unwrap_or(0);
         editor.set_timeline_current_tab(active as i32);
         editor.set_playhead(self.playhead);
+        self.publish_spoken(app);
         sync(&models.key_marks, self.key_marks());
         editor.set_scroll_left(self.lanes.scroll_left);
         editor.set_seconds_per_pixel(self.lanes.seconds_per_pixel);

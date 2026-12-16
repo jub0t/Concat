@@ -939,6 +939,7 @@ impl CaptionsPane {
             language: (!concat_speech::transcribe::english_only(&model))
                 .then(|| self.language.clone())
                 .flatten(),
+            speech: None,
         };
         let dirs = studio.host.dirs.clone();
         let transcriber = Arc::clone(&studio.host.transcriber);
@@ -1015,7 +1016,7 @@ impl CaptionsPane {
     /// and nothing else, so its list is English alone, and is not a choice.
     /// Empty while the sheet is closed, which is most of the time.
     pub fn language_rows(&self, studio: &Studio) -> Vec<slint::SharedString> {
-        if !self.open && !self.shown {
+        if !self.open && !self.shown && !studio.transcript.shown {
             return Vec::new();
         }
         if self.english_only(studio) {
@@ -1104,7 +1105,7 @@ const ENGLISH: &str = "English";
 
 /// The language list's row for `code`: 0, "Auto-detect", for none and
 /// for a code the list does not have.
-fn language_row(code: Option<&str>) -> usize {
+pub fn language_row(code: Option<&str>) -> usize {
     code.and_then(|code| {
         concat_speech::transcribe::LANGUAGES
             .iter()
@@ -1115,7 +1116,7 @@ fn language_row(code: Option<&str>) -> usize {
 
 /// The language at row `index` of the list; `None` for "Auto-detect" and
 /// for a row past its end.
-fn language_at(index: i32) -> Option<String> {
+pub fn language_at(index: i32) -> Option<String> {
     usize::try_from(index)
         .ok()
         .and_then(|row| row.checked_sub(1))

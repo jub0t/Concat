@@ -892,6 +892,10 @@ pub struct Models {
     pub caption_cards: Rc<VecModel<crate::ui::CaptionStyleCard>>,
     /// The caption list's rows.
     pub caption_rows: Rc<VecModel<crate::ui::CaptionRowData>>,
+    /// The Transcript page's lines, the rows they were made from and the
+    /// laying out they are of.
+    pub transcript_lines: Rc<VecModel<crate::ui::TranscriptLineData>>,
+    pub transcript_rows: RefCell<(u64, Vec<crate::panes::transcript::Row>)>,
 }
 
 impl Models {
@@ -971,6 +975,8 @@ impl Models {
             font_matches: Rc::new(VecModel::default()),
             caption_cards: Rc::new(VecModel::default()),
             caption_rows: Rc::new(VecModel::default()),
+            transcript_lines: Rc::new(VecModel::default()),
+            transcript_rows: RefCell::default(),
         }
     }
 }
@@ -1341,6 +1347,8 @@ pub struct Studio {
     pub drop: Option<DropPlan>,
     pub project_sheet: crate::panes::project::ProjectPane,
     pub captions: crate::panes::captions::CaptionsPane,
+    /// The library's Transcript page.
+    pub transcript: crate::panes::transcript::TranscriptPane,
     pub speech: crate::panes::speech::SpeechPane,
     /// The library's Audio page: the user's own sounds.
     pub sounds: crate::panes::sounds::SoundsPane,
@@ -3114,6 +3122,7 @@ impl Studio {
             drop: None,
             project_sheet: crate::panes::project::ProjectPane::default(),
             captions: crate::panes::captions::CaptionsPane::default(),
+            transcript: crate::panes::transcript::TranscriptPane::default(),
             speech: crate::panes::speech::SpeechPane::with_saved(&host.dirs),
             sounds: crate::panes::sounds::SoundsPane::open(&host.dirs),
             source: None,

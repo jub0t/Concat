@@ -1,0 +1,636 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah
+
+// The library's Transcript page: what is said on the timeline, as text the
+// video is cut by. The text has the page; what cuts a whole kind of thing
+// at once - every pause, every filler - folds away above it.
+
+import { ListView } from "std-widgets.slint";
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Glyph, Icon } from "../icons.slint";
+import { Button, CopyChip, DialogRow, DialogSection, Progress } from "../primitives/modal.slint";
+import { Select } from "../primitives/select.slint";
+import { IconButton } from "../primitives/panel.slint";
+import { Check, Rail, SearchField } from "../inspector/controls.slint";
+
+/// What a piece of a line is.
+export enum TranscriptKind {
+    word,
+    /// A word that might go: "um", said twice, "you know".
+    filler,
+    /// A sound no word was written for.
+    sound,
+    /// A pause, `text` its length.
+    pause,
+}
+
+/// A word of the text, or what stands between two.
+export struct TranscriptWordData {
+    text: string,
+    kind: TranscriptKind,
+}
+
+/// A few words said on from one another.
+export struct TranscriptLineData {
+    time: string,
+    words: [TranscriptWordData],
+}
+
+/// What the page has to offer.
+export enum TranscriptStage { silent, looking, no-model, fetching, ready, listening, heard }
+
+export global Transcript {
+    in property <[TranscriptLineData]> lines;
+    in property <TranscriptStage> stage;
+    /// How far the download or the listening is, and where its step ends.
+    in property <float> progress;
+    in property <float> ceiling;
+    /// Why the last listening failed.
+    in property <string> message;
+    /// The size of what hears words, when it is not here yet.
+    in property <string> download-size;
+    in property <[string]> languages;
+    in property <int> language;
+
+    /// The pauses that would go, and the time they take.
+    in property <int> pauses;
+    in property <string> pauses-time;
+    in property <float> shortest: 0.6;
+    /// The same of the fillers ticked, how many there are of each kind and
+    /// whether it is ticked: hesitations, repeats, phrases.
+    in property <int> fillers;
+    in property <string> fillers-time;
+    in property <[int]> counts: [0, 0, 0];
+    in property <[bool]> kinds: [true, true, false];
+
+    /// The word being said: its line and its place there, or -1.
+    in property <int> playing-line: -1;
+    in property <int> playing-word: -1;
+    /// The selection, its first word and its last; none when the first
+    /// line is -1.
+    in property <int> from-line: -1;
+    in property <int> from-word;
+    in property <int> to-line;
+    in property <int> to-word;
+    in property <string> selected-time;
+    /// The words looked for: the place it is on, of how many; -1 when
+    /// nothing is looked for.
+    in property <int> find: -1;
+    in property <int> finds;
+
+    callback shown(on: bool);
+    callback language-changed(index: int);
+    callback download();
+    callback listen();
+    callback cancel();
+    callback shortest-changed(seconds: float);
+    callback cut-pauses();
+    callback kind-toggled(kind: int);
+    callback cut-fillers();
+    callback pressed(line: int, word: int, extend: bool);
+    callback dragged(line: int, word: int);
+    callback select-all();
+    callback select-none();
+    callback cut-selected();
+    callback find-edited(text: string);
+    callback find-next(forward: bool);
+
+    /// The pointer, while it drags a selection: a word tells by itself
+    /// that it is under it.
+    in-out property <bool> dragging;
+    in-out property <length> drag-x;
+    in-out property <length> drag-y;
+
+    pure public function selected(line: int, word: int) -> bool {
+        return root.from-line >= 0
+            && (line > root.from-line || (line == root.from-line && word >= root.from-word))
+            && (line < root.to-line || (line == root.to-line && word <= root.to-word));
+    }
+}
+
+component WordChip inherits Rectangle {
+    in property <TranscriptWordData> word;
+    in property <int> line;
+    in property <int> index;
+    callback pressed();
+
+    property <bool> selected: Transcript.selected(root.line, root.index);
+    property <bool> playing: Transcript.playing-line == root.line && Transcript.playing-word == root.index;
+    property <bool> quiet: root.word.kind == TranscriptKind.pause || root.word.kind == TranscriptKind.sound;
+    property <bool> under: Transcript.dragging
+        && Transcript.drag-x >= self.absolute-position.x
+        && Transcript.drag-x < self.absolute-position.x + self.width
+        && Transcript.drag-y >= self.absolute-position.y
+        && Transcript.drag-y < self.absolute-position.y + self.height;
+    changed under => {
+        if (root.under) {
+            Transcript.dragged(root.line, root.index);
+        }
+    }
+
+    width: label.preferred-width + (root.quiet ? 14px : 5px);
+    height: 24px;
+    background: root.selected ? Theme.accent : transparent;
+
+    // The chip a pause is, and the ground of the word being said.
+    Rectangle {
+        x: root.quiet ? 2px : 0px;
+        y: 3px;
+        width: parent.width - 2 * self.x;
+        height: parent.height - 6px;
+        border-radius: Theme.r-xs;
+        background: root.selected ? transparent
+            : root.playing ? Theme.accent-soft
+            : touch.has-hover ? Theme.field-hover
+            : root.quiet ? Theme.field
+            : transparent;
+    }
+
+    label := Text {
+        text: root.word.kind == TranscriptKind.sound ? "…" : root.word.text;
+        color: root.selected ? Theme.on-accent
+            : root.word.kind == TranscriptKind.word ? Theme.fg
+            : Theme.fg-muted;
+        font-size: root.quiet ? Theme.fs-sm : Theme.fs-prose;
+        font-family: root.quiet ? Theme.font-technical : Theme.font;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    if root.word.kind == TranscriptKind.filler && !root.selected: Rectangle {
+        x: 2px;
+        y: parent.height - 4px;
+        width: parent.width - 5px;
+        height: 1px;
+        background: Theme.warn;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: text;
+        pointer-event(event) => {
+            if (event.button != PointerEventButton.left) {
+                return;
+            }
+            if (event.kind == PointerEventKind.down) {
+                Transcript.pressed(root.line, root.index, event.modifiers.shift);
+                root.pressed();
+            } else if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+                Transcript.dragging = false;
+            }
+        }
+        moved => {
+            Transcript.drag-x = self.absolute-position.x + self.mouse-x;
+            Transcript.drag-y = self.absolute-position.y + self.mouse-y;
+            Transcript.dragging = true;
+        }
+    }
+}
+
+component Line inherits HorizontalLayout {
+    in property <TranscriptLineData> line;
+    in property <int> index;
+    callback pressed();
+
+    padding-left: 12px;
+    padding-right: 12px;
+    padding-bottom: 8px;
+    spacing: 8px;
+
+    VerticalLayout {
+        alignment: start;
+        Text {
+            width: 46px;
+            height: 24px;
+            text: root.line.time;
+            color: Transcript.playing-line == root.index ? Theme.fg-muted : Theme.fg-dim;
+            font-family: Theme.font-technical;
+            font-size: Theme.fs-sm;
+            vertical-alignment: center;
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    Transcript.pressed(root.index, 0, false);
+                    Transcript.pressed(root.index, root.line.words.length - 1, true);
+                    root.pressed();
+                }
+            }
+        }
+    }
+
+    FlexboxLayout {
+        horizontal-stretch: 1;
+        for word[index] in root.line.words: WordChip {
+            word: word;
+            line: root.index;
+            index: index;
+            pressed => { root.pressed(); }
+        }
+    }
+}
+
+/// One kind of filler: its tick, its name and how many there are.
+component KindRow inherits HorizontalLayout {
+    in property <int> kind;
+    in property <string> label;
+    height: 24px;
+    spacing: 8px;
+    opacity: Transcript.counts[root.kind] > 0 ? 1.0 : 0.5;
+
+    VerticalLayout {
+        alignment: center;
+        Check {
+            checked: Transcript.kinds[root.kind];
+            toggled => { Transcript.kind-toggled(root.kind); }
+        }
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.label;
+        color: Theme.fg;
+        font-size: Theme.fs;
+        vertical-alignment: center;
+        overflow: elide;
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Transcript.kind-toggled(root.kind); }
+        }
+    }
+    Text {
+        text: Transcript.counts[root.kind];
+        color: Theme.fg-muted;
+        font-family: Theme.font-technical;
+        font-size: Theme.fs;
+        vertical-alignment: center;
+    }
+}
+
+/// What a cut of everything would save, and the button that makes it.
+component CutRow inherits HorizontalLayout {
+    in property <int> count;
+    in property <string> time;
+    callback cut();
+    spacing: 10px;
+
+    Text {
+        text: I18n.t("transcript.timeSaved");
+        color: Theme.fg-muted;
+        font-size: Theme.fs;
+        vertical-alignment: center;
+        overflow: elide;
+        horizontal-stretch: 1;
+    }
+    Text {
+        text: root.time;
+        color: Theme.fg;
+        font-family: Theme.font-technical;
+        font-size: Theme.fs;
+        vertical-alignment: center;
+    }
+    Button {
+        label: I18n.t("common.remove");
+        enabled: root.count > 0;
+        clicked => { root.cut(); }
+    }
+}
+
+export component TranscriptPage inherits Rectangle {
+    init => { Transcript.shown(true); }
+
+    property <bool> busy: Transcript.stage == TranscriptStage.looking
+        || Transcript.stage == TranscriptStage.listening
+        || Transcript.stage == TranscriptStage.fetching;
+    property <bool> has-text: Transcript.lines.length > 0;
+
+    VerticalLayout {
+        if Transcript.stage == TranscriptStage.silent: VerticalLayout {
+            padding: 24px;
+            Text {
+                text: I18n.t("captions.noVoiceOnTimeline");
+                color: Theme.fg-dim;
+                font-size: Theme.fs;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        if Transcript.stage != TranscriptStage.silent: DialogSection {
+            first: true;
+            title: I18n.t("transcript.removePauses");
+            collapsible: true;
+            open: !root.has-text;
+            summary: Transcript.pauses > 0 ? Transcript.pauses-time : "";
+
+            DialogRow {
+                label: I18n.t("transcript.longerThan");
+                Rail {
+                    horizontal-stretch: 1;
+                    minimum: 0.2;
+                    maximum: 2;
+                    step: 0.1;
+                    default-value: 0.6;
+                    value: Transcript.shortest;
+                    changed(value) => { Transcript.shortest-changed(value); }
+                }
+                Text {
+                    width: 36px;
+                    text: "\{Math.round(Transcript.shortest * 10) / 10} s";
+                    color: Theme.fg;
+                    font-family: Theme.font-technical;
+                    font-size: Theme.fs;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+            CutRow {
+                count: Transcript.pauses;
+                time: Transcript.pauses-time;
+                cut => { Transcript.cut-pauses(); }
+            }
+        }
+
+        if root.has-text: DialogSection {
+            title: I18n.t("transcript.removeFillers");
+            collapsible: true;
+            open: false;
+            summary: Transcript.fillers > 0 ? Transcript.fillers-time : "";
+
+            KindRow { kind: 0; label: I18n.t("transcript.hesitations"); }
+            KindRow { kind: 1; label: I18n.t("transcript.repeats"); }
+            KindRow { kind: 2; label: I18n.t("transcript.phrases"); }
+            CutRow {
+                count: Transcript.fillers;
+                time: Transcript.fillers-time;
+                cut => { Transcript.cut-fillers(); }
+            }
+        }
+
+        if Transcript.stage != TranscriptStage.silent: Rectangle {
+            height: 1px;
+            background: Theme.line;
+        }
+
+        // Listening for the words: before the first of it, for what was
+        // put on the timeline since, and while it runs.
+        if Transcript.stage != TranscriptStage.silent && Transcript.stage != TranscriptStage.heard: VerticalLayout {
+            alignment: start;
+            padding: 14px;
+            spacing: 10px;
+
+            if !root.has-text && !root.busy: Text {
+                text: I18n.t("transcript.about");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-prose;
+                wrap: word-wrap;
+            }
+
+            if !root.busy: DialogRow {
+                label: I18n.t("captions.language");
+                Select {
+                    options: Transcript.languages;
+                    current: Transcript.language;
+                    changed(index) => { Transcript.language-changed(index); }
+                }
+            }
+
+            if Transcript.message != "" && !root.busy: HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: Transcript.message;
+                    color: Theme.danger;
+                    font-size: Theme.fs;
+                    wrap: word-wrap;
+                }
+                VerticalLayout {
+                    alignment: start;
+                    CopyChip { text: Transcript.message; }
+                }
+            }
+
+            if root.busy: HorizontalLayout {
+                Text {
+                    horizontal-stretch: 1;
+                    text: Transcript.stage == TranscriptStage.looking ? I18n.t("transcript.findingPauses")
+                        : Transcript.stage == TranscriptStage.fetching ? I18n.t("transcript.downloading")
+                        : I18n.t("captions.transcribing");
+                    color: Theme.fg;
+                    font-size: Theme.fs;
+                    vertical-alignment: center;
+                }
+                if Transcript.stage != TranscriptStage.looking: Text {
+                    text: "\{Math.floor(Transcript.progress * 100)}%";
+                    color: Theme.fg-muted;
+                    font-family: Theme.font-technical;
+                    font-size: Theme.fs;
+                    vertical-alignment: center;
+                }
+            }
+            if root.busy: Progress {
+                value: Transcript.stage == TranscriptStage.looking ? 0 : Transcript.progress;
+                ceiling: Transcript.stage == TranscriptStage.looking ? 0.9
+                    : Math.max(Transcript.progress, Transcript.ceiling);
+                step: 4s;
+                live: true;
+            }
+            if Transcript.stage == TranscriptStage.listening: HorizontalLayout {
+                alignment: start;
+                Button {
+                    label: I18n.t("common.cancel");
+                    glyph: Glyph.close;
+                    ghost: true;
+                    clicked => { Transcript.cancel(); }
+                }
+            }
+
+            if Transcript.stage == TranscriptStage.no-model: Button {
+                block: true;
+                primary: true;
+                large: true;
+                glyph: Glyph.import;
+                label: I18n.t1("transcript.download", Transcript.download-size);
+                clicked => { Transcript.download(); }
+            }
+            if Transcript.stage == TranscriptStage.ready: Button {
+                block: true;
+                primary: true;
+                large: true;
+                glyph: Glyph.text-mark;
+                label: root.has-text ? I18n.t("transcript.transcribeRest") : I18n.t("transcript.transcribe");
+                clicked => { Transcript.listen(); }
+            }
+        }
+
+        if Transcript.stage == TranscriptStage.heard && !root.has-text: VerticalLayout {
+            padding: 24px;
+            Text {
+                text: I18n.t("transcript.nobodySpeaks");
+                color: Theme.fg-dim;
+                font-size: Theme.fs;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        if root.has-text: HorizontalLayout {
+            padding: 8px;
+            spacing: 4px;
+            SearchField {
+                horizontal-stretch: 1;
+                placeholder: I18n.t("transcript.findWords");
+                edited(text) => { Transcript.find-edited(text); }
+            }
+            if Transcript.find >= 0: Text {
+                text: "\{Transcript.find}/\{Transcript.finds}";
+                color: Theme.fg-muted;
+                font-family: Theme.font-technical;
+                font-size: Theme.fs;
+                vertical-alignment: center;
+            }
+            if Transcript.find >= 0: VerticalLayout {
+                alignment: center;
+                Button {
+                    square: true;
+                    ghost: true;
+                    glyph: Glyph.chevron-up;
+                    label: I18n.t("transcript.previous");
+                    enabled: Transcript.finds > 0;
+                    clicked => { Transcript.find-next(false); }
+                }
+            }
+            if Transcript.find >= 0: VerticalLayout {
+                alignment: center;
+                Button {
+                    square: true;
+                    ghost: true;
+                    glyph: Glyph.chevron-down;
+                    label: I18n.t("transcript.next");
+                    enabled: Transcript.finds > 0;
+                    clicked => { Transcript.find-next(true); }
+                }
+            }
+        }
+
+        if root.has-text: keys := FocusScope {
+            vertical-stretch: 1;
+            min-height: 120px;
+            key-pressed(event) => {
+                // Never past the page, with nothing selected in it: up there
+                // the key deletes clips.
+                if (event.text == Key.Delete || event.text == Key.Backspace) {
+                    if (Transcript.from-line >= 0) {
+                        Transcript.cut-selected();
+                    }
+                    return accept;
+                }
+                if (event.text == Key.Escape && Transcript.from-line >= 0) {
+                    Transcript.select-none();
+                    return accept;
+                }
+                if (event.text == "a" && event.modifiers.control) {
+                    Transcript.select-all();
+                    return accept;
+                }
+                return reject;
+            }
+
+            list := ListView {
+                width: parent.width;
+                height: parent.height;
+
+                /// Brings a line into view when it is not: the one being
+                /// said, or the one found.
+                function reveal(y: length, height: length) {
+                    if (Transcript.dragging) {
+                        return;
+                    }
+                    if (y + self.content-y < 0px || y + height + self.content-y > self.visible-height) {
+                        self.content-y = Math.min(0px,
+                            Math.max(self.visible-height - self.content-height, 48px - y));
+                    }
+                }
+                property <int> now: Transcript.playing-line;
+                property <int> seen: -1;
+                changed now => { far.running = self.now >= 0; }
+
+                for line[index] in Transcript.lines: Line {
+                    line: line;
+                    index: index;
+                    property <bool> here: Transcript.playing-line == index;
+                    function show() {
+                        list.seen = index;
+                        list.reveal(self.y, self.height);
+                    }
+                    changed here => { if (self.here) { self.show(); } }
+                    init => { if (self.here) { self.show(); } }
+                    pressed => { keys.focus(); }
+                }
+            }
+
+            // A line far from what is drawn has no place yet: go about
+            // where it is, and it brings itself into view once drawn.
+            far := Timer {
+                interval: 30ms;
+                running: false;
+                triggered => {
+                    self.running = false;
+                    if (list.seen != Transcript.playing-line && Transcript.playing-line >= 0) {
+                        list.content-y = -list.content-height * Transcript.playing-line / Transcript.lines.length;
+                    }
+                }
+            }
+
+            // A selection dragged past an end of the page pulls it along.
+            Timer {
+                interval: 40ms;
+                running: Transcript.dragging
+                    && (Transcript.drag-y < list.absolute-position.y
+                        || Transcript.drag-y > list.absolute-position.y + list.height);
+                triggered => {
+                    list.content-y = Math.min(0px, Math.max(list.visible-height - list.content-height,
+                        list.content-y + (Transcript.drag-y < list.absolute-position.y ? 24px : -24px)));
+                }
+            }
+        }
+
+        // What is selected, and the cut: the same as the Delete key.
+        if root.has-text && Transcript.from-line >= 0: Rectangle {
+            height: 44px;
+            background: Theme.raised;
+
+            Rectangle {
+                y: 0;
+                height: 1px;
+                background: Theme.line;
+            }
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 8px;
+                spacing: 8px;
+                Text {
+                    text: I18n.t("transcript.timeSaved");
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs;
+                    vertical-alignment: center;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: Transcript.selected-time;
+                    color: Theme.fg;
+                    font-family: Theme.font-technical;
+                    font-size: Theme.fs;
+                    vertical-alignment: center;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Button {
+                        primary: true;
+                        glyph: Glyph.split;
+                        label: I18n.t("transcript.cutOut");
+                        clicked => { Transcript.cut-selected(); }
+                    }
+                }
+            }
+        }
+    }
+}

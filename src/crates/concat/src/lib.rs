@@ -691,6 +691,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         styles.set_cards(ModelRc::from(models.caption_cards.clone()));
         app.global::<crate::ui::CaptionList>()
             .set_rows(ModelRc::from(models.caption_rows.clone()));
+        let transcript = app.global::<crate::ui::Transcript>();
+        transcript.set_lines(ModelRc::from(models.transcript_lines.clone()));
+        transcript.set_languages(ModelRc::from(models.caption_languages.clone()));
     }
 
     // Settings > About's block, gathered once: nothing in it changes while
@@ -1776,6 +1779,64 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             if let (Ok(index), Ok(caret)) = (usize::try_from(row), usize::try_from(caret)) {
                 state.handle(Msg::Captions(M::ListKeyword { index, caret }));
             }
+        }));
+    }
+    {
+        use crate::panes::transcript::TranscriptMsg as M;
+        let page = app.global::<crate::ui::Transcript>();
+        page.on_shown(on_window!(|state, on: bool| {
+            state.handle(Msg::Transcript(M::Shown(on)));
+        }));
+        page.on_language_changed(on_window!(|state, index: i32| {
+            state.handle(Msg::Transcript(M::LanguageChanged(index)));
+        }));
+        page.on_download(on_window!(|state| {
+            state.handle(Msg::Transcript(M::Download));
+        }));
+        page.on_listen(on_window!(|state| {
+            state.handle(Msg::Transcript(M::Listen));
+        }));
+        page.on_cancel(on_window!(|state| {
+            state.handle(Msg::Transcript(M::Cancel));
+        }));
+        page.on_shortest_changed(on_window!(|state, seconds: f32| {
+            state.handle(Msg::Transcript(M::ShortestChanged(f64::from(seconds))));
+        }));
+        page.on_cut_pauses(on_window!(|state| {
+            state.handle(Msg::Transcript(M::CutPauses));
+        }));
+        page.on_kind_toggled(on_window!(|state, kind: i32| {
+            if let Ok(kind) = usize::try_from(kind) {
+                state.handle(Msg::Transcript(M::KindToggled(kind)));
+            }
+        }));
+        page.on_cut_fillers(on_window!(|state| {
+            state.handle(Msg::Transcript(M::CutFillers));
+        }));
+        page.on_pressed(on_window!(|state, line: i32, word: i32, extend: bool| {
+            if let (Ok(line), Ok(word)) = (usize::try_from(line), usize::try_from(word)) {
+                state.handle(Msg::Transcript(M::Pressed { line, word, extend }));
+            }
+        }));
+        page.on_dragged(on_window!(|state, line: i32, word: i32| {
+            if let (Ok(line), Ok(word)) = (usize::try_from(line), usize::try_from(word)) {
+                state.handle(Msg::Transcript(M::Dragged { line, word }));
+            }
+        }));
+        page.on_select_all(on_window!(|state| {
+            state.handle(Msg::Transcript(M::SelectAll));
+        }));
+        page.on_select_none(on_window!(|state| {
+            state.handle(Msg::Transcript(M::SelectNone));
+        }));
+        page.on_cut_selected(on_window!(|state| {
+            state.handle(Msg::Transcript(M::CutSelected));
+        }));
+        page.on_find_edited(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Transcript(M::Find(text.to_string())));
+        }));
+        page.on_find_next(on_window!(|state, forward: bool| {
+            state.handle(Msg::Transcript(M::FindNext(forward)));
         }));
     }
     app.global::<crate::ui::CaptionStyles>()
