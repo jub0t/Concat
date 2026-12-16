@@ -48,6 +48,8 @@ pub enum StartMsg {
     OpenChosen(PathBuf),
     /// Make a project of a CapCut draft, picked from CapCut's drafts.
     ImportCapcut,
+    /// The folder Import was answered with.
+    CapcutChosen(PathBuf),
     OpenRecent(String),
     ForgetRecent(String),
     /// Show a project's folder in the file manager.
@@ -293,6 +295,11 @@ impl StartPane {
             StartMsg::Create => self.create(studio),
             StartMsg::Open => self.open(),
             StartMsg::OpenChosen(folder) => Self::open_chosen(&folder, &self.location, studio),
+            // Anything but a draft says it is not one, rather than that it is
+            // no Concat project.
+            StartMsg::CapcutChosen(folder) => {
+                Self::import_capcut(&folder, &self.location, studio);
+            }
             StartMsg::ImportCapcut => {
                 let title = t("start.importCapcut");
                 let drafts = concat_host::capcut::drafts_folder()
@@ -301,7 +308,7 @@ impl StartPane {
                 crate::host::after_dialog(
                     move || platform::pick_folder(&title, &drafts),
                     |studio, _, _, folder| {
-                        studio.handle(crate::panes::Msg::Start(StartMsg::OpenChosen(folder)));
+                        studio.handle(crate::panes::Msg::Start(StartMsg::CapcutChosen(folder)));
                     },
                 );
             }

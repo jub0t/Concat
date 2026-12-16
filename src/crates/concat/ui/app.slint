@@ -303,8 +303,6 @@ export component App inherits Window {
     in property <int> recents-total;
     /// "0.2.7", for the launch screen's version line.
     in property <string> app-version;
-    /// CapCut keeps drafts on this machine; see `concat_host::capcut`.
-    in property <bool> capcut;
 
     // Title bar. The drag/maximize pair must be handled in main.rs — a window
     // cannot drag itself from inside the scene graph; the rest are seams like
@@ -801,7 +799,6 @@ export component App inherits Window {
                 sort: root.start.sort;
                 busy: root.start.busy;
                 version: root.app-version;
-                capcut: root.capcut;
 
                 compose => { root.start-compose(); }
                 open => { root.start-open(); }

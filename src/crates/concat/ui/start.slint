@@ -22,9 +22,9 @@ import { SegmentedControl } from "primitives/segmented-control.slint";
 // editor's start page has them:
 //
 // - create: New project, filled with the page's ink, the one verb on the
-//   page that starts something; Open project under it; and Import, where
-//   CapCut has drafts on this machine. The window takes a drop too - a
-//   project folder opens, media starts a new project with it;
+//   page that starts something; Open project under it; and Import, for a
+//   CapCut draft. The window takes a drop too - a project folder opens,
+//   media starts a new project with it;
 // - the projects: every one this machine has opened, as a grid of posters
 //   with their running time, edit time and size, hover actions to show
 //   one in its folder or forget it, a missing folder shown as missing, and
@@ -1725,8 +1725,8 @@ component NewsCard inherits Pressable {
 // Two panels on the window's ground, the shape a creative tool's home has:
 //
 // - a sidebar that stays put: the verbs at its head - New project, Open
-//   project and, where CapCut has drafts here, Import - then what is new in
-//   this version, and the page's links as a column of lines at its foot;
+//   project and Import - then what is new in this version, and the page's
+//   links as a column of lines at its foot;
 // - the projects, in a panel of their own that takes every pixel the
 //   sidebar leaves and scrolls by itself, so the verbs and the links never
 //   leave the screen however many projects there are.
@@ -1737,8 +1737,6 @@ component WideHome inherits Rectangle {
     in property <int> sort;
     in property <bool> busy;
     in property <string> version;
-    /// CapCut has drafts on this machine, which can come in as projects.
-    in property <bool> capcut;
 
     callback compose();
     callback open();
@@ -1772,8 +1770,8 @@ component WideHome inherits Rectangle {
         border-radius: 18px;
         background: Theme.launch-panel;
 
-        property <int> verbs: root.capcut ? 3 : 2;
-        property <length> verbs-h: self.verbs * 44px + (self.verbs - 1) * 8px;
+        /// New, Open and Import, with 8px between.
+        property <length> verbs-h: 3 * 44px + 2 * 8px;
         property <length> links-h: Links.desk.length * 34px;
         property <length> news-h: 156px;
         /// The news card is the one thing here a short window can do
@@ -1799,7 +1797,7 @@ component WideHome inherits Rectangle {
                 clicked => { root.open(); }
             }
 
-            if root.capcut: SideButton {
+            SideButton {
                 glyph: Glyph.import;
                 title: I18n.t("start.importCapcut");
                 enabled: !root.busy;
@@ -1981,7 +1979,6 @@ component NarrowHome inherits Rectangle {
     in property <string> query;
     in property <bool> busy;
     in property <string> version;
-    in property <bool> capcut;
 
     callback compose();
     callback open();
@@ -2037,7 +2034,7 @@ component NarrowHome inherits Rectangle {
                     }
                 }
 
-                if root.capcut: VerticalLayout {
+                VerticalLayout {
                     alignment: center;
                     BarAction {
                         glyph: Glyph.import;
@@ -2166,14 +2163,13 @@ export component StartScreen inherits Rectangle {
     in property <bool> busy;
     /// "0.2.7"
     in property <string> version;
-    /// CapCut has drafts on this machine.
-    in property <bool> capcut;
 
     /// Put up the sheet a new project is described on.
     callback compose();
     /// Open a project that already exists, picked from disk.
     callback open();
-    /// Make a project of a CapCut draft, picked from CapCut's drafts.
+    /// Make a project of a CapCut draft, picked from CapCut's drafts
+    /// where they are in their usual place, from anywhere otherwise.
     callback import-capcut();
     callback open-recent(path: string);
     callback forget-recent(path: string);
@@ -2198,7 +2194,6 @@ export component StartScreen inherits Rectangle {
         sort: root.sort;
         busy: root.busy;
         version: root.version;
-        capcut: root.capcut;
         compose => { root.compose(); }
         open => { root.open(); }
         import-capcut => { root.import-capcut(); }
@@ -2218,7 +2213,6 @@ export component StartScreen inherits Rectangle {
         query: root.query;
         busy: root.busy;
         version: root.version;
-        capcut: root.capcut;
         compose => { root.compose(); }
         open => { root.open(); }
         import-capcut => { root.import-capcut(); }
