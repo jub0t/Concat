@@ -764,7 +764,10 @@ impl ExportPane {
             // The average the file came to, sound and all, over its
             // length: what was written, to set beside what was asked.
             done_mbps: if self.written_bytes > 0 {
-                format!("{:.1}", self.written_bytes as f32 * 8.0 / studio.duration().max(0.001) / 1_000_000.0)
+                format!(
+                    "{:.1}",
+                    self.written_bytes as f32 * 8.0 / studio.duration().max(0.001) / 1_000_000.0
+                )
             } else {
                 String::new()
             }
@@ -779,7 +782,12 @@ impl ExportPane {
 /// upload rung for the frame, or the footage's own richness
 /// (`footage_bpp`, see [`footage_bpp`]) where that is more, up to twice
 /// the rung. Rounded to half a megabit.
-fn recommended_kbps((width, height): (u32, u32), fps: f32, factor: f32, footage_bpp: Option<f32>) -> u32 {
+fn recommended_kbps(
+    (width, height): (u32, u32),
+    fps: f32,
+    factor: f32,
+    footage_bpp: Option<f32>,
+) -> u32 {
     let rung = match width.min(height) {
         0..=480 => 2_500.0,
         481..=720 => 5_000.0,

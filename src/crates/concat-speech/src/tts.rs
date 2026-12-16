@@ -564,20 +564,22 @@ impl Speech {
                 .collect(),
             voices: pocket_voices()
                 .into_iter()
-                .chain(CHATTERBOX_VOICES
-                .iter()
-                .filter(|_| {
-                    KNOWN_MODELS
+                .chain(
+                    CHATTERBOX_VOICES
                         .iter()
-                        .any(|model| family_of(model.id) == Family::Chatterbox)
-                })
-                .map(|(id, name, _)| VoiceInfo {
-                    id: *id,
-                    name: (*name).to_owned(),
-                    language: None,
-                    family: Family::Chatterbox,
-                    avatar: None,
-                }))
+                        .filter(|_| {
+                            KNOWN_MODELS
+                                .iter()
+                                .any(|model| family_of(model.id) == Family::Chatterbox)
+                        })
+                        .map(|(id, name, _)| VoiceInfo {
+                            id: *id,
+                            name: (*name).to_owned(),
+                            language: None,
+                            family: Family::Chatterbox,
+                            avatar: None,
+                        }),
+                )
                 .chain(kokoro_voices())
                 .chain(
                     SYSTEM_VOICES
@@ -624,12 +626,9 @@ impl Speech {
                 Err("The studio voice is not part of this build".into())
             }
             #[cfg(feature = "pocket")]
-            Family::Pocket => crate::pocket::download(
-                &destination,
-                crate::pocket::FIRST,
-                cancel,
-                &mut progress,
-            ),
+            Family::Pocket => {
+                crate::pocket::download(&destination, crate::pocket::FIRST, cancel, &mut progress)
+            }
             #[cfg(not(feature = "pocket"))]
             Family::Pocket => {
                 let _ = (destination, cancel, &mut progress);
@@ -678,10 +677,9 @@ impl Speech {
         }
         #[cfg(feature = "pocket")]
         if family_of(id) == Family::Pocket {
-            *self
-                .pocket
-                .try_lock()
-                .map_err(|_| "speech is being generated - wait for it or cancel it first".to_owned())? = None;
+            *self.pocket.try_lock().map_err(|_| {
+                "speech is being generated - wait for it or cancel it first".to_owned()
+            })? = None;
             concat_infer::forget(&dir);
         }
         std::fs::remove_dir_all(&dir)

@@ -414,10 +414,7 @@ mod tests {
 
     #[test]
     fn an_edge_stops_at_the_source_and_short_of_the_one_across() {
-        let crop = Crop {
-            left: 0.2,
-            ..NONE
-        };
+        let crop = Crop { left: 0.2, ..NONE };
         assert_eq!(trimmed(crop, (-1, 0), (-0.5, 0.0)).left, 0.0);
         assert!((trimmed(crop, (1, 0), (-5.0, 0.0)).right - 0.7).abs() < 1e-9);
         let corner = trimmed(crop, (1, 1), (-0.1, -0.2));
@@ -469,7 +466,11 @@ mod tests {
         };
         let wide = reshaped(middle, SOURCE, 16.0 / 9.0);
         let back = reshaped(reshaped(wide, SOURCE, 9.0 / 16.0), SOURCE, 16.0 / 9.0);
-        for (a, b) in [(wide.left, back.left), (wide.top, back.top), (wide.right, back.right)] {
+        for (a, b) in [
+            (wide.left, back.left),
+            (wide.top, back.top),
+            (wide.right, back.right),
+        ] {
             assert!((a - b).abs() < 1e-9, "{wide:?} came back as {back:?}");
         }
     }
@@ -501,7 +502,10 @@ mod tests {
         for edge in [out.left, out.top, out.right, out.bottom] {
             assert!(edge >= 0.0, "{out:?} leaves the source");
         }
-        assert!(out.bottom.abs() < 1e-9, "the nearer edge of the source stops it");
+        assert!(
+            out.bottom.abs() < 1e-9,
+            "the nearer edge of the source stops it"
+        );
     }
 
     #[test]

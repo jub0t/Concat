@@ -79,10 +79,10 @@ mod inspector;
 mod keyboard;
 mod keyframes;
 mod menus;
-mod paste_settings;
 #[cfg(test)]
 mod merge_words_tests;
 mod monitor;
+mod paste_settings;
 mod placing;
 mod project_files;
 mod publish;
@@ -2263,7 +2263,11 @@ fn command_words(command: &Command) -> String {
             format!("{kind} {}", clips_of(items.len()))
         }
         Command::CutOut { items, spans } => {
-            format!("{kind} {} stretches of {}", spans.len(), clips_of(items.len()))
+            format!(
+                "{kind} {} stretches of {}",
+                spans.len(),
+                clips_of(items.len())
+            )
         }
         Command::UpdateClip { patch, .. } => format!("{kind}: {}", patch_words(patch)),
         Command::SetClipSpeed { speed, .. } => format!("{kind} {:.2}x", speed.display()),

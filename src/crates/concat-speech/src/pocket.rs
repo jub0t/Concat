@@ -620,9 +620,10 @@ impl State {
         outputs: &mut ort::session::SessionOutputs<'_>,
     ) -> Result<(), String> {
         for (slot, value) in slots.iter().zip(self.values.iter_mut()) {
-            *value = Some(outputs.remove(slot.output_name.as_str()).ok_or_else(|| {
-                format!("quick voice: the graph gave no {}", slot.output_name)
-            })?);
+            *value =
+                Some(outputs.remove(slot.output_name.as_str()).ok_or_else(|| {
+                    format!("quick voice: the graph gave no {}", slot.output_name)
+                })?);
         }
         Ok(())
     }
@@ -1038,13 +1039,17 @@ impl Pocket {
     pub fn hear(&self, samples: &[f32]) -> Result<Voice, ReadError> {
         let width = self.bundle.conditioning_dim;
         let audio = f32_value(vec![1, 1, samples.len()], samples.to_vec())?;
-        let encoded = run_once(&self.encoder, vec![("audio".into(), audio.into())], |outputs| {
-            let value = &outputs[0];
-            let (_, data) = value
-                .try_extract_tensor::<f32>()
-                .map_err(|error| format!("quick voice: the voice: {error}"))?;
-            Ok(data.to_vec())
-        })?;
+        let encoded = run_once(
+            &self.encoder,
+            vec![("audio".into(), audio.into())],
+            |outputs| {
+                let value = &outputs[0];
+                let (_, data) = value
+                    .try_extract_tensor::<f32>()
+                    .map_err(|error| format!("quick voice: the voice: {error}"))?;
+                Ok(data.to_vec())
+            },
+        )?;
         if encoded.is_empty() || encoded.len() % width != 0 {
             return Err(ReadError::Other(
                 "quick voice: the voice came out the wrong shape".into(),
@@ -1093,7 +1098,11 @@ impl Pocket {
         progress: &mut dyn FnMut(f32),
     ) -> Result<Vec<f32>, ReadError> {
         let pieces = self.pieces(text)?;
-        let total: usize = pieces.iter().map(|(ids, _)| ids.len()).sum::<usize>().max(1);
+        let total: usize = pieces
+            .iter()
+            .map(|(ids, _)| ids.len())
+            .sum::<usize>()
+            .max(1);
         let names = self.main_outputs()?;
         let mut frames: Vec<f32> = Vec::new();
         let mut done = 0usize;
@@ -1119,7 +1128,10 @@ impl Pocket {
         let mut current = String::new();
         let mut current_ids: Vec<i64> = Vec::new();
         for sentence in clauses(text, limit, &|piece| {
-            self.words.ids(&self.prepared(piece)).map(|ids| ids.len()).unwrap_or(0)
+            self.words
+                .ids(&self.prepared(piece))
+                .map(|ids| ids.len())
+                .unwrap_or(0)
         }) {
             let joined = if current.is_empty() {
                 sentence.clone()
@@ -1149,10 +1161,7 @@ impl Pocket {
     /// A piece as the model was taught to read one: on one line, starting
     /// with a capital and ending with a stop.
     fn prepared(&self, text: &str) -> String {
-        let mut text: String = text
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
+        let mut text: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
         if self.bundle.remove_semicolons {
             text = text.replace(';', ",");
         }
@@ -1172,10 +1181,16 @@ impl Pocket {
     /// Frames a piece is let run past where the model says it ends: a
     /// short one ends abruptly otherwise.
     fn after_end(&self, text: &str) -> usize {
-        self.bundle.model_recommended_frames_after_eos.unwrap_or_else(|| {
-            let guess = if text.split_whitespace().count() <= 4 { 3 } else { 1 };
-            guess + 2
-        })
+        self.bundle
+            .model_recommended_frames_after_eos
+            .unwrap_or_else(|| {
+                let guess = if text.split_whitespace().count() <= 4 {
+                    3
+                } else {
+                    1
+                };
+                guess + 2
+            })
     }
 
     /// Writes one piece's frames.
@@ -1208,8 +1223,8 @@ impl Pocket {
         )?;
         self.prompt(&mut state, embedded)?;
 
-        let limit = ((ids.len() as f64 / TOKENS_A_SECOND + SPARE_SECONDS) * FRAME_RATE).ceil()
-            as usize;
+        let limit =
+            ((ids.len() as f64 / TOKENS_A_SECOND + SPARE_SECONDS) * FRAME_RATE).ceil() as usize;
         let spread = TEMPERATURE.sqrt();
         let mut previous = vec![f32::NAN; latent];
         let mut written: Vec<f32> = Vec::new();
@@ -1233,7 +1248,10 @@ impl Pocket {
                 let (_, conditioning) = take_f32(outputs, &names.conditioning)?;
                 let (_, end) = take_f32(outputs, &names.end)?;
                 state.take(slots, outputs)?;
-                Ok((conditioning, end.first().copied().unwrap_or(f32::NEG_INFINITY)))
+                Ok((
+                    conditioning,
+                    end.first().copied().unwrap_or(f32::NEG_INFINITY),
+                ))
             })?;
             if ended.is_none() && end > END_LOGIT {
                 ended = Some(step);
@@ -1412,7 +1430,10 @@ mod tests {
             clauses("a b c, d e f; g h", 4, &words),
             vec!["a b c,", "d e f;", "g h"]
         );
-        assert_eq!(split_after("Wait... what?", &['.', '?']), vec!["Wait...", "what?"]);
+        assert_eq!(
+            split_after("Wait... what?", &['.', '?']),
+            vec!["Wait...", "what?"]
+        );
     }
 
     #[test]
@@ -1466,8 +1487,12 @@ mod tests {
         assert!(seconds > 3.0 && seconds < 20.0, "{seconds}");
         let peak = spoken.iter().fold(0.0f32, |peak, x| peak.max(x.abs()));
         assert!(peak > 0.05 && peak.is_finite(), "{peak}");
-        let out = std::env::var("CONCAT_POCKET_OUT")
-            .unwrap_or_else(|_| std::env::temp_dir().join("pocket-read.wav").display().to_string());
+        let out = std::env::var("CONCAT_POCKET_OUT").unwrap_or_else(|_| {
+            std::env::temp_dir()
+                .join("pocket-read.wav")
+                .display()
+                .to_string()
+        });
         std::fs::write(&out, crate::tts::wav_bytes(&spoken, SAMPLE_RATE)).unwrap();
         // Heard back, where a transcription model is named: the words
         // read are the words written.

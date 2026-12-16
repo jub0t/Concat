@@ -141,8 +141,7 @@ impl Studio {
         let mut commands = Vec::new();
         let mut pasted = 0;
         for id in &targets {
-            let (Some(item), Some(target)) = (doc_view::parse::<ItemId>(id), self.clip(id))
-            else {
+            let (Some(item), Some(target)) = (doc_view::parse::<ItemId>(id), self.clip(id)) else {
                 continue;
             };
             if self.lane_locked(target.lane) {
@@ -177,7 +176,9 @@ mod tests {
     use crate::doc_view::{self, bench::Bench};
 
     fn clip(bench: &Bench, id: ItemId) -> Item {
-        doc_view::item(bench.doc(), id).expect("on the timeline").clone()
+        doc_view::item(bench.doc(), id)
+            .expect("on the timeline")
+            .clone()
     }
 
     fn paste(bench: &mut Bench, source: ItemId, target: ItemId) {

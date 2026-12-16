@@ -1764,19 +1764,25 @@ fn a_ten_bit_sdr_export_is_delivered_in_sixteen_bits() {
     let between = (100.5 / 255.0) as f32;
     let got = level(&gpu.render(&plan(4, 4, vec![layer(deep(4, 4, between, Signal::Sdr))])));
     assert!(
-        got.iter().all(|channel| (channel - f64::from(between)).abs() < 0.0005),
+        got.iter()
+            .all(|channel| (channel - f64::from(between)).abs() < 0.0005),
         "a level between eight bits' steps came back {got:?}, not {between}"
     );
     let grey = level(&gpu.render(&plan(4, 4, vec![layer(solid(4, 4, [100, 100, 100, 255]))])));
     assert!(
-        grey.iter().all(|channel| (channel - 100.0 / 255.0).abs() < 0.0005),
+        grey.iter()
+            .all(|channel| (channel - 100.0 / 255.0).abs() < 0.0005),
         "eight-bit grey came back {grey:?}"
     );
     let white = level(&gpu.render(&plan(4, 4, vec![layer(solid(4, 4, [255, 255, 255, 255]))])));
     assert_eq!(white, [1.0, 1.0, 1.0], "white is the top of the range");
     gpu.deliver_deep_sdr(false);
     let eight = gpu.render(&plan(4, 4, vec![layer(solid(4, 4, [255, 255, 255, 255]))]));
-    assert_eq!(eight.depth(), Depth::Eight, "an eight-bit export stays eight bits");
+    assert_eq!(
+        eight.depth(),
+        Depth::Eight,
+        "an eight-bit export stays eight bits"
+    );
 }
 
 /// A pass of a format 2 package - the scene-linear contract - with `body`

@@ -489,14 +489,12 @@ impl Studio {
                 let mut seen = std::collections::HashSet::new();
                 move |(_, (name, _))| seen.insert(name.clone())
             })
-            .map(|(speaker, (name, detail))| {
-                VoiceCardData {
-                    id: format!("builtin-{}", speaker.id).into(),
-                    avatar: letter_avatar(&name),
-                    name: name.into(),
-                    detail: detail.into(),
-                    removable: false,
-                }
+            .map(|(speaker, (name, detail))| VoiceCardData {
+                id: format!("builtin-{}", speaker.id).into(),
+                avatar: letter_avatar(&name),
+                name: name.into(),
+                detail: detail.into(),
+                removable: false,
             })
             .collect();
         let catalogue = concat_effects::Catalogue::builtin();

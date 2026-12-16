@@ -18,7 +18,11 @@ fn chain_mut(entries: &mut [Entry<Effect>]) -> Vec<&mut Effect> {
 pub(super) fn treatment_state(clips: &[&Item], package: &str) -> i32 {
     let with = clips
         .iter()
-        .filter(|clip| doc_view::chain(&clip.filters).iter().any(|link| link.package == package))
+        .filter(|clip| {
+            doc_view::chain(&clip.filters)
+                .iter()
+                .any(|link| link.package == package)
+        })
         .count();
     if with == 0 {
         0
@@ -237,12 +241,18 @@ impl Studio {
     /// [`TREATMENTS`] order (see [`treatment_state`]). Empty when the
     /// selection is not a batch of sounds.
     pub(super) fn treatment_states(&self) -> Vec<i32> {
-        let clips: Vec<&Item> =
-            self.volume_targets().iter().filter_map(|id| self.clip(id)).collect();
+        let clips: Vec<&Item> = self
+            .volume_targets()
+            .iter()
+            .filter_map(|id| self.clip(id))
+            .collect();
         if clips.is_empty() {
             return Vec::new();
         }
-        TREATMENTS.iter().map(|package| treatment_state(&clips, package)).collect()
+        TREATMENTS
+            .iter()
+            .map(|package| treatment_state(&clips, package))
+            .collect()
     }
 
     /// One treatment switched for a whole batch of sounds, as one step
@@ -1023,14 +1033,19 @@ mod tests {
     }
 
     fn state(bench: &Bench, clips: &[ItemId], package: &str) -> i32 {
-        let items: Vec<&Item> =
-            clips.iter().filter_map(|&id| doc_view::item(bench.doc(), id)).collect();
+        let items: Vec<&Item> = clips
+            .iter()
+            .filter_map(|&id| doc_view::item(bench.doc(), id))
+            .collect();
         treatment_state(&items, package)
     }
 
     fn packages(bench: &Bench, id: ItemId) -> Vec<String> {
         let item = doc_view::item(bench.doc(), id).expect("the clip");
-        doc_view::chain(&item.filters).iter().map(|link| link.package.clone()).collect()
+        doc_view::chain(&item.filters)
+            .iter()
+            .map(|link| link.package.clone())
+            .collect()
     }
 
     /// #1022: a batch whose clips disagree reads as in between, a click
@@ -1056,7 +1071,10 @@ mod tests {
         assert_eq!(packages(&bench, first), vec![denoise.to_string()]);
 
         switch(&mut bench, &clips, loudness, true);
-        assert_eq!(packages(&bench, second), vec![denoise.to_string(), loudness.to_string()]);
+        assert_eq!(
+            packages(&bench, second),
+            vec![denoise.to_string(), loudness.to_string()]
+        );
 
         switch(&mut bench, &clips, denoise, false);
         assert_eq!(state(&bench, &clips, denoise), 0);

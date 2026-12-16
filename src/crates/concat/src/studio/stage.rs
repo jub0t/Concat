@@ -584,8 +584,8 @@ impl Studio {
             .filter(|held| !origins.iter().any(|origin| &origin.clip == *held))
             .filter_map(|held| {
                 let clip = self.clip(held)?;
-                let still = clip.picture.offset_x.keys.is_empty()
-                    && clip.picture.offset_y.keys.is_empty();
+                let still =
+                    clip.picture.offset_x.keys.is_empty() && clip.picture.offset_y.keys.is_empty();
                 (self.kind(clip) == Kind::Text && still && !self.lane_locked(clip.lane)).then(
                     || StageOrigin {
                         clip: held.clone(),

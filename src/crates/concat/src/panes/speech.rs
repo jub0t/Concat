@@ -827,7 +827,9 @@ impl SpeechPane {
             Family::System | Family::Kokoro => None,
             Family::Chatterbox => Some(CHATTERBOX_CLONE),
             Family::Pocket => concat_speech::tts::pocket_clone(
-                self.language.as_deref().unwrap_or(concat_speech::tts::POCKET_FIRST),
+                self.language
+                    .as_deref()
+                    .unwrap_or(concat_speech::tts::POCKET_FIRST),
             ),
         }
     }
@@ -1233,7 +1235,9 @@ impl SpeechPane {
                     // The quick voice first: it reads a saved voice in
                     // a moment where the studio voice takes a while.
                     let reads = |family: Family| {
-                        models.iter().position(|model| family_of(&model.id) == family)
+                        models
+                            .iter()
+                            .position(|model| family_of(&model.id) == family)
                     };
                     match reads(Family::Pocket).or_else(|| reads(Family::Chatterbox)) {
                         Some(row) => pick_model(self, row),

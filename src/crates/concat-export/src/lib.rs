@@ -5533,11 +5533,30 @@ mod tests {
             return;
         };
         assert!(
-            matches!(recovered(DEVICE_LOSSES, Delivery { hdr: false, deep_sdr: false }, dead, false), Drawer::Cpu(_)),
+            matches!(
+                recovered(
+                    DEVICE_LOSSES,
+                    Delivery {
+                        hdr: false,
+                        deep_sdr: false
+                    },
+                    dead,
+                    false
+                ),
+                Drawer::Cpu(_)
+            ),
             "a third loss goes on on the CPU"
         );
         let dead = WgpuCompositor::new().expect("it opened a moment ago");
-        let fresh = on_gpu(recovered(1, Delivery { hdr: true, deep_sdr: false }, dead, false));
+        let fresh = on_gpu(recovered(
+            1,
+            Delivery {
+                hdr: true,
+                deep_sdr: false,
+            },
+            dead,
+            false,
+        ));
         assert!(!fresh.lost(), "a machine that draws opens another device");
     }
 
@@ -5767,12 +5786,28 @@ mod tests {
             eprintln!("no adapter here; skipped");
             return;
         };
-        let again = on_gpu(recovered(1, Delivery { hdr: false, deep_sdr: false }, window.sibling(), true));
+        let again = on_gpu(recovered(
+            1,
+            Delivery {
+                hdr: false,
+                deep_sdr: false,
+            },
+            window.sibling(),
+            true,
+        ));
         assert!(!again.lost(), "a sibling opens on a live device");
         let (was, now) = (window.adapter_info(), again.adapter_info());
         assert_eq!((was.name, was.backend), (now.name, now.backend));
         if WgpuCompositor::software().is_some() {
-            let slow = on_gpu(recovered(2, Delivery { hdr: false, deep_sdr: false }, window.sibling(), true));
+            let slow = on_gpu(recovered(
+                2,
+                Delivery {
+                    hdr: false,
+                    deep_sdr: false,
+                },
+                window.sibling(),
+                true,
+            ));
             assert!(slow.on_software_adapter(), "the software adapter opens");
         }
     }
@@ -5789,7 +5824,15 @@ mod tests {
             return;
         };
         first.lose_device();
-        let next = on_gpu(recovered(1, Delivery { hdr: false, deep_sdr: false }, first, false));
+        let next = on_gpu(recovered(
+            1,
+            Delivery {
+                hdr: false,
+                deep_sdr: false,
+            },
+            first,
+            false,
+        ));
         assert!(!next.lost(), "the export draws on a live device");
         let plan = concat_render::FramePlan::empty(32, 18);
         assert!(

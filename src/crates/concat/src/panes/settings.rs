@@ -1128,8 +1128,12 @@ impl SettingsPane {
                         concat_speech::tts::Family::Chatterbox => {
                             (t("settings.voiceStudio"), t("settings.voiceStudioNote"))
                         }
-                        concat_speech::tts::Family::Kokoro => (t("settings.voiceMany"), t("settings.voiceManyNote")),
-                        concat_speech::tts::Family::Pocket => (t("settings.voiceQuick"), t("settings.voiceQuickNote")),
+                        concat_speech::tts::Family::Kokoro => {
+                            (t("settings.voiceMany"), t("settings.voiceManyNote"))
+                        }
+                        concat_speech::tts::Family::Pocket => {
+                            (t("settings.voiceQuick"), t("settings.voiceQuickNote"))
+                        }
                         concat_speech::tts::Family::System => {
                             (model.label.clone(), model.blurb.clone())
                         }

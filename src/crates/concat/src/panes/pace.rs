@@ -135,7 +135,10 @@ impl Pace {
         // at a run without one.
         if let JobStage::Fetching { total, .. } = stage
             && total > 0
-            && !self.plan.iter().any(|(planned, _)| *planned == Stage::Fetching)
+            && !self
+                .plan
+                .iter()
+                .any(|(planned, _)| *planned == Stage::Fetching)
         {
             let seconds = total as f32 / 1_000_000.0 * SECONDS_A_MEGABYTE;
             self.plan.insert(0, (Stage::Fetching, seconds.max(1.0)));
