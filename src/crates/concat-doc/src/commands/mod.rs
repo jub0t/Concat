@@ -45,6 +45,7 @@ mod captions;
 mod clips;
 pub mod consolidation;
 mod cut_out;
+mod excerpt;
 mod heard;
 mod look;
 mod place;
@@ -884,6 +885,23 @@ pub enum Command {
     /// highest in use, in the frame of the one showing, shown in a tab
     /// of its own. Answers with the sequence.
     AddTimeline,
+    /// `excerptTimeline`: a copy of a sequence, or of a stretch of it, as
+    /// a sequence of its own, shown in a tab of its own. Answers with the
+    /// sequence. See [`excerpt`].
+    ExcerptTimeline {
+        /// The sequence copied.
+        sequence: SequenceId,
+        /// From and to; none for the whole of it.
+        span: Option<(Tick, Tick)>,
+        /// What it is called; blank for the name of the one copied.
+        name: String,
+        /// The frame's width and height; none for the one copied's.
+        size: Option<(std::num::NonZeroU32, std::num::NonZeroU32)>,
+        /// Captions to put on the copy, and their look: timed, and heard
+        /// in clips, as on the sequence copied. Those outside the stretch
+        /// are left out.
+        captions: Option<(Vec<Cue>, CaptionLook)>,
+    },
     /// `removeTimeline`: a sequence with its lanes and clips; the tab
     /// showing moves to a neighbour. A project keeps one, and a sequence
     /// placed inside another is not taken out.
@@ -1031,6 +1049,7 @@ impl Command {
                 ..
             } => "Mute lane",
             Command::AddTimeline => "New timeline",
+            Command::ExcerptTimeline { .. } => "Copy to a new timeline",
             Command::RemoveTimeline { .. } => "Delete timeline",
             Command::SetTimelineVideo { .. } => "Timeline format",
             Command::SetTimelineBackground { .. } => "Timeline background",
@@ -1434,6 +1453,13 @@ impl Ed<'_> {
             C::RemoveTrack { lane } => self.remove_lane(*lane),
             C::SetTrackFlag { lane, flag, value } => self.set_lane_flag(*lane, *flag, *value),
             C::AddTimeline => self.add_timeline(),
+            C::ExcerptTimeline {
+                sequence,
+                span,
+                name,
+                size,
+                captions,
+            } => self.excerpt(*sequence, *span, name, *size, captions.as_ref()),
             C::RemoveTimeline { sequence } => self.remove_timeline(*sequence),
             C::SetTimelineVideo { sequence, frame } => {
                 self.sequence_mut(*sequence, |s| s.frame = frame.clone())

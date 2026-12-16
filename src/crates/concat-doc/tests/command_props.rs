@@ -56,6 +56,7 @@ enum Op {
     Lane(bool),
     RemoveLane(Index),
     Timeline,
+    Excerpt(Index, Option<(u8, u8)>, bool),
     Select(Index),
     RemoveTimeline(Index),
     CutOut(Index, Vec<(u8, u8)>),
@@ -87,6 +88,7 @@ fn op() -> impl Strategy<Value = Op> {
         1 => any::<bool>().prop_map(Op::Lane),
         1 => i().prop_map(Op::RemoveLane),
         1 => Just(Op::Timeline),
+        1 => (i(), any::<Option<(u8, u8)>>(), any::<bool>()).prop_map(|(a, b, c)| Op::Excerpt(a, b, c)),
         1 => i().prop_map(Op::Select),
         1 => i().prop_map(Op::RemoveTimeline),
         1 => Just(Op::Undo),
@@ -180,6 +182,19 @@ fn command(m: &Model, op: &Op) -> Option<Command> {
         Op::Remove(item, ripple) => Command::RemoveClips {
             items: vec![pick(&items(m), item)?],
             ripple: *ripple,
+        },
+        Op::Excerpt(sequence, span, tall) => Command::ExcerptTimeline {
+            sequence: pick(&sequences(m), sequence)?,
+            span: span.map(|(at, n)| {
+                let at = Tick::new(i64::from(at % 40) * QUARTER);
+                (at, at + qlen(n % 12 + 1))
+            }),
+            name: String::new(),
+            size: tall.then(|| {
+                let side = |n| std::num::NonZeroU32::new(n).unwrap();
+                (side(1080), side(1920))
+            }),
+            captions: None,
         },
         Op::CutOut(item, spans) => Command::CutOut {
             items: vec![pick(&items(m), item)?],

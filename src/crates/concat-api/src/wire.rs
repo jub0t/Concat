@@ -2166,6 +2166,17 @@ pub enum Command {
         value: bool,
     },
     AddTimeline,
+    ExcerptTimeline {
+        timeline_id: String,
+        /// The stretch copied, as `[from, to]` in seconds; none for all.
+        #[serde(default)]
+        span: Option<(f64, f64)>,
+        #[serde(default)]
+        name: String,
+        /// The new frame, as `[width, height]`; none for the same.
+        #[serde(default)]
+        size: Option<(u32, u32)>,
+    },
     RemoveTimeline {
         timeline_id: String,
     },
@@ -3127,6 +3138,27 @@ pub fn to_doc(model: &Model, command: &Command) -> Result<doc::Command, String> 
             value: *value,
         },
         W::AddTimeline => D::AddTimeline,
+        W::ExcerptTimeline {
+            timeline_id,
+            span,
+            name,
+            size,
+        } => D::ExcerptTimeline {
+            sequence: id(timeline_id)?,
+            span: match span {
+                Some((from, to)) => Some((place(*from, "span")?, place(*to, "span")?)),
+                None => None,
+            },
+            name: name.clone(),
+            size: match size {
+                Some((width, height)) => Some((
+                    std::num::NonZeroU32::new(*width).ok_or("a frame is at least a pixel wide")?,
+                    std::num::NonZeroU32::new(*height).ok_or("a frame is at least a pixel tall")?,
+                )),
+                None => None,
+            },
+            captions: None,
+        },
         W::RemoveTimeline { timeline_id } => D::RemoveTimeline {
             sequence: id(timeline_id)?,
         },
