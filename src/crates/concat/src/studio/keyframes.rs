@@ -46,13 +46,13 @@ impl Studio {
     /// the playhead crosses it. Points are synced row by row, so a point
     /// under the pointer is not dropped when the graph is published again.
     pub(super) fn publish_speed_ramp(&self, app: &App, models: &Models) {
-        let ramp = app.global::<SpeedRamp>();
         let id = self.speed_clip();
         let clip = id.as_deref().and_then(|id| self.clip(id));
         let points = id
             .as_deref()
             .and_then(|id| self.speed_points(id))
             .unwrap_or_default();
+        let ramp = app.global::<SpeedRamp>();
         ramp.set_usable(clip.is_some());
         ramp.set_has_curve(!points.is_empty());
         // No curve shows as smooth: a curve begins smooth.
@@ -1315,12 +1315,7 @@ impl Studio {
             strikethrough: look.strikethrough.unwrap_or(text.strikethrough),
             styling_words: words.is_some(),
             words_styled,
-            text_case: match text.case {
-                model::TextCase::Upper => 1,
-                model::TextCase::Lower => 2,
-                model::TextCase::Sentence => 3,
-                model::TextCase::Original | model::TextCase::Unknown(_) => 0,
-            },
+            text_case: inspector::case_number(&text.case),
             fill,
             fill_hex: hex_of(fill).into(),
             align: align_of(&text.align),

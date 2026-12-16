@@ -478,6 +478,28 @@ fn set_motion(motion: &mut model::Motion, field: ClipField, value: f64) {
     }
 }
 
+/// The letter case the Text tab's number stands for: 1 upper, 2 lower, 3
+/// sentence, anything else as typed.
+fn case_of(number: i32) -> model::TextCase {
+    match number {
+        1 => model::TextCase::Upper,
+        2 => model::TextCase::Lower,
+        3 => model::TextCase::Sentence,
+        _ => model::TextCase::Original,
+    }
+}
+
+/// The Text tab's number for a letter case, the one [`case_of`] reads
+/// back; a case this build does not know shows as typed.
+pub(super) fn case_number(case: &model::TextCase) -> i32 {
+    match case {
+        model::TextCase::Upper => 1,
+        model::TextCase::Lower => 2,
+        model::TextCase::Sentence => 3,
+        model::TextCase::Original | model::TextCase::Unknown(_) => 0,
+    }
+}
+
 /// One of the Text tab's numbers onto a title's look.
 fn set_title(text: &mut Title, field: ClipField, value: f64) {
     match field {
@@ -486,14 +508,7 @@ fn set_title(text: &mut Title, field: ClipField, value: f64) {
         ClipField::Italic => text.italic = value != 0.0,
         ClipField::Underline => text.underline = value != 0.0,
         ClipField::Strikethrough => text.strikethrough = value != 0.0,
-        ClipField::TextCase => {
-            text.case = match value as i32 {
-                1 => model::TextCase::Upper,
-                2 => model::TextCase::Lower,
-                3 => model::TextCase::Sentence,
-                _ => model::TextCase::Original,
-            };
-        }
+        ClipField::TextCase => text.case = case_of(value as i32),
         ClipField::TextOpacity => text.opacity = value.clamp(0.0, 1.0),
         ClipField::Align => {
             text.align = match value as i32 {
@@ -742,6 +757,16 @@ mod tests {
         let mut text = titled("a big", &[(2, 5)]);
         set_words(&mut text, "a xbig".to_owned(), Some(3));
         assert_eq!(spans(&text), vec![(3, 6)]);
+    }
+
+    #[test]
+    fn a_letter_case_and_its_number_read_back_as_each_other() {
+        for number in 0..=3 {
+            assert_eq!(case_number(&case_of(number)), number);
+        }
+        assert_eq!(case_of(7), model::TextCase::Original);
+        let unknown = model::TextCase::Unknown("smallCaps".into());
+        assert_eq!(case_number(&unknown), 0, "shown as typed");
     }
 
     #[test]

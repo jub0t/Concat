@@ -81,6 +81,8 @@ impl SpeedCurve {
         let tangents = tangents.filter(|tangents| tangents.len() == points.len());
         let mut tidied: Vec<(f64, f64, f64)> = points
             .iter()
+            // Numbered before anything is dropped, so a dropped point's
+            // tangent goes with it rather than passing to the next.
             .enumerate()
             .filter(|(_, (x, speed))| x.is_finite() && speed.is_finite())
             .map(|(slot, &(x, speed))| {
@@ -157,6 +159,7 @@ impl SpeedCurve {
     /// The rate the speed changes at `x`, in speed per unit of `x`: zero
     /// outside the clip and on a step.
     pub fn tangent_at(&self, x: f64) -> f64 {
+        // Not a number is outside too: `contains` is false for NaN.
         if !(0.0..=1.0).contains(&x) {
             return 0.0;
         }
@@ -315,6 +318,8 @@ fn limit_to_monotone(points: &[(f64, f64)], tangents: &mut [f64]) {
         let (xr, vr) = points[stretch + 1];
         let run = xr - xl;
         if run <= 0.0 {
+            // A step has no rise to hold its tangents to; the stretches
+            // either side of it set them.
             continue;
         }
         let gain = (vr - vl) / run;

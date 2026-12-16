@@ -229,8 +229,10 @@ export component IconButton inherits Rectangle {
     in property <Glyph> glyph;
     /// text label instead of a glyph, for toggles like M / S
     in property <string> text;
+    /// The label's weight and slant, for a label that shows what it does:
+    /// the Text tab's bold B and slanted I.
     in property <int> text-weight: 400;
-    in property <bool> text-italic: false;
+    in property <bool> text-italic;
     /// accessible name; also what a tooltip would show
     in property <string> label;
     in property <bool> checked;

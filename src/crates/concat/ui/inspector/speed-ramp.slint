@@ -85,7 +85,7 @@ export global SpeedRamp {
 /// the chosen, or takes it out), and a drag moves every chosen point with
 /// it. The two ends only drag in speed - the curve always spans the whole
 /// clip - and do not come off.
-component SpeedHandle inherits TouchArea {
+component RampPoint inherits TouchArea {
     in property <float> pos-x;
     in property <float> pos-y;
     in property <length> plot-width;
@@ -115,6 +115,7 @@ component SpeedHandle inherits TouchArea {
     height: 16px;
     // The ends are held at the clip's ends: they move up and down only.
     mouse-cursor: root.end ? ns-resize : move;
+    opacity: root.off ? 0.35 : 1;
 
     Rectangle {
         x: 3px;
@@ -122,10 +123,9 @@ component SpeedHandle inherits TouchArea {
         width: 10px;
         height: 10px;
         border-radius: 5px;
-        background: root.chosen || root.moving ? Theme.accent : Theme.panel;
         border-width: 2px;
         border-color: Theme.accent;
-        opacity: root.off ? 0.35 : 1;
+        background: root.chosen || root.moving ? Theme.accent : Theme.panel;
     }
 
     // Chosen, a halo: seen at a glance among the rings.
@@ -362,14 +362,14 @@ export component SpeedGraph inherits VerticalLayout {
                     border-color: Theme.accent;
                 }
 
-                for point in SpeedRamp.points: SpeedHandle {
+                for point in SpeedRamp.points: RampPoint {
+                    enabled: root.enabled;
                     pos-x: point.x;
                     pos-y: point.y;
                     plot-width: chart.width;
                     plot-height: chart.height;
                     end: point.end;
                     chosen: SpeedRamp.selected[point.index];
-                    enabled: root.enabled;
                     press-with(add) => {
                         focus-scope.focus();
                         SpeedRamp.select(point.index, add);

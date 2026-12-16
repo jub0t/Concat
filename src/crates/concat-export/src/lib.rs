@@ -23,11 +23,11 @@
 mod ahead;
 pub mod chains;
 pub mod flatten;
+#[cfg(test)]
+mod handle_tests;
 pub mod parts;
 mod resolve;
 pub mod rgba;
-#[cfg(test)]
-mod handle_tests;
 #[cfg(test)]
 mod speed_curve_tests;
 #[cfg(test)]
@@ -304,18 +304,17 @@ pub struct ExportClip {
     /// The source's pixel height; see `media_width`.
     #[serde(default)]
     pub media_height: Option<u32>,
+    /// How long the source file runs, in seconds of its own time, when the
+    /// document knows it. Absent is unknown, and a transition then holds
+    /// the clip's last frame rather than read past its out-point.
+    #[serde(default)]
+    pub media_duration: Option<f64>,
     /// How many times the frame the source is, for a picture drawn for
     /// the frame at one pixel to one rather than fitted into it: a title
     /// whose canvas grew past the frame to hold its ink. One for every
     /// other clip. See `concat_core::timeline::Clip::overscan`.
     #[serde(default = "unity")]
     pub overscan: f64,
-    /// The source's length in seconds, when the UI knows it: how much
-    /// footage lies past the clip's out-point for a transition to run the
-    /// clip on into. Absent, a transition holds the clip's last frame
-    /// instead.
-    #[serde(default)]
-    pub media_duration: Option<f64>,
     /// Whether the file carries an audio stream, when the UI knows (the
     /// document records it at import). Absent falls back to probing, so an
     /// older caller still exports correctly - just slower to start.
@@ -471,8 +470,8 @@ impl ExportClip {
             hold: false,
             media_width: None,
             media_height: None,
-            overscan: 1.0,
             media_duration: None,
+            overscan: 1.0,
             has_audio: None,
             cutout: None,
             motion: None,
@@ -953,6 +952,40 @@ fn running_on(clip: &ExportClip, cut: f64, length: f64, frame: f64) -> ExportCli
     after
 }
 
+/// Timeline seconds of footage `clip`'s file has before its in-point, at
+/// the clip's speed: as many as there are for a still, none on a speed
+/// curve, whose clock says nothing of time outside the clip.
+fn head_handle(clip: &ExportClip) -> f64 {
+    if clip.kind == ClipKind::Image {
+        return f64::INFINITY;
+    }
+    if !clip.speed_curve.is_empty() {
+        return 0.0;
+    }
+    clip.source_start / handle_speed(clip)
+}
+
+/// Timeline seconds of footage `clip`'s file has after its out-point, at
+/// the clip's speed, a `frame` short of the length the file declares: a
+/// container that rounds its length up would otherwise be read past its
+/// last picture. Nothing when the length is unknown or the clip is on a
+/// speed curve; as many as there are for a still.
+fn tail_handle(clip: &ExportClip, frame: f64) -> f64 {
+    if clip.kind == ClipKind::Image {
+        return f64::INFINITY;
+    }
+    let Some(length) = clip.media_duration.filter(|_| clip.speed_curve.is_empty()) else {
+        return 0.0;
+    };
+    ((length - clip.source_start) / handle_speed(clip) - clip.duration - frame).max(0.0)
+}
+
+/// The clip's speed as the handles divide by it: never zero or below, so a
+/// speed the document never holds cannot divide by nothing.
+fn handle_speed(clip: &ExportClip) -> f64 {
+    clip.speed.max(f64::EPSILON)
+}
+
 /// The incoming clip started early, `length` seconds before its cut at
 /// `start`: its own footage before its in-point where the file has that
 /// much, its first frame held where it has not.
@@ -1019,36 +1052,6 @@ fn held_at(clip: &ExportClip, start: f64, length: f64, head: bool) -> ExportClip
         clip.duration,
     )));
     held
-}
-
-/// Footage before `clip`'s in-point, in timeline seconds. A clip whose
-/// speed rides a curve has none to offer: its source clock is the curve's,
-/// which says nothing about before its start.
-fn head_handle(clip: &ExportClip) -> f64 {
-    if clip.kind == ClipKind::Image {
-        f64::INFINITY
-    } else if !clip.speed_curve.is_empty() {
-        0.0
-    } else {
-        clip.source_start / clip.speed.max(f64::EPSILON)
-    }
-}
-
-/// Footage after `clip`'s out-point, in timeline seconds, a frame short of
-/// the length the file declares so a container that rounds up is not read
-/// past its last picture. Nothing where the length is unknown, or where a
-/// curve sets the clock.
-fn tail_handle(clip: &ExportClip, frame: f64) -> f64 {
-    if clip.kind == ClipKind::Image {
-        return f64::INFINITY;
-    }
-    if !clip.speed_curve.is_empty() {
-        return 0.0;
-    }
-    clip.media_duration.map_or(0.0, |length| {
-        let speed = clip.speed.max(f64::EPSILON);
-        ((length - clip.source_start) / speed - clip.duration - frame).max(0.0)
-    })
 }
 
 /// Renders `request` and returns the path written, drawing on a device of

@@ -445,10 +445,12 @@ impl Studio {
                     doc_view::share_of(clip, at) as f32
                 }),
         );
-        self.publish_speed_ramp(app, models);
         let rows = self.key_rows();
         keys.set_available(!rows.is_empty());
         sync(&models.key_rows, rows);
+        // The Speed tab's curve: its line follows every edit, and its
+        // playhead line every scrub.
+        self.publish_speed_ramp(app, models);
         let fonts = Some(self.fonts_fingerprint());
         let searched = Some({
             use std::hash::{Hash, Hasher};

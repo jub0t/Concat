@@ -631,6 +631,8 @@ export struct SelectedClipData {
     styling-words: bool,
     /// Those words wear a look of their own somewhere, which Reset clears.
     words-styled: bool,
+    /// How the whole title is cased: 0 as typed, 1 upper, 2 lower, 3
+    /// sentence.
     text-case: int,
     fill: color,
     fill-hex: string,

@@ -467,6 +467,10 @@ export component TextPanel inherits VerticalLayout {
             changed(v) => { root.set(ClipField.font-size, v); root.commit(); }
         }
 
+        // Each caption shows what it does: a bold B, a slanted I, a U and
+        // an S wearing their marks. With words selected these four style
+        // those words; letter case below is always the whole title's.
+        // Every click is one step to undo.
         Row {
             label: I18n.t("textPanel.style");
             label-width: root.label-w;
@@ -475,29 +479,42 @@ export component TextPanel inherits VerticalLayout {
                 text-weight: 700;
                 label: I18n.t("textPanel.bold");
                 checked: root.selected.font-weight >= 700;
-                clicked => { root.set(ClipField.font-weight, root.selected.font-weight >= 700 ? 400 : 700); root.commit(); }
+                clicked => {
+                    root.set(ClipField.font-weight, root.selected.font-weight >= 700 ? 400 : 700);
+                    root.commit();
+                }
             }
             IconButton {
                 text: "I";
                 text-italic: true;
                 label: I18n.t("textPanel.italic");
                 checked: root.selected.italic;
-                clicked => { root.set(ClipField.italic, root.selected.italic ? 0 : 1); root.commit(); }
+                clicked => {
+                    root.set(ClipField.italic, root.selected.italic ? 0 : 1);
+                    root.commit();
+                }
             }
             IconButton {
-                text: "U̲";
+                text: "U\u{0332}";
                 label: I18n.t("textPanel.underline");
                 checked: root.selected.underline;
-                clicked => { root.set(ClipField.underline, root.selected.underline ? 0 : 1); root.commit(); }
+                clicked => {
+                    root.set(ClipField.underline, root.selected.underline ? 0 : 1);
+                    root.commit();
+                }
             }
             IconButton {
-                text: "S̶";
+                text: "S\u{0336}";
                 label: I18n.t("textPanel.strikethrough");
                 checked: root.selected.strikethrough;
-                clicked => { root.set(ClipField.strikethrough, root.selected.strikethrough ? 0 : 1); root.commit(); }
+                clicked => {
+                    root.set(ClipField.strikethrough, root.selected.strikethrough ? 0 : 1);
+                    root.commit();
+                }
             }
         }
 
+        // The lit case clicked again goes back to the words as typed.
         Row {
             label: I18n.t("textPanel.letterCase");
             label-width: root.label-w;
@@ -505,19 +522,28 @@ export component TextPanel inherits VerticalLayout {
                 text: "AA";
                 label: I18n.t("textPanel.uppercase");
                 checked: root.selected.text-case == 1;
-                clicked => { root.set(ClipField.text-case, root.selected.text-case == 1 ? 0 : 1); root.commit(); }
+                clicked => {
+                    root.set(ClipField.text-case, root.selected.text-case == 1 ? 0 : 1);
+                    root.commit();
+                }
             }
             IconButton {
                 text: "aa";
                 label: I18n.t("textPanel.lowercase");
                 checked: root.selected.text-case == 2;
-                clicked => { root.set(ClipField.text-case, root.selected.text-case == 2 ? 0 : 2); root.commit(); }
+                clicked => {
+                    root.set(ClipField.text-case, root.selected.text-case == 2 ? 0 : 2);
+                    root.commit();
+                }
             }
             IconButton {
                 text: "Aa";
                 label: I18n.t("textPanel.sentenceCase");
                 checked: root.selected.text-case == 3;
-                clicked => { root.set(ClipField.text-case, root.selected.text-case == 3 ? 0 : 3); root.commit(); }
+                clicked => {
+                    root.set(ClipField.text-case, root.selected.text-case == 3 ? 0 : 3);
+                    root.commit();
+                }
             }
         }
 
