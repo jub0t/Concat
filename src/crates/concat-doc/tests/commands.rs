@@ -2499,6 +2499,166 @@ fn the_main_lane_ripples_the_others_when_linked() {
     assert_eq!(item(&h, title).start, secs(1.5), "it follows the main lane");
 }
 
+// ----- Cutting stretches out -----
+
+/// A title on a lane of its own, over the rest.
+fn title_at(h: &mut Hist, start: f64, seconds: f64) -> ItemId {
+    created(&exec(
+        h,
+        Command::AddTextClip {
+            start: secs(start),
+            len: Some(len(seconds)),
+            lane: None,
+            above: true,
+            offset_y: None,
+            title: None,
+        },
+    ))
+}
+
+fn cut_out(h: &mut Hist, items: Vec<ItemId>, spans: &[(f64, f64)]) -> Vec<ItemId> {
+    let spans = spans.iter().map(|(a, b)| (secs(*a), secs(*b))).collect();
+    exec(h, Command::CutOut { items, spans })
+        .selection
+        .unwrap_or_default()
+}
+
+/// Where an item is and where in its file it starts, in seconds.
+fn at(h: &Hist, id: ItemId) -> (f64, f64, f64) {
+    let item = item(h, id);
+    let s = |t: i64| (t as f64 / TICKS_PER_SECOND as f64 * 1000.0).round() / 1000.0;
+    (
+        s(item.start.get()),
+        s(end(&item).get()),
+        s(item.offset.get()),
+    )
+}
+
+#[test]
+fn stretches_cut_out_close_up_and_the_first_piece_keeps_its_id() {
+    let mut h = project();
+    let a = add_media(&mut h, video("a", 10.0));
+    let talk = clip_at(&mut h, a, 0.0);
+    let next = clip_at(&mut h, a, 10.0);
+    // Out of order, two touching, one past the clip's end.
+    let pieces = cut_out(
+        &mut h,
+        vec![talk],
+        &[(6.0, 7.0), (2.0, 2.5), (2.5, 3.0), (9.5, 12.0)],
+    );
+    assert_eq!(pieces.len(), 3);
+    assert_eq!(pieces[0], talk);
+    assert_eq!(at(&h, pieces[0]), (0.0, 2.0, 0.0));
+    assert_eq!(at(&h, pieces[1]), (2.0, 5.0, 3.0));
+    assert_eq!(at(&h, pieces[2]), (5.0, 7.5, 7.0));
+    assert_eq!(
+        at(&h, next),
+        (7.5, 17.5, 0.0),
+        "what no clip named covers is not cut"
+    );
+}
+
+#[test]
+fn a_beginning_cut_out_keeps_the_clip_and_a_clip_cut_whole_goes() {
+    let mut h = project();
+    let a = add_media(&mut h, video("a", 10.0));
+    let talk = clip_at(&mut h, a, 0.0);
+    let next = clip_at(&mut h, a, 10.0);
+    assert_eq!(
+        cut_out(&mut h, vec![talk], &[(0.0, 1.5)]),
+        vec![talk],
+        "its id is kept"
+    );
+    assert_eq!(at(&h, talk), (0.0, 8.5, 1.5));
+    cut_out(&mut h, vec![talk], &[(0.0, 8.5)]);
+    assert!(!m(&h).items.contains(talk));
+    assert_eq!(at(&h, next), (0.0, 10.0, 0.0));
+}
+
+#[test]
+fn other_lanes_keep_to_the_moments_they_were_over() {
+    let mut h = project();
+    let a = add_media(&mut h, video("a", 10.0));
+    let talk = clip_at(&mut h, a, 0.0);
+    let over = title_at(&mut h, 1.0, 3.0);
+    let right_after = title_at(&mut h, 4.0, 1.0);
+    let inside = title_at(&mut h, 6.1, 0.5);
+    let begins_inside = title_at(&mut h, 6.8, 2.0);
+    cut_out(&mut h, vec![talk], &[(2.0, 3.0), (6.0, 7.0)]);
+    assert_eq!(at(&h, over), (1.0, 3.0, 0.0), "over a cut: shorter by it");
+    assert_eq!(at(&h, right_after), (3.0, 4.0, 0.0), "still right after");
+    assert!(!m(&h).items.contains(inside), "gone with what it was over");
+    assert_eq!(at(&h, begins_inside), (5.0, 6.8, 0.0));
+}
+
+#[test]
+fn other_lanes_stay_with_linkage_off() {
+    let mut h = project();
+    let a = add_media(&mut h, video("a", 10.0));
+    let talk = clip_at(&mut h, a, 0.0);
+    let title = title_at(&mut h, 4.0, 1.0);
+    let sequence = showing(&h);
+    exec(
+        &mut h,
+        Command::SetTimelineLinkage {
+            sequence,
+            on: false,
+        },
+    );
+    cut_out(&mut h, vec![talk], &[(2.0, 3.0)]);
+    assert_eq!(at(&h, title), (4.0, 5.0, 0.0));
+}
+
+#[test]
+fn a_detached_sound_is_cut_with_its_picture() {
+    let mut h = project();
+    let a = add_media(&mut h, video("a", 10.0));
+    let talk = clip_at(&mut h, a, 0.0);
+    let sound: ItemId = created(&exec(&mut h, Command::DetachAudio { item: talk }));
+    assert_eq!(cut_out(&mut h, vec![talk], &[(2.0, 3.0)]).len(), 4);
+    let on = |id: ItemId| {
+        let lane = item(&h, id).lane;
+        let there: Vec<ItemId> = m(&h).items.index().on_lane(lane).map(|(i, ..)| i).collect();
+        there.into_iter().map(|id| at(&h, id)).collect::<Vec<_>>()
+    };
+    assert_eq!(on(talk), vec![(0.0, 2.0, 0.0), (2.0, 9.0, 3.0)]);
+    assert_eq!(on(sound), on(talk));
+}
+
+#[test]
+fn a_fast_clips_pieces_play_on_from_the_right_moment() {
+    let mut h = project();
+    let a = add_media(&mut h, video("a", 10.0));
+    let talk = clip_at(&mut h, a, 0.0);
+    exec(
+        &mut h,
+        Command::SetClipSpeed {
+            item: talk,
+            speed: speed_from_decimal(2.0).unwrap(),
+            ripple: true,
+        },
+    );
+    let whole = item(&h, talk);
+    let pieces = cut_out(&mut h, vec![talk], &[(1.0, 2.0)]);
+    let tail = item(&h, pieces[1]);
+    let source = |i: &Item, t: Tick| match &i.content {
+        Content::Media(cut) => cut.time.source_of(i.offset + (t - i.start)).unwrap(),
+        _ => panic!("a file"),
+    };
+    assert_eq!(source(&tail, tail.start), source(&whole, secs(2.0)));
+}
+
+#[test]
+fn nothing_to_cut_out_is_no_step() {
+    let mut h = project();
+    let a = add_media(&mut h, video("a", 2.0));
+    let talk = clip_at(&mut h, a, 0.0);
+    let steps = h.undo_len();
+    cut_out(&mut h, vec![talk], &[(3.0, 4.0), (1.0, 1.0)]);
+    cut_out(&mut h, vec![placeholder()], &[(0.0, 1.0)]);
+    assert_eq!(h.undo_len(), steps);
+}
+
 #[test]
 fn a_batch_is_one_step() {
     let mut h = project();

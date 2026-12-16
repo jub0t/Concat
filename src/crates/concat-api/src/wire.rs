@@ -2098,6 +2098,11 @@ pub enum Command {
         #[serde(default)]
         ripple: bool,
     },
+    CutOut {
+        clip_ids: Vec<String>,
+        /// What goes, as `[from, to]` in seconds on the timeline.
+        spans: Vec<(f64, f64)>,
+    },
     UpdateClip {
         clip_id: String,
         patch: ClipPatch,
@@ -3016,6 +3021,13 @@ pub fn to_doc(model: &Model, command: &Command) -> Result<doc::Command, String> 
         W::RemoveClips { clip_ids, ripple } => D::RemoveClips {
             items: ids(clip_ids)?,
             ripple: *ripple,
+        },
+        W::CutOut { clip_ids, spans } => D::CutOut {
+            items: ids(clip_ids)?,
+            spans: spans
+                .iter()
+                .map(|(from, to)| Ok((place(*from, "spans")?, place(*to, "spans")?)))
+                .collect::<Result<_, String>>()?,
         },
         W::UpdateClip { clip_id, patch: p } => {
             let (item_id, it) = item(model, clip_id)?;

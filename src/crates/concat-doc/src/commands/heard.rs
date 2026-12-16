@@ -182,6 +182,31 @@ fn span_on(clip: &Item, heard: &Heard) -> Option<(f64, f64)> {
     (a.is_finite() && b.is_finite()).then(|| (a.min(b), a.max(b)))
 }
 
+/// Where on the timeline a clip plays the stretch of its file from source
+/// tick `from` to `to`, held to the clip's window: `None` when the window
+/// shows none of it, or the item cuts no file. What turns a thing known of
+/// a file - a pause, a word - into a place in the edit.
+pub fn plays(clip: &Item, from: Tick, to: Tick) -> Option<(Tick, Tick)> {
+    let map = map_of(clip)?;
+    let a = timeline_at(clip, content_of(map, from.get() as f64)?);
+    let b = timeline_at(clip, content_of(map, to.get() as f64)?);
+    let (low, high) = (a.min(b), a.max(b));
+    if !low.is_finite() || !high.is_finite() {
+        return None;
+    }
+    let start = Tick::new(low.round() as i64).max(clip.start);
+    let end = Tick::new(high.round() as i64).min(clip.end()?);
+    (start < end).then_some((start, end))
+}
+
+/// The stretch of its file a clip's window shows, in source ticks, the
+/// low end first; `None` when it cuts no file.
+pub fn shows(clip: &Item) -> Option<(Tick, Tick)> {
+    let (low, high) = shown(clip)?;
+    (low.is_finite() && high.is_finite())
+        .then(|| (Tick::new(low.floor() as i64), Tick::new(high.ceil() as i64)))
+}
+
 /// Where a caption heard in a clip goes: its start, its window's offset
 /// and its length. `None` when the clip, with the pieces it plays on
 /// into (see [`reach`]), shows none of it.

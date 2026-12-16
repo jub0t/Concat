@@ -58,6 +58,7 @@ enum Op {
     Timeline,
     Select(Index),
     RemoveTimeline(Index),
+    CutOut(Index, Vec<(u8, u8)>),
     Undo,
 }
 
@@ -74,6 +75,7 @@ fn op() -> impl Strategy<Value = Op> {
         2 => i().prop_map(Op::Merge),
         2 => i().prop_map(Op::Duplicate),
         2 => (i(), any::<bool>()).prop_map(|(a, b)| Op::Remove(a, b)),
+        4 => (i(), prop::collection::vec((0..80u8, 1..12u8), 1..6)).prop_map(|(a, b)| Op::CutOut(a, b)),
         3 => (i(), 1..64u8, any::<bool>()).prop_map(|(a, b, c)| Op::Speed(a, b, c)),
         2 => (i(), 1..64u8, 1..64u8, any::<bool>()).prop_map(|(a, b, c, d)| Op::Curve(a, b, c, d)),
         2 => (i(), 0..8u8).prop_map(|(a, b)| Op::Key(a, b)),
@@ -178,6 +180,16 @@ fn command(m: &Model, op: &Op) -> Option<Command> {
         Op::Remove(item, ripple) => Command::RemoveClips {
             items: vec![pick(&items(m), item)?],
             ripple: *ripple,
+        },
+        Op::CutOut(item, spans) => Command::CutOut {
+            items: vec![pick(&items(m), item)?],
+            spans: spans
+                .iter()
+                .map(|(at, n)| {
+                    let at = Tick::new(i64::from(*at) * QUARTER / 2);
+                    (at, at + qlen(*n))
+                })
+                .collect(),
         },
         Op::Speed(item, s, ripple) => Command::SetClipSpeed {
             item: pick(&items(m), item)?,

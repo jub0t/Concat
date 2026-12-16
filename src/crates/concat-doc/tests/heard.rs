@@ -627,3 +627,27 @@ fn a_caption_split_or_joined_in_the_list_stays_with_its_clip() {
     move_to(&mut h, clip, 2.0);
     assert_eq!(captions(&h, lane)[0], seen(2.0, 3.0, "one two", Some(clip)));
 }
+
+// ----- Stretches cut out -----
+
+#[test]
+fn captions_stay_on_their_words_when_stretches_are_cut_out() {
+    let (mut h, clip, lane) = captioned();
+    let out = exec(
+        &mut h,
+        Command::CutOut {
+            items: vec![clip],
+            spans: vec![(secs(4.0), secs(5.0)), (secs(6.5), secs(8.5))],
+        },
+    );
+    let pieces = out.selection.unwrap();
+    assert_eq!(
+        captions(&h, lane),
+        vec![
+            seen(2.0, 3.0, "one two", Some(pieces[0])),
+            seen(3.0, 4.0, "three four", Some(pieces[0])),
+            seen(4.0, 5.0, "five six", Some(pieces[1])),
+            seen(6.0, 7.0, "nine ten", Some(pieces[2])),
+        ]
+    );
+}

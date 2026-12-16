@@ -44,11 +44,14 @@
 mod captions;
 mod clips;
 pub mod consolidation;
+mod cut_out;
 mod heard;
 mod look;
 mod place;
 mod project;
 mod speed;
+
+pub use heard::{plays, shows};
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -745,6 +748,16 @@ pub enum Command {
         /// Close up.
         ripple: bool,
     },
+    /// `cutOut`: stretches of the timeline taken out of clips, and of any
+    /// sound detached from them, and the timeline closed over each. A
+    /// clip's first piece keeps its id. See [`cut_out`].
+    CutOut {
+        /// The clips.
+        items: Vec<ItemId>,
+        /// What goes, from and to, in any order; what no clip named
+        /// covers is left alone.
+        spans: Vec<(Tick, Tick)>,
+    },
     /// `updateClip`: some of a clip's settings.
     UpdateClip {
         /// The clip.
@@ -990,6 +1003,7 @@ impl Command {
             Command::MergeClips { .. } => "Merge clips",
             Command::ConsolidateClips { .. } => "Consolidate clips",
             Command::RemoveClips { .. } => "Delete",
+            Command::CutOut { .. } => "Cut out",
             Command::UpdateClip { .. } => "Edit clip",
             Command::StyleTextRange { .. } | Command::ClearTextStyles { .. } => "Style words",
             Command::SetClipSpeed { .. } => "Change speed",
@@ -1370,6 +1384,7 @@ impl Ed<'_> {
             C::MergeClips { items } => self.merge(items),
             C::ConsolidateClips { items, file } => self.consolidate(items, file),
             C::RemoveClips { items, ripple } => self.remove_clips(items, *ripple),
+            C::CutOut { items, spans } => self.cut_out(items, spans),
             C::UpdateClip { item, patch } => self.update_clip(*item, patch),
             C::StyleTextRange {
                 item,
