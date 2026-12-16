@@ -2111,6 +2111,7 @@ fn command_kind(command: &Command) -> &'static str {
         Command::SetCaptionLook { look: None, .. } => "Captions to titles",
         Command::SetCover { cover: Some(_) } => "Set cover",
         Command::SetCover { cover: None } => "Cover from the edit",
+        Command::LayPieces { .. } => "Lay out in pieces",
         Command::AddTimeline => "New timeline",
         Command::ExcerptTimeline { .. } => "Copy to a new timeline",
         Command::RemoveTimeline { .. } => "Delete timeline",

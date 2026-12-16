@@ -48,6 +48,7 @@ mod cut_out;
 mod excerpt;
 mod heard;
 mod look;
+mod pieces;
 mod place;
 mod project;
 mod speed;
@@ -69,6 +70,7 @@ use crate::table::TableError;
 use crate::time::{Tick, TickDur, TickLen};
 
 pub use captions::{CaptionEdit, caption_matches};
+pub use pieces::Piece;
 pub use speed::{speed_from_decimal, speed_graph};
 
 /// The shortest a trim, a split or a speed change leaves a clip: a
@@ -682,6 +684,14 @@ pub enum Command {
         /// The cut, on the timeline.
         at: Tick,
     },
+    /// `layPieces`: clips cut into pieces and laid out afresh on their own
+    /// lanes. A clip's first piece keeps its id; sound detached from the
+    /// whole of a clip is cut and laid with it. Refused where a piece would
+    /// land on something else. See [`Piece`].
+    LayPieces {
+        /// The pieces. A clip named in none is left as it is.
+        pieces: Vec<Piece>,
+    },
     /// `duplicateClips`: each clip copied whole and laid after its own
     /// end, or in the first gap from there, the latest first. A copy has
     /// no transition in and no tie. Answers with the earliest's copy.
@@ -1048,6 +1058,7 @@ impl Command {
                 flag: LaneFlag::Muted,
                 ..
             } => "Mute lane",
+            Command::LayPieces { .. } => "Lay out in pieces",
             Command::AddTimeline => "New timeline",
             Command::ExcerptTimeline { .. } => "Copy to a new timeline",
             Command::RemoveTimeline { .. } => "Delete timeline",
@@ -1452,6 +1463,7 @@ impl Ed<'_> {
             }
             C::RemoveTrack { lane } => self.remove_lane(*lane),
             C::SetTrackFlag { lane, flag, value } => self.set_lane_flag(*lane, *flag, *value),
+            C::LayPieces { pieces } => self.lay_pieces(pieces),
             C::AddTimeline => self.add_timeline(),
             C::ExcerptTimeline {
                 sequence,

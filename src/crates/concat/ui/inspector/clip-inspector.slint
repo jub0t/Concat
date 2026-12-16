@@ -3552,6 +3552,7 @@ export component BeatsPanel inherits VerticalLayout {
     callback on-changed(on: bool);
     callback marks-changed(index: int);
     callback cut();
+    callback arrange();
 
     Section {
         SectionHeader {
@@ -3617,6 +3618,17 @@ export component BeatsPanel inherits VerticalLayout {
                 }
             }
             Note { text: I18n.t("beats.cutNote"); }
+            HorizontalLayout {
+                padding-left: Theme.pad;
+                padding-right: Theme.pad;
+                padding-top: 6px;
+                Button {
+                    label: I18n.t("beats.arrange");
+                    block: true;
+                    clicked => { root.arrange(); }
+                }
+            }
+            Note { text: I18n.t("beats.arrangeNote"); }
         }
     }
 }

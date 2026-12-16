@@ -253,6 +253,7 @@ export component ConfigPane inherits Rectangle {
     callback beats-on-changed(on: bool);
     callback beats-marks-changed(index: int);
     callback beats-cut();
+    callback beats-arrange();
     callback chain-toggle(audio: bool, index: int);
     callback chain-move-by(audio: bool, index: int, delta: int);
     callback chain-remove(audio: bool, index: int);
@@ -1019,6 +1020,7 @@ export component ConfigPane inherits Rectangle {
                         on-changed(on) => { root.beats-on-changed(on); }
                         marks-changed(index) => { root.beats-marks-changed(index); }
                         cut => { root.beats-cut(); }
+                        arrange => { root.beats-arrange(); }
                     }
                 }
 

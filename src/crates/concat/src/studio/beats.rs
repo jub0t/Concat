@@ -373,6 +373,82 @@ impl Studio {
         self.apply(Command::Batch { commands });
     }
 
+    /// Arrange on the beat: the pictures of the track with the most footage
+    /// laid one after another from where the selected song starts, each
+    /// change on one of its marks, in one step to undo. With Marks on the
+    /// zoom's choice, the pace follows the song and how many clips there
+    /// are.
+    pub(crate) fn arrange_on_beats(&mut self) {
+        use concat_footage::beat_edit::{lay, paced};
+        let Some((song, _)) = self.beats_media() else {
+            return;
+        };
+        let (placed, marks) = self.clip_beats(&song.item);
+        if placed.is_empty() {
+            let listening = self.beats_pending.contains(&song.media.to_string());
+            let why = if listening {
+                "beats.listening"
+            } else {
+                "beats.none"
+            };
+            self.notify(&crate::i18n::t(why), !listening);
+            return;
+        }
+        let mut tracks: std::collections::BTreeMap<LaneId, Vec<(ItemId, Tick, TickLen)>> =
+            std::collections::BTreeMap::new();
+        for (id, clip) in doc_view::items(self.doc()) {
+            if clip.lane != song.item.lane
+                && matches!(self.kind(clip), Kind::Video | Kind::Image)
+                && !self.lane_locked(clip.lane)
+            {
+                let track = tracks.entry(clip.lane).or_default();
+                track.push((id, clip.start, clip.len));
+            }
+        }
+        let footage = tracks.into_values().max_by_key(|clips| {
+            let whole = clips.iter().map(|(_, _, len)| len.get()).sum::<i64>();
+            (whole, clips.len())
+        });
+        let Some(mut clips) = footage else {
+            self.notify(&crate::i18n::t("beats.nothingToArrange"), false);
+            return;
+        };
+        clips.sort_by_key(|(_, start, _)| *start);
+        let clips: Vec<(ItemId, TickLen)> =
+            clips.into_iter().map(|(id, _, len)| (id, len)).collect();
+        let ticks = |beats: &[(f64, bool)]| -> Vec<(Tick, bool)> {
+            beats
+                .iter()
+                .map(|(time, bar)| (doc_view::tick(*time), *bar))
+                .collect()
+        };
+        let beats = ticks(&placed);
+        let marks = match marks {
+            BeatMarks::Zoom | BeatMarks::Unknown(_) => paced(&beats, clips.len()),
+            marks => ticks(&chosen(&placed, &marks))
+                .into_iter()
+                .map(|(at, _)| at)
+                .collect(),
+        };
+        let rate = doc_view::sequence(self.doc())
+            .map_or(concat_doc::Rate::FPS_30, |sequence| sequence.frame.rate);
+        let within = (song.item.start, doc_view::end(&song.item));
+        let pieces = lay(&clips, &beats, &marks, within, rate);
+        if pieces.is_empty() {
+            self.notify(&crate::i18n::t("beats.none"), true);
+            return;
+        }
+        log::info!(
+            "beats: {} clips laid in {} pieces over {}",
+            clips.len(),
+            pieces.len(),
+            song.id
+        );
+        self.apply(Command::LayPieces { pieces });
+        // The song stays the one in hand: undo, another pace, again.
+        self.selection = [song.id].into_iter().collect();
+    }
+
     /// Every beat of the timeline's clips whose files' beats are asked
     /// for, in timeline seconds: what a dragged edge, a split or the
     /// playhead snaps to beside the cuts, when the timeline snaps.

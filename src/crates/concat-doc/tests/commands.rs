@@ -7,7 +7,7 @@
 
 use concat_doc::commands::{
     Applied, ClipMove, Command, CommandError, Cue, Edge, Framing, ItemPatch, KeyProperty, LaneFlag,
-    MaskNumber, RunStyle, placeholder, run, speed_from_decimal, speed_graph,
+    MaskNumber, Piece, RunStyle, placeholder, run, speed_from_decimal, speed_graph,
 };
 use concat_doc::model::{
     Background, BeatMarks, CaptionLook, Color, ColorRange, Content, Cover, Crop, Cutout,
@@ -2815,4 +2815,40 @@ fn a_stretch_becomes_a_timeline_of_its_own_and_the_first_is_not_touched() {
         },
     );
     assert!(refused.is_err(), "nothing plays there");
+}
+
+#[test]
+fn clips_are_laid_out_in_pieces_with_their_sound() {
+    let mut h = project();
+    let a = add_media(&mut h, video("a", 10.0));
+    let first = clip_at(&mut h, a, 0.0);
+    let second = clip_at(&mut h, a, 10.0);
+    let sound = exec(&mut h, Command::DetachAudio { item: first });
+    let sound: ItemId = created(&sound);
+    let piece = |item, from, start, long| Piece {
+        item,
+        from: dur(from),
+        start: secs(start),
+        len: len(long),
+    };
+    let pieces = vec![
+        piece(first, 2.0, 0.0, 1.0),
+        piece(first, 6.0, 1.0, 1.5),
+        piece(second, 4.0, 2.5, 2.0),
+    ];
+    let made = exec(&mut h, Command::LayPieces { pieces });
+    let laid = made.selection.unwrap();
+    let places: Vec<_> = laid.iter().map(|id| at(&h, *id)).collect();
+    assert_eq!(places, [(0.0, 1.0, 2.0), (1.0, 2.5, 6.0), (2.5, 4.5, 4.0)]);
+    assert_eq!((laid[0], laid[2]), (first, second), "ids are kept");
+    assert_eq!(at(&h, sound), (0.0, 1.0, 2.0));
+    let tied: Vec<ItemId> = m(&h).items.index().tied_to(laid[1]).collect();
+    assert_eq!(tied.len(), 1, "the second piece has its own sound");
+    assert_eq!(at(&h, tied[0]), (1.0, 2.5, 6.0));
+    for pieces in [
+        vec![piece(second, 1.5, 5.0, 1.0)],
+        vec![piece(second, 0.0, 0.5, 1.0)],
+    ] {
+        assert!(try_exec(&mut h, Command::LayPieces { pieces }).is_err());
+    }
 }

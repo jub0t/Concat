@@ -20,6 +20,7 @@
 //! Finding a fact is slow and belongs on a worker; reading one and
 //! planning from it is not, and can follow a slider as it is dragged.
 
+pub mod beat_edit;
 pub mod edits;
 pub mod fillers;
 pub mod moments;
