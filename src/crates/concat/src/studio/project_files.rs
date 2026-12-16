@@ -349,14 +349,11 @@ impl Studio {
 
     /// Saves, then closes the session and returns to the launch screen.
     ///
-    /// A save that fails returns its reason and stops short of the close:
-    /// the session, its running jobs and the autosave timer are left as they
-    /// were, so a caller that was about to hide the window or quit can keep
-    /// it up rather than drop unsaved work on the floor. Not untouched, to be
-    /// exact - the close flushes a half-typed commit and pauses playback
-    /// before it saves, and a failed save leaves those two as done. What a
-    /// failure does not reach is the teardown: the worker cancellations, the
-    /// job lists, the autosave timer and the session itself.
+    /// The save is made here and now, on this thread, and nothing is let
+    /// go unless it landed: a save that fails keeps the project open - its
+    /// session, its edits, its history and its jobs - says why in a
+    /// notice, and gives the reason back to the way out that asked, which
+    /// may offer to quit without it.
     pub fn close_project(&mut self) -> Result<(), String> {
         self.save_and_release().inspect_err(|error| {
             self.notify(&tf("studio.couldNotSave", &[error]), true);
@@ -380,9 +377,8 @@ impl Studio {
             ));
         }
         self.pause();
-        // Saved before the workers are cancelled: a close that cannot be
-        // written is not a close, and the jobs it would have stopped are
-        // not ours to throw away.
+        // Captured after every autosave still on its way, so one that
+        // reaches the disk later is passed over rather than put back.
         if let Some(session) = self.session.as_mut() {
             let pending = session.prepare_save(None);
             if let Err(error) = concat_host::session::write_save(&pending) {
@@ -390,6 +386,7 @@ impl Studio {
                     "project: saving {} to close it failed: {error}; it stays open",
                     self.project_name
                 );
+                self.dirty = true;
                 return Err(error);
             }
         }

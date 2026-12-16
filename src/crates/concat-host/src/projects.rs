@@ -11,12 +11,14 @@
 //! It describes this machine's history, and copying a project folder to
 //! another machine should not drag one person's recent files along with it.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use concat_doc::save::SaveError;
 use serde::{Deserialize, Serialize};
 
 const MANIFEST: &str = "concat.json";
@@ -178,8 +180,9 @@ pub fn create(
 
     let encoded = serde_json::to_vec_pretty(&document)
         .map_err(|error| format!("could not encode the manifest: {error}"))?;
-    std::fs::write(&manifest, encoded)
-        .map_err(|error| format!("could not write {}: {error}", manifest.display()))?;
+    // Whole like every later write of it: a crash here leaves no manifest
+    // cut short, which would make the folder a project that cannot open.
+    replace_whole(&manifest, &encoded)?;
 
     Ok(ProjectInfo {
         path: root.to_string_lossy().into_owned(),
@@ -193,256 +196,48 @@ pub fn create(
     })
 }
 
-/// A snapshot's place in this process's write order.
-///
-/// Minted by [`ticket`] where a document is captured - on the thread that
-/// captures it, before the write is handed to a worker - and carried to
-/// [`save_ordered`], where the write happens. Two snapshots of one project
-/// are written in ticket order, so a worker that finishes late cannot put an
-/// older document back on disk after a newer one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Ticket(u64);
-
-/// Mints the next ticket; see [`Ticket`].
-///
-/// The counter is process-wide, so tickets are monotonic for every project,
-/// and therefore for each project on its own. It is not shared with another
-/// process; see [`save_ordered`] for what that leaves unordered.
-pub fn ticket() -> Ticket {
-    Ticket(NEXT_TICKET.fetch_add(1, Ordering::Relaxed))
-}
-
-static NEXT_TICKET: AtomicU64 = AtomicU64::new(1);
-
-/// What an ordered save did.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Saved {
-    /// The document is on disk.
-    Written,
-    /// A snapshot minted after this one was already written, so this older
-    /// document was left alone rather than put back on disk. Nothing went
-    /// wrong: the project is saved, to the newer document.
-    Superseded,
-}
-
-/// One project's writes: the lock that runs them one at a time, and the
-/// highest ticket already on disk.
-struct Writes {
-    /// Held for a whole write - the temporary file, its flush and the
-    /// rename - so two workers never write one manifest at once.
-    writing: Mutex<()>,
-    /// The highest ticket whose document reached the manifest. Read and
-    /// written under `writing`, so the check that skips an older snapshot
-    /// and the write that follows it cannot be split by another writer.
-    written: AtomicU64,
-}
-
-/// The per-project write state, keyed by the folder as the filesystem
-/// spells it; see [`project_key`].
-fn writes() -> &'static Mutex<HashMap<PathBuf, Arc<Writes>>> {
-    static WRITES: OnceLock<Mutex<HashMap<PathBuf, Arc<Writes>>>> = OnceLock::new();
-    WRITES.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-/// One key per project folder: the real path where the filesystem will say
-/// it, so `/var` and `/private/var`, a trailing slash, a symlinked parent
-/// and a different case on a case-insensitive volume all name one project.
-/// The path as it was given when it cannot be resolved, which still names
-/// the folder it was given.
-fn project_key(root: &Path) -> PathBuf {
-    std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf())
-}
-
-/// The write state for one project folder.
-fn write_state(key: &Path) -> Arc<Writes> {
-    let mut all = writes()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    Arc::clone(all.entry(key.to_path_buf()).or_insert_with(|| {
-        Arc::new(Writes {
-            writing: Mutex::new(()),
-            written: AtomicU64::new(0),
-        })
-    }))
-}
-
-/// Writes the whole project document to the project's manifest, now.
+/// Writes `document` as the manifest of the project folder `path`, making
+/// the folder, and its parents, when it is not there. Ordered with this
+/// process's other writes of the folder as a document captured now; see
+/// [`save_ordered`].
 ///
 /// The document is passed through as opaque JSON rather than being mirrored
 /// into Rust types: the engine owns the canonical model and
 /// produced this document, and the host has no decisions to make about its
 /// contents beyond writing it safely.
 ///
-/// The write is ordered like [`save_ordered`], with its ticket minted here: a
-/// caller that captured the document and writes it at once - the API, a
-/// template - is in call order already. A caller that captures a document on
-/// one thread and writes it on another (the window's autosave) mints the
-/// ticket where it captures the document and calls [`save_ordered`] instead.
+/// Whole or not at all: the bytes go to a file of their own beside the
+/// manifest, are flushed to the device, and are renamed over it, so a
+/// reader only ever finds the old manifest or the new one, no save writes
+/// into another's bytes, and the rename over the manifest is atomic on a local
+/// disk (not always on FAT or a network share, where it is still one call
+/// that replaces or fails). What a folder shared between processes does not get is the
+/// order: each process keeps its own.
 pub fn save(path: &str, document: &serde_json::Value) -> Result<(), String> {
     save_ordered(path, document, ticket()).map(|_| ())
 }
 
-/// Writes a document captured at `ticket`, in this process's write order.
-///
-/// A snapshot older than the one already on disk is skipped whole - see
-/// [`Saved`] - so a worker that finishes late cannot put an older document
-/// back over a newer one, whatever order the two are scheduled in. A write
-/// that fails is always a failure: a document that should have been written
-/// and could not returns the error, never [`Saved::Superseded`].
-///
-/// The temporary file is this call's own (`create_new`), so two saves -
-/// including ones in different processes on the same folder - never write one
-/// another's bytes, and the rename over the manifest is atomic on a local
-/// disk (not always on FAT or a network share, where it is still one call
-/// that replaces or fails). What a folder shared between processes does not get is the
-/// order: each process counts tickets on its own, so a stale snapshot in one
-/// process can still land after a newer document written by another.
-/// Ordering across processes would need a lock both honour, and a project
-/// folder has none today.
+/// [`save`] of a `document` captured at `ticket`, in this process's write
+/// order for the folder: written alone, never beside another write of the
+/// same folder, and skipped as [`Saved::Superseded`] when a document
+/// captured later has been written there already.
 pub fn save_ordered(
     path: &str,
     document: &serde_json::Value,
     ticket: Ticket,
 ) -> Result<Saved, String> {
-    let root = PathBuf::from(path);
-    std::fs::create_dir_all(&root)
+    let root = Path::new(path);
+    std::fs::create_dir_all(root)
         .map_err(|error| format!("could not create {}: {error}", root.display()))?;
-
-    let state = write_state(&project_key(&root));
-    // Held across the write: the check below and the write it decides are
-    // one step, so two saves cannot both decide to write and have the older
-    // one land second.
-    let _writing = state
-        .writing
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if ticket.0 < state.written.load(Ordering::Acquire) {
+    let order = write_order(root);
+    let Some(mut turn) = order.turn(ticket) else {
         return Ok(Saved::Superseded);
-    }
-
+    };
     let encoded = serde_json::to_vec_pretty(document)
         .map_err(|error| format!("could not encode the project: {error}"))?;
-    write_manifest(&root, &encoded)?;
-    state.written.store(ticket.0, Ordering::Release);
+    replace_whole(&manifest_path(root), &encoded)?;
+    turn.landed();
     Ok(Saved::Written)
-}
-
-/// The temporary file a save writes: flushed and renamed into place on the
-/// way through, removed on every other way out, so a failure leaves no
-/// `.saving` file behind. The name is this call's own - process id and a
-/// counter - so no two saves share it.
-struct Temporary {
-    path: PathBuf,
-    file: Option<std::fs::File>,
-    renamed: bool,
-}
-
-impl Temporary {
-    /// Creates a fresh temporary beside the manifest. `create_new` never
-    /// reuses or follows a name already there, so it cannot write through a
-    /// symlink someone planted and fails rather than sharing a temporary
-    /// with another save; a leftover from a crashed run makes it try another
-    /// name.
-    ///
-    /// Named after the file it will replace, `name`, in the folder `dir`
-    /// that file is in: a rename only stays atomic within one file system.
-    fn open(dir: &Path, name: &str) -> Result<Temporary, String> {
-        let mut attempts = 0;
-        loop {
-            let nonce = NEXT_TEMPORARY.fetch_add(1, Ordering::Relaxed);
-            let path = dir.join(format!("{name}.saving.{}.{nonce}", std::process::id()));
-            match std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&path)
-            {
-                Ok(file) => {
-                    return Ok(Temporary {
-                        path,
-                        file: Some(file),
-                        renamed: false,
-                    });
-                }
-                Err(error)
-                    if error.kind() == std::io::ErrorKind::AlreadyExists && attempts < 16 =>
-                {
-                    attempts += 1;
-                }
-                Err(error) => return Err(format!("could not write {}: {error}", path.display())),
-            }
-        }
-    }
-
-    /// Writes `encoded` and flushes its contents before the atomic rename.
-    /// Atomic replacement and durability are distinct: flushing the file
-    /// reduces power-loss risk, but does not also sync the parent directory.
-    fn write(&mut self, encoded: &[u8]) -> Result<(), String> {
-        let file = self.file.as_mut().expect("a fresh temporary");
-        std::io::Write::write_all(file, encoded)
-            .map_err(|error| format!("could not write {}: {error}", self.path.display()))?;
-        file.sync_all()
-            .map_err(|error| format!("could not flush {}: {error}", self.path.display()))
-    }
-
-    /// Closes the file and renames it over the manifest. Every path out but
-    /// this one removes the temporary when the value drops.
-    fn commit(&mut self, manifest: &Path) -> Result<(), String> {
-        // Closed first, so the name is free for Windows to replace.
-        self.file.take();
-        // A scanner, a sync client or a backup tool holding the manifest a
-        // moment makes Windows refuse the replace (access denied, sharing
-        // violation). That passes; a close that failed on it would not.
-        let mut wait = std::time::Duration::from_millis(50);
-        let mut tries = 0;
-        loop {
-            match std::fs::rename(&self.path, manifest) {
-                Ok(()) => break,
-                Err(error) if tries < 5 && transient(&error) => {
-                    tries += 1;
-                    std::thread::sleep(wait);
-                    wait *= 2;
-                }
-                Err(error) => {
-                    return Err(format!("could not replace {}: {error}", manifest.display()));
-                }
-            }
-        }
-        self.renamed = true;
-        Ok(())
-    }
-}
-
-impl Drop for Temporary {
-    fn drop(&mut self) {
-        // The handle goes first: Windows will not take a file back while it
-        // is open.
-        self.file.take();
-        if !self.renamed {
-            let _ = std::fs::remove_file(&self.path);
-        }
-    }
-}
-
-/// Whether a failed replace is another program holding the file for a
-/// moment: on Windows, access denied (5) or a sharing violation (32).
-/// Elsewhere a rename is not refused that way, so nothing is retried.
-fn transient(error: &std::io::Error) -> bool {
-    cfg!(windows)
-        && (error.kind() == std::io::ErrorKind::PermissionDenied
-            || matches!(error.raw_os_error(), Some(5 | 32)))
-}
-
-static NEXT_TEMPORARY: AtomicU64 = AtomicU64::new(0);
-
-/// Writes `encoded` to the project's manifest: a temporary of its own,
-/// flushed to the disk, then renamed over the manifest, because a save
-/// interrupted halfway is worse than no save at all - a truncated manifest
-/// loses the project, while a failed rename leaves the previous one intact.
-fn write_manifest(root: &Path, encoded: &[u8]) -> Result<(), String> {
-    let manifest = manifest_path(root);
-    let mut temporary = Temporary::open(root, MANIFEST)?;
-    temporary.write(encoded)?;
-    temporary.commit(&manifest)
 }
 
 /// True when a document carries no edit state at all - the settings-only
@@ -498,10 +293,7 @@ pub fn opened_copy_path(root: &Path) -> PathBuf {
 /// the file as it stood before this run touched it is one rename away.
 /// Written like the manifest: a temporary of its own, flushed, renamed.
 pub fn keep_opened_copy(path: &str, bytes: &[u8]) -> Result<(), String> {
-    let root = Path::new(path);
-    let mut temporary = Temporary::open(root, MANIFEST)?;
-    temporary.write(bytes)?;
-    temporary.commit(&opened_copy_path(root))
+    replace_whole(&opened_copy_path(Path::new(path)), bytes)
 }
 
 /// Where the manifest of an earlier Concat's project is kept as it was
@@ -540,9 +332,7 @@ pub fn keep_earlier_copy(path: &str, bytes: &[u8]) -> Result<PathBuf, String> {
             Err(error) => return Err(format!("could not read {}: {error}", copy.display())),
         }
     }
-    let mut temporary = Temporary::open(root, MANIFEST)?;
-    temporary.write(bytes)?;
-    temporary.commit(&copy)?;
+    replace_whole(&copy, bytes)?;
     Ok(copy)
 }
 
@@ -588,16 +378,21 @@ pub fn save_document_ordered(
 ) -> Result<Saved, String> {
     std::fs::create_dir_all(root)
         .map_err(|error| format!("could not create {}: {error}", root.display()))?;
-    let state = write_state(&project_key(root));
-    let _writing = state
-        .writing
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if ticket.0 < state.written.load(Ordering::Acquire) {
+    let order = write_order(root);
+    let Some(mut turn) = order.turn(ticket) else {
         return Ok(Saved::Superseded);
+    };
+    let saved = concat_doc::save::save_document(document_file, document);
+    // On the disk now, in place or waiting beside it for the next open: an
+    // older capture written after it would put an older edit back, so it
+    // is the newest written whatever the rest of this save does.
+    if matches!(
+        saved,
+        Ok(_) | Err(SaveError::Held { .. } | SaveError::FolderNotFlushed(_))
+    ) {
+        turn.landed();
     }
-    concat_doc::save::save_document(document_file, document)
-        .map_err(|error| format!("could not save {}: {error}", document_file.display()))?;
+    saved.map_err(|error| format!("could not save {}: {error}", document_file.display()))?;
     let canvas = frame.canvas;
     let manifest = Manifest {
         concat: env!("CARGO_PKG_VERSION").to_owned(),
@@ -617,10 +412,288 @@ pub fn save_document_ordered(
     // edit and not the name.
     let current = std::fs::read(manifest_path(root)).ok();
     if current.as_deref() != Some(encoded.as_slice()) {
-        write_manifest(root, &encoded)?;
+        replace_whole(&manifest_path(root), &encoded)?;
     }
-    state.written.store(ticket.0, Ordering::Release);
     Ok(Saved::Written)
+}
+
+// ── the write order ──
+//
+// A save captures the document on the thread that owns it and writes it
+// wherever it likes: the window's save lane, the window's own thread as it
+// closes, the API's thread. Each capture takes a ticket, and a folder's
+// writes take turns, so the last edit captured is the one on the disk
+// whatever order the writes finish in.
+
+/// Where a captured document stands in this process's write order: taken
+/// the moment it is captured, so the order is the order of the edits. A
+/// later ticket is greater; tickets are not shared between processes.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct Ticket(u64);
+
+/// A ticket later than every one this process has taken before it.
+pub fn ticket() -> Ticket {
+    static TAKEN: AtomicU64 = AtomicU64::new(0);
+    Ticket(TAKEN.fetch_add(1, Ordering::Relaxed) + 1)
+}
+
+/// How an ordered write ended, when it did not fail.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Saved {
+    /// The document is on the disk.
+    Written,
+    /// Not written: a document captured later was on the disk already,
+    /// and writing this one would have put an older edit back over it. Not
+    /// a failure; the newer edit stays.
+    Superseded,
+}
+
+/// This process's writes of one project folder.
+#[derive(Default)]
+struct FolderOrder {
+    /// The ticket of the newest capture on the disk here. Locked for the
+    /// whole of a write, so two writes of the folder never overlap; writes
+    /// of other folders each have their own.
+    newest: Mutex<Option<Ticket>>,
+}
+
+impl FolderOrder {
+    /// Waits for the folder's turn to write the document captured at
+    /// `ticket`, and holds it until the turn is dropped. `None` when a
+    /// later capture is on the disk already. The same ticket again is
+    /// written again: it is the same capture, as new as anything there.
+    fn turn(&self, ticket: Ticket) -> Option<Turn<'_>> {
+        let newest = self.newest.lock().unwrap_or_else(PoisonError::into_inner);
+        (*newest <= Some(ticket)).then_some(Turn { newest, ticket })
+    }
+}
+
+/// One write's turn at its folder; see [`FolderOrder::turn`].
+struct Turn<'a> {
+    newest: MutexGuard<'a, Option<Ticket>>,
+    ticket: Ticket,
+}
+
+impl Turn<'_> {
+    /// Says the capture is on the disk: no older one is written over it
+    /// from now on. Never said of a write that left nothing behind, so a
+    /// capture older than one that failed still lands.
+    fn landed(&mut self) {
+        *self.newest = (*self.newest).max(Some(self.ticket));
+    }
+}
+
+/// The write order of the project folder `folder`, which exists: one for
+/// each folder for as long as the process runs, however it is spelled.
+fn write_order(folder: &Path) -> Arc<FolderOrder> {
+    static ORDERS: Mutex<BTreeMap<PathBuf, Arc<FolderOrder>>> = Mutex::new(BTreeMap::new());
+    let identity = folder_identity(folder);
+    let mut orders = ORDERS.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(order) = orders.get(&identity) {
+        return Arc::clone(order);
+    }
+    // Where the system resolves a path as spelled (Linux and Android) a
+    // disk that ignores case (FAT, a case-folding mount) gives one folder
+    // a path for each spelling. Only a path that differs from this one in
+    // case alone, and is the very same directory now, is taken for it:
+    // two folders sharing an order wrongly would skip a write.
+    let twin = orders
+        .iter()
+        .find(|(known, _)| {
+            differ_in_case_alone(known, &identity) && same_directory(known, &identity)
+        })
+        .map(|(_, order)| Arc::clone(order));
+    let order = twin.unwrap_or_default();
+    orders.insert(identity, Arc::clone(&order));
+    order
+}
+
+/// What tells one folder from another: its real path as the file system
+/// resolves it, links followed and `.` and `..` gone, so `/var` and
+/// `/private/var` are one folder, and in the letter case the disk keeps
+/// on macOS and Windows. A path that does not resolve is taken as spelled,
+/// made absolute, without `.` parts or a trailing separator.
+fn folder_identity(folder: &Path) -> PathBuf {
+    std::fs::canonicalize(folder).unwrap_or_else(|_| {
+        std::path::absolute(folder)
+            .unwrap_or_else(|_| folder.to_path_buf())
+            .components()
+            .collect()
+    })
+}
+
+fn differ_in_case_alone(one: &Path, other: &Path) -> bool {
+    let (one, other) = (one.to_string_lossy(), other.to_string_lossy());
+    one != other && one.to_lowercase() == other.to_lowercase()
+}
+
+/// Whether two paths name one directory on the disk at this moment.
+#[cfg(unix)]
+fn same_directory(one: &Path, other: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (std::fs::metadata(one), std::fs::metadata(other)) {
+        (Ok(one), Ok(other)) => {
+            one.is_dir() && one.dev() == other.dev() && one.ino() == other.ino()
+        }
+        _ => false,
+    }
+}
+
+/// Windows resolves a path to the case the disk keeps, so a folder's
+/// spellings meet in [`folder_identity`] already.
+#[cfg(not(unix))]
+fn same_directory(_one: &Path, _other: &Path) -> bool {
+    false
+}
+
+// ── replacing a file whole ──
+
+/// How many more names a temporary tries when the one it wanted is taken.
+const NAME_TRIES: u32 = 16;
+
+/// Counts this process's temporaries, so no two of them share a name.
+static TEMPORARIES: AtomicU64 = AtomicU64::new(0);
+
+/// Replaces the file at `target` with `bytes`, whole: they are written to
+/// a temporary beside it, flushed to the device, and renamed over it, so
+/// `target` is at every moment the old file or the new one. For the
+/// manifest and the small files kept beside a project or in the
+/// configuration folder; the document has its own, in `concat_doc::save`.
+fn replace_whole(target: &Path, bytes: &[u8]) -> Result<(), String> {
+    let mut temporary = Temporary::create(target)?;
+    temporary.fill(bytes)?;
+    temporary.put_in_place(target)
+}
+
+/// A file being written beside the one it will replace, removed again on
+/// every way out but [`Temporary::put_in_place`]: a save that fails leaves
+/// the folder as it found it.
+struct Temporary {
+    path: PathBuf,
+    /// Open until the rename: Windows cannot replace a file with one that
+    /// is still open.
+    file: Option<std::fs::File>,
+    /// Set once it has become the target, and is no temporary to remove.
+    placed: bool,
+}
+
+impl Temporary {
+    /// A new, empty file beside `target`, named after it with this
+    /// process's id and a count: `concat.json.saving.4127.3`. Beside it, in
+    /// the folder it is in, because a rename only stays atomic within one
+    /// file system. Always made new and never opened, so a name already
+    /// there (a crash's leftover, another save's file, a link someone
+    /// planted) is never written through; a fresh name is tried instead.
+    fn create(target: &Path) -> Result<Temporary, String> {
+        let (Some(dir), Some(name)) = (target.parent(), target.file_name()) else {
+            return Err(format!(
+                "could not write {}: it names no file",
+                target.display()
+            ));
+        };
+        let mut taken = 0;
+        loop {
+            let nonce = TEMPORARIES.fetch_add(1, Ordering::Relaxed);
+            let mut spelled = name.to_os_string();
+            spelled.push(format!(".saving.{}.{nonce}", std::process::id()));
+            let path = dir.join(spelled);
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
+                Ok(file) => {
+                    return Ok(Temporary {
+                        path,
+                        file: Some(file),
+                        placed: false,
+                    });
+                }
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::AlreadyExists && taken < NAME_TRIES =>
+                {
+                    taken += 1;
+                }
+                Err(error) => return Err(format!("could not write {}: {error}", path.display())),
+            }
+        }
+    }
+
+    /// Writes `bytes` and flushes them to the device, so the rename never
+    /// names a file the disk does not hold yet.
+    fn fill(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let Some(file) = self.file.as_mut() else {
+            return Err(format!(
+                "could not write {}: it is closed",
+                self.path.display()
+            ));
+        };
+        file.write_all(bytes)
+            .map_err(|error| format!("could not write {}: {error}", self.path.display()))?;
+        flush_to_device(file)
+            .map_err(|error| format!("could not flush {}: {error}", self.path.display()))
+    }
+
+    /// Closes the file and renames it over `target`.
+    fn put_in_place(mut self, target: &Path) -> Result<(), String> {
+        self.file = None;
+        // A scanner, a sync client or a backup tool holding the file a
+        // moment makes Windows refuse the replace (access denied, sharing
+        // violation). That passes; a close that failed on it would not.
+        let mut wait = std::time::Duration::from_millis(50);
+        let mut tries = 0;
+        loop {
+            match std::fs::rename(&self.path, target) {
+                Ok(()) => break,
+                Err(error) if tries < 5 && transient(&error) => {
+                    tries += 1;
+                    std::thread::sleep(wait);
+                    wait *= 2;
+                }
+                Err(error) => {
+                    return Err(format!("could not replace {}: {error}", target.display()));
+                }
+            }
+        }
+        self.placed = true;
+        Ok(())
+    }
+}
+
+impl Drop for Temporary {
+    fn drop(&mut self) {
+        // Closed first: Windows takes an open file away only once it closes.
+        self.file = None;
+        if !self.placed {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+/// Whether a failed replace is another program holding the file for a
+/// moment: on Windows, access denied (5) or a sharing violation (32).
+/// Elsewhere a rename is not refused that way, so nothing is retried.
+fn transient(error: &std::io::Error) -> bool {
+    cfg!(windows)
+        && (error.kind() == std::io::ErrorKind::PermissionDenied
+            || matches!(error.raw_os_error(), Some(5 | 32)))
+}
+
+/// Flushes `file` to the device. On a Mac through the drive's own cache,
+/// which an ordinary sync stops short of, so a power cut after the rename
+/// cannot leave the new name on bytes the drive never kept; a disk with no
+/// such flush (a network share, a FAT stick) gets the ordinary one.
+fn flush_to_device(file: &std::fs::File) -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::fd::AsRawFd;
+        // SAFETY: the descriptor is `file`'s own and stays open for the
+        // call; F_FULLFSYNC takes no argument and touches no memory of ours.
+        if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_FULLFSYNC) } != -1 {
+            return Ok(());
+        }
+    }
+    file.sync_all()
 }
 
 /// Moves a project to the front of the recents list.
@@ -713,9 +786,7 @@ fn write_recents(config: &Path, entries: &[ProjectInfo]) -> Result<(), String> {
 
     let encoded = serde_json::to_vec_pretty(entries)
         .map_err(|error| format!("could not encode the recents list: {error}"))?;
-    let mut temporary = Temporary::open(config, RECENTS)?;
-    temporary.write(&encoded)?;
-    temporary.commit(&config.join(RECENTS))
+    replace_whole(&config.join(RECENTS), &encoded)
 }
 
 /// Held across a read of the list and the write made from it, so two
@@ -932,6 +1003,109 @@ fn sweep_dir(
 mod tests {
     use super::*;
 
+    /// A fresh, empty folder of a test's own under the system's temporary
+    /// folder, removed when dropped. Its path reads as a string, which is
+    /// what most of this module takes.
+    struct Scratch(String);
+
+    fn scratch(tag: &str) -> Scratch {
+        static MADE: AtomicU64 = AtomicU64::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "concat-projects-{tag}-{}-{}",
+            std::process::id(),
+            MADE.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("a scratch folder");
+        Scratch(path.to_string_lossy().into_owned())
+    }
+
+    impl std::ops::Deref for Scratch {
+        type Target = str;
+        fn deref(&self) -> &str {
+            &self.0
+        }
+    }
+
+    impl AsRef<std::ffi::OsStr> for Scratch {
+        fn as_ref(&self) -> &std::ffi::OsStr {
+            self.0.as_ref()
+        }
+    }
+
+    impl AsRef<Path> for Scratch {
+        fn as_ref(&self) -> &Path {
+            self.0.as_ref()
+        }
+    }
+
+    impl std::fmt::Display for Scratch {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(&self.0)
+        }
+    }
+
+    /// The path alone: the folder is the caller's from then on, and stays.
+    impl From<Scratch> for PathBuf {
+        fn from(mut scratch: Scratch) -> PathBuf {
+            PathBuf::from(std::mem::take(&mut scratch.0))
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            if !self.0.is_empty() {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+    }
+
+    /// A document with `lanes` more lanes than a fresh timeline's, to tell
+    /// two captures apart by.
+    fn document_with(lanes: usize) -> concat_doc::Document<concat_doc::model::Model> {
+        let mut doc = crate::test_doc::Doc::new();
+        for _ in 0..lanes {
+            doc.apply(concat_doc::commands::Command::AddTrack { bottom: false });
+        }
+        doc.0
+    }
+
+    fn lanes_on_disk(root: &Path) -> usize {
+        crate::session::read_document(root)
+            .expect("reads")
+            .expect("a document")
+            .lanes
+            .len()
+    }
+
+    /// Writes `document`, captured at `ticket`, as the editor's save does.
+    fn write_document(
+        info: &ProjectInfo,
+        document: &concat_doc::Document<concat_doc::model::Model>,
+        ticket: Ticket,
+    ) -> Result<Saved, String> {
+        let root = Path::new(&info.path);
+        let settings = crate::session::settings_of(info).expect("settings");
+        save_document_ordered(
+            root,
+            &crate::session::document_path(root),
+            &info.name,
+            &settings.frame,
+            document,
+            ticket,
+        )
+    }
+
+    /// The temporaries left in `folder`.
+    fn temporaries_in(folder: &Path) -> Vec<String> {
+        std::fs::read_dir(folder)
+            .expect("lists the folder")
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains(".saving"))
+            .collect()
+    }
+
     /// A recents list written while the canvas was three channels still
     /// reads, each entry opaque, and a four-channel one keeps its alpha
     /// (#456): a list that failed to read would be an empty Start screen.
@@ -1137,162 +1311,6 @@ mod tests {
         assert!(same_path("C:/Work/Film/", "c:\\work\\film"));
     }
 
-    /// A project folder of this test's own, swept if it is already there.
-    fn scratch(name: &str) -> String {
-        let root =
-            std::env::temp_dir().join(format!("concat-projects-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).expect("scratch dir");
-        root.to_string_lossy().into_owned()
-    }
-
-    /// A whole document, as a save writes one.
-    fn document(marker: &str) -> serde_json::Value {
-        serde_json::json!({ "marker": marker, "tracks": [] })
-    }
-
-    /// How many temporary files a folder holds: none, after any save.
-    fn temporaries(root: &str) -> usize {
-        std::fs::read_dir(root)
-            .expect("reads the scratch")
-            .filter_map(Result::ok)
-            .filter(|entry| {
-                entry
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with(&format!("{MANIFEST}.saving"))
-            })
-            .count()
-    }
-
-    #[test]
-    fn a_late_snapshot_never_lands_after_a_newer_one() {
-        let root = scratch("late-snapshot");
-        let older = document("older");
-        let newer = document("newer");
-        // Minted where each document is captured: the older one first.
-        let older_ticket = ticket();
-        let newer_ticket = ticket();
-        // The newer worker finishes first, the older one arrives after it -
-        // the order two workers on the pool can take.
-        assert_eq!(
-            save_ordered(&root, &newer, newer_ticket).expect("writes"),
-            Saved::Written
-        );
-        assert_eq!(
-            save_ordered(&root, &older, older_ticket).expect("skips, it does not fail"),
-            Saved::Superseded
-        );
-        assert_eq!(
-            read_document(&root).expect("reads"),
-            Some(newer),
-            "the newer document stands"
-        );
-        assert_eq!(temporaries(&root), 0, "no temporary is left behind");
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn concurrent_saves_keep_the_document_readable() {
-        let root = scratch("concurrent");
-        const SAVES: usize = 8;
-        let documents: Vec<serde_json::Value> = (0..SAVES)
-            .map(|index| document(&format!("doc-{index}")))
-            .collect();
-        let tickets: Vec<Ticket> = (0..SAVES).map(|_| ticket()).collect();
-        std::thread::scope(|scope| {
-            for (document, ticket) in documents.iter().zip(&tickets) {
-                let root = root.clone();
-                scope.spawn(move || {
-                    save_ordered(&root, document, *ticket).expect("a save that cannot fail here");
-                });
-            }
-        });
-        assert_eq!(
-            read_document(&root).expect("reads"),
-            Some(documents[SAVES - 1].clone()),
-            "the last ticket's document stands, whatever order the workers took"
-        );
-        assert_eq!(temporaries(&root), 0, "no temporary is left behind");
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn an_older_ticket_is_skipped_and_a_real_failure_is_not() {
-        let root = scratch("skip-or-fail");
-        let first = ticket();
-        let second = ticket();
-        save_ordered(&root, &document("one"), first).expect("writes");
-        save_ordered(&root, &document("two"), second).expect("writes");
-        // An older ticket is a skip, told apart from a failure.
-        assert_eq!(
-            save_ordered(&root, &document("stale"), Ticket(first.0)).expect("not an error"),
-            Saved::Superseded
-        );
-        assert_eq!(read_document(&root).expect("reads"), Some(document("two")));
-
-        // A write that truly cannot happen is an error, never a skip.
-        let blocked = scratch("skip-or-fail-blocked");
-        let manifest = Path::new(&blocked).join(MANIFEST);
-        std::fs::create_dir(&manifest).expect("the manifest spot");
-        std::fs::write(manifest.join("kept"), b"kept").expect("something worth keeping");
-        let error = save_ordered(&blocked, &document("three"), ticket())
-            .expect_err("cannot replace a directory");
-        assert!(!error.is_empty());
-        assert!(
-            manifest.join("kept").exists(),
-            "what was there is untouched"
-        );
-        assert_eq!(
-            temporaries(&blocked),
-            0,
-            "the temporary is cleaned up on failure"
-        );
-        let _ = std::fs::remove_dir_all(&root);
-        let _ = std::fs::remove_dir_all(&blocked);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_failed_save_keeps_the_document_it_had() {
-        use std::os::unix::fs::PermissionsExt;
-
-        let root = scratch("keeps-document");
-        let saved = document("saved");
-        save(&root, &saved).expect("first save");
-        let manifest = Path::new(&root).join(MANIFEST);
-        let before = std::fs::read(&manifest).expect("reads");
-
-        // A folder that refuses new files: the temporary cannot be created.
-        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o555))
-            .expect("read-only folder");
-        let probe = Path::new(&root).join("probe");
-        if std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&probe)
-            .is_ok()
-        {
-            // A privileged account ignores the permission; nothing to test.
-            let _ = std::fs::remove_file(&probe);
-            let _ = std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755));
-            let _ = std::fs::remove_dir_all(&root);
-            return;
-        }
-
-        let error = save(&root, &document("next")).expect_err("the folder refuses a temporary");
-        assert!(!error.is_empty());
-        assert_eq!(
-            std::fs::read(&manifest).expect("reads"),
-            before,
-            "the document that was saved stands"
-        );
-        assert_eq!(temporaries(&root), 0, "no temporary is left behind");
-
-        let _ = std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755));
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
     #[test]
     fn clear_cache_preserves_derived_media_and_referenced_files() {
         use crate::test_doc::Doc;
@@ -1367,5 +1385,226 @@ mod tests {
         assert_eq!(clear_cache(&root).expect("idempotent"), 0);
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The names the next temporaries for `target` would try, from the
+    /// count as it stands.
+    fn next_temporary_names(target: &str, how_many: u64) -> Vec<String> {
+        let from = TEMPORARIES.load(Ordering::Relaxed);
+        (from..from + how_many)
+            .map(|nonce| format!("{target}.saving.{}.{nonce}", std::process::id()))
+            .collect()
+    }
+
+    #[test]
+    fn a_temporarys_name_already_taken_gives_way_and_is_left_alone() {
+        let root = scratch("taken-names");
+        let taken = next_temporary_names(MANIFEST, 4);
+        for name in &taken {
+            std::fs::write(Path::new(&root).join(name), b"someone else's").expect("plants");
+        }
+        let document = serde_json::json!({ "label": "landed" });
+        save(&root, &document).expect("saves under a fresh name");
+        assert_eq!(read_document(&root).expect("reads"), Some(document));
+        let mut left = temporaries_in(Path::new(&root));
+        left.sort();
+        let mut planted = taken.clone();
+        planted.sort();
+        assert_eq!(left, planted, "only the files planted, none of this save's");
+        for name in &taken {
+            assert_eq!(
+                std::fs::read(Path::new(&root).join(name)).expect("still there"),
+                b"someone else's"
+            );
+        }
+    }
+
+    /// A link planted where a temporary is about to be made is never
+    /// followed: whether the save finds a free name past them or gives up,
+    /// the file the links point at is never written.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_planted_at_a_temporarys_name_is_never_written_through() {
+        let root = scratch("planted-links");
+        let elsewhere = scratch("planted-target");
+        let victim = Path::new(&elsewhere).join("victim");
+        std::fs::write(&victim, b"untouched").expect("a file elsewhere");
+        let planted = next_temporary_names(MANIFEST, u64::from(NAME_TRIES) + 1);
+        for name in &planted {
+            std::os::unix::fs::symlink(&victim, Path::new(&root).join(name)).expect("plants");
+        }
+
+        match save(&root, &serde_json::json!({ "label": "past the links" })) {
+            Ok(()) => assert!(Path::new(&root).join(MANIFEST).is_file()),
+            Err(error) => assert!(error.starts_with("could not write"), "{error}"),
+        }
+        assert_eq!(std::fs::read(&victim).expect("reads"), b"untouched");
+        for name in &planted {
+            let link = std::fs::symlink_metadata(Path::new(&root).join(name)).expect("still there");
+            assert!(
+                link.file_type().is_symlink(),
+                "{name} is still the link planted"
+            );
+        }
+    }
+
+    #[test]
+    fn writes_of_one_folder_take_turns_and_other_folders_go_on() {
+        let one = scratch("turns-one");
+        let two = scratch("turns-two");
+        let order = write_order(Path::new(&*one));
+        let held = order.turn(ticket()).expect("the turn");
+        let (done, finished) = std::sync::mpsc::channel();
+        let (first, early, last) = std::thread::scope(|scope| {
+            for (tag, path) in [("one", one.to_string()), ("two", two.to_string())] {
+                let done = done.clone();
+                scope.spawn(move || {
+                    let saved = save(&path, &serde_json::json!({ "label": tag }));
+                    done.send((tag, saved)).expect("reports");
+                });
+            }
+            let wait = std::time::Duration::from_secs(30);
+            let first = finished.recv_timeout(wait);
+            let early = finished.recv_timeout(std::time::Duration::from_millis(300));
+            // Let go before anything can fail, or the writer waits forever.
+            drop(held);
+            (first, early, finished.recv_timeout(wait))
+        });
+        assert_eq!(
+            first,
+            Ok(("two", Ok(()))),
+            "another folder is written meanwhile"
+        );
+        assert!(early.is_err(), "this folder's write waits for its turn");
+        assert_eq!(
+            last,
+            Ok(("one", Ok(()))),
+            "and goes once the turn is let go"
+        );
+    }
+
+    #[test]
+    fn the_capture_last_written_may_be_written_again() {
+        let root = scratch("same-ticket");
+        let older = ticket();
+        let once = ticket();
+        let document = serde_json::json!({ "label": "again" });
+        assert_eq!(save_ordered(&root, &document, once), Ok(Saved::Written));
+        assert_eq!(save_ordered(&root, &document, once), Ok(Saved::Written));
+        assert_eq!(
+            save_ordered(&root, &serde_json::json!({ "label": "older" }), older),
+            Ok(Saved::Superseded)
+        );
+        assert_eq!(read_document(&root).expect("reads"), Some(document));
+    }
+
+    #[test]
+    fn tickets_taken_on_many_threads_are_all_different_and_rise_on_each() {
+        let taken: Vec<Vec<Ticket>> = std::thread::scope(|scope| {
+            let threads: Vec<_> = (0..8)
+                .map(|_| scope.spawn(|| (0..1000).map(|_| ticket()).collect::<Vec<_>>()))
+                .collect();
+            threads
+                .into_iter()
+                .map(|thread| thread.join().expect("a thread"))
+                .collect()
+        });
+        for tickets in &taken {
+            assert!(tickets.windows(2).all(|pair| pair[0] < pair[1]));
+        }
+        let all: std::collections::BTreeSet<Ticket> = taken.iter().flatten().copied().collect();
+        assert_eq!(all.len(), 8000);
+    }
+
+    #[test]
+    fn one_folder_in_two_letter_cases_shares_one_order() {
+        let location = scratch("letter-case");
+        let root = Path::new(&location).join("Film");
+        std::fs::create_dir_all(&root).expect("the folder");
+        let other = Path::new(&location).join("FILM");
+        if !other.is_dir() {
+            // This disk tells the two apart: they are two folders.
+            return;
+        }
+        let older = ticket();
+        let newer = ticket();
+        let label = |label: &str| serde_json::json!({ "label": label });
+        assert_eq!(
+            save_ordered(&other.to_string_lossy(), &label("newer"), newer),
+            Ok(Saved::Written)
+        );
+        assert_eq!(
+            save_ordered(&root.to_string_lossy(), &label("older"), older),
+            Ok(Saved::Superseded)
+        );
+        assert_eq!(
+            read_document(&root.to_string_lossy()).expect("reads"),
+            Some(label("newer"))
+        );
+    }
+
+    /// The document landed and the manifest after it could not be
+    /// replaced: the save fails, yet the document on the disk is the
+    /// newest, and a capture older than it, written late, leaves it there.
+    #[test]
+    fn a_document_on_the_disk_counts_though_its_manifest_failed() {
+        let location = scratch("landed");
+        let info = create(&location, "Landed", 1280, 720, 25, 1, [0, 0, 0, 255]).expect("creates");
+        let root = PathBuf::from(&info.path);
+        let older = ticket();
+        let newer = ticket();
+        let manifest = root.join(MANIFEST);
+        std::fs::remove_file(&manifest).expect("the manifest goes");
+        std::fs::create_dir(&manifest).expect("a folder in its place");
+        std::fs::write(manifest.join("keep"), b"mine").expect("something in it");
+
+        let error = write_document(&info, &document_with(2), newer).expect_err("fails");
+        assert!(error.contains(MANIFEST), "{error}");
+        let newest = document_with(2).lanes.len();
+        assert_eq!(lanes_on_disk(&root), newest);
+        assert_eq!(
+            write_document(&info, &document_with(1), older),
+            Ok(Saved::Superseded)
+        );
+        assert_eq!(lanes_on_disk(&root), newest, "the newer edit stays");
+        assert!(temporaries_in(&root).is_empty());
+        assert_eq!(std::fs::read(manifest.join("keep")).expect("kept"), b"mine");
+    }
+
+    /// A save the disk would not put in place waits beside the document
+    /// for the next open; a capture older than it, written late, neither
+    /// replaces the document nor takes the waiting save away.
+    #[test]
+    fn a_save_left_waiting_counts_and_the_next_open_takes_it_up() {
+        let location = scratch("waiting");
+        let info = create(&location, "Waiting", 1280, 720, 25, 1, [0, 0, 0, 255]).expect("creates");
+        let root = PathBuf::from(&info.path);
+        let file = crate::session::document_path(&root);
+        std::fs::create_dir(&file).expect("a folder where the document goes");
+        let older = ticket();
+        let newer = ticket();
+
+        let error = write_document(&info, &document_with(3), newer).expect_err("held");
+        assert!(error.contains("the save waits at"), "{error}");
+        assert_eq!(
+            write_document(&info, &document_with(1), older),
+            Ok(Saved::Superseded)
+        );
+        std::fs::remove_dir(&file).expect("the folder goes");
+        let opened = concat_doc::save::open(&file).expect("opens");
+        assert_eq!(opened.document.lanes.len(), document_with(3).lanes.len());
+    }
+
+    #[test]
+    fn a_new_project_is_its_manifest_and_nothing_else() {
+        let location = scratch("created");
+        let info = create(&location, "Made", 1920, 1080, 30, 1, [0, 0, 0, 255]).expect("creates");
+        let names: Vec<String> = std::fs::read_dir(&info.path)
+            .expect("lists")
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, [MANIFEST]);
+        assert_eq!(open(&info.path).expect("opens").name, "Made");
     }
 }

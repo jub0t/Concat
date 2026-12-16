@@ -656,7 +656,7 @@ impl Studio {
         };
         self.autosave.stop();
         // The write order is captured with the snapshot, not later when a
-        // worker happens to pick it up.
+        // write starts: an older snapshot that lands late is passed over.
         let pending = session.prepare_save(None);
         let path = pending.folder.to_string_lossy().into_owned();
         self.dirty = false;
