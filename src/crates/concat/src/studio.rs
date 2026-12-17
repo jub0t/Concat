@@ -2906,6 +2906,9 @@ pub enum Confirm {
     RemoveTrack { lane: LaneId },
     /// Exporting over a file that is already at `path`.
     ReplaceExport { path: String },
+    /// Writing subtitles over a file at `path` that the save dialog never
+    /// asked about: `.srt` was added to the name it was given.
+    ReplaceSubtitles { path: String },
     /// Quitting though the project could not be saved, for `error`. A
     /// close that cannot write the project keeps the window, and without
     /// this a disk unplugged, full or read-only made a window that would
@@ -3027,15 +3030,15 @@ impl Studio {
         // The words first, so everything published from here on is in
         // the remembered language.
         i18n::select(prefs.locale.as_deref().unwrap_or(i18n::ENGLISH), &host.dirs);
-        // After the words: the sheet's first suggested name is in them.
-        let mut start = crate::panes::start::StartPane::default();
-        if let Some(location) = prefs.project_location() {
-            start.location = location.to_owned();
-        }
         let languages = i18n::languages(&host.dirs);
         let recents = projects::recents(&host.dirs.config);
         let text_presets = presets::all(&host.dirs);
         let saved_templates = templates::list(&host.dirs.config);
+        // The new-project sheet at the default folder for now; the folder
+        // the last project went in takes its place once it is found to be
+        // there, off this thread (see `start::offer_remembered_folder`).
+        let start = crate::panes::start::StartPane::default();
+        crate::panes::start::offer_remembered_folder(&prefs, &start.location);
         let mut studio = Self {
             prefs,
             library: Default::default(),
@@ -3939,7 +3942,8 @@ mod tests {
         // A size is a size for every title in the batch.
         assert_eq!(batch_value(ClipField::FontSize, 0.08, 0.05, 0.02), 0.08);
         assert_eq!(relative_property(ClipField::FontSize), None);
-        // Volume is absolute: different starting gains land on the same level.
+        // A level is absolute: whatever each clip was at, it lands on the
+        // knob's value, not at its old distance from the first clip.
         assert_eq!(relative_property(ClipField::Volume), None);
         for current in [0.0, 0.25, 1.0, 2.0] {
             assert_eq!(batch_value(ClipField::Volume, 0.5, 1.0, current), 0.5);

@@ -15,8 +15,9 @@
 //! The transcriber runs on a worker and reports as
 //! [`CaptionsMsg::Progress`], ending as [`CaptionsMsg::Finished`].
 //!
-//! The sheet also reads a SubRip file in as captions, with the same look,
-//! and writes the timeline's captions out as one.
+//! Under the form, subtitle files come in and go out: SubRip files placed
+//! as captions where they time them, each on a lane of its own, and a lane
+//! of titles written out as one.
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -80,14 +81,20 @@ pub enum CaptionsMsg {
     Progress(JobStage),
     /// The transcriber's worker is done: what was said, or why not.
     Finished(Result<Vec<Segment>, Halt>),
-    /// Asks for a SubRip file to read in.
-    ImportSrt,
-    /// The SubRip file chosen: its cues as captions.
-    ImportSrtFrom(PathBuf),
-    /// Asks where to write the captions as SubRip.
-    ExportSrt,
-    /// Where they go.
-    ExportSrtTo(PathBuf),
+    /// "Import SRT...": subtitle files are asked for.
+    SubtitlesIn,
+    /// The subtitle files chosen, to read and place, each on a lane of its
+    /// own, in the order chosen.
+    ImportFrom(Vec<PathBuf>),
+    /// "Export SRT...": where to write a lane of titles is asked for.
+    SubtitlesOut,
+    /// Where to write it, as chosen.
+    ExportTo {
+        /// The file.
+        path: PathBuf,
+        /// The person has agreed to replace a file already at `path`.
+        confirmed: bool,
+    },
     /// A row of the caption list clicked: with `range`, every row from the
     /// last one clicked; with `toggle`, the row added or taken out.
     ListClicked {
@@ -376,20 +383,12 @@ impl CaptionsPane {
                 self.windows_done += windows;
                 self.advance(studio);
             }
-            // Asked with the studio unborrowed, on a turn of its own; see
-            // `host::after_dialog`.
-            CaptionsMsg::ImportSrt => crate::host::pick_files_then(
-                t("captions.importSrt"),
-                Some((t("captions.subRipSubtitles"), &["srt"])),
-                |studio, _, _, paths| {
-                    if let Some(path) = paths.into_iter().next() {
-                        studio.handle(Msg::Captions(CaptionsMsg::ImportSrtFrom(path)));
-                    }
-                },
-            ),
-            CaptionsMsg::ImportSrtFrom(path) => self.import_srt(studio, &path),
-            CaptionsMsg::ExportSrt => self.ask_export_srt(studio),
-            CaptionsMsg::ExportSrtTo(path) => self.export_srt(studio, &path),
+            // Subtitles in: the files asked for, then read and placed.
+            CaptionsMsg::SubtitlesIn => ask_import(),
+            CaptionsMsg::ImportFrom(paths) => self.import_files(studio, &paths),
+            // Subtitles out: where to asked for, then written.
+            CaptionsMsg::SubtitlesOut => self.ask_export(studio),
+            CaptionsMsg::ExportTo { path, confirmed } => self.export_to(studio, &path, confirmed),
             CaptionsMsg::ListClicked {
                 index,
                 range,
@@ -555,52 +554,91 @@ impl CaptionsPane {
             .collect()
     }
 
-    /// A SubRip file's cues as captions where the file times them, with
-    /// the sheet's look: one batch, one undo step. A file that is not
-    /// UTF-8 is read as best it can be.
-    fn import_srt(&mut self, studio: &mut Studio, path: &Path) {
-        let cues = std::fs::read(path)
-            .map_err(|error| error.to_string())
-            .map(|bytes| srt::parse(&String::from_utf8_lossy(&bytes)));
-        let cues = match cues {
-            Ok(cues) => cues,
-            Err(error) => {
-                log::warn!(
-                    "captions: reading the subtitles in {} failed: {error}; no captions were placed",
-                    crate::studio::file_name_of(&path.to_string_lossy())
-                );
-                self.message = tf("captions.couldNotReadSubtitles", &[&error]);
-                return;
-            }
-        };
+    /// Subtitle files `paths`, read and laid on the timeline in the
+    /// panel's look where each times its cues, every file on a lane of its
+    /// own and all of them one undo step. A file that cannot be read says
+    /// why in the notice, and the others still come in; one with no
+    /// subtitles in it places nothing. Whatever the notice said about an
+    /// earlier try goes once this one has an answer.
+    fn import_files(&mut self, studio: &mut Studio, paths: &[PathBuf]) {
+        self.message.clear();
         let (base, scale) = caption_base(studio);
         let look = (self.look().0, self.look().1 * scale);
-        let count = cues
-            .iter()
-            .filter(|cue| !cue.text.trim().is_empty())
-            .count();
-        let commands = srt_commands(cues, look, base.as_ref());
+        let several = paths.len() > 1;
+        let mut commands = Vec::new();
+        let mut unread = None;
+        for path in paths {
+            let name = crate::studio::file_name_of(&path.to_string_lossy());
+            let cues = match read_subtitles(path) {
+                Ok(cues) => cues,
+                Err(error) => {
+                    log::warn!(
+                        "captions: reading the subtitles in {name} failed: {error}; no captions were placed"
+                    );
+                    // Which file, when there were several to tell apart.
+                    let why = if several {
+                        format!("{name}: {error}")
+                    } else {
+                        error.to_string()
+                    };
+                    unread = Some(tf("captions.couldNotReadSubtitles", &[&why]));
+                    continue;
+                }
+            };
+            let count = cues
+                .iter()
+                .filter(|cue| !cue.text.trim().is_empty())
+                .count();
+            let placed = srt_commands(cues, look, base.as_ref());
+            if placed.is_empty() {
+                log::info!("captions: {name} has no subtitles in it; nothing placed from it");
+                continue;
+            }
+            log::info!("captions: placed {count} captions from the subtitles in {name}");
+            commands.extend(placed);
+        }
+        if let Some(unread) = unread {
+            self.message = unread;
+        }
         if commands.is_empty() {
-            self.message = t("captions.noSubtitlesInFile");
+            if self.message.is_empty() {
+                // A note, not a fault: the file was read, and is not one.
+                studio.notify(&t("captions.noSubtitlesInFile"), false);
+            }
             return;
         }
-        self.open = false;
-        log::info!(
-            "captions: placed {count} captions from the subtitles in {}",
-            crate::studio::file_name_of(&path.to_string_lossy())
-        );
-        let _told = crate::studio::Asked::told();
-        studio.apply(Command::Batch { commands });
-        studio.notify(&tf("captions.addedCaptions", &[&count]), false);
+        let before = titles_showing(studio);
+        let command = match commands.len() {
+            1 => commands.remove(0),
+            _ => Command::Batch { commands },
+        };
+        {
+            let _told = crate::studio::Asked::told();
+            studio.apply(command);
+        }
+        // What the timeline gained, which a cue squeezed to nothing by the
+        // next one does not count towards. Nothing gained is an edit the
+        // document refused, and the refusal has said so itself.
+        let added = titles_showing(studio).saturating_sub(before);
+        if added == 0 {
+            return;
+        }
+        // The sheet goes once the captions are down, unless it has a file
+        // that would not read to say so about.
+        if self.message.is_empty() {
+            self.open = false;
+        }
+        studio.notify(&tf("captions.addedCaptions", &[&added]), false);
     }
 
     /// Asks where to write the captions, offering the project's folder
-    /// and its name. A phone has no such dialog: the file is written
-    /// beside the project under a name nothing there has, and handed to
-    /// the phone to put where its file manager shows it.
-    fn ask_export_srt(&mut self, studio: &mut Studio) {
-        if export_lane(studio).is_none() {
-            self.message = t("captions.noCaptionsToExport");
+    /// and its name, on a turn of its own with nothing borrowed; the place
+    /// chosen comes back as [`CaptionsMsg::ExportTo`]. Nothing to write -
+    /// no title, or none with words - is said instead, and no dialog opens.
+    fn ask_export(&mut self, studio: &mut Studio) {
+        if export_cues(studio).is_none() {
+            self.message.clear();
+            studio.notify(&t("captions.noCaptionsToExport"), false);
             return;
         }
         let name = format!("{}.srt", file_stem(studio));
@@ -611,39 +649,44 @@ impl CaptionsPane {
             .as_ref()
             .map(|session| PathBuf::from(session.path()))
             .unwrap_or_else(|| PathBuf::from(crate::studio::home_folder("Documents")));
-        let title = t("captions.exportSrt");
+        // A title of its own: the button's words end in an ellipsis.
+        let title = t("captions.saveCaptionsAs");
         let family = t("captions.subRipSubtitles");
         crate::host::after_dialog(
-            move || {
-                let chosen = crate::platform::save_file(
-                    &title,
-                    &folder,
-                    &name,
-                    (family.as_str(), &["srt"]),
-                )?;
-                Some(
-                    if chosen
-                        .extension()
-                        .is_some_and(|ext| ext.eq_ignore_ascii_case("srt"))
-                    {
-                        chosen
-                    } else {
-                        chosen.with_extension("srt")
-                    },
-                )
+            move || crate::platform::save_file(&title, &folder, &name, (family.as_str(), &["srt"])),
+            |studio, _, _, path| {
+                studio.handle(Msg::Captions(CaptionsMsg::ExportTo {
+                    path,
+                    confirmed: false,
+                }));
             },
-            |studio, _, _, path| studio.handle(Msg::Captions(CaptionsMsg::ExportSrtTo(path))),
         );
     }
 
+    /// The place the dialog gave, as a subtitle file (see [`srt_path`]).
+    /// When that is a name the dialog never saw and a file already has it,
+    /// the person is asked before it is replaced: the dialog only asked
+    /// about the name it was given.
+    fn export_to(&mut self, studio: &mut Studio, chosen: &Path, confirmed: bool) {
+        let path = srt_path(chosen);
+        if path != chosen && !confirmed && path.exists() {
+            studio.confirm = Some(crate::studio::Confirm::ReplaceSubtitles {
+                path: path.display().to_string(),
+            });
+            return;
+        }
+        self.write_srt(studio, &path);
+    }
+
     /// Writes the captions to `path` as SubRip, and says how many and
-    /// where.
-    fn export_srt(&mut self, studio: &mut Studio, path: &Path) {
-        let Some(lane) = export_lane(studio) else {
-            self.message = t("captions.noCaptionsToExport");
+    /// where. The lane is worked out again: the selection may have moved
+    /// while the dialog was up.
+    fn write_srt(&mut self, studio: &mut Studio, path: &Path) {
+        let Some((lane, cues)) = export_cues(studio) else {
+            self.message.clear();
+            studio.notify(&t("captions.noCaptionsToExport"), false);
             return;
         };
-        let cues = srt::title_cues(studio.doc(), Some(lane.lane));
         if let Err(error) = std::fs::write(path, srt::write(&cues)) {
             log::warn!(
                 "captions: writing the subtitles to {} failed: {error}; nothing was exported",
@@ -658,6 +701,7 @@ impl CaptionsPane {
             crate::studio::file_name_of(&path.to_string_lossy())
         );
         self.open = false;
+        self.message.clear();
         let count = cues.len();
         // Which lane was written goes without saying when it was the
         // selected title's, or the only lane with titles; otherwise the
@@ -1108,9 +1152,87 @@ pub fn language_at(index: i32) -> Option<String> {
         .map(|(code, _)| (*code).to_owned())
 }
 
-/// Imported cues keep the file's timing, including captions shorter than
-/// generated speech segments. The title command applies the engine's minimum
-/// clip duration where needed.
+/// Asks for subtitle files, several at once if the person likes, on a
+/// turn of its own with nothing borrowed; the files chosen come back as
+/// [`CaptionsMsg::ImportFrom`]. A dialog dismissed says nothing.
+fn ask_import() {
+    crate::host::pick_files_then(
+        t("captions.chooseSubtitleFiles"),
+        Some((t("captions.subRipSubtitles"), &["srt"])),
+        |studio, _, _, paths| {
+            if !paths.is_empty() {
+                studio.handle(Msg::Captions(CaptionsMsg::ImportFrom(paths)));
+            }
+        },
+    );
+}
+
+/// The most of a file read as subtitles. A feature film's run to about
+/// 100 KB; a file many times larger is not subtitles, and reading the whole
+/// of it on the window's thread would hold the window for nothing.
+const MOST_SUBTITLES: u64 = 16 * 1024 * 1024;
+
+/// The cues in the subtitle file at `path`, whatever encoding it was saved
+/// in (see `srt::decode`); the system's error when it will not read, and a
+/// file larger than [`MOST_SUBTITLES`] is one too large.
+fn read_subtitles(path: &Path) -> std::io::Result<Vec<srt::Cue>> {
+    use std::io::Read;
+    let file = std::fs::File::open(path)?;
+    let too_large = || std::io::Error::from(std::io::ErrorKind::FileTooLarge);
+    if file.metadata()?.len() > MOST_SUBTITLES {
+        return Err(too_large());
+    }
+    let mut bytes = Vec::new();
+    file.take(MOST_SUBTITLES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MOST_SUBTITLES {
+        return Err(too_large());
+    }
+    Ok(srt::parse(&srt::decode(&bytes)))
+}
+
+/// `chosen` as a subtitle file's name: as it is when its extension is
+/// `srt`, in any case, and with `.srt` added to the whole of it otherwise,
+/// so "Episode 1.final" is written as "Episode 1.final.srt" rather than
+/// losing what came after its last dot.
+fn srt_path(chosen: &Path) -> PathBuf {
+    if chosen
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("srt"))
+    {
+        return chosen.to_path_buf();
+    }
+    let mut name = chosen.as_os_str().to_os_string();
+    // A name that ends in a dot has the dot already.
+    name.push(if chosen.to_string_lossy().ends_with('.') {
+        "srt"
+    } else {
+        ".srt"
+    });
+    PathBuf::from(name)
+}
+
+/// How many titles the sequence showing holds.
+fn titles_showing(studio: &Studio) -> usize {
+    doc_view::items(studio.doc())
+        .into_iter()
+        .filter(|(_, item)| studio.kind(item) == Kind::Text)
+        .count()
+}
+
+/// What an export writes: the lane (see [`export_lane`]) and its titles
+/// as cues, those with no words left out. None when there is no title, or
+/// none on that lane has words: then there is nothing to write.
+fn export_cues(studio: &Studio) -> Option<(ExportLane, Vec<srt::Cue>)> {
+    let lane = export_lane(studio)?;
+    let cues = srt::title_cues(studio.doc(), Some(lane.lane));
+    (!cues.is_empty()).then_some((lane, cues))
+}
+
+/// A SubRip file's cues as the commands that place them: one, laying them
+/// as captions in `look` - where on the frame and how large - over `base`,
+/// on the top lane when it is empty and shown and on a new caption lane
+/// otherwise, each at its own time and as long as the file says. None
+/// when no cue has words.
 fn srt_commands(cues: Vec<srt::Cue>, look: (f64, f64), base: Option<&Title>) -> Vec<Command> {
     place_captions(concat_host::srt::to_captions(cues), look, base)
         .into_iter()
@@ -1124,7 +1246,7 @@ struct ExportLane {
     busiest: bool,
 }
 
-/// The lane whose titles are written out as captions: the selected
+/// The lane an export writes: with one clip selected and that a title, the
 /// title's; or with no title selected, the lane with the most titles -
 /// captions come many to a lane, a title card one or two, and nothing
 /// else in the document tells them apart (see `srt::busiest_title_lane`).
@@ -1132,7 +1254,7 @@ struct ExportLane {
 fn export_lane(studio: &Studio) -> Option<ExportLane> {
     let selected = studio
         .sole_selection()
-        .and_then(|id| studio.clip(&id))
+        .and_then(|id| doc_view::item_by(studio.doc(), &id))
         .filter(|clip| studio.kind(clip) == Kind::Text)
         .map(|clip| clip.lane);
     match selected {
@@ -1529,7 +1651,7 @@ mod tests {
     /// kept as they were, and the captions written out read back as the
     /// file's own cues.
     #[test]
-    fn imported_srt_preserves_short_cues_and_multiline_text() {
+    fn a_subtitle_file_round_trips_through_the_timeline() {
         let cues = crate::srt::parse(
             "1\n00:00:01,000 --> 00:00:01,100\nOlá\nAção\n\n2\n00:00:02,000 --> 00:00:03,000\nFim\n",
         );
@@ -1632,14 +1754,77 @@ mod tests {
         );
     }
 
+    /// A cue whose words are only spaces is no caption, and a file of
+    /// nothing else places nothing.
     #[test]
-    fn imported_srt_ignores_empty_captions() {
+    fn a_cue_of_blank_words_places_nothing() {
         let cues = vec![crate::srt::Cue {
             start: concat_doc::Tick::ZERO,
             end: crate::doc_view::tick(1.0),
             text: "  ".into(),
         }];
         assert!(super::srt_commands(cues, (0.35, 0.04), None).is_empty());
+    }
+
+    /// Several files chosen at once land each on a lane of its own, as one
+    /// step the undo menu calls what it is.
+    #[test]
+    fn several_files_land_on_lanes_of_their_own_in_one_step() {
+        let first = crate::srt::parse("1\n00:00:01,000 --> 00:00:02,000\nOne\n");
+        let second = crate::srt::parse("1\n00:00:01,000 --> 00:00:02,000\nUm\n");
+        let mut commands = super::srt_commands(first, (0.35, 0.04), None);
+        commands.extend(super::srt_commands(second, (0.35, 0.04), None));
+        let batch = concat_doc::commands::Command::Batch { commands };
+        assert_eq!(batch.label(), "Add captions");
+        let mut bench = crate::doc_view::bench::Bench::new();
+        bench.apply(&batch);
+        assert_eq!(crate::srt::title_lanes(bench.doc()), 2);
+        assert_eq!(crate::srt::title_cues(bench.doc(), None).len(), 2);
+    }
+
+    /// A name is kept when it is a subtitle file's, in any case; anything
+    /// else gets `.srt` after the whole of it, dots and all.
+    #[test]
+    fn an_export_is_written_as_a_subtitle_file_under_its_whole_name() {
+        use std::path::{Path, PathBuf};
+        let srt = |name: &str| super::srt_path(Path::new(name));
+        assert_eq!(srt("/films/Talk.srt"), PathBuf::from("/films/Talk.srt"));
+        assert_eq!(srt("/films/Talk.SRT"), PathBuf::from("/films/Talk.SRT"));
+        assert_eq!(srt("/films/Talk"), PathBuf::from("/films/Talk.srt"));
+        assert_eq!(
+            srt("/films/Episode 1.final"),
+            PathBuf::from("/films/Episode 1.final.srt")
+        );
+        assert_eq!(
+            srt("/films/notes.txt"),
+            PathBuf::from("/films/notes.txt.srt")
+        );
+        assert_eq!(srt("/films/Talk."), PathBuf::from("/films/Talk.srt"));
+    }
+
+    /// A file saved in the Windows code page, or as UTF-16, reads with its
+    /// accents; one that is not there gives the system's reason.
+    #[test]
+    fn subtitle_files_read_in_the_encodings_they_come_in() {
+        let folder = std::env::temp_dir().join(format!("concat-srt-read-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder");
+        let ansi = folder.join("ansi.srt");
+        std::fs::write(
+            &ansi,
+            b"1\r\n00:00:01,000 --> 00:00:02,000\r\n<i>Caf\xe9</i>\r\n",
+        )
+        .expect("written");
+        let wide = folder.join("wide.srt");
+        let text = "1\n00:00:01,000 --> 00:00:02,000\nAção\n";
+        let bytes: Vec<u8> = [0xFF, 0xFE]
+            .into_iter()
+            .chain(text.encode_utf16().flat_map(u16::to_le_bytes))
+            .collect();
+        std::fs::write(&wide, bytes).expect("written");
+        assert_eq!(super::read_subtitles(&ansi).expect("read")[0].text, "Café");
+        assert_eq!(super::read_subtitles(&wide).expect("read")[0].text, "Ação");
+        assert!(super::read_subtitles(&folder.join("gone.srt")).is_err());
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     /// A clip in the voice list is its file and where it starts, in

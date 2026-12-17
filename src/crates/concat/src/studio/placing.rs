@@ -407,6 +407,8 @@ impl Studio {
         lane_titles
     }
 
+    /// The clips a batch's level writes to: two or more selected that all
+    /// carry sound, though of different kinds; see [`crate::batch_volume`].
     pub(super) fn volume_targets(&self) -> Vec<String> {
         crate::batch_volume::targets(self.doc(), &self.selection, |lane| self.locked(lane))
     }

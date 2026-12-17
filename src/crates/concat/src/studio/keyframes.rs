@@ -1121,13 +1121,15 @@ impl Studio {
     }
 
     pub(super) fn selected(&self) -> SelectedClipData {
-        // Titles share their styling controls; a sound batch exposes volume
-        // alone, using the first unlocked clip as the displayed reference.
-        let mut targets = self.edit_targets();
-        let batch_volume = targets.is_empty();
-        if batch_volume {
-            targets = self.volume_targets();
-        }
+        // The knobs' own targets first; only when there are none, a batch
+        // of sounds of different kinds, whose level alone the panel shows.
+        let own = self.edit_targets();
+        let level_only = own.is_empty();
+        let targets = if level_only {
+            self.volume_targets()
+        } else {
+            own
+        };
         let Some(id) = targets.first() else {
             return SelectedClipData::default();
         };
@@ -1213,7 +1215,7 @@ impl Studio {
         SelectedClipData {
             present: true,
             batch: targets.len() as i32,
-            batch_volume,
+            level_only,
             treatments: ModelRc::new(VecModel::from(self.treatment_states())),
             has_sound: self.clip_has_sound(clip),
             frame_width: self.output_size().0 as i32,

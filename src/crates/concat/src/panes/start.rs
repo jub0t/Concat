@@ -189,6 +189,41 @@ impl Default for StartPane {
     }
 }
 
+/// Puts the folder the last project went in into the sheet's Location in
+/// place of `default`, once a thread of its own has found it is still a
+/// folder. Looking can take the system's network time-out - tens of
+/// seconds for a mapped drive whose share is offline - so the launch never
+/// waits on it: until the answer, and when the folder is gone or the look
+/// never comes back, the sheet offers the default. A Location typed or
+/// chosen meanwhile is left as it is.
+pub fn offer_remembered_folder(prefs: &crate::prefs::Preferences, default: &str) {
+    if prefs.last_project_location.is_none() {
+        return;
+    }
+    let prefs = prefs.clone();
+    let default = default.to_owned();
+    let looked = std::thread::Builder::new()
+        .name("project folder".to_owned())
+        .spawn(move || {
+            let Some(folder) = prefs.project_folder().map(str::to_owned) else {
+                log::info!(
+                    "start: the folder the last project went in is not there now; new projects go in the default"
+                );
+                return;
+            };
+            crate::host::on_ui(move |studio, _, _| {
+                if studio.start.location == default && !studio.start.busy {
+                    studio.start.location = folder;
+                }
+            });
+        });
+    if let Err(error) = looked {
+        log::warn!(
+            "start: wanted to look for the folder the last project went in and could not start a thread to ({error}); new projects go in the default"
+        );
+    }
+}
+
 /// Where a new project goes unless told otherwise; see [`location_on`].
 fn default_location() -> String {
     location_on(dirs::desktop_dir(), home_folder)
@@ -433,27 +468,37 @@ impl StartPane {
         };
         let (width, height) = self.frame();
         let (num, den) = self.rate();
-        if self.location.trim().is_empty() {
+        // A space typed or pasted around the folder is never part of it: it
+        // would make a folder of that name beside the one meant.
+        let location = self.location.trim().to_owned();
+        if location.is_empty() {
             self.error = t("start.chooseWhereProjectFolder");
             return;
         }
-        let opened = projects::create(&self.location, &name, width, height, num, den, self.canvas)
+        let made = projects::create(&location, &name, width, height, num, den, self.canvas)
             .inspect_err(|error| {
                 log::error!(
                     "project: making {name} failed: {error}; the new-project sheet stays up"
                 );
-            })
-            .and_then(|info| studio.open_project(info));
+            });
+        let project = made.as_ref().ok().map(|info| PathBuf::from(&info.path));
+        let opened = made.and_then(|info| studio.open_project(info));
         self.busy = false;
         match opened {
             Ok(()) => {
-                studio.prefs.last_project_location = Some(self.location.clone());
-                studio.prefs.save(&studio.host.dirs);
                 self.composing = false;
                 self.error.clear();
                 // A typed name is spent once its project is made: kept, the
                 // next new project would be refused as already there.
                 self.typed = false;
+                // The next new project starts where this one went, as an
+                // absolute folder, at the next launch too.
+                if let Some(project) = project
+                    && studio.prefs.remember_project_folder(&project)
+                {
+                    studio.prefs.save(&studio.host.dirs);
+                }
+                self.location = location;
                 // What was dropped to start it goes in, the way an import
                 // does: probed on a worker, with its own notice.
                 let dropped = std::mem::take(&mut self.dropped);

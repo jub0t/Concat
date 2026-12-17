@@ -270,6 +270,13 @@ impl Studio {
         self.remember_layout_soon();
     }
 
+    /// Keeps the interface size picked on the Scale row, `None` for the
+    /// display's own, and writes the settings at once.
+    pub fn remember_size(&mut self, percent: Option<u32>) {
+        self.prefs.ui_scale = percent;
+        self.prefs.save(&self.host.dirs);
+    }
+
     /// Saves the layout a moment after the last change: a gutter drag or a
     /// window resize arrives as a stream, and the file is written once.
     pub fn remember_layout_soon(&self) {

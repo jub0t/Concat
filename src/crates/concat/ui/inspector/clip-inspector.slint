@@ -2991,7 +2991,8 @@ export component AudioPanel inherits VerticalLayout {
     /// The Source section has something to offer: a choice of audio track.
     /// A file's colour range used to sit here too and is the media's now,
     /// in the bin card's menu: it is a fact about the file, not the cut.
-    property <bool> choosing: !root.selected.batch-volume && root.audio-tracks.length > 1;
+    /// Not for a batch of sounds of different files, which share no list.
+    property <bool> choosing: !root.selected.level-only && root.audio-tracks.length > 1;
     /// The rate goes in Playback beside the fades: a sound clip's, whose
     /// rate has no other home. A picture's sound rides its picture's.
     in property <bool> with-speed;
@@ -3051,8 +3052,10 @@ export component AudioPanel inherits VerticalLayout {
             padding-top: 8px;
             GainFader {
                 label: I18n.t("clipInspector.volumeLevel");
-                keyable: !root.selected.batch-volume;
                 field: ClipField.volume;
+                // A batch's level lands on every clip as a level, not a
+                // key at the playhead.
+                keyable: !root.selected.level-only;
                 value <=> root.level;
                 changed(v) => {
                     root.set(ClipField.volume, InspectorFmt.from-decibels(v));
@@ -3064,7 +3067,7 @@ export component AudioPanel inherits VerticalLayout {
 
     // The fades, drawn where they happen: the clip's first and last
     // seconds of sound with the ramp over each, its corner dragged.
-    if !root.selected.batch-volume: Section {
+    if !root.selected.level-only: Section {
         SectionBody {
             padding-top: 10px;
             FadeEnds {
@@ -3084,7 +3087,7 @@ export component AudioPanel inherits VerticalLayout {
     // the two at levels of their own - the music under a talk brought down
     // rather than off, the hiss taken out from under a voice. Its switch
     // is its header; on, what the sound is, then the two parts.
-    if !root.selected.batch-volume: Section {
+    if !root.selected.level-only: Section {
         SectionBody {
             HorizontalLayout {
                 padding-left: Theme.pad;
@@ -3159,7 +3162,7 @@ export component AudioPanel inherits VerticalLayout {
     // The rate and the pitch, together: whether the voice keeps its pitch
     // is a question about the rate. A sound clip's rate is set here; a
     // picture's sound rides its picture's, set under Video.
-    if !root.selected.batch-volume: Section {
+    if !root.selected.level-only: Section {
         SectionBody {
             SwitchRow {
                 label: I18n.t("clipInspector.changePitchWithSpeed");

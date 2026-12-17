@@ -259,6 +259,17 @@ fn note_line(note: Option<server_edit::Note>) -> String {
     }
 }
 
+/// An interface size as the Scale row names it: System for none, and a
+/// percent written the way the interface's language writes one ("150 %",
+/// "%150"). The row's choices are these over [`prefs::UI_SCALES`], so the
+/// list in Rust is the only one.
+pub fn scale_label(percent: Option<u32>) -> String {
+    match percent {
+        None => t("settings.scaleSystem"),
+        Some(percent) => tf("settings.scalePercent", &[&percent]),
+    }
+}
+
 /// The models of a kind that are on disk, in the settings' order: the
 /// rows of a sheet's model list.
 pub fn installed(models: &[ModelState]) -> Vec<&ModelState> {
@@ -1295,6 +1306,13 @@ impl SettingsPane {
             click_moves_playhead: studio.prefs.click_moves_playhead(),
             playhead_snap: studio.prefs.playhead_snaps(),
             playhead_step: studio.prefs.playhead_step().index() as i32,
+            scales: ModelRc::new(VecModel::from(
+                std::iter::once(None)
+                    .chain(prefs::UI_SCALES.iter().copied().map(Some))
+                    .map(|percent| SharedString::from(scale_label(percent)))
+                    .collect::<Vec<_>>(),
+            )),
+            scale_by_environment: platform::ui_scale_by_environment(),
             proxies: studio.prefs.scrub_copies(),
             library: studio.prefs.syncs_library(),
             remember_layout: studio.prefs.remembers_layout(),

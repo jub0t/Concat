@@ -88,15 +88,15 @@ export global Theme {
     in-out property <int> playhead-choice: 0;
     /// The playhead wears `playhead-custom` rather than one of the list.
     out property <bool> playhead-is-custom: playhead-choice >= accent-names.length;
-    /// Which interface scale the window is drawn at: an index into the
-    /// scales Settings > Appearance lists, 0 being the display's own. Read
-    /// off the Theme global the way the theme and the accent are - it is a
-    /// fact about the window, not editor state - though it is not a colour:
-    /// the backend takes a multiplier, which Rust gives the open window as a
-    /// scale-factor event and puts in `SLINT_SCALE_FACTOR` for the next
-    /// launch (lib.rs, `on_settings_scale_changed`).
-    /// https://github.com/jub0t/Concat/issues/320
-    in-out property <int> ui-scale: 0;
+    /// The interface size, as the row of Settings > Appearance's Scale
+    /// dropdown: 0 is System, the display's own scale, and each row after
+    /// it a size of Rust's list (`prefs::UI_SCALES`), smallest first. A row,
+    /// not a percent: nothing in the tree is sized by it, since the window
+    /// itself is drawn at the display's factor times the size (Rust,
+    /// `platform::apply_ui_scale`). Set from the remembered size at launch,
+    /// on a pick, and to a smaller size when the one chosen does not fit
+    /// the screen.
+    in-out property <int> size-row: 0;
 
     // ── type ─────────────────────────────────────────────────────────────
     //

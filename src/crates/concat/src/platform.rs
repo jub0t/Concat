@@ -27,10 +27,40 @@ use crate::gpu::Gpu;
 /// own; 0 follows the display. See [`apply_ui_scale`].
 static UI_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// What [`apply_ui_scale`] last drew the window at, when the guard brought
+/// the chosen size down to it: a percent, 0 for the display's own, or
+/// [`FITS`] when the chosen size is what the window has.
+static UI_SCALE_DRAWN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(FITS);
+
+/// [`UI_SCALE_DRAWN`] for a chosen size that fitted.
+const FITS: u32 = u32::MAX;
+
+/// The least of the screen, in the window's units, a size leaves the
+/// window: its own smallest, 900 by 560, and a taskbar's or a menu bar's
+/// height on top. A size that leaves less is too big for the screen.
+const LEAST_ROOM: (f64, f64) = (900.0, 600.0);
+
 /// Remembers the interface scale [`apply_ui_scale`] applies: a percent of
 /// the display's own scale, or `None` for the display's.
 pub fn set_ui_scale(percent: Option<u32>) {
     UI_SCALE.store(percent.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The size the window was last drawn at in place of the chosen one, which
+/// did not fit its screen: `Some(None)` for the display's own. None when
+/// the chosen size is what the window has.
+pub fn ui_scale_brought_down() -> Option<Option<u32>> {
+    match UI_SCALE_DRAWN.load(std::sync::atomic::Ordering::Relaxed) {
+        FITS => None,
+        0 => Some(None),
+        percent => Some(Some(percent)),
+    }
+}
+
+/// Whether a `SLINT_SCALE_FACTOR` set by hand in the environment decides
+/// the window's scale, which no choice in Settings then changes.
+pub fn ui_scale_by_environment() -> bool {
+    std::env::var_os("SLINT_SCALE_FACTOR").is_some()
 }
 
 /// Scales `window` to the display's own scale times the chosen percent.
@@ -43,13 +73,24 @@ pub fn set_ui_scale(percent: Option<u32>) {
 /// dispatch here changes; this runs when the window first shows, when the
 /// choice changes, and after every move to a monitor of another scale. A
 /// SLINT_SCALE_FACTOR set by hand still wins, and then nothing is done.
+///
+/// A size that would leave the window less of its screen than it needs
+/// (see [`LEAST_ROOM`]) is drawn at the largest on the list that does not,
+/// and the Scale row shows that one; the choice itself stays remembered,
+/// for a larger screen. See [`ui_scale_brought_down`].
 /// https://github.com/jub0t/Concat/issues/320
 pub fn apply_ui_scale(window: &slint::Window) {
     use slint::winit_030::WinitWindowAccessor;
-    if std::env::var_os("SLINT_SCALE_FACTOR").is_some() {
+    if ui_scale_by_environment() {
         return;
     }
-    let Some(native) = window.with_winit_window(|winit| winit.scale_factor()) else {
+    let Some((native, screen)) = window.with_winit_window(|winit| {
+        let screen = winit.current_monitor().map(|monitor| {
+            let size = monitor.size();
+            (f64::from(size.width), f64::from(size.height))
+        });
+        (winit.scale_factor(), screen)
+    }) else {
         // Not up yet, as at startup: try again shortly, a few times over,
         // or the chosen scale waits for the next pick in Settings (#462).
         static TRIES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -62,11 +103,42 @@ pub fn apply_ui_scale(window: &slint::Window) {
         }
         return;
     };
-    let percent = UI_SCALE.load(std::sync::atomic::Ordering::Relaxed);
+    let wanted = UI_SCALE.load(std::sync::atomic::Ordering::Relaxed);
+    // The screen at the display's own scale, in the window's units; not
+    // known on every system (a Wayland compositor may not say), and then
+    // the choice is taken as it is.
+    let room = screen.map(|(width, height)| (width / native, height / native));
+    let (percent, drawn) = match room {
+        Some(room) if wanted != 0 => {
+            let fits = crate::prefs::Preferences::scale_that_fits(wanted, room, LEAST_ROOM);
+            let drawn = fits.unwrap_or(0);
+            (drawn, if drawn == wanted { FITS } else { drawn })
+        }
+        _ => (wanted, FITS),
+    };
+    let before = UI_SCALE_DRAWN.swap(drawn, std::sync::atomic::Ordering::Relaxed);
+    if drawn != FITS && drawn != before {
+        log::info!(
+            "display: {wanted}% leaves the window {:.0}x{:.0} of this screen, less than it needs; drawn at {}",
+            room.map_or(0.0, |room| room.0 * 100.0 / f64::from(wanted)),
+            room.map_or(0.0, |room| room.1 * 100.0 / f64::from(wanted)),
+            if drawn == 0 {
+                "the display's own".to_owned()
+            } else {
+                format!("{drawn}%")
+            }
+        );
+    }
+    // The Scale row shows the size the window is drawn at.
+    let row = crate::prefs::Preferences::scale_row((percent != 0).then_some(percent));
+    crate::host::Shell::with(|_, app| {
+        use slint::ComponentHandle as _;
+        app.global::<crate::ui::Theme>().set_size_row(row as i32);
+    });
     let chosen = if percent == 0 {
         1.0
     } else {
-        crate::prefs::Preferences::scale_factor(percent)
+        crate::prefs::Preferences::size_multiplier(percent)
     };
     let factor = (native * chosen) as f32;
     if (window.scale_factor() - factor).abs() < 1e-3 {

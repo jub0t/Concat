@@ -493,8 +493,11 @@ export component CaptionsForm inherits VerticalLayout {
     callback split-changed(index: int);
     callback begin();
     callback cancel();
-    callback import-srt();
-    callback export-srt();
+    /// Subtitle files picked to place as captions, each on a lane of its
+    /// own.
+    callback subtitles-in();
+    /// A lane of titles written out as a subtitle file.
+    callback subtitles-out();
 
     property <bool> from-voice: root.data.from-voice;
 
@@ -737,29 +740,29 @@ export component CaptionsForm inherits VerticalLayout {
                 clicked => { root.begin(); }
             }
 
-            // Captions as a SubRip file: one read in as titles with the
+            // Subtitles in and out, under the main button: files laid down
+            // as captions in the
             // look above, timed as the file says; or a lane of titles
             // written out: the selected title's lane, or with none
             // selected the lane with the most titles, the captions'.
             if !root.data.running: HorizontalLayout {
                 spacing: 8px;
-
-                Button {
+                for way[index] in [
+                    { glyph: Glyph.import, words: I18n.t("captions.importSrt") },
+                    { glyph: Glyph.export, words: I18n.t("captions.exportSrt") },
+                ]: Button {
                     horizontal-stretch: 1;
                     block: true;
                     ghost: true;
-                    glyph: Glyph.import;
-                    label: I18n.t("captions.importSrt");
-                    clicked => { root.import-srt(); }
-                }
-
-                Button {
-                    horizontal-stretch: 1;
-                    block: true;
-                    ghost: true;
-                    glyph: Glyph.export;
-                    label: I18n.t("captions.exportSrt");
-                    clicked => { root.export-srt(); }
+                    glyph: way.glyph;
+                    label: way.words;
+                    clicked => {
+                        if index == 0 {
+                            root.subtitles-in();
+                        } else {
+                            root.subtitles-out();
+                        }
+                    }
                 }
             }
         }
@@ -778,8 +781,8 @@ export component CaptionsDialog inherits Modal {
     callback split-changed(index: int);
     callback begin();
     callback cancel();
-    callback import-srt();
-    callback export-srt();
+    callback subtitles-in();
+    callback subtitles-out();
 
     open: root.data.open;
     title: I18n.t("captions.captions");
@@ -799,7 +802,7 @@ export component CaptionsDialog inherits Modal {
         split-changed(index) => { root.split-changed(index); }
         begin => { root.begin(); }
         cancel => { root.cancel(); }
-        import-srt => { root.import-srt(); }
-        export-srt => { root.export-srt(); }
+        subtitles-in => { root.subtitles-in(); }
+        subtitles-out => { root.subtitles-out(); }
     }
 }

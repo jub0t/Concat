@@ -107,6 +107,14 @@ impl Studio {
                     crate::panes::export::ExportMsg::Overwrite,
                 ));
             }
+            Some(Confirm::ReplaceSubtitles { path }) => {
+                self.handle(crate::panes::Msg::Captions(
+                    crate::panes::captions::CaptionsMsg::ExportTo {
+                        path: std::path::PathBuf::from(path),
+                        confirmed: true,
+                    },
+                ));
+            }
             Some(Confirm::Restart) => {
                 let project = self
                     .session
@@ -153,13 +161,16 @@ impl Studio {
                     ..Default::default()
                 }
             }
-            Confirm::ReplaceExport { path } => crate::ui::ConfirmData {
-                open: true,
-                title: t("export.replaceFileTitle").into(),
-                message: tf("export.replaceFileMessage", &[path]).into(),
-                action: t("export.replace").into(),
-                ..Default::default()
-            },
+            // Subtitles are an export too, and replaced the same way.
+            Confirm::ReplaceExport { path } | Confirm::ReplaceSubtitles { path } => {
+                crate::ui::ConfirmData {
+                    open: true,
+                    title: t("export.replaceFileTitle").into(),
+                    message: tf("export.replaceFileMessage", &[path]).into(),
+                    action: t("export.replace").into(),
+                    ..Default::default()
+                }
+            }
             Confirm::QuitWithoutSaving { error } => crate::ui::ConfirmData {
                 open: true,
                 title: t("close.unsavedTitle").into(),

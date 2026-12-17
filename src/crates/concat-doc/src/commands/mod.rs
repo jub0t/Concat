@@ -995,9 +995,17 @@ impl Command {
             Command::UpdateMediaPath { .. } => "Relink file",
             Command::SetMediaColorRange { .. } => "Set colour range",
             Command::SetMediaBeats { .. } => "Mark beats",
+            // A batch of one kind of edit is called what each is: several
+            // subtitle files placed at once read "Add captions".
             Command::Batch { commands } => match commands.as_slice() {
-                [one] => return one.label(),
-                _ => "Edit",
+                [first, rest @ ..] => {
+                    let label = first.label();
+                    if rest.iter().all(|other| other.label() == label) {
+                        return label;
+                    }
+                    "Edit"
+                }
+                [] => "Edit",
             },
             Command::AddClip { .. } | Command::AddClipAtFirstFree { .. } => "Add clip",
             Command::AddClipsInSequence { .. } => "Add clips",

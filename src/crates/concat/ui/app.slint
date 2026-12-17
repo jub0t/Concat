@@ -406,7 +406,7 @@ export component App inherits Window {
     callback settings-accent-custom-changed(colour: color);
     callback settings-playhead-changed(colour: color);
     callback settings-playhead-chosen(index: int);
-    callback settings-scale-changed(index: int);
+    callback settings-size-picked(index: int);
     callback settings-playhead-stops-changed(on: bool);
     callback settings-click-moves-playhead-changed(on: bool);
     callback settings-playhead-step-changed(index: int);
@@ -470,8 +470,8 @@ export component App inherits Window {
     callback captions-split-changed(index: int);
     callback captions-begin();
     callback captions-cancel();
-    callback captions-import-srt();
-    callback captions-export-srt();
+    callback captions-subtitles-in();
+    callback captions-subtitles-out();
 
     // Text to speech is the Speech global's (dialogs/speech.slint), which
     // the sheet below and the dock's pane both read.
@@ -899,8 +899,8 @@ export component App inherits Window {
             split-changed(index) => { root.captions-split-changed(index); }
             begin => { root.captions-begin(); }
             cancel => { root.captions-cancel(); }
-            import-srt => { root.captions-import-srt(); }
-            export-srt => { root.captions-export-srt(); }
+            subtitles-in => { root.captions-subtitles-in(); }
+            subtitles-out => { root.captions-subtitles-out(); }
         }
 
         SpeechDialog {
@@ -1026,7 +1026,7 @@ export component App inherits Window {
         accent-custom-changed(colour) => { root.settings-accent-custom-changed(colour); }
         playhead-changed(colour) => { root.settings-playhead-changed(colour); }
         playhead-chosen(index) => { root.settings-playhead-chosen(index); }
-        scale-changed(index) => { root.settings-scale-changed(index); }
+        size-picked(index) => { root.settings-size-picked(index); }
         playhead-stops-changed(on) => { root.settings-playhead-stops-changed(on); }
         click-moves-playhead-changed(on) => { root.settings-click-moves-playhead-changed(on); }
         playhead-step-changed(index) => { root.settings-playhead-step-changed(index); }

@@ -81,8 +81,10 @@ impl Studio {
             self.notify(&t("studio.templateNoLongerAvailable"), true);
             return;
         };
-        let location = self.start.location.clone();
-        if location.trim().is_empty() {
+        // Trimmed as the sheet's Create trims it: a space around the folder
+        // is never part of it.
+        let location = self.start.location.trim().to_owned();
+        if location.is_empty() {
             self.notify(&t("start.chooseWhereProjectFolder"), true);
             return;
         }
@@ -694,14 +696,20 @@ fn choose_template_slots(
         spawn_long(
             move || templates::instantiate(&template_path, &location, &name, fills),
             move |studio, _, _, result| match result {
-                Ok(project) => match studio.open_project(project) {
-                    Ok(()) => {
-                        studio.start.location = saved_location.clone();
-                        studio.prefs.last_project_location = Some(saved_location);
-                        studio.prefs.save(&studio.host.dirs);
+                Ok(project) => {
+                    let made = std::path::PathBuf::from(&project.path);
+                    match studio.open_project(project) {
+                        Ok(()) => {
+                            studio.start.location = saved_location;
+                            // Remembered as the sheet's Create remembers:
+                            // the absolute folder the project went in.
+                            if studio.prefs.remember_project_folder(&made) {
+                                studio.prefs.save(&studio.host.dirs);
+                            }
+                        }
+                        Err(error) => studio.notify(&error, true),
                     }
-                    Err(error) => studio.notify(&error, true),
-                },
+                }
                 Err(error) => studio.notify(&error, true),
             },
         );

@@ -8,20 +8,23 @@ use concat_doc::model::{LaneId, Model};
 
 use crate::doc_view::{self, Kind};
 
-pub use concat_host::srt::{Cue, parse, write};
+pub use concat_host::srt::{Cue, decode, parse, write};
 
 /// The titles of the sequence showing as cues, in the order they come up:
-/// those on `lane`, or on every lane with none named.
+/// those on `lane`, or on every lane with none named. Each says its words
+/// as the screen shows them, in the title's case: a style in capitals is
+/// read in capitals. A title with no words is left out: as a cue it would
+/// be an empty subtitle, which reads back as nothing.
 pub fn title_cues(doc: &Model, lane: Option<LaneId>) -> Vec<Cue> {
     let mut cues: Vec<Cue> = doc_view::items(doc)
         .into_iter()
         .filter(|(_, item)| lane.is_none_or(|lane| item.lane == lane))
         .filter_map(|(_, item)| {
-            let title = doc_view::title(item)?;
+            let title = doc_view::title(item).filter(|title| !title.content.trim().is_empty())?;
             Some(Cue {
                 start: item.start,
                 end: doc_view::end(item),
-                text: title.content.clone(),
+                text: title.display().0,
             })
         })
         .collect();
@@ -102,5 +105,32 @@ mod tests {
         assert_eq!(busiest_title_lane(bench.doc()), Some(low));
         assert_eq!(title_cues(bench.doc(), Some(low)).len(), 2);
         assert_eq!(title_cues(bench.doc(), None).len(), 3);
+    }
+
+    /// A title is written as the screen shows it, in its case, and one
+    /// with no words is not written at all.
+    #[test]
+    fn titles_are_written_as_shown_and_empty_ones_not_at_all() {
+        use concat_doc::commands::Command;
+        use concat_doc::model::{TextCase, Title};
+        let mut bench = doc_view::bench::Bench::new();
+        let lane = bench.main_lane();
+        for (at, content) in [(0.0, "Hello there"), (5.0, "  ")] {
+            bench.apply(&Command::AddTextClip {
+                start: doc_view::tick(at),
+                len: None,
+                lane: Some(lane),
+                above: false,
+                offset_y: None,
+                title: Some(Title {
+                    content: content.to_owned(),
+                    case: TextCase::Upper,
+                    ..Title::default()
+                }),
+            });
+        }
+        let cues = title_cues(bench.doc(), Some(lane));
+        assert_eq!(cues.len(), 1);
+        assert_eq!(cues[0].text, "HELLO THERE");
     }
 }

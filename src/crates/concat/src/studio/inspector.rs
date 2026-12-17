@@ -28,8 +28,8 @@ impl Studio {
             self.edit_targets()
         };
         // A batch of sounds takes the level alone; see `batch_volume`.
-        let batch_volume = ids.is_empty() && field == ClipField::Volume;
-        if batch_volume {
+        let level_only = ids.is_empty() && field == ClipField::Volume;
+        if level_only {
             ids = self.volume_targets();
         }
         if ids.is_empty() {
@@ -85,7 +85,7 @@ impl Studio {
             // The clip as the document has it, for a batch level: a drag's
             // every step is read against where it started, not against
             // the last step, so a ride's shape is not worn down on the way.
-            let original = batch_volume
+            let original = level_only
                 .then(|| doc_view::item_by(self.committed(), &id).cloned())
                 .flatten();
             self.echo_edit(&id, |clip| {

@@ -864,8 +864,10 @@ fn a_caption_keeps_its_timed_words_through_an_edit_and_a_restyle() {
 fn a_restyle_moves_no_caption_and_a_look_is_told_by_the_look_alone() {
     use concat_doc::model::TimedWord;
     let mut h = project();
-    let mut look = CaptionLook::default();
-    look.offset_y = 0.35;
+    let look = CaptionLook {
+        offset_y: 0.35,
+        ..CaptionLook::default()
+    };
     let cue = |start: f64, words: &str| Cue {
         start: secs(start),
         len: len(1.0),
@@ -2714,6 +2716,25 @@ fn labels_are_plain_words() {
         .label(),
         "Split clip"
     );
+}
+
+/// A batch of one kind of edit is called what each is; a mix, or nothing,
+/// is an edit.
+#[test]
+fn a_batch_is_called_what_its_edits_all_are() {
+    let split = || Command::SplitClips {
+        items: vec![],
+        at: Tick::ZERO,
+    };
+    let mark = || Command::SetMediaBeats {
+        media: "m1".parse().expect("a media id"),
+        marks: None,
+    };
+    let batch = |commands| Command::Batch { commands };
+    assert_eq!(batch(vec![split()]).label(), "Split clip");
+    assert_eq!(batch(vec![split(), split()]).label(), "Split clip");
+    assert_eq!(batch(vec![split(), mark()]).label(), "Edit");
+    assert_eq!(batch(vec![]).label(), "Edit");
 }
 
 #[test]

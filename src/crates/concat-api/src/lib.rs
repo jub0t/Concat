@@ -1461,7 +1461,7 @@ impl Api {
         let look = caption_look(placement, size)?;
         let bytes = std::fs::read(file)
             .map_err(|error| ApiError::invalid(format!("could not read the subtitles: {error}")))?;
-        let cues = concat_host::srt::parse(&String::from_utf8_lossy(&bytes));
+        let cues = concat_host::srt::parse(&concat_host::srt::decode(&bytes));
         let Some(command) =
             concat_host::captions::place_captions(concat_host::srt::to_captions(cues), look, None)
         else {

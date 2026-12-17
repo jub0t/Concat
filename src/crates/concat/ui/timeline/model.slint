@@ -403,8 +403,10 @@ export struct SelectedClipData {
     /// how many clips the panel writes to: one, or every selected title
     /// when several are selected together, shown by the first's values
     batch: int,
-    /// Only the volume control is available for this selection.
-    batch-volume: bool,
+    /// clips of different kinds that all carry sound, selected together:
+    /// only their level applies, so the panel is the level and the
+    /// treatments alone
+    level-only: bool,
     /// For several sound clips selected together, each treatment across
     /// them: 0 none has it, 1 all do, 2 some do. Empty for anything else.
     treatments: [int],

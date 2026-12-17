@@ -1,36 +1,69 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah and Concat contributors
 
-//! The audio-only batch exposed by the inspector, separate from title styling.
+//! One level for several clips that carry sound but are not all of one
+//! kind - sound files with videos that have sound - which share no other
+//! knob: the inspector shows the first one's level, and turning it sets
+//! every one of them to it.
 use concat_doc::Tick;
-use concat_doc::model::{Item, Model};
+use concat_doc::model::{Item, ItemId, LinkKind, Model};
 
 use crate::doc_view::{self, Kind};
 
-/// A batch must consist entirely of sound sources. Mixed selections are not
-/// silently reduced to a subset; locked lanes are left untouched.
+/// The clips a batch's level writes to, of `selection` in the order it was
+/// made: none unless two or more are selected and every one is a clip with
+/// sound - a sound file, a video's sound detached, or a video whose file
+/// has sound - since a mixed selection is never quietly cut down to its
+/// sounds. The clips on lanes `locked` says are locked are left out, and so
+/// is a video whose sound was detached and which is muted for it: what is
+/// heard of it is its detached clip, and a level set on the silent picture
+/// would only surprise whoever turns it back on. Either still counts
+/// towards the batch.
 pub fn targets(doc: &Model, selection: &[String], locked: impl Fn(&str) -> bool) -> Vec<String> {
-    if selection.len() < 2 {
-        return Vec::new();
-    }
-    let all_sound = selection.iter().all(|id| {
-        doc_view::item_by(doc, id).is_some_and(|item| match doc_view::kind(doc, item) {
+    let heard = |id: &String| {
+        let item = doc_view::item_by(doc, id)?;
+        let sounds = match doc_view::kind(doc, item) {
             Kind::Audio => true,
             Kind::Video => doc_view::has_sound(doc, item),
             _ => false,
-        })
-    });
-    if all_sound {
-        selection
-            .iter()
-            .filter(|id| {
-                doc_view::item_by(doc, id).is_some_and(|item| !locked(&item.lane.to_string()))
-            })
-            .cloned()
-            .collect()
-    } else {
-        Vec::new()
+        };
+        sounds.then_some(item)
+    };
+    // One clip is no batch, and one clip without sound spoils it.
+    let mut takers = Vec::with_capacity(selection.len());
+    for id in selection {
+        let Some(item) = heard(id) else {
+            return Vec::new();
+        };
+        if !sound_taken_off(doc, id) && !locked(&item.lane.to_string()) {
+            takers.push(id.clone());
+        }
     }
+    if selection.len() < 2 {
+        takers.clear();
+    }
+    takers
+}
+
+/// Whether `id` is a video whose sound was taken off onto a clip of its
+/// own and which is muted, as detaching leaves it.
+fn sound_taken_off(doc: &Model, id: &str) -> bool {
+    let Some(item_id) = doc_view::parse::<ItemId>(id) else {
+        return false;
+    };
+    let Some(item) = doc_view::item(doc, item_id) else {
+        return false;
+    };
+    doc_view::kind(doc, item) == Kind::Video
+        && item.sound.muted
+        && doc.items.index().tied_to(item_id).any(|other| {
+            doc_view::item(doc, other).is_some_and(|other| {
+                other
+                    .link
+                    .as_ref()
+                    .is_some_and(|link| link.kind == LinkKind::SoundOf)
+            })
+        })
 }
 
 /// Sets one clip of a batch to `level` (a gain), as a batch volume
@@ -150,15 +183,19 @@ mod tests {
         (bench, ids)
     }
 
+    /// The batch keeps the order the clips were selected in: the first is
+    /// the one the inspector shows.
     #[test]
-    fn audio_clips_keep_selection_order() {
+    fn a_batch_keeps_the_order_of_the_selection() {
         let (bench, mut ids) = placed(&[MediaKind::Audio, MediaKind::Audio], &[]);
         ids.reverse();
         assert_eq!(targets(bench.doc(), &ids, |_| false), ids);
     }
 
+    /// Anything without sound in the selection, or an id of no clip at
+    /// all, and there is no batch: it is not cut down to its sounds.
     #[test]
-    fn mixed_or_missing_clips_do_not_enable_batch_volume() {
+    fn a_selection_with_anything_silent_is_no_batch() {
         let (bench, ids) = placed(&[MediaKind::Audio, MediaKind::Image], &[]);
         assert!(targets(bench.doc(), &ids, |_| false).is_empty());
         let (bench, mut ids) = placed(&[MediaKind::Audio, MediaKind::Audio], &[]);
@@ -169,14 +206,17 @@ mod tests {
         assert!(targets(bench.doc(), &ids, |_| false).is_empty());
     }
 
+    /// A video with sound and a sound file are a batch of two.
     #[test]
     fn video_with_sound_can_mix_with_audio_clips() {
         let (bench, ids) = placed(&[MediaKind::Audio, MediaKind::Video], &[]);
         assert_eq!(targets(bench.doc(), &ids, |_| false), ids);
     }
 
+    /// Clips on locked lanes are left out: both locked is none, one moved
+    /// to an unlocked lane is that one, every lane locked is none.
     #[test]
-    fn locked_lanes_are_not_targets_even_when_only_one_unlocked_clip_remains() {
+    fn clips_on_locked_lanes_are_left_out() {
         let (bench, ids) = placed(&[MediaKind::Audio, MediaKind::Audio], &[]);
         let main = bench.main_lane().to_string();
         assert!(targets(bench.doc(), &ids, |lane| lane == main).is_empty());
@@ -198,10 +238,49 @@ mod tests {
         assert!(targets(bench.doc(), &ids, |_| true).is_empty());
     }
 
+    /// One clip, or none, is no batch: the inspector's own panel has it.
     #[test]
-    fn single_selection_stays_with_the_existing_inspector() {
+    fn one_clip_or_none_is_no_batch() {
         let (bench, ids) = placed(&[MediaKind::Audio], &[]);
         assert!(targets(bench.doc(), &ids, |_| false).is_empty());
         assert!(targets(bench.doc(), &[], |_| false).is_empty());
+    }
+
+    /// A video whose sound was detached still belongs in the batch, and
+    /// the level goes to the sound that is heard: its detached clip and
+    /// the other sounds, not the muted picture.
+    #[test]
+    fn a_video_whose_sound_was_detached_is_left_to_its_sound() {
+        let (bench, mut ids) = placed(&[MediaKind::Video, MediaKind::Audio], &[true]);
+        let video: ItemId = doc_view::parse(&ids[0]).unwrap();
+        let detached = bench
+            .doc()
+            .items
+            .index()
+            .tied_to(video)
+            .next()
+            .expect("the sound came off")
+            .to_string();
+        assert_eq!(targets(bench.doc(), &ids, |_| false), vec![ids[1].clone()]);
+        ids.push(detached.clone());
+        assert_eq!(
+            targets(bench.doc(), &ids, |_| false),
+            vec![ids[1].clone(), detached.clone()]
+        );
+        // The picture and its own sound alone: the sound.
+        let pair = vec![ids[0].clone(), detached.clone()];
+        assert_eq!(targets(bench.doc(), &pair, |_| false), vec![detached]);
+        // A video muted by hand keeps its level with the rest: the mute is
+        // a switch, and the level is there for when it is turned off.
+        let (mut bench, ids) = placed(&[MediaKind::Video, MediaKind::Audio], &[]);
+        let video: ItemId = doc_view::parse(&ids[0]).unwrap();
+        bench.apply(&Command::UpdateClip {
+            item: video,
+            patch: concat_doc::commands::ItemPatch {
+                muted: Some(true),
+                ..concat_doc::commands::ItemPatch::default()
+            },
+        });
+        assert_eq!(targets(bench.doc(), &ids, |_| false), ids);
     }
 }

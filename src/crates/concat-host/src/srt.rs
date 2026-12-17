@@ -11,7 +11,13 @@
 //! Reading is lenient, as players are: a missing counter, a full stop for
 //! the comma, a byte-order mark, Windows line ends and whatever follows
 //! the end time on its line are all taken. A block with no timing line is
-//! passed over.
+//! passed over. The formatting players draw rather than show - `<i>`,
+//! `<b>`, `<u>`, `<s>`, `<font ...>` and `{\an8}`-style override blocks -
+//! is taken out of the words, so it never lands on screen as letters.
+//!
+//! A file's bytes are UTF-8 by far most often, but older subtitles are in
+//! the Windows code page of Western Europe and some Windows tools write
+//! UTF-16; [`decode`] reads all three.
 //!
 //! Times are kept in ticks; a millisecond is a whole number of them, so a
 //! file read and written again keeps every time it had.
@@ -60,7 +66,11 @@ pub fn parse(text: &str) -> Vec<Cue> {
         let Some((start, end)) = timing(block[at]) else {
             continue;
         };
-        let words: Vec<&str> = block[at + 1..].iter().map(|line| line.trim_end()).collect();
+        let words: Vec<String> = block[at + 1..]
+            .iter()
+            .map(|line| plain(line).trim_end().to_owned())
+            .filter(|line| !line.trim().is_empty())
+            .collect();
         cues.push(Cue {
             start,
             end,
@@ -68,6 +78,104 @@ pub fn parse(text: &str) -> Vec<Cue> {
         });
     }
     cues
+}
+
+/// A line of words without the formatting players draw: the tags of
+/// italics, bold, underline, strike-through and font, in any case, and
+/// override blocks such as `{\an8}`. Anything else in angle brackets or
+/// braces - "<3", "a < b" - is words, and stays.
+fn plain(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(at) = rest.find(['<', '{']) {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at..];
+        let skip = if let Some(inside) = tail.strip_prefix('<') {
+            // To the bracket that closes it, if one does before another
+            // opens.
+            inside
+                .find(['>', '<'])
+                .filter(|end| inside[*end..].starts_with('>') && is_format_tag(&inside[..*end]))
+                .map(|end| end + 1)
+        } else if tail.starts_with("{\\") {
+            tail.find('}')
+        } else {
+            None
+        };
+        match skip {
+            Some(end) => rest = &tail[end + 1..],
+            None => {
+                out.push_str(&tail[..1]);
+                rest = &tail[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Whether the inside of `<...>` is a formatting tag: one of the few that
+/// SubRip players draw, opening or closing, in any case, and a font with
+/// its attributes. The name comes straight after the bracket, as in a
+/// tag, so "a < b and c > d" is words.
+fn is_format_tag(inside: &str) -> bool {
+    let name = inside.strip_prefix('/').unwrap_or(inside);
+    ["i", "b", "u", "s", "font"]
+        .iter()
+        .any(|tag| name.eq_ignore_ascii_case(tag))
+        || name
+            .get(..5)
+            .is_some_and(|head| head.eq_ignore_ascii_case("font "))
+}
+
+/// A subtitle file's bytes as text: UTF-16 when it starts with that
+/// encoding's byte-order mark, in either byte order; UTF-8 when the bytes
+/// are UTF-8, with or without its mark; and otherwise Windows-1252, the
+/// code page most older Western subtitles were saved in, whose every byte
+/// is a letter - read as UTF-8 each accented letter was a replacement
+/// mark. Nothing in the bytes is lost to an error.
+pub fn decode(bytes: &[u8]) -> String {
+    if let Some(units) = bytes.strip_prefix(&[0xFF, 0xFE]) {
+        return utf16(units, u16::from_le_bytes);
+    }
+    if let Some(units) = bytes.strip_prefix(&[0xFE, 0xFF]) {
+        return utf16(units, u16::from_be_bytes);
+    }
+    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_owned(),
+        Err(_) => bytes.iter().map(|byte| windows_1252(*byte)).collect(),
+    }
+}
+
+/// UTF-16 code units, two bytes each in the order `unit` reads them, as
+/// text; a lone half of a pair, or an odd byte at the end, is a
+/// replacement mark.
+fn utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {
+    let units = bytes.chunks(2).map(|pair| match pair {
+        [a, b] => unit([*a, *b]),
+        _ => 0xFFFD,
+    });
+    char::decode_utf16(units)
+        .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
+        .collect()
+}
+
+/// A byte of Windows-1252 as the letter it stands for. Latin-1 but for
+/// 0x80 to 0x9F, where the code page keeps its typographer's marks; the
+/// five it leaves unassigned stand for themselves, as browsers read them.
+fn windows_1252(byte: u8) -> char {
+    const HIGH: [char; 32] = [
+        '\u{20AC}', '\u{81}', '\u{201A}', '\u{192}', '\u{201E}', '\u{2026}', '\u{2020}',
+        '\u{2021}', '\u{2C6}', '\u{2030}', '\u{160}', '\u{2039}', '\u{152}', '\u{8D}', '\u{17D}',
+        '\u{8F}', '\u{90}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}', '\u{2022}', '\u{2013}',
+        '\u{2014}', '\u{2DC}', '\u{2122}', '\u{161}', '\u{203A}', '\u{153}', '\u{9D}', '\u{17E}',
+        '\u{178}',
+    ];
+    match byte {
+        0x80..=0x9F => HIGH[usize::from(byte - 0x80)],
+        _ => char::from(byte),
+    }
 }
 
 /// The two times of a timing line, if it is one.
@@ -211,5 +319,47 @@ mod tests {
         assert!(parse("not subtitles at all\n\nreally").is_empty());
         assert!(parse("").is_empty());
         assert!(parse("1\n00:00:xx,000 --> 00:00:01,000\nNo\n").is_empty());
+    }
+
+    /// The formatting players draw is not words: italics, bold, a font's
+    /// colour and an override block go, in any case, a line that was
+    /// nothing else goes with them, and brackets that are words stay.
+    #[test]
+    fn formatting_never_reads_as_words() {
+        let cues = parse(
+            "1\n00:00:01,000 --> 00:00:02,000\n{\\an8}<i>Up here</i>\n\
+             <FONT color=\"#ffff00\">Yellow</FONT> and <B>bold</b>\n\
+             <i></i>\n\n\
+             2\n00:00:03,000 --> 00:00:04,000\nI <3 you, a < b and c > d\n{not a block}\n",
+        );
+        assert_eq!(cues[0].text, "Up here\nYellow and bold");
+        assert_eq!(cues[1].text, "I <3 you, a < b and c > d\n{not a block}");
+    }
+
+    /// UTF-8 with or without its mark, UTF-16 in either byte order by its
+    /// mark, and the Windows code page of Western Europe for bytes that
+    /// are not UTF-8, accented letters and curly quotes included.
+    #[test]
+    fn every_encoding_subtitles_come_in_reads() {
+        let text = "1\n00:00:01,000 --> 00:00:02,000\nAção, “café”\n";
+        assert_eq!(decode(text.as_bytes()), text);
+        let marked: Vec<u8> = [0xEF, 0xBB, 0xBF].into_iter().chain(text.bytes()).collect();
+        assert_eq!(decode(&marked), text);
+
+        let little: Vec<u8> = [0xFF, 0xFE]
+            .into_iter()
+            .chain(text.encode_utf16().flat_map(u16::to_le_bytes))
+            .collect();
+        assert_eq!(decode(&little), text);
+        let big: Vec<u8> = [0xFE, 0xFF]
+            .into_iter()
+            .chain(text.encode_utf16().flat_map(u16::to_be_bytes))
+            .collect();
+        assert_eq!(decode(&big), text);
+        assert_eq!(parse(&decode(&little))[0].text, "Ação, “café”");
+
+        // "Ação, “café” – Œuvre €5" as Windows-1252 writes it.
+        let ansi = b"A\xe7\xe3o, \x93caf\xe9\x94 \x96 \x8cuvre \x805";
+        assert_eq!(decode(ansi), "Ação, “café” – Œuvre €5");
     }
 }

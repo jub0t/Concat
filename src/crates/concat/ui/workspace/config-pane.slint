@@ -340,7 +340,7 @@ export component ConfigPane inherits Rectangle {
     property <bool> has-chain: root.applied-visual.length > 2
         || (root.applied-visual.length > 0 && !root.own-link(root.applied-visual[0].id))
         || (root.applied-visual.length > 1 && !root.own-link(root.applied-visual[1].id));
-    property <[string]> tabs: root.selected.batch-volume ? ["Audio"]
+    property <[string]> tabs: root.selected.level-only ? ["Audio"]
         : root.is-text ? (root.has-chain ? ["Text", "Effects"] : ["Text"])
         : root.is-layer ? ["Filter"]
         : root.is-sound-layer ? ["Audio"]
@@ -362,7 +362,7 @@ export component ConfigPane inherits Rectangle {
     /// tabs, in which language - says the strip is a different one.
     property <[string]> tabs-shown;
     pure function strip-labels() -> [string] {
-        return root.selected.batch-volume ? [I18n.t("common.audio")]
+        return root.selected.level-only ? [I18n.t("common.audio")]
         : root.is-text ? (root.has-chain ? [I18n.t("common.text"), I18n.t("common.effects")]
             : [I18n.t("common.text")])
         : root.is-layer ? [I18n.t("configPane.filter")]
@@ -422,7 +422,7 @@ export component ConfigPane inherits Rectangle {
         // and the Effects tab's "Effects", since `showing` picks the panel
         // by this name alone.
         : root.heading == "Audio"
-            ? (root.selected.batch-volume ? ["Sound"]
+            ? (root.selected.level-only ? ["Sound"]
                 : root.is-sound-layer ? ["Layer", "AudioEffects"]
                 : ["Sound", "AudioEffects"])
         : root.heading == "Effects" ? ["Effects"]
@@ -440,7 +440,7 @@ export component ConfigPane inherits Rectangle {
             ? (root.is-shape ? [Glyph.shapes, Glyph.move, Glyph.circle-play]
                 : [Glyph.move, Glyph.wand, Glyph.sliders, Glyph.circle-play])
         : root.heading == "Audio"
-            ? (root.selected.batch-volume ? [Glyph.volume]
+            ? (root.selected.level-only ? [Glyph.volume]
                 : root.is-sound-layer ? [Glyph.filter, Glyph.waveform]
                 : [Glyph.volume, Glyph.waveform])
         : root.heading == "Effects" ? [Glyph.sparkle]
@@ -457,7 +457,7 @@ export component ConfigPane inherits Rectangle {
                 : [I18n.t("configPane.basic"), I18n.t("common.enhance"), I18n.t("common.adjust"),
                     I18n.t("motion.animate")])
         : root.heading == "Audio"
-            ? (root.selected.batch-volume ? [I18n.t("configPane.basic")]
+            ? (root.selected.level-only ? [I18n.t("configPane.basic")]
                 : root.is-sound-layer ? [I18n.t("common.layer"), I18n.t("configPane.audioEffects")]
                 : [I18n.t("configPane.basic"), I18n.t("configPane.audioEffects")])
         : root.heading == "Effects" ? [I18n.t("common.effects")]
@@ -467,7 +467,7 @@ export component ConfigPane inherits Rectangle {
     property <string> sections-key: root.heading + ":"
         + (root.is-shape ? "shape" : "") + ":"
         + (root.is-sound-layer ? "sound-layer" : "") + ":"
-        + (root.selected.batch-volume ? "batch" : "") + ":"
+        + (root.selected.level-only ? "batch" : "") + ":"
         + I18n.t("configPane.basic");
     changed sections-key => {
         root.sections-shown = root.section-labels();
@@ -1012,7 +1012,7 @@ export component ConfigPane inherits Rectangle {
                     // The file's beats: what was heard, the marks and Cut
                     // on beats - a song's, or a video's soundtrack. Its own
                     // switch: another file's beats are another matter.
-                    if root.beats-shown && !root.selected.batch-volume: BeatsPanel {
+                    if root.beats-shown && !root.selected.level-only: BeatsPanel {
                         tempo: root.beats-tempo;
                         note: root.beats-note;
                         on: root.beats-on;
@@ -1028,7 +1028,7 @@ export component ConfigPane inherits Rectangle {
                 // rather than under everything Basic holds, where a long
                 // chain pushed the library off the bottom of the pane.
                 if root.showing == "AudioEffects": VerticalLayout {
-                    if !root.selected.batch-volume: PresetStack {
+                    PresetStack {
                         noun: I18n.t("common.audioEffect");
                         library-title: I18n.t("configPane.audioEffects");
                         shelf: 2;

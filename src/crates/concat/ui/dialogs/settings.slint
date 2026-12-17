@@ -82,6 +82,12 @@ export struct SettingsData {
     /// the steps it moves in: 0 smooth, 1 a frame, 2 five frames, 3 ten
     /// frames, 4 half a second, 5 a second
     playhead-step: int,
+    /// the Scale row's choices: System, then each size Rust's list offers,
+    /// written the way the interface's language writes a percent
+    scales: [string],
+    /// a scale set by hand in the environment decides the window's size,
+    /// and the row can change nothing
+    scale-by-environment: bool,
     /// large files get a smaller copy for playback
     proxies: bool,
     library: bool,
@@ -689,9 +695,9 @@ export component SettingsDialog inherits Sheet {
     /// One of the accents for the playhead, as an index into
     /// `Theme.accent-names`: 0, Lime, is the palette's own.
     callback playhead-chosen(index: int);
-    /// The interface scale, as an index into the scales the row lists: 0
-    /// follows the display's own.
-    callback scale-changed(index: int);
+    /// The interface size, as a row of the Scale dropdown: 0 is System,
+    /// then the sizes in `data.scales` order.
+    callback size-picked(index: int);
     callback playhead-stops-changed(on: bool);
     callback click-moves-playhead-changed(on: bool);
     /// The steps a scrub moves in, as a row of the dropdown; see
@@ -1139,28 +1145,28 @@ export component SettingsDialog inherits Sheet {
                 // what this row is for. First on the page: it changes the
                 // size of everything else on it.
                 //
-                // The desk's alone. It rides on the window backend's
-                // SLINT_SCALE_FACTOR, which winit reads and the phone's
-                // backend does not: on Android the scale comes from the
-                // display density and a config change would take the choice
-                // back, so offering the row there would be a control that
-                // does not hold. Phones set their size the system's way
-                // anyway. The backend takes it as a multiplier rather than as
-                // a property, so Rust hands the window a scale-factor event
-                // to apply it (lib.rs, `on_settings_scale_changed`).
+                // The desk's alone: the phone follows the system's size.
+                // Rust sets the open window to the display's own scale
+                // factor times the choice, in place, and again after a move
+                // to a monitor of another scale (platform.rs,
+                // `apply_ui_scale`; lib.rs, `on_settings_size_picked`).
+                // The choices are Rust's one list, labelled in the
+                // interface's language. A scale set by hand in the
+                // environment wins over the choice, so the row is greyed and
+                // says so then.
                 // https://github.com/jub0t/Concat/issues/320
                 DialogSection {
                     ruled: false;
                     first: true;
                     title: I18n.t("settings.scale");
-                    hint: I18n.t("settings.scaleHint");
-                    choices: [
-                        I18n.t("settings.scaleSystem"),
-                        "100%", "110%", "125%", "150%", "175%", "200%",
-                    ];
-                    choice: Theme.ui-scale;
+                    hint: root.data.scale-by-environment
+                        ? I18n.t("settings.scaleSetByEnvironment")
+                        : I18n.t("settings.scaleHint");
+                    choices: root.data.scales;
+                    choice: Theme.size-row;
+                    choice-enabled: !root.data.scale-by-environment;
                     open: false;
-                    chose(index) => { root.scale-changed(index); }
+                    chose(index) => { root.size-picked(index); }
                 }
 
                 DialogSection {
@@ -1328,7 +1334,6 @@ export component SettingsDialog inherits Sheet {
                         }
                     }
                 }
-
             }
 
             if root.data.tab == 2: VerticalLayout {
