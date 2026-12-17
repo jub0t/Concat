@@ -1070,6 +1070,7 @@
   "studio.fontImported": "{0} импортирован; теперь он в списке шрифтов",
   "studio.frameSaved": "Кадр сохранён в {0}",
   "studio.freezeFrame": "Стоп-кадр",
+  "studio.freezeTrackLocked": "Разблокируйте дорожку, прежде чем делать стоп-кадр.",
   "studio.importLut": "Импорт LUT",
   "studio.importMedia": "Импорт медиа…",
   "studio.importedLutsFindThem": "Импортировано таблиц LUT: {0}; они в разделе «Коррекция › Таблицы LUT»",

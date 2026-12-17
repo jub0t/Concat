@@ -1070,6 +1070,7 @@
   "studio.fontImported": "Zaimportowano {0}; od teraz jest na liście czcionek",
   "studio.frameSaved": "Zapisano klatkę w {0}",
   "studio.freezeFrame": "Stopklatka",
+  "studio.freezeTrackLocked": "Odblokuj ścieżkę przed utworzeniem stopklatki.",
   "studio.importLut": "Importuj LUT",
   "studio.importMedia": "Importuj multimedia…",
   "studio.importedLutsFindThem": "Zaimportowane tablice LUT: {0}; znajdziesz je w sekcji Korekty › Tablice LUT",

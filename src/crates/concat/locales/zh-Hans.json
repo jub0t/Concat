@@ -1070,6 +1070,7 @@
   "studio.fontImported": "已导入 {0}，从现在起会出现在字体列表中",
   "studio.frameSaved": "已将帧保存到 {0}",
   "studio.freezeFrame": "定格画面",
+  "studio.freezeTrackLocked": "定格画面前请先解锁轨道。",
   "studio.importLut": "导入 LUT",
   "studio.importMedia": "导入媒体…",
   "studio.importedLutsFindThem": "已导入 {0} 个 LUT，可在“调节 › LUT 列表”中找到",

@@ -1070,6 +1070,7 @@
   "studio.fontImported": "{0} importálva; mostantól a betűtípusok listájában van",
   "studio.frameSaved": "A képkocka mentve ide: {0}",
   "studio.freezeFrame": "Kimerevítés",
+  "studio.freezeTrackLocked": "Kimerevítés előtt oldd fel a sáv zárolását.",
   "studio.importLut": "LUT importálása",
   "studio.importMedia": "Média importálása…",
   "studio.importedLutsFindThem": "{0} LUT importálva; a Korrekciók › LUT-ok alatt találod őket",

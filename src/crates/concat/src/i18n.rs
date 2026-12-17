@@ -338,6 +338,40 @@ mod tests {
         }
     }
 
+    /// The words the window's Rust draws in menus, notices and new titles,
+    /// and the Media tab's empty line, are in the inventory with their
+    /// English, so every language can say them.
+    #[test]
+    fn the_window_s_own_words_are_in_the_inventory_in_english() {
+        let inventory = inventory();
+        for (key, english) in [
+            (
+                "mediaPane.dropToImport",
+                "Drop video and audio files anywhere in the window to import them.",
+            ),
+            ("studio.freezeFrame", "Freeze frame"),
+            ("studio.newTitle", "New title"),
+            (
+                "studio.parkPlayheadToFreeze",
+                "Park the playhead inside a picture clip to freeze",
+            ),
+            (
+                "studio.freezeTrackLocked",
+                "This track is locked. Unlock it to freeze a frame.",
+            ),
+            ("studio.sortAdded", "Sort by: Added"),
+            ("studio.sortName", "Sort by: Name"),
+            ("studio.sortType", "Sort by: Type"),
+            ("common.untitledProject", "Untitled project"),
+        ] {
+            assert_eq!(
+                inventory.get(key).map(String::as_str),
+                Some(english),
+                "{key}"
+            );
+        }
+    }
+
     /// Every file in `locales/` is compiled in, and nothing else is: a
     /// language dropped into the folder and never listed here would be
     /// one the README promises and Settings does not offer. English

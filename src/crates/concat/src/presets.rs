@@ -52,6 +52,10 @@ use serde::Deserialize;
 
 use crate::doc_view;
 
+/// The id of the plain title, the Text page's first card. The window gives
+/// it the interface's words and the kept look; see `add_title`.
+pub const PLAIN_TITLE: &str = "default";
+
 /// One look a title can be given.
 pub struct TextPreset {
     /// Stable for ever; "default" is the plain title.

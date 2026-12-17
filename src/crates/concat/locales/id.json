@@ -1070,6 +1070,7 @@
   "studio.fontImported": "{0} diimpor; mulai sekarang ada di daftar font",
   "studio.frameSaved": "Bingkai disimpan ke {0}",
   "studio.freezeFrame": "Bekukan bingkai",
+  "studio.freezeTrackLocked": "Buka kunci trek sebelum membekukan bingkai.",
   "studio.importLut": "Impor LUT",
   "studio.importMedia": "Impor media…",
   "studio.importedLutsFindThem": "{0} LUT diimpor; temukan di Penyesuaian › LUT",

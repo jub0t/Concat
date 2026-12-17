@@ -1070,6 +1070,7 @@
   "studio.fontImported": "{0}을(를) 가져왔습니다. 이제부터 글꼴 목록에 표시됩니다",
   "studio.frameSaved": "프레임을 {0}에 저장했습니다",
   "studio.freezeFrame": "프레임 정지",
+  "studio.freezeTrackLocked": "프레임을 정지하기 전에 트랙 잠금을 해제하세요.",
   "studio.importLut": "LUT 가져오기",
   "studio.importMedia": "미디어 가져오기…",
   "studio.importedLutsFindThem": "LUT {0}개를 가져왔습니다. 조정 › LUT 목록에서 찾을 수 있습니다",

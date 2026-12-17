@@ -13,7 +13,7 @@
 //! macOS, Windows and X11, and not on Wayland, where the window listens for
 //! the drop itself; see [`crate::wayland_drop`].
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use slint::PlatformError;
 use slint::winit_030::winit::event::{ElementState, MouseButton, WindowEvent};
@@ -121,6 +121,10 @@ fn reapply_ui_scale(delay: std::time::Duration) {
 /// frame is handed to the window manager as a resize (winit's
 /// `drag_resize_window`) before Slint sees it, and the pointer wears the
 /// matching arrow while it is there.
+///
+/// And the window gaining the keyboard focus, which is handed on as it
+/// comes: the person is back, and what the project uses is looked for
+/// again (see `focus_event`).
 struct DropHandler {
     pending: Vec<PathBuf>,
     on_dropped: Box<dyn Fn(Vec<PathBuf>)>,
@@ -138,10 +142,10 @@ struct DropHandler {
     /// says where it moved, and a press says only that it happened.
     cursor: Option<(f32, f32)>,
     on_pressed_away: Box<dyn Fn()>,
-    /// The window came back to the front: the moment a person returns from
-    /// moving a file, and the one where a file that went missing can be
-    /// noticed. See `Studio::check_missing_media`.
-    on_focused: Box<dyn Fn()>,
+    /// The window has the keyboard focus again: the person is back from
+    /// another program, or from one of the app's own file dialogs, and may
+    /// have moved a file the project uses while away.
+    on_focus_gained: Box<dyn Fn()>,
     /// The event loop is ending, by any road: see `start` in lib.rs.
     on_exiting: Box<dyn Fn()>,
     /// Whether this window draws its own resize edges: Linux and Windows,
@@ -194,7 +198,7 @@ impl DropHandler {
     fn new(
         on_dropped: impl Fn(Vec<PathBuf>) + 'static,
         on_pressed_away: impl Fn() + 'static,
-        on_focused: impl Fn() + 'static,
+        on_focus_gained: impl Fn() + 'static,
         on_exiting: impl Fn() + 'static,
     ) -> Self {
         Self {
@@ -206,10 +210,20 @@ impl DropHandler {
             fitted: false,
             cursor: None,
             on_pressed_away: Box::new(on_pressed_away),
-            on_focused: Box::new(on_focused),
+            on_focus_gained: Box::new(on_focus_gained),
             on_exiting: Box::new(on_exiting),
             edges: cfg!(not(target_os = "macos")),
             edge: None,
+        }
+    }
+
+    /// Hands a focus change on: the window gaining the focus calls the
+    /// callback, once per event; losing it asks for nothing. Kept apart
+    /// from `window_event`, which needs a live event loop, so it can be
+    /// tried without one.
+    fn focus_event(&self, event: &WindowEvent) {
+        if matches!(event, WindowEvent::Focused(true)) {
+            (self.on_focus_gained)();
         }
     }
 }
@@ -278,13 +292,13 @@ impl CustomApplicationHandler for DropHandler {
             } => crate::window_touched(),
             _ => {}
         }
+        // Coming back to the window is when a file moved or deleted in
+        // another program is noticed. The event goes on to Slint after,
+        // whichever way the focus went.
+        self.focus_event(event);
         match event {
             WindowEvent::ScaleFactorChanged { .. } => reapply_ui_scale(std::time::Duration::ZERO),
             WindowEvent::DroppedFile(path) => self.pending.push(path.clone()),
-            // Back at the front, after Explorer or the file manager: what a
-            // dropped file is to an import, a return is to a look for one
-            // that went away while the window was open.
-            WindowEvent::Focused(true) => (self.on_focused)(),
             WindowEvent::CursorMoved { position, .. } => {
                 let scale = slint_window
                     .map(|window| f64::from(window.scale_factor()))
@@ -417,12 +431,16 @@ pub fn no_graphics_driver() -> bool {
 /// a file manager - batched into one call per drag. It is taken here,
 /// before the window exists, because the backend - and the hook into its
 /// event loop that OS drops arrive through - has to be selected before
-/// anything is built on top of it; see [`DropHandler`]. `on_focused` fires
-/// the same way each time the window is brought back to the front.
+/// any window is built on top of it; see the handler.
+///
+/// `on_focus_gained` fires on the event-loop thread each time the window
+/// gains the keyboard focus - the person back from another program, or
+/// from a file dialog of the app's own - and never as it loses it: the
+/// moment to look again for media moved or deleted while they were away.
 pub fn select_backend(
     on_files_dropped: impl Fn(Vec<PathBuf>) + 'static,
     on_pressed_away: impl Fn() + 'static,
-    on_focused: impl Fn() + 'static,
+    on_focus_gained: impl Fn() + 'static,
     on_exiting: impl Fn() + 'static,
 ) -> Result<Option<Gpu>, PlatformError> {
     // Software asked for before anything was found - a safe start, or the
@@ -477,7 +495,7 @@ pub fn select_backend(
         .with_winit_custom_application_handler(DropHandler::new(
             on_files_dropped,
             on_pressed_away,
-            on_focused,
+            on_focus_gained,
             on_exiting,
         ));
     selector = match &gpu {
@@ -801,21 +819,26 @@ pub fn toggle_maximize(window: &slint::Window) {
 /// Asks for a folder, starting at `start` when there is one.
 pub fn pick_folder(title: &str, start: &str) -> Option<PathBuf> {
     let mut dialog = rfd::FileDialog::new().set_title(title);
-    if let Some(folder) = existing_folder(start) {
+    if let Some(folder) = dialog_start(Path::new(start.trim())) {
         dialog = dialog.set_directory(folder);
     }
     dialog.pick_folder()
 }
 
-/// Where a folder dialog asked to start at `start` can open: `start`
-/// itself, or the nearest folder above it that exists. A new project's
-/// default, `<Desktop>/Concat`, is not made until the first project is, and
-/// GNOME's chooser (Nautilus, behind the portal) fails on a folder that is
-/// not there, where GTK's quietly opens elsewhere.
+/// Where a dialog asked to open at `wanted` opens: there when it is a
+/// folder, else the nearest folder above it, else nowhere in particular,
+/// and the system chooses. A folder that is not there yet is common: the
+/// first run's Concat folder on the desktop, made with the first project,
+/// or a project's frames folder before its first saved frame. GNOME's
+/// portal answers one with an "Unable to find" error and the window waited
+/// on it until GNOME called it unresponsive; other systems open somewhere
+/// unrelated. A path walked up to nothing - empty, relative to a folder
+/// that is not there, on a drive not plugged in - gives none.
 /// https://github.com/jub0t/Concat/issues/331
-fn existing_folder(start: &str) -> Option<&std::path::Path> {
-    std::path::Path::new(start)
+fn dialog_start(wanted: &Path) -> Option<&Path> {
+    wanted
         .ancestors()
+        .filter(|folder| !folder.as_os_str().is_empty())
         .find(|folder| folder.is_dir())
 }
 
@@ -826,9 +849,10 @@ pub fn open_link(url: &str) -> Result<(), String> {
     opener::open(url).map_err(|error| error.to_string())
 }
 
-/// Asks where to write a file, starting in `directory` with `name` filled
-/// in, limited to the family `filter` names. None when the dialog was
-/// dismissed.
+/// Asks where to write a file, starting in `directory` - or the nearest
+/// folder above it, when it is not made yet; see [`dialog_start`] - with
+/// `name` filled in, limited to the family `filter` names. None when the
+/// dialog was dismissed.
 pub fn save_file(
     title: &str,
     directory: &std::path::Path,
@@ -836,12 +860,14 @@ pub fn save_file(
     filter: (&str, &[&str]),
 ) -> Option<PathBuf> {
     let (family, extensions) = filter;
-    rfd::FileDialog::new()
+    let mut dialog = rfd::FileDialog::new()
         .set_title(title)
-        .set_directory(directory)
         .set_file_name(name)
-        .add_filter(family, extensions)
-        .save_file()
+        .add_filter(family, extensions);
+    if let Some(folder) = dialog_start(directory) {
+        dialog = dialog.set_directory(folder);
+    }
+    dialog.save_file()
 }
 
 /// Asks for files. `filter` names a family and its extensions, and limits
@@ -893,23 +919,61 @@ mod tests {
         assert_eq!(at(6.0, 400.0), None);
     }
 
-    /// A folder dialog opens on a folder that exists: a default location
-    /// not made yet opens on the folder it would be made in, one that
-    /// exists opens as given, and no location asks for none.
+    /// The handler's focus callback runs once for each time the window
+    /// gains the focus, never as it loses it, and not for other events.
     #[test]
-    fn a_folder_dialog_starts_at_a_folder_that_exists() {
-        let root = std::env::temp_dir().join(format!("concat-pick-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
-        let missing = root.join("Concat");
+    fn coming_back_to_the_window_is_reported_and_leaving_it_is_not() {
+        let gained = std::rc::Rc::new(std::cell::Cell::new(0));
+        let counter = std::rc::Rc::clone(&gained);
+        let handler =
+            DropHandler::new(|_| {}, || {}, move || counter.set(counter.get() + 1), || {});
+        handler.focus_event(&WindowEvent::Focused(false));
+        handler.focus_event(&WindowEvent::RedrawRequested);
+        assert_eq!(gained.get(), 0);
+        handler.focus_event(&WindowEvent::Focused(true));
+        assert_eq!(gained.get(), 1);
+        handler.focus_event(&WindowEvent::Focused(false));
+        handler.focus_event(&WindowEvent::CloseRequested);
+        handler.focus_event(&WindowEvent::Focused(true));
+        assert_eq!(gained.get(), 2);
+    }
+
+    /// A dialog opens in the folder it was asked for, or the nearest one
+    /// above it that is there, or, with nothing there, where the system
+    /// likes.
+    #[test]
+    fn a_dialog_starts_in_the_nearest_folder_that_exists() {
+        let root = std::env::temp_dir().join(format!("concat-dialog-start-{}", std::process::id()));
+        let made = root.join("made");
+        std::fs::create_dir_all(&made).unwrap();
+        let file = made.join("clip.mov");
+        std::fs::write(&file, b"x").unwrap();
+
+        assert_eq!(dialog_start(&made), Some(made.as_path()));
+        assert_eq!(dialog_start(&made.join("Concat")), Some(made.as_path()));
         assert_eq!(
-            existing_folder(&missing.to_string_lossy()),
-            Some(root.as_path())
+            dialog_start(&made.join("not").join("yet").join("made")),
+            Some(made.as_path())
         );
-        assert_eq!(
-            existing_folder(&root.to_string_lossy()),
-            Some(root.as_path())
-        );
-        assert_eq!(existing_folder(""), None);
-        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(dialog_start(&file), Some(made.as_path()));
+        assert_eq!(dialog_start(Path::new("")), None);
+        let nowhere = format!("concat-nowhere-{}", std::process::id());
+        assert_eq!(dialog_start(&Path::new(&nowhere).join("inner")), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A save dialog for a folder a project makes only at its first save
+    /// - Save Frame's frames folder - opens in the project's folder.
+    #[test]
+    fn a_save_dialog_for_a_folder_not_made_yet_opens_in_the_project() {
+        let project =
+            std::env::temp_dir().join(format!("concat-save-start-{}", std::process::id()));
+        std::fs::create_dir_all(&project).unwrap();
+        let frames = project.join("frames");
+        assert!(!frames.exists());
+        assert_eq!(dialog_start(&frames), Some(project.as_path()));
+        std::fs::create_dir_all(&frames).unwrap();
+        assert_eq!(dialog_start(&frames), Some(frames.as_path()));
+        let _ = std::fs::remove_dir_all(&project);
     }
 }

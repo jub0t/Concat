@@ -1070,6 +1070,7 @@
   "studio.fontImported": "{0} इंपोर्ट हुआ; अब से यह फ़ॉन्ट सूची में है",
   "studio.frameSaved": "फ़्रेम {0} में सेव हुआ",
   "studio.freezeFrame": "फ़्रीज़ फ़्रेम",
+  "studio.freezeTrackLocked": "फ़्रेम फ़्रीज़ करने से पहले ट्रैक अनलॉक करें।",
   "studio.importLut": "LUT इंपोर्ट करें",
   "studio.importMedia": "मीडिया इंपोर्ट करें…",
   "studio.importedLutsFindThem": "{0} LUT इंपोर्ट हुए; ये एडजस्टमेंट › LUTs में मिलेंगे",

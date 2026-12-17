@@ -1070,6 +1070,7 @@
   "studio.fontImported": "{0} יובא; מעכשיו הוא ברשימת הגופנים",
   "studio.frameSaved": "הפריים נשמר אל {0}",
   "studio.freezeFrame": "הקפאת פריים",
+  "studio.freezeTrackLocked": "בטלו את נעילת הרצועה לפני הקפאת פריים.",
   "studio.importLut": "ייבוא LUT",
   "studio.importMedia": "ייבוא מדיה…",
   "studio.importedLutsFindThem": "יובאו {0} טבלאות LUT; אפשר למצוא אותן תחת התאמות › טבלאות LUT",

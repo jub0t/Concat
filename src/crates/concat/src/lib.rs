@@ -396,14 +396,15 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         // See the handler in platform.rs for why this is a raw event and
         // not a TouchArea.
         || Shell::with(|_, app| app.invoke_blur()),
-        // Back at the front, after Explorer or Finder: a file moved out
-        // from under an open project is noticed here, and the relink
-        // dialog opens on it. See `Studio::check_missing_media`.
+        // Back at the window: what the open project uses is looked for
+        // again on a worker, which publishes only if the Missing Media
+        // dialog changes. With the state held - a native dialog or alert
+        // run from inside a handler, whose loop delivers this - it is
+        // skipped rather than taken twice, and the next return looks.
         || {
-            Shell::with(|shell, app| {
-                let changed = shell.studio.borrow_mut().check_missing_media();
-                if changed {
-                    shell.studio.borrow().publish(&app, &shell.models);
+            Shell::with(|shell, _| {
+                if let Ok(mut studio) = shell.studio.try_borrow_mut() {
+                    studio.look_for_lost_media();
                 }
             });
         },

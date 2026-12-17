@@ -2756,6 +2756,8 @@ impl Studio {
                     checked: self.preview_full(),
                 },
                 rule(),
+                // The bin's order, by its sort number: when added, by name,
+                // by type.
                 check("sort-added", &t("studio.sortAdded"), self.media.sort == 0),
                 check("sort-name", &t("studio.sortName"), self.media.sort == 1),
                 check("sort-kind", &t("studio.sortType"), self.media.sort == 2),

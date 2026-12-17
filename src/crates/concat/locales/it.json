@@ -1070,6 +1070,7 @@
   "studio.fontImported": "{0} importato; da ora è nell’elenco dei font",
   "studio.frameSaved": "Fotogramma salvato in {0}",
   "studio.freezeFrame": "Blocca fotogramma",
+  "studio.freezeTrackLocked": "Sblocca la traccia prima di bloccare un fotogramma.",
   "studio.importLut": "Importa LUT",
   "studio.importMedia": "Importa media…",
   "studio.importedLutsFindThem": "{0} LUT importate; le trovi in Regolazioni › LUT",

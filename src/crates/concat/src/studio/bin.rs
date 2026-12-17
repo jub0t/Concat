@@ -236,6 +236,28 @@ impl Studio {
         self.request_window_art();
     }
 
+    /// Lets the media `ids` try their art again: their files could not be
+    /// read when it was asked for, and are found now - back where they
+    /// were, or relinked. A failure is otherwise never asked twice, so a
+    /// card stayed blank until the project was opened again. A song's
+    /// beats, heard with its waveform, and the proxy a file could not be
+    /// written from are asked for again too.
+    pub(crate) fn forget_failed_art(&mut self, ids: &[String]) {
+        if ids.is_empty() {
+            return;
+        }
+        // Every key of a file's art is its id, alone or with `#` and what
+        // the art is; see `art_key`, `poster_key` and `strip_key`.
+        self.art_failed.retain(|key| {
+            let media = key.split('#').next().unwrap_or(key);
+            !ids.iter().any(|id| id == media)
+        });
+        for id in ids {
+            self.beats_failed.remove(id);
+            self.proxied.remove(id);
+        }
+    }
+
     /// What of media item `id`'s own art is neither held, nor being made,
     /// nor known not to come: its card's picture (a still's is its
     /// filmstrip too), its filmstrip, its first stream's waveform.

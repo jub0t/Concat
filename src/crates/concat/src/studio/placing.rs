@@ -276,6 +276,12 @@ impl Studio {
     /// title - and, when the preset brings a font, registers the font on
     /// the project in the same step, so the painter finds it the first
     /// time it draws the words.
+    ///
+    /// The plain title is the one the person's choices shape: its words
+    /// are the interface's, in the chosen language, where its preset file
+    /// can only hold English, and it takes the look kept by "use this
+    /// style for new titles" when there is one. Every other preset is its
+    /// author's, words and all.
     fn add_title(
         &mut self,
         lane: Option<LaneId>,
@@ -283,14 +289,23 @@ impl Studio {
         len: TickLen,
         preset: &str,
     ) -> Option<String> {
+        let plain = preset == presets::PLAIN_TITLE;
+        let kept = plain && self.prefs.title_look.is_some();
         let (title, offset_y, font) = match self.text_presets.iter().find(|held| held.id == preset)
         {
-            Some(found) => (
-                found.style.clone(),
-                found.offset_y,
-                presets::install_font(&self.host.dirs, found),
-            ),
-            None => (new_title_style(&self.prefs), None, None),
+            Some(found) if !kept => {
+                let mut style = found.style.clone();
+                if plain {
+                    style.content = t("studio.newTitle");
+                    style.runs.clear();
+                }
+                (
+                    style,
+                    found.offset_y,
+                    presets::install_font(&self.host.dirs, found),
+                )
+            }
+            _ => (new_title_style(&self.prefs), None, None),
         };
         // Over the picture, not under it: the first free lane above every
         // occupied one, minted at the top when there is none. A drop onto a

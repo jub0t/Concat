@@ -724,11 +724,18 @@ impl Studio {
             .or_else(|| self.sole_selection())
             .filter(|id| {
                 self.clip(id).is_some_and(|clip| {
-                    matches!(self.kind(clip), Kind::Video | Kind::Image)
-                        && !self.lane_locked(clip.lane)
-                        && cuts(clip, at)
+                    matches!(self.kind(clip), Kind::Video | Kind::Image) && cuts(clip, at)
                 })
             });
+        // Nothing to freeze says what would be: a picture clip under the
+        // playhead. One that is there on a locked track says that instead,
+        // since moving the playhead would not help.
+        if let Some(clip) = target.as_deref().and_then(|id| self.clip(id))
+            && self.lane_locked(clip.lane)
+        {
+            self.notify(&t("studio.freezeTrackLocked"), true);
+            return;
+        }
         let Some((id, clip)) = target.and_then(|id| {
             let clip = self.clip(&id)?.clone();
             Some((doc_view::parse::<ItemId>(&id)?, clip))

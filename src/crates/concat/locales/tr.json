@@ -1070,6 +1070,7 @@
   "studio.fontImported": "{0} içe aktarıldı; artık yazı tipi listesinde",
   "studio.frameSaved": "Kare {0} konumuna kaydedildi",
   "studio.freezeFrame": "Kareyi dondur",
+  "studio.freezeTrackLocked": "Kareyi dondurmadan önce parçanın kilidini açın.",
   "studio.importLut": "LUT içe aktar",
   "studio.importMedia": "Medya içe aktar…",
   "studio.importedLutsFindThem": "{0} LUT içe aktarıldı; Ayarlamalar › LUT'lar altında bulabilirsiniz",

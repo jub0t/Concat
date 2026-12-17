@@ -1070,6 +1070,7 @@
   "studio.fontImported": "{0} を読み込みました。これ以降フォント一覧に表示されます",
   "studio.frameSaved": "フレームを {0} に保存しました",
   "studio.freezeFrame": "フリーズフレーム",
+  "studio.freezeTrackLocked": "フリーズフレームを作る前にトラックのロックを解除してください。",
   "studio.importLut": "LUT を読み込む",
   "studio.importMedia": "メディアを読み込む…",
   "studio.importedLutsFindThem": "{0} 個の LUT を読み込みました。「調整 › LUT 一覧」にあります",

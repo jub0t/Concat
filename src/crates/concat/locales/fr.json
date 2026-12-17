@@ -1070,6 +1070,7 @@
   "studio.fontImported": "{0} importée ; elle figure désormais dans la liste des polices",
   "studio.frameSaved": "Image enregistrée dans {0}",
   "studio.freezeFrame": "Arrêt sur image",
+  "studio.freezeTrackLocked": "Déverrouillez la piste avant de faire un arrêt sur image.",
   "studio.importLut": "Importer une LUT",
   "studio.importMedia": "Importer des médias…",
   "studio.importedLutsFindThem": "{0} LUT importée(s) ; vous les trouverez sous Ajustements › LUT",

@@ -171,10 +171,11 @@ impl Studio {
                 }
                 self.session = Some(session);
                 self.refresh_document();
-                // The relink dialog belongs to the project that opened it;
-                // this project's own check follows below.
-                self.relink = Default::default();
                 self.unread_pending = None;
+                // The dialog starts this project blank: nothing put off in
+                // another is carried in, and what this one cannot find is
+                // asked about below.
+                self.relink = Default::default();
                 crate::host::next_project_epoch();
                 self.forget_art();
                 self.art_failed.clear();
@@ -295,40 +296,85 @@ impl Studio {
         }
     }
 
-    /// Looks for media the open project can no longer find, and opens the
-    /// relink dialog on whatever is missing that the user has not already
-    /// dismissed.
+    /// Looks again for the files the open project uses, now the window is
+    /// back in front: one moved, renamed or deleted in another program
+    /// meanwhile is asked about on the person's return, not at the next
+    /// open, while the preview fails on it unexplained. Nothing on the
+    /// launch screen.
     ///
-    /// Runs when the window is brought back to the front - the moment a
-    /// person returns from moving a file - since the check
-    /// [`Studio::open_project`] makes cannot see a file that went away
-    /// afterwards: the bin and the timeline keep the item, the preview
-    /// only fails to read it, and nothing else would say why.
-    ///
-    /// Returns whether the dialog changed, so the caller publishes only
-    /// when there is something new to show.
-    pub fn check_missing_media(&mut self) -> bool {
+    /// The files are looked for on a worker. A network share gone away or
+    /// a disk asleep holds each look for seconds, and the window froze for
+    /// that long every time it was brought back. One look runs at a time:
+    /// a return while one runs asks for one more after it, never a queue.
+    /// What a look finds lands only while its project is still the open
+    /// one, and is published only when it changes the dialog.
+    pub fn look_for_lost_media(&mut self) {
         if self.on_start || self.session.is_none() {
-            return false;
+            return;
         }
-        let missing = crate::panes::relink::missing_media(self.committed());
-        let before: Vec<String> = self
-            .relink
-            .items
-            .iter()
-            .map(|item| item.id.clone())
+        let epoch = crate::host::project_epoch();
+        if let Some(running) = self
+            .lost_look
+            .as_mut()
+            .filter(|running| running.epoch == epoch)
+        {
+            running.again = true;
+            return;
+        }
+        self.lost_look = Some(LostLook {
+            epoch,
+            again: false,
+        });
+        let files = crate::panes::relink::files_to_look_for(self.committed());
+        let changed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let shown = Arc::clone(&changed);
+        crate::host::spawn_in_project_publishing(
+            move || crate::panes::relink::not_on_disk(files),
+            move |studio, _, _, lost| {
+                let again = studio
+                    .lost_look
+                    .take()
+                    .is_some_and(|finished| finished.again);
+                let moved = studio.lay_lost_media(lost);
+                shown.store(moved, std::sync::atomic::Ordering::Relaxed);
+                if again {
+                    studio.look_for_lost_media();
+                }
+            },
+            move |studio, app, models| {
+                if changed.load(std::sync::atomic::Ordering::Relaxed) {
+                    studio.publish(app, models);
+                }
+            },
+        );
+    }
+
+    /// What a look found lost, laid over the Missing Media dialog (see
+    /// `RelinkPane::recheck`). True when the dialog opened, closed or now
+    /// lists other files: nothing else a look changes is drawn.
+    fn lay_lost_media(&mut self, lost: Vec<crate::panes::relink::MissingMedia>) -> bool {
+        // The bin may have moved on while the look ran: a file relinked or
+        // removed meanwhile is not lost under the path it was looked for at.
+        let doc = self.committed();
+        let lost: Vec<crate::panes::relink::MissingMedia> = lost
+            .into_iter()
+            .filter_map(|mut file| {
+                let media = doc_view::parse::<MediaId>(&file.id)
+                    .and_then(|id| doc_view::media(doc, id))
+                    .filter(|media| !media.placeholder && media.path == file.path)?;
+                file.name.clone_from(&media.name);
+                Some(file)
+            })
             .collect();
-        let was_open = self.relink.open;
+        let shown = |pane: &crate::panes::relink::RelinkPane| {
+            let ids: Vec<String> = pane.items.iter().map(|item| item.id.clone()).collect();
+            (pane.open, ids)
+        };
+        let before = shown(&self.relink);
         self.handle(crate::panes::Msg::Relink(
-            crate::panes::relink::RelinkMsg::Recheck(missing),
+            crate::panes::relink::RelinkMsg::Recheck(lost),
         ));
-        let after: Vec<String> = self
-            .relink
-            .items
-            .iter()
-            .map(|item| item.id.clone())
-            .collect();
-        self.relink.open != was_open || before != after
+        shown(&self.relink) != before
     }
 
     /// Clears all cached artwork and waveforms from the current project.
@@ -437,6 +483,9 @@ impl Studio {
         }
         self.session = None;
         self.refresh_document();
+        // No question about this project's files stays up over the launch
+        // screen, and none of its answers outlive it.
+        self.relink = Default::default();
         // Whatever a worker still brings back for this project is dropped
         // at delivery; the sheets that were waiting on one stop waiting.
         crate::host::next_project_epoch();
@@ -449,9 +498,6 @@ impl Studio {
         self.captions.pace = Default::default();
         self.speech.running = false;
         self.speech.pace = Default::default();
-        // No dialog about files the project that just closed could not
-        // find stays up over the launch screen.
-        self.relink = Default::default();
         self.source = None;
         // A take running as the project closes without a save - Quit
         // without saving - stops, keeping its file for the next open to
@@ -607,6 +653,14 @@ impl Studio {
             }
         }
     }
+}
+
+/// A look for lost media on its way: the project epoch it was made in,
+/// and whether the window came back again while it ran, which asks for
+/// one more look once it lands. See [`Studio::look_for_lost_media`].
+pub(super) struct LostLook {
+    epoch: u64,
+    again: bool,
 }
 
 fn next_template_project_name(template_name: &str, location: &str) -> String {

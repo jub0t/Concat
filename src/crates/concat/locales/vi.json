@@ -1070,6 +1070,7 @@
   "studio.fontImported": "Đã nhập {0}; từ giờ nó có trong danh sách phông chữ",
   "studio.frameSaved": "Đã lưu khung hình vào {0}",
   "studio.freezeFrame": "Đóng băng khung hình",
+  "studio.freezeTrackLocked": "Hãy mở khóa track trước khi đóng băng khung hình.",
   "studio.importLut": "Nhập LUT",
   "studio.importMedia": "Nhập phương tiện…",
   "studio.importedLutsFindThem": "Đã nhập {0} LUT; tìm chúng trong Điều chỉnh màu › Danh sách LUT",

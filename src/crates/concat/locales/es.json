@@ -1070,6 +1070,7 @@
   "studio.fontImported": "{0} importada; desde ahora está en la lista de fuentes",
   "studio.frameSaved": "Fotograma guardado en {0}",
   "studio.freezeFrame": "Congelar fotograma",
+  "studio.freezeTrackLocked": "Desbloquea la pista antes de congelar un fotograma.",
   "studio.importLut": "Importar LUT",
   "studio.importMedia": "Importar medios…",
   "studio.importedLutsFindThem": "{0} LUT importada(s); las encontrarás en Ajustes › LUT",

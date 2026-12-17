@@ -1070,6 +1070,7 @@
   "studio.fontImported": "{0} ইমপোর্ট হয়েছে; এখন থেকে এটি ফন্ট তালিকায় আছে",
   "studio.frameSaved": "ফ্রেম {0}-এ সেভ হয়েছে",
   "studio.freezeFrame": "ফ্রেম স্থির করুন",
+  "studio.freezeTrackLocked": "ফ্রেম স্থির করার আগে ট্র্যাক আনলক করুন।",
   "studio.importLut": "LUT ইমপোর্ট করুন",
   "studio.importMedia": "মিডিয়া ইমপোর্ট করুন…",
   "studio.importedLutsFindThem": "{0}টি LUT ইমপোর্ট হয়েছে; অ্যাডজাস্টমেন্ট › LUT সমূহ-এর নিচে দেখুন",

@@ -1070,6 +1070,7 @@
   "studio.fontImported": "تم استيراد {0}؛ وهو في قائمة الخطوط من الآن فصاعدًا",
   "studio.frameSaved": "تم حفظ الإطار في {0}",
   "studio.freezeFrame": "تجميد الإطار",
+  "studio.freezeTrackLocked": "افتح قفل المسار قبل تجميد إطار.",
   "studio.importLut": "استيراد LUT",
   "studio.importMedia": "استيراد وسائط…",
   "studio.importedLutsFindThem": "تم استيراد {0} من جداول LUT؛ تجدها ضمن التعديلات › جداول LUT",

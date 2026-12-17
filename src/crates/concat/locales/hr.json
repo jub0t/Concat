@@ -1070,6 +1070,7 @@
   "studio.fontImported": "{0} uvezen; od sada je na popisu fontova",
   "studio.frameSaved": "Sličica spremljena u {0}",
   "studio.freezeFrame": "Zamrzni kadar",
+  "studio.freezeTrackLocked": "Otključajte stazu prije zamrzavanja kadra.",
   "studio.importLut": "Uvezi LUT",
   "studio.importMedia": "Uvezi medije…",
   "studio.importedLutsFindThem": "Uvezeno LUT-ova: {0}; naći ćeš ih pod Prilagodbe › LUT-ovi",

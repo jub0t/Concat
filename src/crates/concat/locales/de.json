@@ -1070,6 +1070,7 @@
   "studio.fontImported": "{0} importiert; steht ab jetzt in der Schriftliste",
   "studio.frameSaved": "Bild gespeichert unter {0}",
   "studio.freezeFrame": "Standbild",
+  "studio.freezeTrackLocked": "Entsperre die Spur, bevor du ein Standbild erzeugst.",
   "studio.importLut": "LUT importieren",
   "studio.importMedia": "Medien importieren…",
   "studio.importedLutsFindThem": "{0} LUT(s) importiert; du findest sie unter Anpassungen › LUTs",

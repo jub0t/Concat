@@ -1070,6 +1070,7 @@
   "studio.fontImported": "{0} idxal edildi; bundan sonra şrift siyahısındadır",
   "studio.frameSaved": "Kadr {0} faylına saxlanıldı",
   "studio.freezeFrame": "Kadrı dondur",
+  "studio.freezeTrackLocked": "Kadrı dondurmazdan əvvəl trekin kilidini açın.",
   "studio.importLut": "LUT idxal et",
   "studio.importMedia": "Media idxal et…",
   "studio.importedLutsFindThem": "{0} LUT idxal edildi; onları Tənzimləmələr › LUT-lar altında tapın",

@@ -1070,6 +1070,7 @@
   "studio.fontImported": "นำเข้า {0} แล้ว จากนี้จะอยู่ในรายการฟอนต์",
   "studio.frameSaved": "บันทึกเฟรมไปที่ {0} แล้ว",
   "studio.freezeFrame": "หยุดเฟรม",
+  "studio.freezeTrackLocked": "ปลดล็อกแทร็กก่อนหยุดเฟรม",
   "studio.importLut": "นำเข้า LUT",
   "studio.importMedia": "นำเข้าสื่อ…",
   "studio.importedLutsFindThem": "นำเข้า {0} LUT แล้ว ดูได้ที่การปรับแต่ง › LUT ทั้งหมด",
