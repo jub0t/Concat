@@ -76,6 +76,7 @@ mod copy_tests;
 mod edit;
 mod gestures;
 mod inspector;
+pub(crate) use inspector::map_word_runs;
 mod keyboard;
 mod keyframes;
 mod menus;

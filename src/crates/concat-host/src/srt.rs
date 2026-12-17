@@ -36,50 +36,65 @@ pub struct Cue {
 /// Every cue in a file's text, in the file's order. Text with no timing
 /// line in it has no cues.
 pub fn parse(text: &str) -> Vec<Cue> {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let mut cues = Vec::new();
-    let mut lines = text
-        .lines()
-        .map(|line| line.trim_end_matches('\r'))
-        .peekable();
-    while lines.peek().is_some() {
-        // One block: everything up to the next blank line.
-        let mut block = Vec::new();
-        for line in lines.by_ref() {
-            if line.trim().is_empty() {
-                if block.is_empty() {
-                    continue;
-                }
-                break;
-            }
-            block.push(line);
+    blocks(text)
+        .filter_map(|block| cue(&block, Read::Import))
+        .collect()
+}
+
+/// Every block must be a cue with valid times for an update to an existing track.
+pub fn parse_correction(text: &str) -> Option<Vec<Cue>> {
+    blocks(text)
+        .map(|block| cue(&block, Read::Correction))
+        .collect()
+}
+
+/// Whether a line could be read as cue timings. In corrected words this
+/// can indicate two cues run together without their separating blank line.
+pub fn is_timing_line(line: &str) -> bool {
+    timing(line, Read::Import).is_some()
+}
+
+/// Non-empty blocks, including any that do not form a cue. An import
+/// skips such blocks; a correction must account for the whole file.
+fn blocks(text: &str) -> impl Iterator<Item = Vec<&str>> {
+    let mut lines = text.strip_prefix('\u{feff}').unwrap_or(text).lines();
+    std::iter::from_fn(move || {
+        let mut block = vec![lines.find(|line| !line.trim().is_empty())?];
+        block.extend(lines.by_ref().take_while(|line| !line.trim().is_empty()));
+        Some(block)
+    })
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Read {
+    Import,
+    Correction,
+}
+
+fn cue(block: &[&str], mode: Read) -> Option<Cue> {
+    let mut lines = block.iter().copied();
+    let (start, end) = match mode {
+        Read::Import => lines.find_map(|line| timing(line, mode))?,
+        Read::Correction => {
+            let first = lines.next()?;
+            let counter = first.trim().bytes().all(|b| b.is_ascii_digit());
+            timing(if counter { lines.next()? } else { first }, mode)?
         }
-        let Some(at) = block.iter().position(|line| timing(line).is_some()) else {
-            continue;
-        };
-        let Some((start, end)) = timing(block[at]) else {
-            continue;
-        };
-        let words: Vec<&str> = block[at + 1..].iter().map(|line| line.trim_end()).collect();
-        cues.push(Cue {
-            start,
-            end,
-            text: words.join("\n"),
-        });
-    }
-    cues
+    };
+    let text = lines.map(str::trim_end).collect::<Vec<_>>().join("\n");
+    Some(Cue { start, end, text })
 }
 
 /// The two times of a timing line, if it is one.
-fn timing(line: &str) -> Option<(Tick, Tick)> {
+fn timing(line: &str, mode: Read) -> Option<(Tick, Tick)> {
     let (from, rest) = line.split_once("-->")?;
     let to = rest.split_whitespace().next()?;
-    Some((time(from.trim())?, time(to)?))
+    Some((time(from.trim(), mode)?, time(to, mode)?))
 }
 
 /// `HH:MM:SS,mmm` - or with a full stop - as a tick. The hours may be
 /// any number of digits, and the fraction fewer than three.
-fn time(text: &str) -> Option<Tick> {
+fn time(text: &str, mode: Read) -> Option<Tick> {
     let (clock, fraction) = text.split_once([',', '.']).unwrap_or((text, "0"));
     let mut parts = clock.split(':');
     let (hours, minutes, seconds) = (parts.next()?, parts.next()?, parts.next()?);
@@ -92,18 +107,30 @@ fn time(text: &str) -> Option<Tick> {
             .flatten()
     };
     let (hours, minutes, seconds) = (number(hours)?, number(minutes)?, number(seconds)?);
+    if mode == Read::Correction && (minutes >= 60 || seconds >= 60 || fraction.len() > 3) {
+        return None;
+    }
     let fraction = fraction.get(..fraction.len().min(3))?;
     let millis = number(fraction)? * 10_i64.pow(3 - fraction.len() as u32);
-    let total = ((hours * 60 + minutes) * 60 + seconds)
-        .checked_mul(1000)?
-        .checked_add(millis)?;
+    let seconds = hours
+        .checked_mul(60)?
+        .checked_add(minutes)?
+        .checked_mul(60)?
+        .checked_add(seconds)?;
+    let total = seconds.checked_mul(1000)?.checked_add(millis)?;
     Some(Tick::new(total.checked_mul(TICKS_PER_MS)?))
+}
+
+/// A tick rounded as on an SRT timing line.
+pub fn millis(t: Tick) -> i64 {
+    let ticks = t.get().max(0);
+    ticks / TICKS_PER_MS + i64::from(ticks % TICKS_PER_MS >= TICKS_PER_MS / 2)
 }
 
 /// A tick as `HH:MM:SS,mmm`, to the nearest millisecond; before zero is
 /// zero.
-fn clock(t: Tick) -> String {
-    let millis = (t.get().max(0) + TICKS_PER_MS / 2) / TICKS_PER_MS;
+pub fn clock(t: Tick) -> String {
+    let millis = millis(t);
     let (seconds, millis) = (millis / 1000, millis % 1000);
     format!(
         "{:02}:{:02}:{:02},{millis:03}",

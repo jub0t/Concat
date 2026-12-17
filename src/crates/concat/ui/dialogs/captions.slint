@@ -493,7 +493,7 @@ export component CaptionsForm inherits VerticalLayout {
     callback split-changed(index: int);
     callback begin();
     callback cancel();
-    callback import-srt();
+    callback import-srt(update-track: bool);
     callback export-srt();
 
     property <bool> from-voice: root.data.from-voice;
@@ -750,7 +750,7 @@ export component CaptionsForm inherits VerticalLayout {
                     ghost: true;
                     glyph: Glyph.import;
                     label: I18n.t("captions.importSrt");
-                    clicked => { root.import-srt(); }
+                    clicked => { root.import-srt(false); }
                 }
 
                 Button {
@@ -761,6 +761,13 @@ export component CaptionsForm inherits VerticalLayout {
                     label: I18n.t("captions.exportSrt");
                     clicked => { root.export-srt(); }
                 }
+            }
+
+            if !root.data.running: Button {
+                block: true;
+                ghost: true;
+                label: I18n.t("captions.updateTrackFromSrt");
+                clicked => { root.import-srt(true); }
             }
         }
 }
@@ -778,7 +785,7 @@ export component CaptionsDialog inherits Modal {
     callback split-changed(index: int);
     callback begin();
     callback cancel();
-    callback import-srt();
+    callback import-srt(update-track: bool);
     callback export-srt();
 
     open: root.data.open;
@@ -799,7 +806,7 @@ export component CaptionsDialog inherits Modal {
         split-changed(index) => { root.split-changed(index); }
         begin => { root.begin(); }
         cancel => { root.cancel(); }
-        import-srt => { root.import-srt(); }
+        import-srt(update-track) => { root.import-srt(update-track); }
         export-srt => { root.export-srt(); }
     }
 }
