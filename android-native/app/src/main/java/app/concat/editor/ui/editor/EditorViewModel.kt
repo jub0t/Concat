@@ -761,7 +761,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             } catch (error: Exception) {
                 Log.w(TAG, "save before export failed", error)
             }
-            exports.start(path, view.name.ifBlank { "Concat" }, view.width, view.height, choice)
+            exports.start(path, view.name.ifBlank { "CutX" }, view.width, view.height, choice)
                 .onFailure { say(it.message ?: t(R.string.phoneEditor_exportNotStarted)) }
         }
     }

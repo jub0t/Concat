@@ -1,3 +1,5 @@
+> **CutX** is a modified version of [Concat](https://github.com/jub0t/Concat) by Jareer Abdullah, changed in December 2026: new name, app ID and icon for Android. It is not an official Concat build. Licensed under AGPL-3.0-or-later.
+
 <p align="center">
   <img src="https://cdn.jsdelivr.net/gh/jub0t/Concat@main/assets/concat-mark-dark.png" alt="Concat" width="100" />
 </p>

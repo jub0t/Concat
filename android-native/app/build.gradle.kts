@@ -32,8 +32,8 @@ android {
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
-        // The shipping app's id: this replaces the Slint app on the phone.
-        applicationId = "app.concat.editor"
+        // CutX's own id, so it installs beside Concat instead of replacing it.
+        applicationId = "app.cutx.editor"
         minSdk = 26
         targetSdk = 35
         versionCode = concatVersionCode
@@ -169,7 +169,10 @@ abstract class ConcatLocales : DefaultTask() {
             languages += code to name
             val body = StringBuilder("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!-- Made from src/crates/concat/locales/$code.json by the concatLocales task: edit that file. -->\n<resources>\n")
             for (key in wanted) {
-                val value = data[key] as? String ?: continue
+                // CutX, a modified Concat: its own name in the app's words.
+                val value = (data[key] as? String)
+                    ?.replace("github.com/jub0t/Concat/issues", "github.com/karol20302-byte/Concat/issues")
+                    ?.replace(Regex("""\bConcat\b(?!/issues)"""), "CutX") ?: continue
                 val formatted = Regex("""\{\d+\}""").containsMatchIn(english[key] as String)
                 val attr = if (formatted) "" else " formatted=\"false\""
                 body.append("    <string name=\"${key.replace('.', '_')}\"$attr>${xml(value, formatted)}</string>\n")

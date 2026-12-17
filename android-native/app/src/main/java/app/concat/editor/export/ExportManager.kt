@@ -126,7 +126,7 @@ class ExportManager(private val context: Context, private val api: ConcatApi, pr
         val (w, h) = sized(width, height, choice.shortSide)
         lastChoice = choice
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val safe = title.replace(Regex("[^A-Za-z0-9 _-]"), "_").ifBlank { "Concat" }
+        val safe = title.replace(Regex("[^A-Za-z0-9 _-]"), "_").ifBlank { "CutX" }
         val output = File(dir, "$safe-${System.currentTimeMillis()}.mp4")
         return try {
             val job = api.exportRun(path, output.absolutePath, w, h, choice.quality.crf, choice.quality.preset, choice.fps)
@@ -180,13 +180,13 @@ class ExportManager(private val context: Context, private val api: ConcatApi, pr
             put(MediaStore.Video.Media.TITLE, title)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/Concat")
+                put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/CutX")
                 put(MediaStore.Video.Media.IS_PENDING, 1)
             } else {
                 // Before scoped storage the row names its file, which needs
                 // WRITE_EXTERNAL_STORAGE (declared up to API 28).
                 @Suppress("DEPRECATION")
-                val movies = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "Concat").apply { mkdirs() }
+                val movies = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "CutX").apply { mkdirs() }
                 @Suppress("DEPRECATION")
                 put(MediaStore.Video.Media.DATA, File(movies, file.name).absolutePath)
             }
