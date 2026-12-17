@@ -150,7 +150,8 @@ If you change text the interface shows, run `python3 scripts/locales.py` from th
 ## Licence
 
 - Concat is free software under [AGPL-3.0-or-later](LICENSE).
-- A commercial licence is available for closed-source use; see [LICENSING.md](LICENSING.md).
+- The code, without the Concat name and logo, is also free for closed-source products while you earn under US$100,000 a year, under the [Free Licence](LICENSE-FREE.md).
+- Above that there is a yearly [commercial licence](LICENSE-COMMERCIAL.md); [LICENSING.md](LICENSING.md) says which one fits you.
 
 ## DMCA
 

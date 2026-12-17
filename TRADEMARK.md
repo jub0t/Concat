@@ -28,6 +28,8 @@ Copyright and marks are held by Jareer Abdullah (GitHub: [@jub0t](https://github
 - **Write about Concat.** Reviews, tutorials, videos, screenshots, comparisons,
   academic work. No permission needed, no approval sought.
 - **Use the logo** to link to or refer to this project.
+- **Show the credit "Powered By Concat"** in a product built on Concat's
+  code, as [the Free Licence](LICENSE-FREE.md) asks.
 
 ## What needs a different name
 
@@ -45,9 +47,11 @@ right place. Forks are welcome here; that is the point of the licence.
 ## What is not allowed
 
 - Presenting a modified build as official Concat.
-- Using **Concat** or a confusingly similar name in your product name, company
-  name, app-store listing, or domain in a way that implies this project
-  endorses or maintains it.
+- Using **Concat** or a confusingly similar name as, or in, the name of your
+  app, company, app-store title or domain, whatever words are added to it.
+  "Plugin for Concat" is fine; "Concat Pro" is not.
+- Suggesting in any other way that this project makes, endorses or maintains
+  what you offer.
 - Using the logo as your own product's icon or branding.
 - Registering the Concat mark, or a confusingly similar one, in any
   jurisdiction.
