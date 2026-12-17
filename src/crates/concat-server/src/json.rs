@@ -291,6 +291,8 @@ fn connection<S: Socket>(mut stream: S, door: Door, id: u64, peer: Peer, pending
     let (Ok(writer), Ok(closer)) = (stream.duplicate(), stream.duplicate()) else {
         return;
     };
+    // The handshake's deadline is over: a caller in may stay quiet as long
+    // as it likes. One that stops taking its lines may not.
     if stream.read_timeout(None).is_err() || writer.write_timeout(Some(WRITE_TIMEOUT)).is_err() {
         return;
     }
@@ -299,18 +301,17 @@ fn connection<S: Socket>(mut stream: S, door: Door, id: u64, peer: Peer, pending
     };
     let _registered = match door.connections.lock() {
         Ok(mut connections) => {
-            // A stop that waited for the jobs lets their last events out
-            // before it hangs up; see `Server::stop`.
-            let queued = outbox.clone();
-            connections.insert(
-                id,
-                Box::new(move |drain| {
-                    if drain {
-                        queued.close();
-                    }
-                    closer.hang_up();
-                }),
-            );
+            let caller = Caller {
+                outbox: outbox.clone(),
+                hang_up: Box::new(move || closer.hang_up()),
+            };
+            // A stop that took everyone already would never come back for
+            // a caller let in after it, so it goes as one a moment earlier
+            // does when it finds the stop flag set: no reply, closed.
+            if let Err(turned_away) = connections.enter(id, caller) {
+                (turned_away.hang_up)();
+                return;
+            }
             Registered {
                 connections: Arc::clone(&door.connections),
                 id,
@@ -471,20 +472,75 @@ impl Outbox {
     /// the last reply is on the wire when this returns - or the write
     /// timeout has given up on it.
     fn close(&self) {
-        if let Ok(mut queue) = self.queue.lock() {
-            queue.take();
-        }
+        self.end();
         let thread = self.writer.lock().ok().and_then(|mut writer| writer.take());
         if let Some(thread) = thread {
             let _ = thread.join();
         }
     }
+
+    /// Ends the queue: nothing more is taken, and the writer stops once it
+    /// has written what is already in it.
+    fn end(&self) {
+        if let Ok(mut queue) = self.queue.lock() {
+            queue.take();
+        }
+    }
+
+    /// Whether the writer has stopped: the queue written out after
+    /// [`Outbox::end`], or the caller given up on.
+    fn written(&self) -> bool {
+        self.writer
+            .lock()
+            .map(|writer| writer.as_ref().is_none_or(JoinHandle::is_finished))
+            .unwrap_or(true)
+    }
+}
+
+/// What a stop needs of a caller who is in: its outbox, to let out what
+/// is queued for it, and a way to hang up on it from another thread.
+pub(crate) struct Caller {
+    outbox: Outbox,
+    hang_up: Box<dyn Fn() + Send>,
+}
+
+/// How often a stop looks whether the callers' writers are done.
+const DRAIN_LOOK: Duration = Duration::from_millis(2);
+
+/// Hangs up on `callers`, all of them together. With `drain` each is first
+/// let have what is queued for it: every queue ended at once, so nothing
+/// new joins it, then every writer waited for against the one moment, so
+/// a stop with many callers that stopped reading waits no longer than a
+/// stop with one. Past it, or without `drain`, the sockets are shut on
+/// whatever was still queued. Either way the caller reads the end of the
+/// stream, and its own reader then ends and takes it out. Whether every
+/// queue was written out.
+pub(crate) fn hang_up(callers: Vec<Caller>, drain: Option<Instant>) -> bool {
+    let mut written = true;
+    if let Some(until) = drain {
+        for caller in &callers {
+            caller.outbox.end();
+        }
+        while !callers.iter().all(|caller| caller.outbox.written()) {
+            if Instant::now() >= until {
+                written = false;
+                break;
+            }
+            std::thread::sleep(DRAIN_LOOK);
+        }
+    }
+    for caller in &callers {
+        // A writer still blocked on a caller that stopped reading fails
+        // its write here and ends.
+        (caller.hang_up)();
+    }
+    written
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::{TOKEN, server};
+    use crate::tests::{TOKEN, eventually, server, server_and_sink};
     use crate::throttle::FREE_FAILURES;
 
     /// A client on `server`: a line in, a line out.
@@ -540,18 +596,96 @@ mod tests {
             let mut after = String::new();
             matches!(self.reader.read_line(&mut after), Ok(0) | Err(_))
         }
+
+        /// Sends `call` and reads up to the reply that carries its id,
+        /// past any event a job sent first.
+        fn call(&mut self, call: &Value) -> Value {
+            writeln!(self.writer, "{call}").expect("writes");
+            loop {
+                let line = self.read();
+                if line.get("id") == call.get("id") {
+                    return line;
+                }
+            }
+        }
+
+        /// Every line still to come, up to the end of the stream.
+        fn rest(&mut self) -> Vec<Value> {
+            let mut lines = Vec::new();
+            loop {
+                let mut line = String::new();
+                match self.reader.read_line(&mut line) {
+                    Ok(0) => return lines,
+                    Ok(_) => lines.push(
+                        serde_json::from_str(&line)
+                            .unwrap_or_else(|_| panic!("a JSON line: {line:?}")),
+                    ),
+                    Err(error) => panic!("no end of the stream: {error}"),
+                }
+            }
+        }
     }
 
-    /// Waits up to five seconds for `condition`.
-    fn eventually(condition: impl Fn() -> bool) -> bool {
-        let until = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < until {
-            if condition() {
-                return true;
+    /// A project of one long title in `scratch`, through `client`, and an
+    /// export of it under way: its job, once its first frame is reported.
+    fn exporting(client: &mut Client, scratch: &std::path::Path) -> String {
+        let location = scratch.to_string_lossy().into_owned();
+        let created = client.call(&serde_json::json!({
+            "jsonrpc": "2.0", "id": 1, "method": "project.create",
+            "params": {
+                "location": location, "name": "Long",
+                "video": { "width": 320, "height": 180, "rateNum": 30, "rateDen": 1 },
+            },
+        }));
+        assert!(created["result"]["project"].is_object(), "{created}");
+        let path = scratch.join("Long").to_string_lossy().into_owned();
+        let titled = client.call(&serde_json::json!({
+            "jsonrpc": "2.0", "id": 2, "method": "edit.apply",
+            "params": {
+                "path": path,
+                "command": {
+                    "op": "addTextClip", "start": 0.0, "duration": 600.0, "above": true,
+                    "style": { "content": "Long", "background": "#202020ff" },
+                },
+            },
+        }));
+        assert!(titled.get("result").is_some(), "{titled}");
+        let output = scratch.join("long.mp4").to_string_lossy().into_owned();
+        let started = client.call(&serde_json::json!({
+            "jsonrpc": "2.0", "id": 3, "method": "export.run",
+            "params": { "path": path, "output": output, "preset": "ultrafast" },
+        }));
+        let job = started["result"]["job"]
+            .as_str()
+            .unwrap_or_else(|| panic!("a job: {started}"))
+            .to_owned();
+        loop {
+            let event = client.read();
+            assert_ne!(event["method"], "export.failed", "{event}");
+            assert_ne!(event["method"], "export.done", "too short: {event}");
+            if event["method"] == "export.progress" && event["params"]["job"] == job.as_str() {
+                return job;
             }
-            std::thread::sleep(Duration::from_millis(10));
         }
-        condition()
+    }
+
+    /// Whether `lines` hold `job`'s end as cancelled, and nothing after it
+    /// for that job.
+    fn ends_cancelled(lines: &[Value], job: &str) -> bool {
+        let last = lines.iter().rev().find(|line| line["params"]["job"] == job);
+        last.is_some_and(|line| {
+            line["method"] == "export.failed" && line["params"]["error"]["code"] == "cancelled"
+        })
+    }
+
+    /// The names in `folder` that are an export's half-written files.
+    fn temporaries(folder: &std::path::Path) -> Vec<String> {
+        std::fs::read_dir(folder)
+            .expect("a folder")
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains(".concat-"))
+            .collect()
     }
 
     #[test]
@@ -796,51 +930,251 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_lets_out_what_a_caller_was_already_sent() {
-        // The API's sink, kept from the API being made, stands in for a job
-        // ending as the stop cancels it: what it says before the hang-up is
-        // on the wire before the connection closes (#431).
-        let scratch = tempfile::tempdir().expect("scratch");
-        let dirs = concat_api::AppDirs {
-            config: scratch.path().join("config"),
-            data: scratch.path().join("data"),
-        };
-        let kept: Arc<Mutex<Option<concat_api::EventSink>>> = Arc::new(Mutex::new(None));
-        let keep = Arc::clone(&kept);
-        let config = crate::Config {
-            json: Some("127.0.0.1:0".parse().expect("an address")),
-            roots: vec![scratch.path().to_path_buf()],
-            ..crate::Config::default()
-        };
-        let server = crate::Server::start(config, move |events| {
-            *keep.lock().expect("kept") = Some(Arc::clone(&events));
-            Ok(concat_api::Api::with_dirs(dirs, events))
-        })
-        .expect("starts");
+    fn what_was_queued_for_a_caller_goes_out_before_a_stop_hangs_up() {
+        let (server, events, _scratch) = server_and_sink();
         let mut client = Client::connect(&server);
-        let sink = kept
-            .lock()
-            .expect("kept")
-            .clone()
-            .expect("the API was made");
-
-        // Fewer than the outbox holds, so none is refused for want of room.
-        let sent = 200;
-        for frame in 0..sent {
-            sink(concat_api::Event::ExportProgress {
+        assert!(eventually(|| server.hub().subscribers() == 1));
+        // Fewer than the outbox holds, raised while the caller reads
+        // nothing.
+        for frame in 0..200 {
+            events(concat_api::Event::ExportProgress {
                 job: "j1".to_owned(),
-                path: "project".to_owned(),
+                path: "/p".to_owned(),
                 frame,
-                total: sent,
-                stage: "video".to_owned(),
+                total: 200,
+                stage: "rendering".to_owned(),
             });
         }
         server.stop();
-        for frame in 0..sent {
-            let event = client.read();
-            assert_eq!(event["method"], "export.progress", "{event}");
-            assert_eq!(event["params"]["frame"], frame, "{event}");
+        let lines = client.rest();
+        assert_eq!(lines.len(), 200, "every one, then the end");
+        for (frame, line) in lines.iter().enumerate() {
+            assert_eq!(line["method"], "export.progress", "{line}");
+            assert_eq!(line["params"]["frame"], frame, "in order");
         }
+    }
+
+    #[test]
+    fn a_stop_cancels_an_export_and_its_caller_hears_so_before_the_end() {
+        let (server, scratch) = server(None);
+        let mut client = Client::connect(&server);
+        let job = exporting(&mut client, scratch.path());
+        server.stop();
+        let lines = client.rest();
+        assert!(ends_cancelled(&lines, &job), "{lines:?}");
+        assert_eq!(temporaries(scratch.path()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_detached_stop_returns_at_once_and_its_caller_still_hears_the_export_end() {
+        let (server, scratch) = server(None);
+        let address = server.json_addr().expect("listening");
+        let mut client = Client::connect(&server);
+        let job = exporting(&mut client, scratch.path());
+        let started = Instant::now();
+        server.stop_detached();
+        let took = started.elapsed();
+        assert!(took < Duration::from_secs(2), "{took:?}");
+        // Free while the caller is still connected, waiting on its job.
+        let again = TcpListener::bind(address);
+        assert!(again.is_ok(), "{again:?}");
+        drop(again);
+        let lines = client.rest();
+        assert!(ends_cancelled(&lines, &job), "{lines:?}");
+        assert_eq!(temporaries(scratch.path()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn after_a_stop_the_address_is_free_and_nobody_is_in() {
+        let (server, _scratch) = server(None);
+        let address = server.json_addr().expect("listening");
+        let hub = server.hub().clone();
+        let roster = Arc::clone(&server.connections);
+        let mut callers: Vec<Client> = (0..3).map(|_| Client::connect(&server)).collect();
+        assert!(eventually(|| hub.subscribers() == 3));
+        server.stop();
+        assert!(TcpListener::bind(address).is_ok(), "the address is free");
+        assert_eq!(roster.lock().expect("the roster").len(), 0, "nobody in");
+        for caller in &mut callers {
+            assert!(caller.closed());
+        }
+        assert!(eventually(|| hub.subscribers() == 0), "nobody subscribed");
+    }
+
+    #[test]
+    fn a_call_after_the_queue_has_ended_is_answered_not_dropped() {
+        let (mut server, _scratch) = server(None);
+        let mut client = Client::connect(&server);
+        // The first half of every stop: the queue ends, the caller stays.
+        server.close_doors();
+        let reply = client.ask(r#"{"jsonrpc":"2.0","id":5,"method":"version"}"#);
+        assert_eq!(reply["id"], 5);
+        assert_eq!(reply["error"]["data"]["code"], "failed", "{reply}");
+        assert_eq!(reply["error"]["message"], "the server is shutting down");
+        server.stop();
         assert!(client.closed());
+    }
+
+    #[test]
+    fn a_stop_with_a_patience_gives_up_on_a_job_that_will_not_end() {
+        let (mut server, _scratch) = server(None);
+        let mut client = Client::connect(&server);
+        // In the API thread's place, one waiting on a job that ignores its
+        // cancel.
+        let (release, held) = mpsc::channel::<()>();
+        let stuck = std::thread::spawn(move || {
+            let _ = held.recv();
+        });
+        let api = server.dispatcher.replace(stuck).expect("the API's thread");
+        let patience = Duration::from_millis(500);
+        let started = Instant::now();
+        assert!(!server.stop_within(patience), "says it did not all end");
+        let took = started.elapsed();
+        assert!(
+            took >= patience && took < patience + Duration::from_secs(2),
+            "{took:?}"
+        );
+        assert!(client.closed(), "hung up on all the same");
+        drop(release);
+        // The real one ended when its queue did.
+        let _ = api.join();
+    }
+
+    #[test]
+    fn a_stop_within_a_patience_says_when_everything_ended() {
+        let (server, _scratch) = server(None);
+        let mut client = Client::connect(&server);
+        assert!(server.stop_within(Duration::from_secs(10)));
+        assert!(client.closed());
+    }
+
+    /// A caller that has stopped reading, with a write timeout longer than
+    /// any test: a write waits until the socket is hung up on.
+    #[derive(Clone, Default)]
+    struct Stalled(Arc<(Mutex<bool>, std::sync::Condvar)>);
+
+    impl Read for Stalled {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Ok(0)
+        }
+    }
+
+    impl Write for Stalled {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            let (gone, wake) = &*self.0;
+            let mut gone = gone.lock().expect("unpoisoned");
+            while !*gone {
+                gone = wake.wait(gone).expect("unpoisoned");
+            }
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Socket for Stalled {
+        fn duplicate(&self) -> std::io::Result<Self> {
+            Ok(self.clone())
+        }
+        fn hang_up(&self) {
+            let (gone, wake) = &*self.0;
+            *gone.lock().expect("unpoisoned") = true;
+            wake.notify_all();
+        }
+        fn read_timeout(&self, _: Option<Duration>) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn write_timeout(&self, _: Option<Duration>) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn peer(&self) -> Peer {
+            Peer::Local
+        }
+    }
+
+    #[test]
+    fn callers_that_stopped_reading_are_waited_for_together_not_in_turn() {
+        let sockets: Vec<Stalled> = (0..3).map(|_| Stalled::default()).collect();
+        let callers: Vec<Caller> = sockets
+            .iter()
+            .zip(1..)
+            .map(|(socket, id)| {
+                let outbox = Outbox::start(socket.clone(), id).expect("a writer");
+                assert!(outbox.send(Message::Reply {
+                    id: None,
+                    response: Response::Result(Reply::Done(Done {})),
+                }));
+                let closer = socket.clone();
+                Caller {
+                    outbox,
+                    hang_up: Box::new(move || closer.hang_up()),
+                }
+            })
+            .collect();
+        let outboxes: Vec<Outbox> = callers.iter().map(|caller| caller.outbox.clone()).collect();
+        let patience = Duration::from_millis(400);
+        let started = Instant::now();
+        assert!(!hang_up(callers, Some(started + patience)), "none written");
+        let took = started.elapsed();
+        assert!(
+            took >= patience && took < patience * 2,
+            "one patience for all three, not one each: {took:?}"
+        );
+        // Hung up on, each writer's write fails and the writer ends.
+        assert!(eventually(|| outboxes.iter().all(Outbox::written)));
+    }
+
+    /// Callers still presenting their token, or just let in, when a stop
+    /// comes: none is left connected to a server that has gone.
+    #[test]
+    fn nobody_is_left_connected_when_a_stop_meets_callers_coming_in() {
+        for round in 0..8 {
+            let (server, _scratch) = server(None);
+            let address = server.json_addr().expect("listening");
+            let token = server.token();
+            let comers: Vec<JoinHandle<bool>> = (0..8)
+                .map(|_| {
+                    let token = token.clone();
+                    std::thread::spawn(move || {
+                        let Ok(mut stream) = TcpStream::connect(address) else {
+                            return true;
+                        };
+                        let auth = serde_json::json!({
+                            "jsonrpc": "2.0", "id": 0, "method": "auth",
+                            "params": { "token": token },
+                        });
+                        let _ = writeln!(stream, "{auth}");
+                        // Refused on a socket already reset: ended.
+                        if stream
+                            .set_read_timeout(Some(Duration::from_secs(5)))
+                            .is_err()
+                        {
+                            return true;
+                        }
+                        let mut reader = BufReader::new(stream);
+                        loop {
+                            let mut line = String::new();
+                            match reader.read_line(&mut line) {
+                                Ok(0) => return true,
+                                Ok(_) => {}
+                                Err(error) => {
+                                    return !matches!(
+                                        error.kind(),
+                                        std::io::ErrorKind::WouldBlock
+                                            | std::io::ErrorKind::TimedOut
+                                    );
+                                }
+                            }
+                        }
+                    })
+                })
+                .collect();
+            std::thread::sleep(Duration::from_millis(round));
+            server.stop();
+            for comer in comers {
+                assert!(comer.join().expect("a comer"), "one left connected");
+            }
+        }
     }
 }

@@ -1381,7 +1381,9 @@ pub enum Event {
         frame: i64,
         /// Frames in total.
         total: i64,
-        /// "video", "audio" or "mux".
+        /// "rendering", "mixing audio" or "muxing"; "rendering in software"
+        /// when the hardware encoder stopped part way and the video is
+        /// rendered again from its first frame on the CPU.
         stage: String,
     },
     /// The export wrote its file. The job is over.

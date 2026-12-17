@@ -158,6 +158,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     // not their process gone (#762).
     let mut args = std::env::args().skip(1);
     if args.next().as_deref() == Some(concat_worker::FLAG) {
+        // Ctrl+C at the terminal reaches every process it started. This one
+        // is stopped by its parent - asked to, or its pipe closed - at a
+        // frame's end, its files tidied; never by the key in mid-frame.
+        concat_host::interrupt::ignore();
         let job = args.next().unwrap_or_default();
         let table = [concat_worker::entry::<concat_host::export_apart::Export>()];
         let status = concat_worker::serve(&table, &job);
@@ -275,15 +279,22 @@ fn emit(message: &Message) {
     let _ = out.flush();
 }
 
-/// The socket transports, until the process is stopped. Where they listen
-/// is printed, one line each, and then the token they take, so a script
-/// that started this knows where to connect and what to present.
+/// The socket transports, until the process is asked to end - Ctrl+C, a
+/// kill, the terminal closed - and then stopped in order: the callers'
+/// running jobs cancelled, each caller told how its ended, the renders'
+/// half-written files gone with them. A second request ends the process
+/// at once. Where they listen is printed, one line each, and then the
+/// token they take, so a script that started this knows where to connect
+/// and what to present.
 fn serve(
     json: Option<SocketAddr>,
     socket: Option<PathBuf>,
     token: Option<String>,
     roots: Vec<PathBuf>,
 ) -> Result<(), Box<dyn Error>> {
+    // Before anything listens, so a request to end that comes early is
+    // waited for like any other.
+    concat_host::interrupt::catch();
     let nothing_asked = json.is_none() && socket.is_none();
     let config = concat_server::Config {
         json: json.or_else(|| nothing_asked.then(|| DEFAULT_JSON.parse().expect("an address"))),
@@ -327,9 +338,18 @@ fn serve(
                 .join(", ")
         }
     );
-    loop {
-        std::thread::park();
+    concat_host::interrupt::wait();
+    log::info!(
+        "serve: asked to end; stopping, with {} running jobs cancelled",
+        server.running_jobs()
+    );
+    if !server.stop_within(concat_server::STOP_PATIENCE) {
+        log::warn!(
+            "serve: still not wound down after {} s; ending anyway",
+            concat_server::STOP_PATIENCE.as_secs()
+        );
     }
+    Ok(())
 }
 
 /// Where `serve` listens when not told: loopback, on a port nothing else

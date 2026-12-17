@@ -51,6 +51,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use concat_api::{Api, EventSink, Stopper};
 
@@ -174,10 +175,107 @@ pub struct Server {
 
 /// Every connection that is in, by number, with its way of being closed,
 /// so a stop reaches the threads blocked reading them. A connection takes
-/// itself out when it ends. Called with `true`, the closing first writes
-/// out what the connection has queued - the last event of a job the stop
-/// ended - and waits for that, at most the write timeout.
-pub(crate) type Connections = Arc<Mutex<BTreeMap<u64, Box<dyn Fn(bool) + Send>>>>;
+/// itself out as it ends. A stop takes the rest out all at once and shuts
+/// the roster in the same step, under the same lock a connection enters
+/// by, so one that finishes its handshake a moment later is turned away
+/// rather than let in to a server nobody will close again.
+pub(crate) type Connections = Arc<Mutex<Roster>>;
+
+/// The callers who are in, and whether a stop has taken them.
+#[derive(Default)]
+pub(crate) struct Roster {
+    callers: BTreeMap<u64, json::Caller>,
+    shut: bool,
+}
+
+impl Roster {
+    /// Lets a caller in under its number; gives it back once a stop has
+    /// shut the roster.
+    pub(crate) fn enter(&mut self, id: u64, caller: json::Caller) -> Result<(), json::Caller> {
+        if self.shut {
+            return Err(caller);
+        }
+        self.callers.insert(id, caller);
+        Ok(())
+    }
+
+    /// Takes a caller out as its connection ends. Nothing once a stop has
+    /// taken it.
+    pub(crate) fn remove(&mut self, id: &u64) {
+        self.callers.remove(id);
+    }
+
+    /// How many callers are in.
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.callers.len()
+    }
+
+    /// Every caller still in, and nobody let in after.
+    fn shut(&mut self) -> Vec<json::Caller> {
+        self.shut = true;
+        std::mem::take(&mut self.callers).into_values().collect()
+    }
+}
+
+/// How long a stop the window does not wait for - the Automation page's
+/// switch, its new settings, a server dropped without a stop - gives the
+/// jobs it cancelled to end and their callers to hear how, before it
+/// hangs up regardless.
+pub const STOP_PATIENCE: Duration = Duration::from_secs(10);
+
+/// How often a stop looks whether what it waits for has ended.
+const STOP_LOOK: Duration = Duration::from_millis(5);
+
+/// What a stop does once its doors are closed: waits for the API's
+/// thread - the calls already queued, then every job to its end and its
+/// last event - until `deadline`, or for as long as that takes with none;
+/// then hangs up on every caller, together. When the API's thread ended,
+/// each caller is first let have what was queued for it, its jobs' ends
+/// among it, for at most one write timeout and never past `deadline`;
+/// when it did not, the callers are hung up on at once and the thread is
+/// left to end by itself. Whether everything ended in time.
+fn see_out(
+    dispatcher: Option<JoinHandle<()>>,
+    connections: &Connections,
+    deadline: Option<Instant>,
+) -> bool {
+    let ended = dispatcher.is_none_or(|thread| joined(thread, deadline));
+    let callers = shut(connections);
+    if !ended {
+        json::hang_up(callers, None);
+        return false;
+    }
+    let drain = Instant::now() + json::WRITE_TIMEOUT;
+    let drain = deadline.map_or(drain, |deadline| deadline.min(drain));
+    json::hang_up(callers, Some(drain))
+}
+
+/// Every caller still in, the roster shut behind them. A lock poisoned by
+/// a panic elsewhere still holds a whole roster - a caller is put in or
+/// taken out under it and nothing more - so the stop reaches everyone all
+/// the same.
+fn shut(connections: &Connections) -> Vec<json::Caller> {
+    connections
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .shut()
+}
+
+/// Whether `thread` ended before `deadline`, joined if it did. With no
+/// deadline, it is waited for until it ends.
+fn joined(thread: JoinHandle<()>, deadline: Option<Instant>) -> bool {
+    if let Some(deadline) = deadline {
+        while !thread.is_finished() {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(STOP_LOOK);
+        }
+    }
+    let _ = thread.join();
+    true
+}
 
 impl Server {
     /// Binds every address in `config` and starts serving. `make` builds
@@ -215,7 +313,7 @@ impl Server {
             Ok(api)
         })?;
         let stop = Arc::new(AtomicBool::new(false));
-        let connections: Connections = Arc::new(Mutex::new(BTreeMap::new()));
+        let connections: Connections = Arc::default();
         let token: Key = Arc::new(RwLock::new(token));
         let door = json::Door {
             hub: hub.clone(),
@@ -364,50 +462,66 @@ impl Server {
     /// the listeners and connections closed, the API's own jobs cancelled
     /// and their threads finished, the API's thread gone.
     ///
-    /// The jobs end before the callers are hung up, so a caller whose
-    /// export was cancelled hears `export.failed` for it rather than a
-    /// connection that just ends after the last progress (#431).
+    /// The jobs end before anyone is hung up, so a caller whose export the
+    /// stop cancelled reads that export's `export.failed` before its
+    /// connection closes; what was queued for each caller is let out first,
+    /// for every caller at once, for at most [`json::WRITE_TIMEOUT`] in
+    /// all. A job that will not stop keeps this waiting for it;
+    /// [`Server::stop_within`] gives up on one.
     pub fn stop(mut self) {
-        self.close_listeners();
-        self.stopper.cancel_all();
-        self.hub.close();
-        self.finish();
-        self.hang_up(true);
+        self.close_doors();
+        self.finish(None);
+    }
+
+    /// [`Server::stop`] within `patience`, all told: past it, whatever has
+    /// not ended is left to end by itself and every caller is hung up on
+    /// at once, with no more read out to it. Whether everything ended in
+    /// time - every job, the API's thread, every caller's last line.
+    pub fn stop_within(mut self, patience: Duration) -> bool {
+        let deadline = Instant::now() + patience;
+        self.close_doors();
+        self.finish(Some(deadline))
     }
 
     /// Stops the server without waiting for the API's thread: when this
     /// returns the listeners are closed - the address may be bound again
-    /// at once - every connection is hung up and the API's jobs are told
-    /// to stop; the call in flight, if one is, and the jobs' last frame
-    /// are waited for on a thread of their own. For a window, whose event
-    /// loop must not wait on a render.
+    /// at once - and the API's jobs are told to stop. The rest of
+    /// [`Server::stop`] happens on a thread of its own within
+    /// [`STOP_PATIENCE`]: the call in flight and the jobs' last frame
+    /// waited for, then every caller, having heard how its jobs ended,
+    /// hung up on. For a window, whose event loop must not wait on a
+    /// render.
     pub fn stop_detached(mut self) {
+        let deadline = Instant::now() + STOP_PATIENCE;
         self.close_doors();
         let dispatcher = self.dispatcher.take();
-        let _ = std::thread::Builder::new()
+        let connections = Arc::clone(&self.connections);
+        let reach = Arc::clone(&connections);
+        let started = std::thread::Builder::new()
             .name("concat server stop".to_owned())
-            .spawn(move || {
-                if let Some(dispatcher) = dispatcher {
-                    let _ = dispatcher.join();
-                }
-            });
+            .spawn(move || see_out(dispatcher, &connections, Some(deadline)));
+        if started.is_err() {
+            // Nothing to wait on the jobs with: the API's thread ends by
+            // itself, and nobody is left connected to a server that has
+            // gone.
+            json::hang_up(shut(&reach), None);
+        }
     }
 
     /// Everything a stop does that cannot keep the caller waiting long:
-    /// the listeners joined, the connections hung up, the jobs cancelled
-    /// and the queue closed.
+    /// the listeners joined, the jobs cancelled and the queue closed. The
+    /// callers already in stay connected, for the end of their jobs.
     fn close_doors(&mut self) {
         self.close_listeners();
-        self.hang_up(false);
-        // Before the queue closes: the API's thread waits for its jobs as
-        // it ends, and a job told to stop ends at its next frame instead
-        // of its last.
+        // Told before the queue ends: once it has, the API's thread waits
+        // for its jobs, and only a job already told gives up at its next
+        // frame; one not yet told would render to its end first.
         self.stopper.cancel_all();
         self.hub.close();
     }
 
-    /// Takes the server off the list and stops every listener, so nobody
-    /// new comes in; who is in already stays connected.
+    /// Takes the server off the machine: nobody new reaches it, and the
+    /// address or the socket's path is free again when this returns.
     fn close_listeners(&mut self) {
         // Unlisted first, so nobody new is sent to a door that is closing.
         if let Some(path) = self.listing.take() {
@@ -433,32 +547,18 @@ impl Server {
         }
     }
 
-    /// Closes every connection. With `drain`, each writes out what it has
-    /// queued first; see [`Connections`].
-    fn hang_up(&mut self, drain: bool) {
-        // Taken out of the lock before any is closed: a connection that
-        // ends takes itself out of the same map.
-        let connections = match self.connections.lock() {
-            Ok(mut connections) => std::mem::take(&mut *connections),
-            Err(_) => return,
-        };
-        for (_, close) in connections {
-            close(drain);
-        }
-    }
-
-    fn finish(&mut self) {
-        if let Some(dispatcher) = self.dispatcher.take() {
-            let _ = dispatcher.join();
-        }
+    /// The rest of a stop once the doors are closed; see [`see_out`].
+    fn finish(&mut self, deadline: Option<Instant>) -> bool {
+        see_out(self.dispatcher.take(), &self.connections, deadline)
     }
 }
 
 impl Drop for Server {
     fn drop(&mut self) {
         if self.dispatcher.is_some() {
+            let deadline = Instant::now() + STOP_PATIENCE;
             self.close_doors();
-            self.finish();
+            self.finish(Some(deadline));
         }
     }
 }
@@ -487,6 +587,41 @@ pub(crate) mod tests {
         let server =
             Server::start(config, move |events| Ok(Api::with_dirs(dirs, events))).expect("starts");
         (server, scratch)
+    }
+
+    /// [`server`] with no token chosen, and the sink its API's jobs report
+    /// through, for a test that raises events of its own.
+    pub(crate) fn server_and_sink() -> (Server, EventSink, tempfile::TempDir) {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let dirs = AppDirs {
+            config: scratch.path().join("config"),
+            data: scratch.path().join("data"),
+        };
+        let config = Config {
+            json: Some("127.0.0.1:0".parse().expect("an address")),
+            roots: vec![scratch.path().to_path_buf()],
+            ..Config::default()
+        };
+        let (hand, handed) = std::sync::mpsc::channel::<EventSink>();
+        let server = Server::start(config, move |events: EventSink| {
+            let _ = hand.send(Arc::clone(&events));
+            Ok(Api::with_dirs(dirs, events))
+        })
+        .expect("starts");
+        let events = handed.recv().expect("the sink");
+        (server, events, scratch)
+    }
+
+    /// Waits up to five seconds for `condition`.
+    pub(crate) fn eventually(condition: impl Fn() -> bool) -> bool {
+        let until = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < until {
+            if condition() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        condition()
     }
 
     #[test]

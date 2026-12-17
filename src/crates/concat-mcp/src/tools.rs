@@ -32,22 +32,25 @@ const POLL: Duration = Duration::from_millis(250);
 /// How long `export_wait` waits when told nothing, and at most.
 const WAIT_DEFAULT: f64 = 60.0;
 const WAIT_LONGEST: f64 = 600.0;
-/// How many stages an export has, for one progress figure across them.
-const STAGES: usize = 5;
+/// How many places `export_wait` counts an export's stages in, each an
+/// equal share of the one figure it reports for the whole job.
+const STAGE_PLACES: f64 = 5.0;
 
-/// Where a stage comes in an export, from 0. A job's status names the
+/// Where `stage` falls among [`STAGE_PLACES`], from 0: the analyses an
+/// export may start with - "cutout" while masks are found, "stabilize"
+/// while shake is measured - then each
 /// stage the exporter reports - "rendering" (or "rendering in software",
 /// going again after the hardware encoder stopped), "mixing audio",
-/// "muxing" - and the API's documentation names them "video", "audio" and "mux"; both
-/// are known here, and one this does not know counts as the first.
-fn stage_place(stage: &str) -> usize {
+/// "muxing" - in the words the API reports them in. A stage this build
+/// has no word for, or none yet, is counted as the first.
+fn stage_place(stage: &str) -> f64 {
     match stage {
-        "cutout" => 0,
-        "stabilize" => 1,
-        "video" | "rendering" | "rendering in software" => 2,
-        "audio" | "mixing audio" => 3,
-        "mux" | "muxing" => 4,
-        _ => 0,
+        "cutout" => 0.0,
+        "stabilize" => 1.0,
+        "rendering" | "rendering in software" => 2.0,
+        "mixing audio" => 3.0,
+        "muxing" => 4.0,
+        _ => 0.0,
     }
 }
 
@@ -489,7 +492,7 @@ pub fn catalogue() -> Vec<Tool> {
         method(
             "export_status",
             "Export status",
-            "How an export job stands, at once: `state` (\"running\", \"done\", \"cancelled\" or \"failed\"), `stage` (\"cutout\", \"stabilize\", \"rendering\", \"mixing audio\" or \"muxing\"), frames done of total, `fraction` of the stage (0-1), and once done the file and its picture size (`width`, `height`), or the error.",
+            "How an export job stands, at once: `state` (\"running\", \"done\", \"cancelled\" or \"failed\"), `stage` (\"cutout\", \"stabilize\", \"rendering\", \"rendering in software\" when the video is drawn again on the CPU, \"mixing audio\" or \"muxing\"), frames done of total, `fraction` of the stage (0-1), and once done the file and its picture size (`width`, `height`), or the error.",
             "export.status",
             Raw,
         )
@@ -908,10 +911,11 @@ fn export_wait(
         let running = current["state"] == "running";
         if let Some(progress) = progress {
             let stage = current["stage"].as_str().unwrap_or_default();
-            let place = stage_place(stage) as f64;
             let fraction = current["fraction"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0);
             let overall = if running {
-                ((place + fraction) / STAGES as f64 * 100.0).min(99.9)
+                // Short of 100 until the job has ended: a last stage done
+                // is not yet a file written.
+                ((stage_place(stage) + fraction) / STAGE_PLACES * 100.0).min(99.9)
             } else {
                 100.0
             };
@@ -1219,61 +1223,6 @@ mod tests {
         }
     }
 
-    /// A backend whose export reports the statuses it is given, in order,
-    /// the last for ever.
-    struct Statuses(std::collections::VecDeque<Value>);
-
-    impl Backend for Statuses {
-        fn call(&mut self, _request: Request) -> Result<Value, ApiError> {
-            let status = if self.0.len() > 1 {
-                self.0.pop_front()
-            } else {
-                self.0.front().cloned()
-            };
-            Ok(status.expect("a status"))
-        }
-
-        fn describe(&self) -> Value {
-            json!({ "mode": "test" })
-        }
-    }
-
-    /// An export that mixes sound and muxes it reports the stages the
-    /// exporter names - "rendering", "mixing audio", "muxing" - and the
-    /// wait's progress climbs through them to the end.
-    #[test]
-    fn export_wait_progress_follows_the_stages_the_exporter_reports() {
-        let running = |stage: &str, frame: i64, total: i64| {
-            json!({ "state": "running", "stage": stage, "frame": frame, "total": total,
-                    "fraction": if total > 0 { frame as f64 / total as f64 } else { 0.0 } })
-        };
-        let mut backend = Statuses(
-            [
-                running("rendering", 50, 100),
-                running("mixing audio", 0, 100),
-                running("muxing", 100, 100),
-                json!({ "state": "done", "stage": "muxing", "frame": 100, "total": 100, "fraction": 1.0 }),
-            ]
-            .into(),
-        );
-        let seen = std::cell::RefCell::new(Vec::new());
-        let report =
-            |progress: f64, total: f64, _: String| seen.borrow_mut().push((progress, total));
-        let cancelled = AtomicBool::new(false);
-        let outcome = export_wait(
-            json!({ "job": "j1" }),
-            &mut backend,
-            &cancelled,
-            Some(&report),
-        )
-        .expect("waits");
-        assert!(!outcome.is_error);
-        assert_eq!(
-            *seen.borrow(),
-            vec![(50.0, 100.0), (60.0, 100.0), (99.9, 100.0), (100.0, 100.0)]
-        );
-    }
-
     #[test]
     fn a_wrong_argument_is_refused_by_the_schema_and_by_the_type_alike() {
         let toolbox = Toolbox::new();
@@ -1288,5 +1237,121 @@ mod tests {
             captions(json!({ "path": "/p", "captions": [{ "start": 2, "end": 1, "text": "x" }] }))
                 .is_err()
         );
+    }
+
+    /// A backend that answers each `export.status` with the next of
+    /// `statuses`, and with the last of them for ever after.
+    struct Replay {
+        statuses: Vec<Value>,
+        next: usize,
+    }
+
+    impl Backend for Replay {
+        fn call(&mut self, _: Request) -> Result<Value, ApiError> {
+            let at = self.next.min(self.statuses.len() - 1);
+            self.next += 1;
+            Ok(self.statuses[at].clone())
+        }
+
+        fn describe(&self) -> Value {
+            json!({ "mode": "test" })
+        }
+    }
+
+    /// A job's status as `export.status` replies with it.
+    fn status(state: &str, stage: Option<&str>, frame: i64, total: i64, fraction: f64) -> Value {
+        let mut status = json!({
+            "job": "j1",
+            "path": "/tmp/Cut",
+            "output": "/tmp/cut.mp4",
+            "state": state,
+            "frame": frame,
+            "total": total,
+            "fraction": fraction,
+        });
+        if let Some(stage) = stage {
+            status["stage"] = json!(stage);
+        }
+        status
+    }
+
+    /// What `export_wait` reports over `statuses`: each figure, what it is
+    /// out of, and the sentence beside it.
+    fn reported(statuses: Vec<Value>) -> Vec<(f64, f64, String)> {
+        let mut backend = Replay { statuses, next: 0 };
+        let heard = std::sync::Mutex::new(Vec::new());
+        let report = |progress: f64, total: f64, message: String| {
+            heard
+                .lock()
+                .expect("unpoisoned")
+                .push((progress, total, message));
+        };
+        let cancelled = AtomicBool::new(false);
+        export_wait(
+            json!({ "job": "j1", "timeoutSeconds": 30 }),
+            &mut backend,
+            &cancelled,
+            Some(&report),
+        )
+        .expect("waits");
+        heard.into_inner().expect("unpoisoned")
+    }
+
+    fn figures(heard: &[(f64, f64, String)]) -> Vec<f64> {
+        heard.iter().map(|(progress, _, _)| *progress).collect()
+    }
+
+    #[test]
+    fn the_figure_climbs_through_the_stages_the_api_reports() {
+        let heard = reported(vec![
+            status("running", Some("rendering"), 50, 100, 0.5),
+            status("running", Some("mixing audio"), 0, 100, 0.0),
+            status("running", Some("muxing"), 100, 100, 1.0),
+            status("done", Some("muxing"), 100, 100, 1.0),
+        ]);
+        assert_eq!(figures(&heard), [50.0, 60.0, 99.9, 100.0]);
+        assert!(heard.iter().all(|(_, total, _)| *total == 100.0));
+        assert_eq!(heard[0].2, "running rendering 50/100");
+    }
+
+    #[test]
+    fn each_stage_has_its_place_and_one_without_a_known_word_is_the_first() {
+        assert_eq!(stage_place("cutout"), 0.0);
+        assert_eq!(stage_place("stabilize"), 1.0);
+        assert_eq!(stage_place("rendering"), 2.0);
+        assert_eq!(stage_place("rendering in software"), 2.0);
+        assert_eq!(stage_place("mixing audio"), 3.0);
+        assert_eq!(stage_place("muxing"), 4.0);
+        assert_eq!(stage_place("pondering"), 0.0);
+        assert_eq!(stage_place(""), 0.0);
+        let heard = reported(vec![
+            status("running", None, 5, 10, 0.5),
+            status("running", Some("stabilize"), 0, 0, 0.5),
+            status("done", None, 10, 10, 1.0),
+        ]);
+        assert_eq!(figures(&heard), [10.0, 30.0, 100.0]);
+    }
+
+    #[test]
+    fn the_figure_never_falls() {
+        let heard = reported(vec![
+            status("running", Some("rendering"), 50, 100, 0.5),
+            // Drawn again from its first frame: lower, so nothing is said.
+            status("running", Some("rendering in software"), 10, 100, 0.1),
+            status("running", Some("rendering in software"), 80, 100, 0.8),
+            status("done", Some("muxing"), 100, 100, 1.0),
+        ]);
+        assert_eq!(figures(&heard), [50.0, 56.0, 100.0]);
+    }
+
+    #[test]
+    fn a_running_job_stays_short_of_the_whole_and_an_ended_one_is_all_of_it() {
+        for ended in ["done", "failed", "cancelled"] {
+            let heard = reported(vec![
+                status("running", Some("muxing"), 100, 100, 7.0),
+                status(ended, Some("muxing"), 100, 100, 1.0),
+            ]);
+            assert_eq!(figures(&heard), [99.9, 100.0], "{ended}");
+        }
     }
 }

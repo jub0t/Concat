@@ -3441,52 +3441,75 @@ pub(crate) fn add_pane(state: &mut Studio, kind: PaneKind) {
     state.dock.split_leaf(&path, kind, side);
 }
 
-/// How long a quit waits for an export it cancelled to stop.
+/// How long quitting waits, in all, for what would outlive the window to
+/// stop: the API's server with its callers' jobs, and the export running,
+/// at its next frame. A render that stops takes its half-written files
+/// with it; one still going after this is left to the process's end.
 const EXPORT_PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// Ends what is still rendering before the process goes, so a quit in the
-/// middle of an export leaves no half-written `.{name}.concat-*` file
-/// beside the output: the window's export is cancelled, and the API's
-/// server is stopped - its jobs cancelled, the caller of each told
-/// `export.failed`, the callers hung up (#431). A render stops at its next
-/// frame and removes its files on the way out; one that does not stop
-/// within [`EXPORT_PATIENCE`] does not keep the quit from quitting.
+/// How often quitting looks whether the export has stopped.
+const EXPORT_LOOK: std::time::Duration = std::time::Duration::from_millis(20);
+
+/// Ends what would outlive the window, before the process goes: the API's
+/// server, its callers told how the jobs it cancelled ended, and the
+/// export running, asked to stop at its next frame. Waits at most
+/// [`EXPORT_PATIENCE`] in all, then lets the process go whatever is left.
+///
+/// Called once the loop has ended, and from the loop-end hook where the
+/// loop never returns; both may come in one quit. The second finds nothing
+/// to do and returns at once: the first took the server out of the
+/// window's state, and the export is over or given up on.
 fn stop_exports() {
     let mut held = None;
     Shell::with(|shell, _| {
-        let mut studio = shell.studio.borrow_mut();
-        held = Some((studio.host.exporter.clone(), studio.host.server.take()));
+        if let Ok(mut studio) = shell.studio.try_borrow_mut() {
+            held = Some((studio.host.server.take(), studio.host.exporter.clone()));
+        }
     });
-    let Some((exporter, server)) = held else {
-        return;
-    };
-    if !exporter.is_busy() && server.is_none() {
-        return;
+    if let Some((server, exporter)) = held {
+        wind_down(server, &exporter, EXPORT_PATIENCE);
     }
-    let until = std::time::Instant::now() + EXPORT_PATIENCE;
-    // The server first: it cancels its own jobs, so each ends as a cancel
-    // its caller can tell apart from a failure.
+}
+
+/// [`stop_exports`] with what it took from the window: `server` stopped and
+/// `exporter`'s export cancelled, within `patience` together. Whether the
+/// export slot was free by the end.
+fn wind_down(
+    server: Option<concat_server::Server>,
+    exporter: &concat_host::export::Exporter,
+    patience: std::time::Duration,
+) -> bool {
+    // A quit with nothing running is never held up, not even to look.
+    if server.is_none() && !exporter.is_busy() {
+        return true;
+    }
+    let deadline = std::time::Instant::now() + patience;
     if let Some(server) = server {
+        // First, so an export of the API's ends as its caller's job,
+        // cancelled - not as the window's, failed - and that is on the
+        // wire before the process goes.
         log::debug!("close: stopping the API's server");
-        let (stopped, wait) = std::sync::mpsc::channel();
-        let _ = std::thread::Builder::new()
-            .name("concat server stop".to_owned())
-            .spawn(move || {
-                server.stop();
-                let _ = stopped.send(());
-            });
-        let _ = wait.recv_timeout(EXPORT_PATIENCE);
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if !server.stop_within(left) {
+            log::warn!(
+                "close: the API's server had not wound down after {}; whoever was still connected was hung up on regardless",
+                concat_log::span(patience)
+            );
+        }
     }
+    // The window's own export, or one of the API's still going.
     exporter.cancel();
-    while exporter.is_busy() && std::time::Instant::now() < until {
-        std::thread::sleep(std::time::Duration::from_millis(20));
+    while exporter.is_busy() && std::time::Instant::now() < deadline {
+        std::thread::sleep(EXPORT_LOOK);
     }
     if exporter.is_busy() {
         log::warn!(
             "close: wanted the export stopped before quitting, but it ran on past {}; Concat quits anyway",
             concat_log::span(EXPORT_PATIENCE)
         );
+        return false;
     }
+    true
 }
 
 /// Safe start: whether this launch draws on the software rasteriser
@@ -3867,5 +3890,93 @@ mod tests {
         drop(session);
         let reopened = Session::open_info(&info).expect("reopens");
         assert_eq!(lanes(&reopened), edited);
+    }
+
+    /// Quitting's wait for what would outlive the window, without one.
+    mod quitting {
+        use std::time::{Duration, Instant};
+
+        use concat_host::export::Exporter;
+
+        use super::Place;
+        use crate::wind_down;
+
+        #[test]
+        fn with_nothing_running_a_quit_returns_at_once() {
+            let started = Instant::now();
+            assert!(wind_down(None, &Exporter::new(), Duration::from_secs(10)));
+            assert!(started.elapsed() < Duration::from_millis(50));
+        }
+
+        #[test]
+        fn a_running_export_is_cancelled_and_waited_for_until_it_stops() {
+            let exporter = Exporter::new();
+            let job = exporter.begin().expect("the slot");
+            // A render that stops at its next frame, a moment after it is
+            // asked.
+            let render = std::thread::spawn(move || {
+                while !job.cancelled() {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                std::thread::sleep(Duration::from_millis(100));
+                drop(job);
+            });
+            let started = Instant::now();
+            assert!(wind_down(None, &exporter, Duration::from_secs(10)));
+            let took = started.elapsed();
+            assert!(
+                took >= Duration::from_millis(100) && took < Duration::from_secs(2),
+                "{took:?}"
+            );
+            assert!(!exporter.is_busy());
+            render.join().expect("the render");
+        }
+
+        #[test]
+        fn an_export_that_will_not_stop_is_given_up_on_after_the_patience() {
+            let exporter = Exporter::new();
+            let job = exporter.begin().expect("the slot");
+            let patience = Duration::from_millis(300);
+            let started = Instant::now();
+            assert!(!wind_down(None, &exporter, patience));
+            let took = started.elapsed();
+            assert!(
+                took >= patience && took < patience + Duration::from_secs(1),
+                "{took:?}"
+            );
+            assert!(job.cancelled(), "asked to stop");
+            assert!(exporter.is_busy(), "and still running");
+            drop(job);
+        }
+
+        #[test]
+        fn a_second_quit_finds_nothing_left_to_do() {
+            let place = Place::new("quit-twice");
+            let dirs = concat_host::AppDirs {
+                config: place.0.join("config"),
+                data: place.0.join("data"),
+            };
+            let config = concat_server::Config {
+                json: Some("127.0.0.1:0".parse().expect("an address")),
+                roots: vec![place.0.clone()],
+                ..concat_server::Config::default()
+            };
+            let server = concat_server::Server::start(config, move |events| {
+                Ok(concat_api::Api::with_dirs(dirs, events))
+            })
+            .expect("starts");
+            let address = server.json_addr().expect("listening");
+            let exporter = Exporter::new();
+            // Where the window keeps it, and the first quit takes it from.
+            let mut held = Some(server);
+            assert!(wind_down(held.take(), &exporter, Duration::from_secs(10)));
+            assert!(
+                std::net::TcpListener::bind(address).is_ok(),
+                "the server stopped"
+            );
+            let started = Instant::now();
+            assert!(wind_down(held.take(), &exporter, Duration::from_secs(10)));
+            assert!(started.elapsed() < Duration::from_millis(50));
+        }
     }
 }
