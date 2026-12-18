@@ -97,6 +97,7 @@ import app.concat.editor.ui.components.IconAction
 import app.concat.editor.ui.components.ToolButton
 import app.concat.editor.ui.icons.ConcatIcons
 import app.concat.editor.ui.shortTimecode
+import app.concat.editor.ui.settings.QuickActionsAlignment
 import app.concat.editor.ui.theme.ConcatColors
 import app.concat.editor.ui.theme.ConcatType
 import app.concat.editor.ui.theme.Dimens
@@ -114,8 +115,14 @@ private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, 
 /** The panels that belong to the selected clip, closed when it is let go. */
 private val CLIP_PANELS = setOf(Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Effects, Panel.Filters)
 
-/** One tool of the bottom toolbar. */
-private class Tool(val icon: ImageVector, val label: String, val enabled: Boolean = true, val active: Boolean = false, val onClick: () -> Unit)
+internal class Tool(
+    val icon: ImageVector,
+    val label: String,
+    val enabled: Boolean = true,
+    val active: Boolean = false,
+    val isShortcut: Boolean = false,
+    val onClick: () -> Unit,
+)
 
 /**
  * The editor: a top bar, the preview (at most about 42% of
@@ -125,7 +132,14 @@ private class Tool(val icon: ImageVector, val label: String, val enabled: Boolea
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: String? = null) {
+internal fun EditorScreen(
+    path: String,
+    session: Int,
+    onClosed: () -> Unit,
+    startTool: String? = null,
+    tabletLayout: Boolean,
+    quickAlignment: QuickActionsAlignment,
+) {
     val application = LocalContext.current.applicationContext as Application
     val model: EditorViewModel = viewModel(
         key = "$path#$session",
@@ -151,6 +165,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     val ui by model.ui.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
     var menu by remember { mutableStateOf(Menu.Root) }
+    val viewport = remember(path, session) { TabletTimelineControls() }
+    var addingTrack by remember { mutableStateOf(false) }
     var panel by remember {
         mutableStateOf(
             when (startTool) {
@@ -197,6 +213,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
     val pickVisual = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
         model.import(uris, audio = false)
     }
+    val pickBin = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { model.importLibrary(it) }
+    val pickBinAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.importLibrary(it) }
     val pickOverlay = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
         model.importOverlay(uris)
     }
@@ -241,29 +259,69 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         if (selected != null && panel == Panel.TextNew) panel = null
     }
 
+    val actions = ToolActions(
+        openPanel = { panel = if (panel == it) null else it },
+        setMenu = { menu = it },
+        deselect = {
+            model.select(null)
+            panel = null
+        },
+        addMedia = ::addMedia,
+        addOverlay = { pickOverlay.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+        addAudio = { pickAudio.launch(arrayOf("audio/*")) },
+        replace = { sound ->
+            if (sound) pickReplacementSound.launch(arrayOf("audio/*"))
+            else pickReplacement.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+        },
+        reversing = ui.reversing,
+        view = view,
+        selectMain = { model.selectAtPlayhead(mainTrackId) },
+        delete = if (tabletLayout) model::deleteWithoutRipple else model::delete,
+        split = {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            model.split()
+        },
+        catalogue = { shelf, adjust ->
+            catalogueAdjust = adjust
+            catalogueShelf = shelf
+        },
+        model = model,
+    )
+    val keyed = selected?.takeIf { it.placeable }?.let { clip ->
+        val at = ((ui.position - clip.start) / clip.duration.coerceAtLeast(1e-6)).coerceIn(0.0, 1.0)
+        clip.keyedAt(at, 0.5 / ((view?.fps ?: 30.0) * clip.duration.coerceAtLeast(1e-6)))
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding()) {
         val total = maxHeight
         val imeVisible = WindowInsets.isImeVisible
-        val previewHeight: Dp = if (fullscreen) total - Dimens.topBar - Dimens.transport else total * Dimens.PREVIEW_SHARE
-        Column(Modifier.fillMaxSize()) {
-            TopBar(
-                name = view?.name ?: "",
-                resolution = view?.let { resolutionLabel(it) } ?: "",
-                canExport = view != null && view.clips.isNotEmpty(),
-                onClose = { model.close(onClosed) },
-                onRename = { renaming = true },
-                onExport = { exporting = true },
-            )
-
+        // The software keyboard can leave less than half a short tablet's normal height.
+        // Give the editing sheet that space, not the preview and both timeline bars.
+        val typing = tabletLayout && imeVisible && panel in listOf(Panel.TextNew, Panel.TextEdit, Panel.Speech)
+        val dock = tabletLayout && !fullscreen && (total >= 400.dp || imeVisible) && maxWidth >= 570.dp
+        val portrait = maxHeight > maxWidth
+        val threePanes = maxWidth >= 880.dp
+        val previewHeight = when {
+            typing -> 0.dp
+            fullscreen -> (total - Dimens.topBar - Dimens.transport).coerceAtLeast(1.dp)
+            dock -> total * if (portrait) .55f else .52f
+            else -> total * Dimens.PREVIEW_SHARE
+        }
+        val editTools = if (dock && selected != null) toolsFor(selected, Menu.Root, mainTrackId, panel, actions) else emptyList()
+        val keyframeTool = keyed?.let {
+            Tool(if (it) ConcatIcons.KeyframeFilled else ConcatIcons.Keyframe, stringResource(R.string.phoneEditor_keyframe),
+                active = it, onClick = model::toggleKeyframe)
+        }
+        val picture: @Composable (Modifier) -> Unit = { modifier ->
             // The preview, letterboxed on the page.
             BoxWithConstraints(
-                Modifier.fillMaxWidth().height(previewHeight).padding(vertical = 6.dp),
+                modifier,
                 contentAlignment = Alignment.Center,
             ) {
                 if (view != null) {
                     val aspect = if (view.height > 0) view.width.toFloat() / view.height else 9f / 16f
-                    val roomW = maxWidth - 24.dp
-                    val roomH = maxHeight
+                    val roomW = (maxWidth - if (dock) 0.dp else 24.dp).coerceAtLeast(1.dp)
+                    val roomH = maxHeight.coerceAtLeast(1.dp)
                     val (w, h) = if (roomW / roomH > aspect) Pair(roomH * aspect, roomH) else Pair(roomW, roomW / aspect)
                     Box(Modifier.size(w, h).background(Color.Black)) {
                         PreviewSurface(model, Modifier.fillMaxSize())
@@ -300,26 +358,65 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                     }
                 }
             }
+        }
+        Column(Modifier.fillMaxSize().padding(horizontal = if (dock) 6.dp else 0.dp)) {
+            if (dock && !typing) {
+                TabletTitle(view, { model.close(onClosed) }, { renaming = true }, { exporting = true }, model::undo, model::redo, { fullscreen = true }, { panel = Panel.Aspect })
+                TabletSeats(portrait = portrait, wide = threePanes, modifier = Modifier.fillMaxWidth().height(previewHeight),
+                    library = {
+                        TabletLibrary(view, application.concat.media, path, model, catalogue,
+                            onImport = { pickBin.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+                            onImportAudio = { pickBinAudio.launch(arrayOf("audio/*")) },
+                            onText = { panel = Panel.TextNew }, onCaptions = { panel = Panel.Captions }, onSpeech = { panel = Panel.Speech },
+                            onTransitions = { actions.catalogue(Shelf.Transitions, false) }, onEffects = { actions.catalogue(Shelf.Effects, false) },
+                            onFilters = { actions.catalogue(Shelf.Filters, false) }, onStickers = { panel = Panel.Stickers },
+                            onVoiceover = { panel = Panel.Voiceover }, onOverlay = actions.addOverlay, modifier = Modifier.fillMaxSize())
+                    },
+                    monitor = { TabletMonitor(ui, model, { fullscreen = true }) { picture(Modifier.fillMaxSize()) } },
+                    inspector = {
+                        TabletInspector(view, selected, model, editTools + listOfNotNull(keyframeTool), { panel = Panel.Aspect }, { renaming = true },
+                            { panel = Panel.Background }, { panel = Panel.Cover }, { panel = Panel.TextEdit },
+                            { actions.catalogue(if (selected?.kind == ClipKind.Transition) Shelf.Transitions else Shelf.Effects, true) })
+                    },
+                )
+                Spacer(Modifier.height(6.dp))
+            } else if (!typing) {
+                TopBar(
+                    name = view?.name ?: "",
+                    resolution = view?.let { resolutionLabel(it) } ?: "",
+                    canExport = view != null && view.clips.isNotEmpty(),
+                    onClose = { model.close(onClosed) },
+                    onRename = { renaming = true },
+                    onExport = { exporting = true },
+                )
 
-            Transport(
-                position = ui.position,
-                duration = view?.duration ?: 0.0,
-                playing = ui.playing,
-                canUndo = view?.canUndo == true,
-                canRedo = view?.canRedo == true,
-                keyframe = selected?.takeIf { it.placeable }?.let { clip ->
-                    val at = ((ui.position - clip.start) / clip.duration.coerceAtLeast(1e-6)).coerceIn(0.0, 1.0)
-                    clip.keyedAt(at, 0.5 / ((view?.fps ?: 30.0) * clip.duration.coerceAtLeast(1e-6)))
-                },
-                fullscreen = fullscreen,
-                onPlay = model::togglePlay,
-                onUndo = model::undo,
-                onRedo = model::redo,
-                onKeyframe = model::toggleKeyframe,
-                onFullscreen = { fullscreen = !fullscreen },
-            )
+                picture(Modifier.fillMaxWidth().height(previewHeight).padding(vertical = 6.dp))
+                Transport(
+                    position = ui.position,
+                    duration = view?.duration ?: 0.0,
+                    playing = ui.playing,
+                    canUndo = view?.canUndo == true,
+                    canRedo = view?.canRedo == true,
+                    keyframe = keyed,
+                    fullscreen = fullscreen,
+                    onPlay = model::togglePlay,
+                    onUndo = model::undo,
+                    onRedo = model::redo,
+                    onKeyframe = model::toggleKeyframe,
+                    onFullscreen = { fullscreen = !fullscreen },
+                )
+            }
 
             if (!fullscreen) {
+                if (dock && !typing) {
+                    val quickTools = editTools.filter { it.isShortcut } + listOfNotNull(keyframeTool)
+                    TabletTimelineHeader(view, quickTools, quickAlignment)
+                    TabletTimelineToolbar(viewport, view?.canUndo == true, view?.canRedo == true,
+                        selected != null && canSplitTabletClip(selected.start, selected.end, ui.position),
+                        selected != null, { addingTrack = true }, model::undo, model::redo,
+                        { selected?.let { model.splitAt(it.id, ui.position) } },
+                        model::deleteWithoutRipple, { panel = Panel.TextNew }, actions.addAudio)
+                }
                 // Clipped, so a panel sliding up never draws over the toolbar.
                 BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
                     val room = maxHeight
@@ -348,6 +445,10 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 panel = Panel.Cover
                             },
                             cover = coverImage,
+                            tabletControls = viewport.takeIf { dock },
+                            onTrackVisibility = model::setTrackVisibility,
+                            onTrackMute = model::setTrackMuted,
+                            onRazorSplit = model::splitAt,
                         )
                     }
                     PanelSlot(visible = panel != null, modifier = Modifier.align(Alignment.BottomCenter)) {
@@ -402,39 +503,13 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                     }
                 }
 
-                if (!imeVisible) {
+                if (!imeVisible && !dock) {
                     val tools = toolsFor(
                         selected = selected,
                         menu = menu,
                         mainTrackId = mainTrackId,
                         panel = panel,
-                        actions = ToolActions(
-                            openPanel = { panel = if (panel == it) null else it },
-                            setMenu = { menu = it },
-                            deselect = {
-                                model.select(null)
-                                panel = null
-                            },
-                            addMedia = ::addMedia,
-                            addOverlay = { pickOverlay.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
-                            addAudio = { pickAudio.launch(arrayOf("audio/*")) },
-                            replace = { sound ->
-                                if (sound) pickReplacementSound.launch(arrayOf("audio/*"))
-                                else pickReplacement.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                            },
-                            reversing = ui.reversing,
-                            view = view,
-                            selectMain = { model.selectAtPlayhead(mainTrackId) },
-                            split = {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                model.split()
-                            },
-                            catalogue = { shelf, adjust ->
-                                catalogueAdjust = adjust
-                                catalogueShelf = shelf
-                            },
-                            model = model,
-                        ),
+                        actions = actions,
                     )
                     Toolbar(tools, key = "${selected?.kind}-${selected != null}-$menu")
                 }
@@ -448,13 +523,23 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 model.dismissMessage()
             }
             Box(
-                Modifier.align(Alignment.TopCenter).padding(top = Dimens.topBar + previewHeight - 52.dp).padding(horizontal = Spacing.xl)
+                Modifier.align(Alignment.TopCenter).padding(top = (Dimens.topBar + previewHeight - 52.dp).coerceAtLeast(0.dp)).padding(horizontal = Spacing.xl)
                     .clip(RoundedCornerShape(Radii.lg)).background(ConcatColors.raised).clickable { model.dismissMessage() }
                     .padding(horizontal = Spacing.lg, vertical = 10.dp),
             ) { Text(message, style = ConcatType.label, color = ConcatColors.fg, textAlign = TextAlign.Center) }
         }
     }
 
+    if (addingTrack) {
+        AlertDialog(onDismissRequest = { addingTrack = false }, title = { Text(stringResource(R.string.tray_addTrack)) },
+            text = { Column {
+                for (bottom in listOf(false, true)) TextButton(onClick = { model.addTrack(bottom); addingTrack = false }) {
+                    Text(stringResource(if (bottom) R.string.tray_addTrackBottom else R.string.tray_addTrackTop))
+                }
+            } }, confirmButton = {}, dismissButton = {
+                TextButton(onClick = { addingTrack = false }) { Text(stringResource(R.string.common_cancel)) }
+            })
+    }
     catalogueShelf?.let { shelf ->
         CatalogueSheet(shelf, catalogue, model, catalogueAdjust, onDismiss = { catalogueShelf = null })
     }
@@ -611,6 +696,7 @@ private class ToolActions(
     /** The project as it stands: which files are a template's slots. */
     val view: ProjectView?,
     val selectMain: () -> Unit,
+    val delete: () -> Unit,
     val split: () -> Unit,
     val catalogue: (Shelf, Boolean) -> Unit,
     val model: EditorViewModel,
@@ -669,8 +755,8 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
             back,
             Tool(ConcatIcons.Transition, stringResource(R.string.phoneEditor_change), active = panel == Panel.Transitions, onClick = open(Panel.Transitions)),
             Tool(ConcatIcons.Sliders, stringResource(R.string.common_adjust)) { a.catalogue(Shelf.Transitions, true) },
-            Tool(ConcatIcons.Copy, stringResource(R.string.studio_duplicate), onClick = m::duplicate),
-            Tool(ConcatIcons.Trash, stringResource(R.string.common_delete), onClick = m::delete),
+            Tool(ConcatIcons.Copy, stringResource(R.string.studio_duplicate), isShortcut = true, onClick = m::duplicate),
+            Tool(ConcatIcons.Trash, stringResource(R.string.common_delete), onClick = a.delete),
         )
     }
     val picture = selected.kind == ClipKind.Video || selected.kind == ClipKind.Image
@@ -680,20 +766,20 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
         add(back)
         if (selected.kind == ClipKind.Text) add(Tool(ConcatIcons.TextMark, stringResource(R.string.titleBar_edit), active = panel == Panel.TextEdit, onClick = open(Panel.TextEdit)))
         add(Tool(ConcatIcons.Split, stringResource(R.string.phoneEditor_split), onClick = a.split))
-        if (selected.kind != ClipKind.Text) add(Tool(ConcatIcons.SpeedConstant, stringResource(R.string.common_speed), active = panel == Panel.Speed, onClick = open(Panel.Speed)))
-        if (sound) add(Tool(ConcatIcons.Volume, stringResource(R.string.phoneCommon_volume), active = panel == Panel.Volume, onClick = open(Panel.Volume)))
+        if (selected.kind != ClipKind.Text) add(Tool(ConcatIcons.SpeedConstant, stringResource(R.string.common_speed), active = panel == Panel.Speed, isShortcut = true, onClick = open(Panel.Speed)))
+        if (sound) add(Tool(ConcatIcons.Volume, stringResource(R.string.phoneCommon_volume), isShortcut = true, active = panel == Panel.Volume, onClick = open(Panel.Volume)))
         if (sound) add(Tool(ConcatIcons.Curves, stringResource(R.string.motion_fade), active = panel == Panel.Fade, onClick = open(Panel.Fade)))
-        add(Tool(ConcatIcons.Trash, stringResource(R.string.common_delete), onClick = m::delete))
-        add(Tool(ConcatIcons.Copy, stringResource(R.string.studio_duplicate), onClick = m::duplicate))
+        add(Tool(ConcatIcons.Trash, stringResource(R.string.common_delete), onClick = a.delete))
+        add(Tool(ConcatIcons.Copy, stringResource(R.string.studio_duplicate), isShortcut = true, onClick = m::duplicate))
         add(Tool(ConcatIcons.Sparkle, stringResource(R.string.common_effects), active = panel == Panel.Effects, onClick = open(Panel.Effects)))
         if (selected.kind != ClipKind.Audio) add(Tool(ConcatIcons.Filter, stringResource(R.string.mediaPane_filters), active = panel == Panel.Filters, onClick = open(Panel.Filters)))
         add(Tool(ConcatIcons.Sliders, stringResource(R.string.common_adjust)) { a.catalogue(Shelf.Effects, true) })
-        if (selected.kind != ClipKind.Audio) add(Tool(ConcatIcons.Eye, stringResource(R.string.common_opacity), active = panel == Panel.Opacity, onClick = open(Panel.Opacity)))
-        if (picture) add(Tool(ConcatIcons.FlipH, stringResource(R.string.motion_flip), active = selected.flipH, onClick = m::flip))
-        if (selected.placeable) add(Tool(ConcatIcons.Wand, stringResource(R.string.phoneClipLook_animation), active = panel == Panel.Animation, onClick = open(Panel.Animation)))
-        if (picture) add(Tool(ConcatIcons.Frame, stringResource(R.string.clipInspector_crop), active = panel == Panel.Crop, onClick = open(Panel.Crop)))
+        if (selected.kind != ClipKind.Audio) add(Tool(ConcatIcons.Eye, stringResource(R.string.common_opacity), isShortcut = true, active = panel == Panel.Opacity, onClick = open(Panel.Opacity)))
+        if (picture) add(Tool(ConcatIcons.FlipH, stringResource(R.string.motion_flip), isShortcut = true, active = selected.flipH, onClick = m::flip))
+        if (selected.placeable) add(Tool(ConcatIcons.Wand, stringResource(R.string.phoneClipLook_animation), isShortcut = true, active = panel == Panel.Animation, onClick = open(Panel.Animation)))
+        if (picture) add(Tool(ConcatIcons.Frame, stringResource(R.string.clipInspector_crop), isShortcut = true, active = panel == Panel.Crop, onClick = open(Panel.Crop)))
         if (picture) add(Tool(ConcatIcons.MaskCircle, stringResource(R.string.mask_title), active = panel == Panel.Mask, onClick = open(Panel.Mask)))
-        if (picture) add(Tool(ConcatIcons.Pause, stringResource(R.string.timelinePane_freeze), onClick = m::freeze))
+        if (picture) add(Tool(ConcatIcons.Pause, stringResource(R.string.timelinePane_freeze), isShortcut = true, onClick = m::freeze))
         if (selected.kind == ClipKind.Video || selected.kind == ClipKind.Audio) {
             val running = a.reversing
             when {
@@ -787,7 +873,7 @@ private fun PreviewSurface(model: EditorViewModel, modifier: Modifier) {
         onSurface { surface, width, height ->
             model.surfaceChanged(surface, width, height)
             surface.onChanged { w, h -> model.surfaceChanged(this, w, h) }
-            surface.onDestroyed { model.surfaceDestroyed() }
+            surface.onDestroyed { model.surfaceDestroyed(this) }
         }
     }
 }

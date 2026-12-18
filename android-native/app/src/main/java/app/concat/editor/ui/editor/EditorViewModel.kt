@@ -182,7 +182,9 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         preview?.attachSurface(surface, width, height, MODE)
     }
 
-    fun surfaceDestroyed() {
+    fun surfaceDestroyed(surface: Surface) {
+        // A new pane can already own another surface when the old one goes away on rotation.
+        if (pending?.first !== surface) return
         pending = null
         // Must return only once nothing draws on it.
         preview?.detachSurface()
@@ -277,6 +279,35 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     /** One end of a clip dragged by [delta] seconds: `trimClip`, the lane left as it is. */
     fun trim(clipId: String, edge: String, delta: Double) {
         change(t(R.string.phoneEditor_trim)) { apply(Commands.trimClip(clipId, edge, delta, ripple = false)) }
+    }
+
+    /** Add a copy of an existing asset to the first available lane at the playhead. */
+    fun placeLibraryMedia(id: String) {
+        val at = _ui.value.position
+        change(t(R.string.phoneTimeline_addMedia)) {
+            val view = apply(Commands.addClipsInSequence(listOf(id), at))
+            view.createdId?.let { created -> _ui.update { it.copy(selected = created) } }
+            view
+        }
+    }
+
+    /** Desktop-style bin import; placement remains a separate editing action. */
+    fun importLibrary(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        change(t(R.string.mediaPane_import)) {
+            importBinItems(
+                uris,
+                importOne = { uri ->
+                    val file = withContext(Dispatchers.IO) { copyIn(uri) }
+                    api.import(path, file.absolutePath)
+                },
+                onFailure = { error ->
+                    val label = t(R.string.mediaPane_import)
+                    Log.w(TAG, "$label failed", error)
+                    say(error.message ?: t(R.string.phoneEditor_didNotWork, label))
+                },
+            )
+        }
     }
 
     /** A sound file (read aloud, recorded) into the bin and onto the timeline at [at]. */
@@ -397,6 +428,21 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     fun split() {
         val clip = selectedClip() ?: return
         change(t(R.string.phoneEditor_split)) { apply(Commands.splitClips(listOf(clip.id), _ui.value.position)) }
+    }
+
+    fun splitAt(clipId: String, time: Double) {
+        val clip = _ui.value.view?.clip(clipId) ?: return
+        if (!canSplitTabletClip(clip.start, clip.end, time)) return
+        select(clipId)
+        scrubTo(time)
+        change(t(R.string.studio_splitAtPlayhead)) { apply(Commands.splitClips(listOf(clipId), time)) }
+    }
+
+    /** Desktop tray deletes the selection without pulling following clips left. */
+    fun deleteWithoutRipple() {
+        val clip = selectedClip() ?: return
+        select(null)
+        change(t(R.string.tray_deleteSelected)) { apply(Commands.removeClips(listOf(clip.id), ripple = false)) }
     }
 
     fun delete() {
@@ -531,6 +577,22 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
     fun toggleMute() {
         val clip = selectedClip() ?: return
         change(t(if (clip.muted) R.string.phoneEditor_unmute else R.string.studio_mute)) { apply(Commands.updateClip(clip.id, JSONObject().put("muted", !clip.muted))) }
+    }
+
+    fun addTrack(bottom: Boolean) {
+        change(t(R.string.tray_addTrack)) { apply(Commands.addTrack(bottom)) }
+    }
+
+    fun setTrackVisibility(trackId: String, visible: Boolean) {
+        change(t(if (visible) R.string.trackHeader_showLane else R.string.trackHeader_hideLane)) {
+            apply(Commands.setTrackFlag(trackId, "visible", visible))
+        }
+    }
+
+    fun setTrackMuted(trackId: String, muted: Boolean) {
+        change(t(if (muted) R.string.trackHeader_muteLane else R.string.trackHeader_unmuteLane)) {
+            apply(Commands.setTrackFlag(trackId, "muted", muted))
+        }
     }
 
     /** The main track's own sound off or on, every clip on it in one undo step. */

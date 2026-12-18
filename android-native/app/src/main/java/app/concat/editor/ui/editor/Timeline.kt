@@ -13,16 +13,21 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -44,7 +49,17 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.ScrollAxisRange
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.scrollBy
+import androidx.compose.ui.semantics.verticalScrollAxisRange
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -173,8 +188,35 @@ fun Timeline(
     onCover: () -> Unit,
     modifier: Modifier = Modifier,
     cover: ImageBitmap? = null,
+    tabletControls: TabletTimelineControls? = null,
+    onTrackVisibility: ((trackId: String, visible: Boolean) -> Unit)? = null,
+    onTrackMute: ((trackId: String, muted: Boolean) -> Unit)? = null,
+    onRazorSplit: ((clipId: String, time: Double) -> Unit)? = null,
 ) {
     var pxPerSecond by remember { mutableFloatStateOf(0f) }
+    val tablet = tabletControls != null
+    val density = LocalDensity.current
+    val gutter = if (tablet) with(density) { 96.dp.toPx() } else 0f
+    val initialScale = with(density) { (if (tablet) 32.dp else 64.dp).toPx() }
+    var viewportSize by remember { mutableStateOf(IntSize.Zero) }
+    val viewportWidth = viewportSize.width.toFloat()
+    var viewportStart by remember { mutableStateOf(0.0) }
+    LaunchedEffect(tabletControls?.zoom, viewportWidth) {
+        val request = tabletControls?.zoom ?: return@LaunchedEffect
+        if (viewportWidth <= gutter) return@LaunchedEffect
+        val current = pxPerSecond.takeIf { it > 0f } ?: initialScale
+        val zoomed = TabletViewport(viewportStart, current, gutter, viewportWidth).zoom(
+            request, view.duration, with(density) { 1.dp.toPx() },
+        )
+        pxPerSecond = zoomed.pixelsPerSecond
+        viewportStart = zoomed.start
+        tabletControls?.zoom = null
+    }
+    LaunchedEffect(tablet, position, viewportWidth, pxPerSecond) {
+        if (!tablet || viewportWidth <= gutter) return@LaunchedEffect
+        val current = pxPerSecond.takeIf { it > 0f } ?: initialScale
+        viewportStart = TabletViewport(viewportStart, current, gutter, viewportWidth).follow(position).start
+    }
     var drag by remember { mutableStateOf<DragPreview?>(null) }
     var fling by remember { mutableStateOf<Job?>(null) }
     /** Vertical scroll when the lanes overflow; null follows the main track. */
@@ -199,6 +241,9 @@ fun Timeline(
     val transition by rememberUpdatedState(onTransition)
     val muteTrack by rememberUpdatedState(onMuteTrack)
     val openCover by rememberUpdatedState(onCover)
+    val trackVisibility by rememberUpdatedState(onTrackVisibility)
+    val trackMute by rememberUpdatedState(onTrackMute)
+    val razorSplit by rememberUpdatedState(onRazorSplit)
 
     // The selection fades in; the playhead's knob springs while a finger is down.
     val selection = remember { Animatable(1f) }
@@ -209,6 +254,7 @@ fun Timeline(
         }
     }
     val knob = remember { Animatable(0f) }
+    val eye = rememberVectorPainter(ConcatIcons.Eye)
 
     val glyphs = TimelineGlyphs(
         text = rememberVectorPainter(ConcatIcons.TextMark),
@@ -224,17 +270,18 @@ fun Timeline(
         shapes = rememberVectorPainter(ConcatIcons.Shapes),
     )
 
-    Canvas(
-        modifier
-            .fillMaxSize()
-            .pointerInput(Unit) {
-                fun scaleNow() = if (pxPerSecond <= 0f) 64.dp.toPx() else pxPerSecond
+    TimelineAccessibilityLayer(
+        modifier,
+        input = Modifier
+            .pointerInput(tabletControls, gutter, initialScale) {
+                fun scaleNow() = if (pxPerSecond <= 0f) initialScale else pxPerSecond
                 val snapPx = 10.dp.toPx()
                 val handlePx = 16.dp.toPx()
                 val handleWidth = HANDLE.toPx()
 
                 /** The nearest snap point to any of [times] within reach, as (point, which time). */
                 fun snap(times: List<Double>, exclude: String, scale: Float, playhead: Double): Pair<Double, Int>? {
+                    if (tabletControls?.snapping == false) return null
                     val points = ArrayList<Double>()
                     points += playhead
                     points += 0.0
@@ -265,21 +312,34 @@ fun Timeline(
                         val view = currentView
                         val scale = scaleNow()
                         val playhead = currentPosition
-                        val layout = layoutLanes(view, size.height.toFloat(), scrollY, this)
-                        val centre = size.width / 2f
-                        fun timeAt(x: Float) = playhead + (x - centre) / scale
-                        fun xOf(t: Double) = centre + ((t - playhead) * scale).toFloat()
+                        val layout = layoutLanes(view, size.height.toFloat(), scrollY, this, tablet)
+                        val centre = if (tablet) gutter else size.width / 2f
+                        val origin = if (tablet) viewportStart else playhead
+                        val viewport = if (tablet) TabletViewport(origin, scale, gutter, size.width.toFloat()) else null
+                        fun timeAt(x: Float) = viewport?.timeAt(x) ?: origin + (x - centre) / scale
+                        fun xOf(t: Double) = viewport?.xAt(t) ?: centre + ((t - origin) * scale).toFloat()
+                        if (tablet && down.position.y < RULER.toPx() && down.position.x >= gutter) {
+                            down.consume()
+                            scrub(timeAt(down.position.x).coerceIn(0.0, view.duration))
+                            while (true) {
+                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                scrub(timeAt(change.position.x).coerceIn(0.0, view.duration))
+                                change.consume()
+                            }
+                            return@awaitEachGesture
+                        }
                         val downRowIndex = layout.rowAt(down.position.y)
                         val downRow = layout.rows.getOrNull(downRowIndex)
                         val downTime = timeAt(down.position.x)
                         val hit = view.clips.firstOrNull {
-                            it.trackId == downRow?.trackId && downTime >= it.start && downTime < it.end &&
+                            down.position.x >= gutter && it.trackId == downRow?.trackId && downTime >= it.start && downTime < it.end &&
                                 down.position.y >= downRow.top && down.position.y <= downRow.bottom
                         }
 
                         // A handle of the selected clip: trim that end.
                         val chosen = view.clip(currentSelected)
-                        val edge = chosen?.let { clip ->
+                        val edge = chosen?.takeIf { down.position.x >= gutter && tabletControls?.razor != true }?.let { clip ->
                             val row = layout.rows.getOrNull(layout.rowOfTrack(clip.trackId)) ?: return@let null
                             val inLane = down.position.y >= row.top - 6f && down.position.y <= row.bottom + 6f
                             val left = xOf(clip.start)
@@ -351,7 +411,19 @@ fun Timeline(
                         }
 
                         if (outcome == Outcome.Tap) {
-                            val tapped = buttonAt(view, layout, down.position, ::xOf, this)
+                            if (tablet && down.position.x < gutter) {
+                                val track = view.tracks.getOrNull(downRow?.trackIndex ?: -1)
+                                if (track != null && down.position.y >= RULER.toPx()) {
+                                    if (down.position.x < gutter / 2) trackVisibility?.invoke(track.id, !track.visible)
+                                    else trackMute?.invoke(track.id, !track.muted)
+                                }
+                                return@awaitEachGesture
+                            }
+                            if (tabletControls?.razor == true && hit != null && razorSplit != null) {
+                                razorSplit?.invoke(hit.id, downTime)
+                                return@awaitEachGesture
+                            }
+                            val tapped = if (tablet) null else buttonAt(view, layout, down.position, ::xOf, this)
                             when (tapped) {
                                 is TimelineButton.Add -> addMedia()
                                 is TimelineButton.Cut -> transition(tapped.nextClipId)
@@ -402,7 +474,7 @@ fun Timeline(
                         if (vertical) {
                             // Lanes taller than the space: scroll them.
                             val overflow = max(0f, layout.bottom - layout.top - (size.height - RULER.toPx() - 16.dp.toPx()))
-                            var offset = scrollY ?: autoScroll(layout, size.height.toFloat(), this)
+                            var offset = scrollY ?: if (tablet) 0f else autoScroll(layout, size.height.toFloat(), this)
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -424,16 +496,22 @@ fun Timeline(
                             if (event.changes.none { it.pressed }) break
                             if (event.changes.count { it.pressed } > 1) pinched = true
                             val zoom = event.calculateZoom()
-                            if (zoom != 1f) pxPerSecond = (scaleNow() * zoom).coerceIn(8.dp.toPx(), 600.dp.toPx())
+                            if (zoom != 1f) {
+                                pxPerSecond = if (tablet) tabletZoomScale(scaleNow() * zoom, 1.dp.toPx())
+                                else (scaleNow() * zoom).coerceIn(8.dp.toPx(), 600.dp.toPx())
+                            }
                             val pan = event.calculatePan()
-                            if (pan.x != 0f) {
+                            if (tablet && pan.x != 0f) {
+                                viewportStart = TabletViewport(viewportStart, scaleNow(), gutter, size.width.toFloat())
+                                    .pan(pan.x, currentView.duration).start
+                            } else if (pan.x != 0f) {
                                 at = (at - pan.x / scaleNow()).coerceIn(0.0, currentView.duration)
                                 scrub(at)
                             }
                             event.changes.firstOrNull { it.id == down.id }?.let { tracker.addPosition(it.uptimeMillis, it.position) }
                             event.changes.forEach { it.consume() }
                         }
-                        if (!pinched) {
+                        if (!tablet && !pinched) {
                             val velocity = tracker.calculateVelocity().x
                             if (abs(velocity) > 200f) {
                                 val from = at
@@ -451,27 +529,47 @@ fun Timeline(
                     }
                 }
             },
+        tablet = tablet,
+        size = viewportSize,
+        onSize = { viewportSize = it },
+        view = view,
+        scrollY = scrollY,
+        onScroll = { scrollY = it },
+        onTrackVisibility = onTrackVisibility,
+        onTrackMute = onTrackMute,
     ) {
-        val scale = if (pxPerSecond <= 0f) 64.dp.toPx() else pxPerSecond
-        val centre = size.width / 2f
-        val layout = layoutLanes(view, size.height, scrollY, this)
-        fun x(seconds: Double) = centre + ((seconds - position) * scale).toFloat()
+        val scale = if (pxPerSecond <= 0f) initialScale else pxPerSecond
+        val centre = if (tablet) gutter else size.width / 2f
+        val origin = if (tablet) viewportStart else position
+        val layout = layoutLanes(view, size.height, scrollY, this, tablet)
+        val viewport = if (tablet) TabletViewport(origin, scale, gutter, size.width) else null
+        fun x(seconds: Double) = viewport?.xAt(seconds) ?: centre + ((seconds - origin) * scale).toFloat()
         // Read so a strip or an outline landing draws the timeline again.
         media.version
 
-        drawRect(ConcatColors.page)
+        drawRect(if (tablet) Color(0xFF19191B) else ConcatColors.page)
         val main = layout.main
         val moving = drag
 
-        clipRect(top = RULER.toPx()) {
+        clipRect(left = gutter, top = RULER.toPx()) {
             // Lanes, then their clips.
             for (row in layout.rows) {
                 drawRoundRect(
-                    if (row.main) ConcatColors.well else ConcatColors.launchPanel.copy(alpha = 0.6f),
+                    if (tablet) Color(0xFF1E1E20) else if (row.main) ConcatColors.well else ConcatColors.launchPanel.copy(alpha = 0.6f),
                     Offset(0f, row.top),
                     Size(size.width, row.height),
                     CornerRadius(0f),
                 )
+            }
+            if (tablet) {
+                val step = tabletTickStep(scale, 1.dp.toPx())
+                var tick = ceil(origin / step) * step
+                val last = origin + (size.width - gutter) / scale
+                while (tick <= last) {
+                    val at = x(tick)
+                    drawLine(Color.White.copy(alpha = 0.10f), Offset(at, RULER.toPx()), Offset(at, size.height))
+                    tick += step
+                }
             }
             for (row in layout.rows) {
                 for (clip in view.clips) {
@@ -479,17 +577,19 @@ fun Timeline(
                     val beingMoved = moving?.clipId == clip.id
                     drawClip(
                         measurer, glyphs, media, projectPath, view, clip, x(clip.start), x(clip.end), row,
-                        alpha = if (beingMoved) 0.3f else 1f,
+                        alpha = if (beingMoved || (tablet && !view.tracks[row.trackIndex].visible)) 0.3f else 1f,
+                        tablet = tablet,
+                        contentStart = gutter,
                     )
                 }
             }
-            if (main != null) drawMainExtras(measurer, words, glyphs, media, view, main, selected, cover, ::x)
+            if (!tablet && main != null) drawMainExtras(measurer, words, glyphs, media, view, main, selected, cover, ::x)
 
             // The selection: a thick lime frame and chunky white handles.
             val chosen = view.clip(selected)
             if (chosen != null && moving?.clipId != chosen.id) {
                 layout.rows.getOrNull(layout.rowOfTrack(chosen.trackId))?.let { row ->
-                    drawSelection(measurer, chosen, x(chosen.start), x(chosen.end), row, selection.value)
+                    drawSelection(measurer, chosen, x(chosen.start), x(chosen.end), row, selection.value, tablet)
                 }
             }
 
@@ -512,8 +612,8 @@ fun Timeline(
                     }
                     val left = x(moving.start)
                     val right = x(moving.start + moving.duration)
-                    drawClip(measurer, glyphs, media, projectPath, view, clip, left, right, row, alpha = 0.92f)
-                    drawSelection(measurer, clip.copy(start = moving.start, duration = moving.duration), left, right, row, 1f)
+                    drawClip(measurer, glyphs, media, projectPath, view, clip, left, right, row, alpha = 0.92f, tablet = tablet, contentStart = gutter)
+                    drawSelection(measurer, clip.copy(start = moving.start, duration = moving.duration), left, right, row, 1f, tablet)
                 }
                 moving.snappedAt?.let { at ->
                     drawLine(ConcatColors.accent, Offset(x(at), RULER.toPx()), Offset(x(at), size.height), strokeWidth = 1.dp.toPx())
@@ -521,7 +621,36 @@ fun Timeline(
             }
         }
 
-        drawRuler(measurer, position, scale, centre)
+        if (tablet) {
+            drawRect(Color(0xFF222224), size = Size(gutter, size.height))
+            drawLine(ConcatColors.line, Offset(gutter, 0f), Offset(gutter, size.height))
+            clipRect(right = gutter, top = RULER.toPx()) {
+                for (row in layout.rows) {
+                    val lane = view.tracks[row.trackIndex]
+                    val icon = if (lane.muted) glyphs.volumeOff else glyphs.volume
+                    glyph(eye, Offset(16.dp.toPx(), row.centre - 8.dp.toPx()), 16.dp.toPx(),
+                        if (lane.visible) ConcatColors.fgMuted else ConcatColors.fgDim)
+                    glyph(icon, Offset(64.dp.toPx(), row.centre - 8.dp.toPx()), 16.dp.toPx(), ConcatColors.fgMuted)
+                    drawLine(ConcatColors.line, Offset(0f, row.bottom), Offset(gutter, row.bottom))
+                }
+            }
+        }
+        clipRect(left = gutter) { drawRuler(measurer, origin, scale, centre, tablet) }
+        val playheadX = x(position)
+        if (tablet) {
+            if (playheadX in gutter..size.width) {
+                val y = 1.dp.toPx()
+                val purple = TabletAccent
+                drawLine(purple, Offset(playheadX, y), Offset(playheadX, size.height), 1.dp.toPx())
+                drawPath(Path().apply {
+                    moveTo(playheadX - 5.dp.toPx(), y)
+                    lineTo(playheadX + 5.dp.toPx(), y)
+                    lineTo(playheadX, y + 7.dp.toPx())
+                    close()
+                }, purple)
+            }
+            return@TimelineAccessibilityLayer
+        }
 
         // The playhead: a 2dp lime line with a knob that springs under a finger.
         val head = ConcatColors.accent
@@ -533,6 +662,83 @@ fun Timeline(
     }
 }
 
+/** Separate accessibility nodes over the painted buttons. Semantics don't intercept canvas touch
+ * input; TalkBack sees two independent buttons per visible row rather than unlimited custom
+ * actions on one node. The scroll action uses the very same offset as vertical touch panning. */
+@Composable
+private fun TimelineAccessibilityLayer(
+    modifier: Modifier,
+    input: Modifier,
+    tablet: Boolean,
+    size: IntSize,
+    onSize: (IntSize) -> Unit,
+    view: ProjectView,
+    scrollY: Float?,
+    onScroll: (Float) -> Unit,
+    onTrackVisibility: ((String, Boolean) -> Unit)?,
+    onTrackMute: ((String, Boolean) -> Unit)?,
+    paint: DrawScope.() -> Unit,
+) {
+    if (!tablet) {
+        Canvas(modifier.fillMaxSize().then(input), onDraw = paint)
+        return
+    }
+    Box(modifier.fillMaxSize().onSizeChanged(onSize), contentAlignment = AbsoluteAlignment.TopLeft) {
+        Canvas(Modifier.matchParentSize().then(input), onDraw = paint)
+        if (size.height == 0) return@Box
+        val density = LocalDensity.current
+        val layout = layoutLanes(view, size.height.toFloat(), scrollY, density, tablet = true)
+        val ruler = with(density) { RULER.toPx() }
+        val maxScroll = (layout.bottom - layout.top - (size.height - ruler - with(density) { 16.dp.toPx() }))
+            .coerceAtLeast(0f)
+        val offset = (scrollY ?: 0f).coerceIn(0f, maxScroll)
+        val hide = stringResource(R.string.trackHeader_hideLane)
+        val show = stringResource(R.string.trackHeader_showLane)
+        val mute = stringResource(R.string.trackHeader_muteLane)
+        val unmute = stringResource(R.string.trackHeader_unmuteLane)
+        Box(Modifier.size(96.dp, with(density) { size.height.toDp() }).then(
+            if (maxScroll == 0f) Modifier else Modifier.semantics {
+                verticalScrollAxisRange = ScrollAxisRange({ offset }, { maxScroll })
+                scrollBy { _, y ->
+                    val next = (offset + y).coerceIn(0f, maxScroll)
+                    if (next == offset) false else { onScroll(next); true }
+                }
+            },
+        ), contentAlignment = AbsoluteAlignment.TopLeft) {
+            for ((index, row) in layout.rows.withIndex()) {
+                val top = max(row.top, ruler).roundToInt()
+                val bottom = min(row.bottom, size.height.toFloat()).roundToInt()
+                if (bottom <= top) continue
+                val track = view.tracks[row.trackIndex]
+                val number = index + 1
+                val height = with(density) { (bottom - top).toDp() }
+                key(track.id) {
+                    if (onTrackVisibility != null) {
+                        LaneSemanticButton(0, top, height, "${if (track.visible) hide else show} $number") {
+                            onTrackVisibility(track.id, !track.visible)
+                        }
+                    }
+                    if (onTrackMute != null) {
+                        LaneSemanticButton(with(density) { 48.dp.roundToPx() }, top, height,
+                            "${if (track.muted) unmute else mute} $number") {
+                            onTrackMute(track.id, !track.muted)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LaneSemanticButton(x: Int, y: Int, height: androidx.compose.ui.unit.Dp, label: String, activate: () -> Unit) {
+    Box(Modifier.absoluteOffset { IntOffset(x, y) }.size(48.dp, height).semantics {
+        role = Role.Button
+        contentDescription = label
+        onClick { activate(); true }
+    })
+}
+
 private val RULER = Dimens.ruler
 private val SOUND_LANE = 40.dp
 private val HANDLE = 14.dp
@@ -541,15 +747,17 @@ private val LANE_GAP = 6.dp
 private enum class Outcome { Tap, Pan, LongPress }
 
 /** The lanes laid out in [height], following the main track unless scrolled. */
-private fun layoutLanes(view: ProjectView, height: Float, scrollY: Float?, density: androidx.compose.ui.unit.Density): LaneLayout =
+private fun layoutLanes(view: ProjectView, height: Float, scrollY: Float?, density: androidx.compose.ui.unit.Density, tablet: Boolean): LaneLayout =
     with(density) {
         val mainIndex = mainTrackIndex(view)
-        val gap = LANE_GAP.toPx()
+        val gap = if (tablet) 4.dp.toPx() else LANE_GAP.toPx()
         val heights = view.tracks.indices.reversed().map { index ->
             val track = view.tracks[index]
             val used = view.clips.any { it.trackId == track.id }
             val sound = view.clips.any { it.trackId == track.id && it.kind == ClipKind.Audio }
             index to when {
+                tablet && index == mainIndex -> 72.dp.toPx()
+                tablet && !sound -> 40.dp.toPx()
                 index == mainIndex -> Dimens.mainTrack.toPx()
                 sound -> SOUND_LANE.toPx()
                 used -> Dimens.overlayLane.toPx()
@@ -559,7 +767,9 @@ private fun layoutLanes(view: ProjectView, height: Float, scrollY: Float?, densi
         val total = heights.sumOf { it.second.toDouble() }.toFloat() + gap * max(0, heights.size - 1)
         val available = height - RULER.toPx() - 16.dp.toPx()
         var y = RULER.toPx() + 10.dp.toPx()
-        if (total <= available) {
+        if (tablet) {
+            y = RULER.toPx() + 2.dp.toPx() - (scrollY ?: 0f).coerceIn(0f, max(0f, total - available))
+        } else if (total <= available) {
             // Room for all: the block sits a little above the middle.
             y += (available - total) * 0.3f
         } else {
@@ -654,17 +864,23 @@ private fun trimRange(view: ProjectView, clip: Clip, edge: String): Pair<Double,
 
 private fun ruleStyle() = TextStyle(color = ConcatColors.fgDim, fontSize = 9.sp, fontFamily = Inter, fontFeatureSettings = "tnum")
 
+private fun tabletTickStep(scale: Float, dpPx: Float): Double {
+    val minimum = 88f * dpPx / scale
+    return listOf(1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0)
+        .firstOrNull { it >= minimum } ?: (ceil(minimum / 600.0) * 600.0)
+}
+
 /** Time along the top: a labelled tick every so often and dots between. */
-private fun DrawScope.drawRuler(measurer: TextMeasurer, position: Double, scale: Float, centre: Float) {
+private fun DrawScope.drawRuler(measurer: TextMeasurer, position: Double, scale: Float, centre: Float, tablet: Boolean) {
     drawRect(ConcatColors.page, Offset.Zero, Size(size.width, RULER.toPx()))
-    val step = when {
+    val step = if (tablet) tabletTickStep(scale, 1.dp.toPx()) else when {
         scale > 90.dp.toPx() -> 1.0
         scale > 40.dp.toPx() -> 2.0
         scale > 15.dp.toPx() -> 5.0
         else -> 10.0
     }
-    val first = floor((position - centre / scale) / step) * step
-    val last = ceil((position + centre / scale) / step) * step
+    val first = floor((if (tablet) position else position - centre / scale) / step) * step
+    val last = ceil((position + (size.width - centre) / scale) / step) * step
     var tick = max(0.0, first)
     val label = ruleStyle()
     val mid = 8.dp.toPx()
@@ -673,13 +889,13 @@ private fun DrawScope.drawRuler(measurer: TextMeasurer, position: Double, scale:
         val seconds = tick.toLong()
         // Measured first and drawn only where it fits: drawText given a place
         // past the right edge asks for a negative width and throws.
-        val text = measurer.measure("%02d:%02d".format(seconds / 60, seconds % 60), label)
-        val x = at - text.size.width / 2f
-        if (x >= 0f && x + text.size.width <= size.width && abs(at - centre) > text.size.width / 2f + 2.dp.toPx()) {
+        val text = measurer.measure(if (tablet) "%02d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60) else "%02d:%02d".format(seconds / 60, seconds % 60), label)
+        val x = if (tablet) at + 2.dp.toPx() else at - text.size.width / 2f
+        if (x >= 0f && x + text.size.width <= size.width && (tablet || abs(at - centre) > text.size.width / 2f + 2.dp.toPx())) {
             drawText(text, topLeft = Offset(x, mid - text.size.height / 2f))
         }
         val half = centre + ((tick + step / 2 - position) * scale).toFloat()
-        if (half in 0f..size.width) drawCircle(ConcatColors.fgDim, 1.2.dp.toPx(), Offset(half, mid))
+        if (!tablet && half in 0f..size.width) drawCircle(ConcatColors.fgDim, 1.2.dp.toPx(), Offset(half, mid))
         tick += step
     }
 }
@@ -713,9 +929,11 @@ private fun DrawScope.drawClip(
     right: Float,
     row: LaneRow,
     alpha: Float,
+    tablet: Boolean,
+    contentStart: Float,
 ) {
-    if (right < 0 || left > size.width) return
-    val kind = KindColors.of(clip.kind)
+    if (right < contentStart || left > size.width || row.bottom < RULER.toPx() || row.top > size.height) return
+    val kind = if (tablet && clip.kind == ClipKind.Layer) KindColors.filter else KindColors.of(clip.kind)
     val inset = if (row.main) 0f else 1.dp.toPx()
     val box = Rect(left + 1f, row.top + inset, max(left + 3f, right - 1f), row.bottom - inset)
     val corner = CornerRadius((if (row.main) 6 else 5).dp.toPx())
@@ -725,7 +943,9 @@ private fun DrawScope.drawClip(
         when {
             (clip.kind == ClipKind.Video || clip.kind == ClipKind.Image) && file != null -> {
                 drawRect(kind.well.copy(alpha = alpha), box.topLeft, box.size)
-                drawFilmstrip(media, file, clip, box, alpha)
+                val strip = if (tablet && row.main) Rect(box.left, box.top + 16.dp.toPx(), box.right, box.bottom)
+                else box
+                drawFilmstrip(media, file, clip, strip, alpha)
                 if (!row.main) {
                     // An overlay's strip is darkened under its label.
                     drawRect(Color.Black.copy(alpha = 0.25f * alpha), box.topLeft, box.size)
@@ -745,7 +965,22 @@ private fun DrawScope.drawClip(
     val width = box.width
     val glyphSize = 14.dp.toPx()
     var labelLeft = box.left + 6.dp.toPx()
-    val clipLeftOnScreen = max(box.left, 0f)
+    val clipLeftOnScreen = max(box.left, contentStart)
+    if (tablet && row.main) {
+        val labelHeight = 16.dp.toPx()
+        val labelRight = min(box.right, size.width)
+        val labelRoom = (labelRight - clipLeftOnScreen - 8.dp.toPx()).toInt()
+        if (labelRoom > 12.dp.toPx()) {
+            drawRoundRect(kind.color.copy(alpha = alpha), Offset(clipLeftOnScreen, box.top),
+                Size(labelRight - clipLeftOnScreen, labelHeight), CornerRadius(2.dp.toPx()))
+            val title = measurer.measure(
+                clip.name.ifBlank { clip.kind.name },
+                TextStyle(color = Color.White.copy(alpha = alpha), fontSize = 10.sp, fontFamily = Inter),
+                constraints = Constraints(maxWidth = labelRoom), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            drawText(title, topLeft = Offset(clipLeftOnScreen + 4.dp.toPx(), box.top + (labelHeight - title.size.height) / 2f))
+        }
+    }
     if (!row.main && width > 22.dp.toPx()) {
         // A sound's name sits small above its waveform; the rest are centred.
         val sound = clip.kind == ClipKind.Audio
@@ -754,7 +989,7 @@ private fun DrawScope.drawClip(
         labelLeft = clipLeftOnScreen + 6.dp.toPx()
         glyph(kindGlyph(glyphs, clip), Offset(labelLeft, lineY - size / 2f), size, Color.White.copy(alpha = alpha))
         labelLeft += size + 4.dp.toPx()
-        val room = (box.right - labelLeft - 6.dp.toPx()).toInt()
+        val room = (min(box.right, this.size.width) - labelLeft - 6.dp.toPx()).toInt()
         if (room > 12.dp.toPx()) {
             val laid = measurer.measure(
                 clip.name.ifBlank { clip.kind.name },
@@ -769,7 +1004,7 @@ private fun DrawScope.drawClip(
 
     // Badges along the top: speed when it is not 1x, muted, and the effects dot.
     var badgeX = box.left + 4.dp.toPx()
-    val badgeY = box.top + 3.dp.toPx()
+    val badgeY = box.top + (if (tablet && row.main) 18.dp else 3.dp).toPx()
     if (row.main && abs(clip.speed - 1.0) > 1e-3 && width > 36.dp.toPx()) {
         badgeX += drawBadge(measurer, "%.1fx".format(clip.speed), Offset(max(badgeX, 4.dp.toPx()), badgeY)) + 4.dp.toPx()
     }
@@ -855,12 +1090,12 @@ private fun DrawScope.drawWaveform(media: MediaCache, projectPath: String, file:
 }
 
 /** The selected clip's frame: 3dp lime, white handles outside each end, and its length. */
-private fun DrawScope.drawSelection(measurer: TextMeasurer, clip: Clip, left: Float, right: Float, row: LaneRow, alpha: Float) {
+private fun DrawScope.drawSelection(measurer: TextMeasurer, clip: Clip, left: Float, right: Float, row: LaneRow, alpha: Float, tablet: Boolean) {
     if (right < -HANDLE.toPx() || left > size.width + HANDLE.toPx()) return
-    val stroke = 3.dp.toPx()
+    val stroke = (if (tablet) 1.5.dp else 3.dp).toPx()
     val top = row.top - stroke / 2f
     val bottom = row.bottom + stroke / 2f
-    val lime = ConcatColors.accent.copy(alpha = alpha)
+    val lime = (if (tablet) TabletAccent else ConcatColors.accent).copy(alpha = alpha)
     drawRoundRect(
         lime,
         Offset(left, top),
@@ -868,9 +1103,9 @@ private fun DrawScope.drawSelection(measurer: TextMeasurer, clip: Clip, left: Fl
         CornerRadius(2.dp.toPx()),
         style = Stroke(width = stroke),
     )
-    val handle = HANDLE.toPx()
+    val handle = (if (tablet) 5.dp else HANDLE).toPx()
     val radius = CornerRadius(6.dp.toPx())
-    val white = Color.White.copy(alpha = alpha)
+    val white = (if (tablet) TabletAccent else Color.White).copy(alpha = alpha)
     val grip = ConcatColors.page.copy(alpha = alpha)
     val height = bottom - top + stroke
     val y = top - stroke / 2f
@@ -889,7 +1124,7 @@ private fun DrawScope.drawSelection(measurer: TextMeasurer, clip: Clip, left: Fl
     drawLine(grip, Offset(right + handle / 2f, mid - gripHalf), Offset(right + handle / 2f, mid + gripHalf), 2.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
 
     // The duration badge, at the bottom left inside the clip (on screen).
-    if (right - left > 34.dp.toPx()) {
+    if (!tablet && right - left > 34.dp.toPx()) {
         val laid = measurer.measure(secondsLabel(clip.duration), TextStyle(color = Color.White, fontSize = 9.sp, fontFamily = Inter, fontFeatureSettings = "tnum"))
         val pad = 4.dp.toPx()
         val bx = max(left + 4.dp.toPx(), 4.dp.toPx()).coerceAtMost(right - laid.size.width - pad * 2 - 4.dp.toPx())

@@ -773,6 +773,13 @@ class FakeEngineBridge(context: Context) : EngineBridge {
                 }
                 null
             }
+            "setTrackFlag" -> {
+                val flag = command.getString("flag")
+                require(flag == "visible" || flag == "muted")
+                tracks.objectsList().firstOrNull { it.getString("id") == command.getString("trackId") }
+                    ?.put(flag, command.getBoolean("value"))
+                null
+            }
             "updateClip" -> {
                 val clip = clip(command.getString("clipId")) ?: return null
                 val patch = command.getJSONObject("patch")
