@@ -16,9 +16,22 @@ thiserror.workspace = true
 # Manifests are TOML: the format people hand-write. Project files stay JSON.
 toml = "1.1"
 
-[lints]
-workspace = true
-
 [dev-dependencies]
+# The benches: the whole road from the document's knobs to the uniform
+# bytes, measured for one frame of a graded timeline, and what a renderer
+# asks of an applied filter on every frame of every layer that carries
+# one.
+criterion.workspace = true
 # Random expressions and inputs for the expression language (expr.rs).
 proptest = "1"
+
+[[bench]]
+name = "passes"
+harness = false
+
+[[bench]]
+name = "rides"
+harness = false
+
+[lints]
+workspace = true
