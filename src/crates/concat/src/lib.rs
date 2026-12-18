@@ -39,6 +39,7 @@ mod fonts;
 mod format;
 mod gpu;
 mod grading;
+mod guides;
 mod host;
 mod i18n;
 mod keymap;
@@ -2706,6 +2707,23 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     app.on_settings_install_cancel(on_window!(|state| {
         state.handle(Msg::Settings(SettingsMsg::InstallCancel));
+    }));
+    // The Add-ons page: the packs kept on this computer, and the ways to
+    // bring one in or take one off.
+    app.on_settings_addons_refresh(on_window!(|state| {
+        state.handle(Msg::Settings(SettingsMsg::AddonsRefresh));
+    }));
+    app.on_settings_addon_import(on_window!(|state| {
+        state.handle(Msg::Settings(SettingsMsg::AddonImport));
+    }));
+    app.on_settings_addon_remove(on_window!(|state, slug: SharedString| {
+        state.handle(Msg::Settings(SettingsMsg::AddonRemove(slug.to_string())));
+    }));
+    app.on_settings_addons_folder(on_window!(|state| {
+        state.handle(Msg::Settings(SettingsMsg::AddonsFolder));
+    }));
+    app.on_settings_addons_docs(on_window!(|state| {
+        state.handle(Msg::Settings(SettingsMsg::AddonsDocs));
     }));
     app.on_model_activated(on_window!(|state, id: SharedString| {
         state.handle(Msg::Settings(SettingsMsg::ModelActivated(id.to_string())));

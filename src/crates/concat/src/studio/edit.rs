@@ -127,6 +127,11 @@ impl Studio {
                     crate::panes::settings::SettingsMsg::ServerApply { stop_jobs: true },
                 ));
             }
+            Some(Confirm::RemoveAddon { slug, .. }) => {
+                self.handle(crate::panes::Msg::Settings(
+                    crate::panes::settings::SettingsMsg::AddonRemoveConfirmed(slug),
+                ));
+            }
             Some(Confirm::QuitWithoutSaving { .. }) => {
                 crate::closing("by Quit without saving");
                 log::warn!(
@@ -196,6 +201,17 @@ impl Studio {
                 }
                 .into(),
                 action: t("settings.applyAndStop").into(),
+                ..Default::default()
+            },
+            Confirm::RemoveAddon { name, packages, .. } => crate::ui::ConfirmData {
+                open: true,
+                title: t("settings.removeAddonTitle").into(),
+                message: match packages {
+                    1 => tf("settings.removeAddonOne", &[name]),
+                    many => tf("settings.removeAddonMessage", &[name, many]),
+                }
+                .into(),
+                action: t("common.remove").into(),
                 ..Default::default()
             },
         }

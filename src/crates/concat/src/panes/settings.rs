@@ -33,7 +33,7 @@ use crate::panes::{Msg, server_edit};
 use crate::platform;
 use crate::prefs;
 use crate::studio::Studio;
-use crate::ui::{ModelData, SettingsData, ShortcutData};
+use crate::ui::{AddonData, ModelData, SettingsData, ShortcutData};
 
 /// Everything that can happen to the settings sheet.
 #[derive(Clone, Debug)]
@@ -145,6 +145,23 @@ pub enum SettingsMsg {
         version: Version,
         result: Result<Installed, Halt>,
     },
+    /// The Add-ons page: look for new packs now. The answer comes back as
+    /// [`SettingsMsg::AddonsSynced`].
+    AddonsRefresh,
+    AddonsSynced(Result<concat_host::packs::Synced, String>),
+    /// A pack document picked by hand, and the worker taking it in.
+    AddonImport,
+    AddonChosen(std::path::PathBuf),
+    AddonInstalled(Result<(String, usize), String>),
+    /// A pack's removal was asked for. The sheet that asks is the
+    /// confirmation one, so the press comes back as the message below.
+    AddonRemove(String),
+    AddonRemoveConfirmed(String),
+    /// Opens the folder the packs are kept in.
+    AddonsFolder,
+    /// Opens the guide that says how a pack is made: the PDF the window
+    /// carries, written out and handed to this platform's viewer.
+    AddonsDocs,
 }
 
 /// The Version page's index in the column of pages.
@@ -324,6 +341,12 @@ pub struct SettingsPane {
     install: Option<(f32, f32)>,
     /// The running switch's stop flag.
     install_cancel: Arc<AtomicBool>,
+    /// The packs kept on this computer, as the Add-ons page lists them.
+    pub addons: Vec<concat_host::packs::Installed>,
+    /// A check for new packs is running.
+    addons_checking: bool,
+    /// What the last check, import or removal said: done, or why not.
+    addons_note: String,
 }
 
 impl SettingsPane {
@@ -744,6 +767,123 @@ impl SettingsPane {
                     }
                 }
             }
+            SettingsMsg::AddonsRefresh => self.refresh_addons(studio),
+            SettingsMsg::AddonsSynced(result) => {
+                self.addons_checking = false;
+                match result {
+                    Ok(synced) => {
+                        log::info!(
+                            "addons: {} packs listed, {} taken{}",
+                            synced.listed,
+                            synced.taken,
+                            if synced.changed {
+                                "; the shelves are read again"
+                            } else {
+                                ""
+                            }
+                        );
+                        self.addons_note = if synced.taken > 0 {
+                            tf("settings.addonsUpdated", &[&synced.taken])
+                        } else {
+                            t("settings.addonsUpToDate")
+                        };
+                        // A pack that arrived or changed is on the shelves
+                        // now, its cards drawn as any package's are.
+                        if synced.changed {
+                            studio.reload_packages(false);
+                            studio.refresh_art();
+                        }
+                    }
+                    Err(why) => {
+                        log::info!("addons: not brought level: {why}");
+                        self.addons_note = tf("settings.addonsFailed", &[&why]);
+                    }
+                }
+                self.refresh(studio);
+            }
+            SettingsMsg::AddonImport => {
+                crate::host::pick_files_then(
+                    t("settings.importAddon"),
+                    Some((t("settings.addonFiles"), &["json"])),
+                    |studio, _, _, paths| {
+                        if let Some(path) = paths.into_iter().next() {
+                            studio.handle(Msg::Settings(SettingsMsg::AddonChosen(path)));
+                        }
+                    },
+                );
+            }
+            // The file is read and its packages written on a worker: a pack
+            // is small, but it is a file of someone else's and the window
+            // should not wait on the disk for it.
+            SettingsMsg::AddonChosen(path) => {
+                let dirs = studio.host.dirs.clone();
+                spawn_long(
+                    move || {
+                        let bytes = std::fs::read(&path)
+                            .map_err(|error| format!("{}: {error}", path.display()))?;
+                        concat_host::packs::install_document(&dirs, &bytes)
+                    },
+                    |studio, _, _, result| {
+                        studio.handle(Msg::Settings(SettingsMsg::AddonInstalled(result)));
+                    },
+                );
+            }
+            SettingsMsg::AddonInstalled(result) => {
+                match result {
+                    Ok((slug, count)) => {
+                        log::info!("addons: {slug} installed with {count} packages");
+                        studio.notify(&tf("settings.addonInstalled", &[&slug, &count]), false);
+                        studio.reload_packages(false);
+                        studio.refresh_art();
+                        self.addons_note.clear();
+                    }
+                    Err(why) => {
+                        log::warn!("addons: an add-on was not installed: {why}");
+                        studio.notify(&tf("settings.addonInstallFailed", &[&why]), true);
+                    }
+                }
+                self.refresh(studio);
+            }
+            SettingsMsg::AddonRemove(slug) => {
+                // Asked about first: the packages are the app's to fetch
+                // again, but taking them off is a delete all the same.
+                if let Some(addon) = self.addons.iter().find(|addon| addon.slug == slug) {
+                    studio.confirm = Some(crate::studio::Confirm::RemoveAddon {
+                        slug: addon.slug.clone(),
+                        name: addon.name.clone(),
+                        packages: addon.packages,
+                    });
+                }
+            }
+            SettingsMsg::AddonRemoveConfirmed(slug) => {
+                match concat_host::packs::remove(&studio.host.dirs, &slug) {
+                    Ok(removed) => {
+                        log::info!("addons: {slug} removed · {removed} packages");
+                        studio.notify(&tf("settings.addonRemoved", &[&slug, &removed]), false);
+                        studio.reload_packages(false);
+                        studio.refresh_art();
+                    }
+                    Err(why) => {
+                        log::warn!("addons: {slug} was not removed: {why}");
+                        studio.notify(&tf("settings.addonRemoveFailed", &[&why]), true);
+                    }
+                }
+                self.refresh(studio);
+            }
+            SettingsMsg::AddonsFolder => {
+                let folder = concat_host::packs::effects(&studio.host.dirs);
+                let shown = std::fs::create_dir_all(&folder)
+                    .map_err(|error| error.to_string())
+                    .and_then(|()| platform::reveal(&folder.to_string_lossy()));
+                if let Err(error) = shown {
+                    studio.notify(&tf("settings.addonsFolderFailed", &[&error]), true);
+                }
+            }
+            SettingsMsg::AddonsDocs => {
+                if let Err(error) = crate::guides::open_addons(&studio.host.dirs) {
+                    studio.notify(&tf("settings.addonsDocsFailed", &[&error]), true);
+                }
+            }
         }
     }
 
@@ -758,6 +898,26 @@ impl SettingsPane {
         spawn_long(updates::fetch_releases, |studio, _, _, result| {
             studio.handle(Msg::Settings(SettingsMsg::UpdatesFetched(result)));
         });
+    }
+
+    /// Asks the Hub for its library's packs on a worker; the answer comes
+    /// back as [`SettingsMsg::AddonsSynced`]. A check already running is
+    /// not asked twice, and one the person asked for runs whether or not
+    /// the launch's own sync is switched on: the switch is about what
+    /// arrives at start, not about what a press may fetch.
+    fn refresh_addons(&mut self, studio: &mut Studio) {
+        if self.addons_checking {
+            return;
+        }
+        self.addons_checking = true;
+        self.addons_note.clear();
+        let dirs = studio.host.dirs.clone();
+        spawn_long(
+            move || concat_host::packs::sync(&concat_host::account::Hub::new(), &dirs),
+            |studio, _, _, result| {
+                studio.handle(Msg::Settings(SettingsMsg::AddonsSynced(result)));
+            },
+        );
     }
 
     /// Fetches the chosen release's package for this machine on a worker,
@@ -1076,6 +1236,7 @@ impl SettingsPane {
     /// keeps its progress across the rebuild.
     fn refresh(&mut self, studio: &mut Studio) {
         let dirs = &studio.host.dirs;
+        self.addons = concat_host::packs::installed(dirs);
         let downloading: HashMap<String, (Option<f32>, bool)> = self
             .transcribers
             .iter()
@@ -1297,6 +1458,38 @@ impl SettingsPane {
                     .collect::<Vec<_>>(),
             ))),
             capturing: self.capturing.clone().unwrap_or_default().into(),
+            addons: ModelRc::from(Rc::new(VecModel::from(
+                self.addons
+                    .iter()
+                    .map(|addon| AddonData {
+                        slug: addon.slug.as_str().into(),
+                        name: addon.name.as_str().into(),
+                        version: addon.version.as_str().into(),
+                        detail: match addon.packages {
+                            1 => tf("settings.addonDetailOne", &[&size_text(addon.bytes)]),
+                            count => tf("settings.addonDetail", &[&count, &size_text(addon.bytes)]),
+                        }
+                        .into(),
+                    })
+                    .collect::<Vec<_>>(),
+            ))),
+            addons_summary: {
+                let packages: usize = self.addons.iter().map(|addon| addon.packages).sum();
+                let bytes: u64 = self.addons.iter().map(|addon| addon.bytes).sum();
+                if self.addons.is_empty() {
+                    t("settings.noAddonsYet")
+                } else if self.addons.len() == 1 {
+                    tf("settings.addonsSummaryOne", &[&packages, &size_text(bytes)])
+                } else {
+                    tf(
+                        "settings.addonsSummary",
+                        &[&self.addons.len(), &packages, &size_text(bytes)],
+                    )
+                }
+                .into()
+            },
+            addons_checking: self.addons_checking,
+            addons_note: self.addons_note.as_str().into(),
             language: self.language as i32,
             log_level: LOG_LEVELS
                 .iter()
@@ -1456,6 +1649,18 @@ const DOWNLOAD_SOURCE_NAMES: [&str; 5] = [
 /// A switch's state as the log says it.
 fn on_off(on: bool) -> &'static str {
     if on { "on" } else { "off" }
+}
+
+/// Bytes as the Add-ons page writes them: the unit that keeps the number
+/// short, and one decimal where a pack is measured in megabytes.
+fn size_text(bytes: u64) -> String {
+    if bytes >= 1_000_000 {
+        format!("{:.1} MB", bytes as f64 / 1_000_000.0)
+    } else if bytes >= 1000 {
+        format!("{} KB", bytes / 1000)
+    } else {
+        format!("{bytes} B")
+    }
 }
 
 const LOG_LEVELS: [log::LevelFilter; 5] = [

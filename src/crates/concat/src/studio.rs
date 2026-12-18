@@ -1055,7 +1055,7 @@ same_with_models! {
     same_transition_choice: crate::ui::TransitionChoiceData => options, values;
     same_key_row: crate::ui::KeyRowData => keys;
     same_export: crate::ui::ExportData => resolutions, rates, rate_details;
-    same_settings: crate::ui::SettingsData => shortcuts;
+    same_settings: crate::ui::SettingsData => shortcuts, addons;
     same_relink: crate::ui::RelinkData => items;
     same_start: crate::ui::StartData => rate_options;
     same_captions: crate::ui::CaptionsSheetData => sources;
@@ -2920,6 +2920,15 @@ pub enum Confirm {
     /// Applying a new address for the server, which restarts it and so
     /// stops the `jobs` scripts and apps have running.
     StopServerJobs { jobs: usize },
+    /// Taking an add-on off this computer: its packages leave the folder
+    /// and its effects leave the shelves. A check brings it back, but the
+    /// delete is a delete all the same, so it is asked about.
+    RemoveAddon {
+        slug: String,
+        /// The pack's name, as the page showed it.
+        name: String,
+        packages: usize,
+    },
 }
 
 /// One clip on the clipboard: the clip as it was when copied, the place

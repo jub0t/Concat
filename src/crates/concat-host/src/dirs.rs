@@ -128,11 +128,18 @@ impl AppDirs {
     pub fn library(&self) -> PathBuf {
         self.data.clone()
     }
+
+    /// The guides the window carries inside itself, written out one file
+    /// each to be opened: see `guides` in the window. In `data`, as
+    /// everything that is written again rather than kept.
+    pub fn guides(&self) -> PathBuf {
+        self.data.join("guides")
+    }
 }
 
 /// The folders under `data`, each named where it is made: models, caches
 /// and logs. What is not listed is the settings', and stays in `config`.
-const DATA_FOLDERS: [&str; 10] = [
+const DATA_FOLDERS: [&str; 11] = [
     "cutout-models",  // concat-vision, models.rs
     "whisper-models", // concat-speech, transcribe.rs
     "tts-models",     // concat-speech, tts.rs
@@ -143,6 +150,7 @@ const DATA_FOLDERS: [&str; 10] = [
     "audio",          // sounds.rs: the Audio page's own sounds; see `library`
     "voices",         // voices.rs: saved cloned voices; see `library`
     "sounds",         // sounds.rs: Concat's sounds, downloaded on first use
+    "guides",         // concat/guides.rs: the papers the window carries
 ];
 
 /// Moves what an older build kept under `from` - Windows kept models and
