@@ -4,17 +4,21 @@
 package app.concat.editor
 
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -24,8 +28,11 @@ import app.concat.editor.ui.editor.EditorScreen
 import app.concat.editor.ui.projects.ProjectsScreen
 import app.concat.editor.ui.settings.SettingsScreen
 import app.concat.editor.ui.settings.AppLanguage
+import app.concat.editor.ui.settings.TabletEditorPreferences
 import app.concat.editor.ui.theme.ConcatTheme
 import kotlinx.coroutines.launch
+
+internal const val TABLET_MIN_WIDTH_DP = 600
 
 /** Three screens: the projects, the editor on one of them, and settings. */
 class MainActivity : ComponentActivity() {
@@ -67,8 +74,24 @@ class MainActivity : ComponentActivity() {
                 var session by rememberSaveable { mutableIntStateOf(0) }
                 var settings by rememberSaveable { mutableStateOf(false) }
                 val path = open
+                val tablet = LocalConfiguration.current.smallestScreenWidthDp >= TABLET_MIN_WIDTH_DP
+                var tabletPrefs by remember { mutableStateOf(TabletEditorPreferences.read(this@MainActivity)) }
+                val tabletLayout = tablet && !tabletPrefs.classic
+                SideEffect {
+                    // Keep the existing portrait policy outside the tablet editor.
+                    val orientation = if (tabletLayout && path != null) ActivityInfo.SCREEN_ORIENTATION_USER
+                    else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    if (requestedOrientation != orientation) requestedOrientation = orientation
+                }
                 if (path == null && settings) {
-                    SettingsScreen(onBack = { settings = false })
+                    SettingsScreen(
+                        onBack = { settings = false },
+                        tabletPrefs = tabletPrefs.takeIf { tablet },
+                        onTabletPrefs = {
+                            it.write(this@MainActivity)
+                            tabletPrefs = it
+                        },
+                    )
                 } else if (path == null) {
                     ProjectsScreen(
                         onOpen = { project, startTool ->
@@ -82,7 +105,7 @@ class MainActivity : ComponentActivity() {
                     EditorScreen(path, session, onClosed = {
                         open = null
                         tool = null
-                    }, startTool = tool)
+                    }, startTool = tool, tabletLayout = tabletLayout, quickAlignment = tabletPrefs.quickActions)
                 }
             }
         }

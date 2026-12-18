@@ -14,13 +14,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
@@ -33,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,6 +49,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -90,7 +98,12 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
  * to logcat only.
  */
 @Composable
-fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
+internal fun SettingsScreen(
+    onBack: () -> Unit,
+    tabletPrefs: TabletEditorPreferences?,
+    onTabletPrefs: (TabletEditorPreferences) -> Unit,
+    model: SettingsViewModel = viewModel(),
+) {
     val models by model.models.state.collectAsStateWithLifecycle()
     val version by model.version.collectAsStateWithLifecycle()
     var deleting by remember { mutableStateOf<ModelInfo?>(null) }
@@ -110,6 +123,10 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
         ) {
             item { Heading(stringResource(R.string.settings_language)) }
             item { LanguageRow() }
+            if (tabletPrefs != null) {
+                item { Heading(stringResource(R.string.phoneSettings_tabletEditor)) }
+                item { TabletEditorSettings(tabletPrefs, onTabletPrefs) }
+            }
             item { Heading(stringResource(R.string.phoneSettings_captionsModels)) }
             items(models.info.transcribers, key = { "t-${it.id}" }) { info ->
                 ModelRow(info, models.downloads[info.id]?.fraction, onDownload = { model.models.download(info) }, onDelete = { deleting = info })
@@ -175,6 +192,56 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
             confirmButton = { TextButton(onClick = model.models::dismissError) { Text(stringResource(R.string.phoneCommon_ok)) } },
             text = { Text(message) },
         )
+    }
+}
+
+@Composable
+private fun TabletEditorSettings(prefs: TabletEditorPreferences, onChange: (TabletEditorPreferences) -> Unit) {
+    val classicLabel = stringResource(R.string.phoneSettings_tabletClassic)
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(classicLabel, color = Palette.text, fontSize = 14.sp)
+                Text(stringResource(R.string.phoneSettings_tabletClassicHint), color = Palette.muted, fontSize = 12.sp)
+            }
+            Switch(
+                checked = prefs.classic,
+                onCheckedChange = { onChange(prefs.copy(classic = it)) },
+                modifier = Modifier.semantics {
+                    contentDescription = classicLabel
+                },
+            )
+        }
+        Text(stringResource(R.string.phoneSettings_tabletQuickActions), color = Palette.text, fontSize = 14.sp)
+        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (option in QuickActionsAlignment.entries) {
+                val label = stringResource(when (option) {
+                    QuickActionsAlignment.Off -> R.string.settings_off
+                    QuickActionsAlignment.Left -> R.string.common_left
+                    QuickActionsAlignment.Center -> R.string.textPanel_center
+                    QuickActionsAlignment.Right -> R.string.common_right
+                })
+                val selected = option == prefs.quickActions
+                Box(
+                    Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
+                        .background(if (selected && !prefs.classic) Palette.background else Palette.surface)
+                        .selectable(
+                            selected = selected, enabled = !prefs.classic, role = Role.RadioButton,
+                            onClick = { onChange(prefs.copy(quickActions = option)) },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(label, color = if (selected && !prefs.classic) Palette.accent else Palette.muted, fontSize = 13.sp)
+                }
+            }
+        }
     }
 }
 

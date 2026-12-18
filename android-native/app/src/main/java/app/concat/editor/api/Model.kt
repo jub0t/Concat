@@ -155,6 +155,7 @@ data class ProjectView(
     val createdId: String?,
     /** The active timeline's id: what the timeline commands name. */
     val timelineId: String = "",
+    val timelineName: String = "",
     /** The cover as the document holds it (`{"kind":"frame","time":s}` or `{"kind":"picture","path":..}`), or none. */
     val cover: JSONObject? = null,
 ) {
@@ -247,6 +248,7 @@ data class ProjectView(
                 }.sortedBy { it.start },
                 createdId = json.optString("createdId").ifEmpty { null },
                 timelineId = timeline.optString("id"),
+                timelineName = timeline.optString("name"),
             )
         }
 

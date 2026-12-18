@@ -346,6 +346,9 @@ object Commands {
     fun trimClip(clipId: String, edge: String, delta: Double, ripple: Boolean) =
         op("trimClip").put("clipId", clipId).put("edge", edge).put("delta", delta).put("ripple", ripple)
 
+    fun setTrackFlag(trackId: String, flag: String, value: Boolean) =
+        op("setTrackFlag").put("trackId", trackId).put("flag", flag).put("value", value)
+
     fun updateClip(clipId: String, patch: JSONObject) = op("updateClip").put("clipId", clipId).put("patch", patch)
 
     /**

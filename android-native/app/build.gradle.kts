@@ -90,6 +90,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     // UniFFI's Kotlin calls the engine through JNA.
     implementation("net.java.dev.jna:jna:5.15.0@aar")
+    testImplementation("junit:junit:4.13.2")
 }
 
 // The app's words: the same locale files the desktop reads
