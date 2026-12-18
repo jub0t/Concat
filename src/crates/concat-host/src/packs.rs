@@ -192,21 +192,15 @@ pub fn sync(hub: &Hub, dirs: &AppDirs) -> Result<Synced, String> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());
-    bring_level(
-        &dirs.packs(),
-        &envelope,
-        index::ROOTS,
-        now,
-        &mut |pack| {
-            let address = &pack.manifest;
-            if !(address.starts_with("https://") || plain && address.starts_with("http://")) {
-                return Err(format!(
-                    "{address} is not an address a pack is fetched from"
-                ));
-            }
-            fetch(address, MAX_PACK_BYTES.min(pack.bytes))
-        },
-    )
+    bring_level(&dirs.packs(), &envelope, index::ROOTS, now, &mut |pack| {
+        let address = &pack.manifest;
+        if !(address.starts_with("https://") || plain && address.starts_with("http://")) {
+            return Err(format!(
+                "{address} is not an address a pack is fetched from"
+            ));
+        }
+        fetch(address, MAX_PACK_BYTES.min(pack.bytes))
+    })
 }
 
 /// [`sync`], from the envelope on: what it is once the index has arrived.
@@ -644,7 +638,7 @@ impl Trials {
 
 /// The digest of a package folder's files, names and bytes, and of this
 /// build; None when the folder cannot be read.
-fn fingerprint(folder: &Path) -> Option<String> {
+pub(crate) fn fingerprint(folder: &Path) -> Option<String> {
     use sha2::{Digest, Sha256};
     let mut names: Vec<PathBuf> = std::fs::read_dir(folder)
         .ok()?
@@ -811,7 +805,11 @@ mod tests {
         assert!(there(root.path(), "concat.pack-one"));
         let kept = Kept::read(root.path());
         assert_eq!((kept.index_serial, kept.keys_serial), (4, 1));
-        assert!(kept.recalled.iter().any(|recall| recall.names("concat.gone", 1)));
+        assert!(
+            kept.recalled
+                .iter()
+                .any(|recall| recall.names("concat.gone", 1))
+        );
         assert!(kept.bucket.is_some_and(|bucket| bucket < 100));
 
         // A document that is not the one the index names is not a pack.
@@ -834,13 +832,20 @@ mod tests {
         assert!(there(root.path(), "concat.pack-two"));
 
         // The earlier index, handed out again.
-        let old = bring_level(root.path(), &first, &roots, 10, &mut |_| panic!("nothing asked"));
+        let old = bring_level(root.path(), &first, &roots, 10, &mut |_| {
+            panic!("nothing asked")
+        });
         assert!(old.is_err_and(|why| why.contains("taken before")));
         assert!(there(root.path(), "concat.pack-two"));
 
         // Keys by anyone else.
         let forged = envelope(&key(7), &working, 9, &indexed(9, serde_json::json!([])));
-        assert!(bring_level(root.path(), &forged, &roots, 10, &mut |_| panic!("nothing asked")).is_err());
+        assert!(
+            bring_level(root.path(), &forged, &roots, 10, &mut |_| panic!(
+                "nothing asked"
+            ))
+            .is_err()
+        );
         assert_eq!(Kept::read(root.path()).index_serial, 5);
 
         // Past its date: nothing new, nothing lost.
@@ -852,13 +857,19 @@ mod tests {
         late["expires"] = 5.into();
         late["recalled"] = serde_json::json!([{ "id": "concat.pack-one" }]);
         let late = envelope(&master, &working, 1, &late);
-        let ran_out = bring_level(root.path(), &late, &roots, 10, &mut |_| panic!("nothing asked"))
-            .expect("the index stands");
+        let ran_out = bring_level(root.path(), &late, &roots, 10, &mut |_| {
+            panic!("nothing asked")
+        })
+        .expect("the index stands");
         assert_eq!((ran_out.taken, ran_out.changed), (0, true));
         assert!(there(root.path(), "concat.pack-two"));
         let kept = Kept::read(root.path());
         assert_eq!(kept.index_serial, 6);
-        assert!(kept.recalled.iter().any(|recall| recall.names("concat.pack-one", 1)));
+        assert!(
+            kept.recalled
+                .iter()
+                .any(|recall| recall.names("concat.pack-one", 1))
+        );
     }
 
     /// A version offered to a share of apps reaches an app inside the
@@ -891,7 +902,11 @@ mod tests {
             ),
         );
         let mut document = |pack: &Listed| {
-            Ok(if pack.version == "2" { new.clone() } else { old.clone() })
+            Ok(if pack.version == "2" {
+                new.clone()
+            } else {
+                old.clone()
+            })
         };
         for (bucket, early) in [(3_u8, true), (40, false)] {
             let root = tempfile::tempdir().expect("a folder");
@@ -901,7 +916,11 @@ mod tests {
             };
             kept.write(root.path());
             bring_level(root.path(), &staged, &roots, 10, &mut document).expect("it stands");
-            assert_eq!(there(root.path(), "concat.pack-two"), early, "bucket {bucket}");
+            assert_eq!(
+                there(root.path(), "concat.pack-two"),
+                early,
+                "bucket {bucket}"
+            );
             assert!(there(root.path(), "concat.pack-one"));
             bring_level(root.path(), &withdrawn, &roots, 10, &mut document).expect("it stands");
             assert!(!there(root.path(), "concat.pack-two"), "bucket {bucket}");

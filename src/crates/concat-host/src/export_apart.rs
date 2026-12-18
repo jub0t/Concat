@@ -223,10 +223,13 @@ impl concat_worker::Job for Export {
         }
         let dirs = crate::dirs::AppDirs::locate().map_err(Halt::Failed)?;
         install_packages(
-            &dirs.effects(),
-            &crate::packs::effects(&dirs),
+            &concat_effects::Sources {
+                own: &dirs.effects(),
+                library: &crate::packs::effects(&dirs),
+                carried: Some(&crate::carried::folder(&order.project_dir)),
+                recalled: &crate::packs::recalled(&dirs),
+            },
             &order.packages,
-            &crate::packs::recalled(&dirs),
         );
         render(
             &order,
@@ -276,22 +279,17 @@ fn render(
     crate::export::run_on(&request, None, cancel, progress)
 }
 
-/// Loads the packages in `dir`, the user's, and in `library`, the
-/// library's, that the window holds, `kept`, and leaves out the rest: one
-/// the window refused - a shader that failed its trial there - is not
-/// drawn here either. What the library has `recalled` is left out as the
-/// window leaves it out, built-ins included, so the worker runs the
+/// Loads the packages of `sources` - the user's, the library's, the
+/// project's copies - that the window holds, `kept`, and leaves out the
+/// rest: one the window refused - a shader that failed its trial there -
+/// is not drawn here either. What the library has recalled is left out as
+/// the window leaves it out, built-ins included, so the worker runs the
 /// install whenever there is a recall, even with nothing kept.
-fn install_packages(
-    dir: &Path,
-    library: &Path,
-    kept: &[String],
-    recalled: &[concat_effects::Recall],
-) {
-    if kept.is_empty() && recalled.is_empty() {
+fn install_packages(sources: &concat_effects::Sources<'_>, kept: &[String]) {
+    if kept.is_empty() && sources.recalled.is_empty() {
         return;
     }
-    let refused = concat_effects::Catalogue::install_with(dir, library, recalled, &mut |package| {
+    let refused = concat_effects::Catalogue::install_with(sources, &mut |package| {
         if kept.iter().any(|id| id == package.id()) {
             Ok(())
         } else {
@@ -394,10 +392,13 @@ mod tests {
         imported(dir.path(), "user.kept");
         imported(dir.path(), "user.refused");
         install_packages(
-            dir.path(),
-            &dir.path().join("no-library"),
+            &concat_effects::Sources {
+                own: dir.path(),
+                library: &dir.path().join("no-library"),
+                carried: None,
+                recalled: &[],
+            },
             &["user.kept".to_owned()],
-            &[],
         );
         let catalogue = concat_effects::Catalogue::builtin();
         let has = |id: &str| catalogue.packages().any(|package| package.id() == id);

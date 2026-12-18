@@ -1331,6 +1331,10 @@ pub struct Studio {
     /// a change has been seen, the folder as it was at that sight: the
     /// catalogue is rebuilt only when two polls agree, so a package still
     /// being copied in is not loaded half-way.
+    /// The folder of copies the project open keeps of the effects it
+    /// uses (`concat_host::carried`), read into the catalogue beside the
+    /// library's; None with no project open.
+    carried: Option<std::path::PathBuf>,
     packages_seen: u64,
     packages_pending: Option<u64>,
     /// The last inspector commit: what it changed and when. A control that
@@ -3129,6 +3133,7 @@ impl Studio {
             cards_busy: false,
             cards_again: false,
             packages_watch: slint::Timer::default(),
+            carried: None,
             packages_seen: 0,
             packages_pending: None,
             last_commit: None,

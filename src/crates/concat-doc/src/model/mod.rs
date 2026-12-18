@@ -404,6 +404,14 @@ model! {
 }
 
 impl Model {
+    /// The ids of the packages the document's items use, each once.
+    pub fn packages(&self) -> std::collections::BTreeSet<&str> {
+        self.items
+            .iter()
+            .flat_map(|(_, item)| item.packages())
+            .collect()
+    }
+
     /// Where a sequence ends: where the last item on any of its lanes
     /// does. Zero for a sequence with nothing on it.
     pub fn end_of(&self, sequence: SequenceId) -> Tick {

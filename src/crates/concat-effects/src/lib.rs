@@ -40,7 +40,8 @@ mod builtins {
 
 pub use applied::{AppliedFilter, ParamKey};
 pub use catalogue::{
-    At, Catalogue, Fixture, Package, Probe, Recall, Refused, package_folders, package_stamp,
+    At, Catalogue, Fixture, Package, Probe, Recall, Refused, Sources, package_folders,
+    package_stamp,
 };
 pub use manifest::{CardSettings, FORMAT, Kind, Manifest, Param, ParamType, Space};
 pub use shader::{Contract, Shader, TransitionShader};

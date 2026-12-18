@@ -97,11 +97,12 @@ fn main() -> Result<(), slint::PlatformError> {
         // Without the window's shader trial, which needs its device; a
         // package that hangs here hangs this server, not an editor.
         if let Ok(dirs) = concat_host::AppDirs::locate() {
-            let refused = concat_effects::Catalogue::install(
-                &dirs.effects(),
-                &concat_host::packs::effects(&dirs),
-                &concat_host::packs::recalled(&dirs),
-            );
+            let refused = concat_effects::Catalogue::install(&concat_effects::Sources {
+                own: &dirs.effects(),
+                library: &concat_host::packs::effects(&dirs),
+                carried: None,
+                recalled: &concat_host::packs::recalled(&dirs),
+            });
             for error in refused.all() {
                 log::warn!("effects: a package was not loaded: {error}");
             }

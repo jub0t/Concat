@@ -455,8 +455,15 @@ pub fn write_save(pending: &PendingSave) -> Result<(), String> {
         &pending.frame,
         &pending.document,
         pending.ticket,
-    )
-    .map(|_| ())
+    )?;
+    // The effects it uses, kept with it: after the document, so a save
+    // that failed keeps nothing it does not name.
+    crate::carried::carry(
+        &pending.folder,
+        &pending.document.packages(),
+        concat_effects::Catalogue::builtin(),
+    );
+    Ok(())
 }
 
 /// Where the copy of the document as it was last opened is kept, beside

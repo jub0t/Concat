@@ -148,6 +148,21 @@ impl Item {
         ids
     }
 
+    /// The ids of the packages it uses: its effects and filters, the
+    /// transition it is and the one on its cut, each as often as it is
+    /// used. Retired ids included, as the links name them.
+    pub fn packages(&self) -> impl Iterator<Item = &str> {
+        let transition = match &self.content {
+            Content::Transition(effect) => Some(effect),
+            _ => None,
+        };
+        known(&self.effects)
+            .chain(known(&self.filters))
+            .chain(transition)
+            .chain(self.cut_in.as_ref().map(|cut| &cut.effect))
+            .map(|effect| effect.package.as_str())
+    }
+
     /// The item as a copy of it holds it: every effect, mask and marker
     /// in it, the package of the transition it is or has on its cut
     /// included, given a new id from the draft's count, and each effect
