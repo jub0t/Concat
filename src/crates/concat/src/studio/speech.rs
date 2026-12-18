@@ -108,7 +108,8 @@ impl Studio {
         // there may be hundreds, and a trial is a pipeline built and run.
         let mut trials = concat_host::packs::Trials::open(&self.host.dirs);
         let library = concat_host::packs::effects(&self.host.dirs);
-        let refused = Catalogue::install_with(&dir, &library, &mut |package| {
+        let recalled = concat_host::packs::recalled(&self.host.dirs);
+        let refused = Catalogue::install_with(&dir, &library, &recalled, &mut |package| {
             let kept = package.folder.as_deref().filter(|_| package.library);
             if kept.is_some_and(|folder| trials.passed(folder)) {
                 return Ok(());
@@ -137,6 +138,12 @@ impl Studio {
             Ok(())
         });
         trials.save();
+        if !refused.recalled.is_empty() {
+            log::info!(
+                "effects: the library has taken back {}; they are not offered",
+                refused.recalled.join(", ")
+            );
+        }
         for error in &refused.library {
             log::warn!("effects: a package of the library was refused: {error}; it is not offered");
         }

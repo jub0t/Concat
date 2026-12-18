@@ -40,7 +40,7 @@ mod builtins {
 
 pub use applied::{AppliedFilter, ParamKey};
 pub use catalogue::{
-    At, Catalogue, Fixture, Package, Probe, Refused, package_folders, package_stamp,
+    At, Catalogue, Fixture, Package, Probe, Recall, Refused, package_folders, package_stamp,
 };
 pub use manifest::{CardSettings, FORMAT, Kind, Manifest, Param, ParamType, Space};
 pub use shader::{Contract, Shader, TransitionShader};
@@ -104,14 +104,18 @@ mod tests {
             "a folder of the user's may not take the author"
         );
         let mut catalogue = Catalogue::builtin().clone();
-        let errors = catalogue.load_library(&dir);
+        let errors = catalogue.load_library(&dir, &[], &mut Vec::new());
         assert!(errors.is_empty(), "{errors:?}");
         let package = catalogue.get("concat.from-the-library").expect("loaded");
         assert!(package.library && package.folder.is_some());
         let standing = catalogue.get("concat.mono").expect("still there");
         assert!(!standing.library && standing.folder.is_none());
         assert_eq!(standing.manifest.effect.name, mono.manifest.effect.name);
-        assert!(catalogue.load_library(&dir.join("missing")).is_empty());
+        assert!(
+            catalogue
+                .load_library(&dir.join("missing"), &[], &mut Vec::new())
+                .is_empty()
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

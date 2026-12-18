@@ -4,18 +4,29 @@
 //! The library's packs: effect packages beyond the ones that ship with
 //! the app, fetched from the Hub and kept on this computer.
 //!
-//! The Hub lists its packs, and each pack is one document that carries
-//! its packages whole - a manifest and a shader are small text, so there
-//! is nothing to fetch per effect. [`sync`] asks for the list, fetches
-//! every pack whose version is not the one kept, checks each file against
-//! the digest beside it and writes the packages into [`effects`], a folder
-//! each, where the catalogue reads them beside the user's own
+//! The Hub hands out a signed index of its packs ([`index`]), and each
+//! pack is one document that carries its packages whole - a manifest and
+//! a shader are small text, so there is nothing to fetch per effect.
+//! [`sync`] asks for the index, takes from it only what its signatures
+//! cover, fetches every pack whose version is not the one kept, holds the
+//! document to the digest the index gives and each file to the digest
+//! beside it, and writes the packages into [`effects`], a folder each,
+//! where the catalogue reads them beside the user's own
 //! (`Catalogue::install`). What was fetched once is there with no
 //! connection, and a Hub that does not answer leaves it as it is: nothing
 //! here is needed to edit.
 //!
-//! A pack is not trusted for being ours. Its packages are read by the same
-//! loader a package dropped in by hand is, and the window runs each
+//! Not every app takes a new version of a pack at once. The index offers
+//! a version to a share of apps, and each app is in one of a hundred
+//! buckets for good ([`Kept::bucket`]): a version that turns out wrong is
+//! withdrawn having reached a few, and those few go back to the one
+//! before at their next start. A package that must not run at all is
+//! named in the index as recalled ([`recalled`]), and is then drawn by no
+//! process, whether its copy came from a pack, with the app or in a
+//! project.
+//!
+//! A pack is not trusted for being signed. Its packages are read by the
+//! same loader a package dropped in by hand is, and the window runs each
 //! shader's trial before it offers it; [`Trials`] remembers the ones that
 //! passed, so a library of hundreds is not tried again at every start.
 
@@ -29,8 +40,12 @@ use crate::account::Hub;
 use crate::dirs::AppDirs;
 use crate::net::Trust;
 
+pub mod index;
+
+pub use concat_effects::Recall;
+
 /// The pack format this build reads; a pack of a later one is passed over.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = index::PACK_FORMAT;
 /// The most a list, a pack, a package and a file may be, and how many
 /// packages and files: the Hub's own limits, held to here as well, so an
 /// answer that is not the Hub's cannot fill the disk.
@@ -50,8 +65,8 @@ pub fn effects(dirs: &AppDirs) -> PathBuf {
     dirs.packs().join("effects")
 }
 
-/// One pack as the Hub lists it.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+/// One pack at the version this app takes, as the index gives it.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Listed {
     /// The pack's name for good.
     pub slug: String,
@@ -59,6 +74,10 @@ pub struct Listed {
     pub version: String,
     /// Where its document is.
     pub manifest: String,
+    /// The SHA-256 of that document, in hex.
+    pub sha256: String,
+    /// The document's length.
+    pub bytes: u64,
 }
 
 /// A pack's document: what of it this build reads.
@@ -81,11 +100,55 @@ struct PackedFile {
     text: String,
 }
 
-/// What is kept, by pack: `effects.json` beside the folder.
+/// What is kept: `effects.json` beside the folder.
 #[derive(Default, Serialize, Deserialize)]
 struct Kept {
     #[serde(default)]
     packs: BTreeMap<String, KeptPack>,
+    /// The highest serial of an index taken, and of its keys: an envelope
+    /// below either is an old one handed out again, and is refused.
+    #[serde(default)]
+    index_serial: u64,
+    #[serde(default)]
+    keys_serial: u64,
+    /// The packages the newest index taken says are recalled.
+    #[serde(default)]
+    recalled: Vec<Recall>,
+    /// Which of a hundred this app is, drawn once and kept: what decides
+    /// whether a version offered to a share of apps is offered to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bucket: Option<u8>,
+}
+
+impl Kept {
+    fn read(root: &Path) -> Kept {
+        std::fs::read(root.join("effects.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    fn write(&self, root: &Path) {
+        if let Err(error) = write_whole(
+            &root.join("effects.json"),
+            &serde_json::to_vec_pretty(self).unwrap_or_default(),
+        ) {
+            log::warn!("library: what was taken could not be noted down: {error}");
+        }
+    }
+
+    /// This app's bucket, drawn the first time it is asked for.
+    fn bucket(&mut self) -> u8 {
+        *self.bucket.get_or_insert_with(|| {
+            use std::hash::{BuildHasher, Hasher};
+            // A hasher keyed at random by the standard library: as good a
+            // draw as a bucket needs, with nothing new to depend on.
+            let drawn = std::collections::hash_map::RandomState::new()
+                .build_hasher()
+                .finish();
+            (drawn % 100) as u8
+        })
+    }
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -111,33 +174,110 @@ pub struct Synced {
     pub taken: usize,
 }
 
-/// Brings [`effects`] level with the packs `hub` lists. An error is the
-/// list not arriving; a pack that will not arrive, or will not read, is
-/// logged and waits for the next sync with the version kept still in place.
-pub fn sync(hub: &Hub, dirs: &AppDirs) -> Result<Synced, String> {
-    let listed = list(hub)?;
-    let plain = hub.base().starts_with("http://");
-    Ok(take(&dirs.packs(), &listed, &mut |address| {
-        if !(address.starts_with("https://") || plain && address.starts_with("http://")) {
-            return Err(format!(
-                "{address} is not an address a pack is fetched from"
-            ));
-        }
-        fetch(address, MAX_PACK_BYTES)
-    }))
+/// The packages the newest index this app has taken says are recalled:
+/// what every process that reads the catalogue leaves out of it
+/// (`Catalogue::install`). Empty before any index was taken.
+pub fn recalled(dirs: &AppDirs) -> Vec<Recall> {
+    Kept::read(&dirs.packs()).recalled
 }
 
-/// The effect packs the Hub lists, in its order.
-fn list(hub: &Hub) -> Result<Vec<Listed>, String> {
-    #[derive(Deserialize)]
-    struct List {
-        items: Vec<Listed>,
+/// Brings [`effects`] level with the index `hub` hands out. An error is
+/// the index not arriving, not standing, or being older than one already
+/// taken; a pack that will not arrive, or will not read, is logged and
+/// waits for the next sync with the version kept still in place.
+pub fn sync(hub: &Hub, dirs: &AppDirs) -> Result<Synced, String> {
+    let address = format!("{}/api/app/v1/library/effects", hub.base());
+    let envelope = fetch(&address, MAX_LIST_BYTES)?;
+    let plain = hub.base().starts_with("http://");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    bring_level(
+        &dirs.packs(),
+        &envelope,
+        index::ROOTS,
+        now,
+        &mut |pack| {
+            let address = &pack.manifest;
+            if !(address.starts_with("https://") || plain && address.starts_with("http://")) {
+                return Err(format!(
+                    "{address} is not an address a pack is fetched from"
+                ));
+            }
+            fetch(address, MAX_PACK_BYTES.min(pack.bytes))
+        },
+    )
+}
+
+/// [`sync`], from the envelope on: what it is once the index has arrived.
+fn bring_level(
+    root: &Path,
+    envelope: &[u8],
+    roots: &[&str],
+    now: u64,
+    fetch: &mut dyn FnMut(&Listed) -> Result<Vec<u8>, String>,
+) -> Result<Synced, String> {
+    let verified = index::verify(envelope, roots)?;
+    let mut kept = Kept::read(root);
+    if verified.keys_serial < kept.keys_serial {
+        return Err(format!(
+            "its keys are number {}, and number {} was taken before",
+            verified.keys_serial, kept.keys_serial
+        ));
     }
-    let address = format!("{}/api/app/v1/library?kind=effect", hub.base());
-    let bytes = fetch(&address, MAX_LIST_BYTES)?;
-    let list: List = serde_json::from_slice(&bytes)
-        .map_err(|error| format!("the library's list could not be read: {error}"))?;
-    Ok(list.items)
+    let found = verified.index;
+    if found.serial < kept.index_serial {
+        return Err(format!(
+            "it is index number {}, and number {} was taken before",
+            found.serial, kept.index_serial
+        ));
+    }
+    let bucket = kept.bucket();
+    // What is recalled holds whatever else comes of this sync, and so is
+    // noted down before a pack is asked for.
+    let recalls_changed = kept.recalled != found.recalled;
+    kept.keys_serial = verified.keys_serial;
+    kept.index_serial = found.serial;
+    kept.recalled = found.recalled.clone();
+    kept.write(root);
+
+    let listed: Vec<Listed> = if now > found.expires {
+        log::warn!(
+            "library: index number {} ran out; nothing new is taken from it",
+            found.serial
+        );
+        Vec::new()
+    } else {
+        found
+            .packs
+            .iter()
+            .filter_map(|pack| {
+                let offered = pack.offered(bucket)?;
+                Some(Listed {
+                    slug: pack.slug.clone(),
+                    version: offered.version.clone(),
+                    manifest: offered.manifest.clone(),
+                    sha256: offered.sha256.clone(),
+                    bytes: offered.bytes,
+                })
+            })
+            .collect()
+    };
+    let mut synced = take(root, &listed, &mut |pack| {
+        use sha2::{Digest, Sha256};
+        let bytes = fetch(pack)?;
+        let digest: String = Sha256::digest(&bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        if bytes.len() as u64 != pack.bytes || !digest.eq_ignore_ascii_case(&pack.sha256) {
+            return Err("it is not the document the index names".to_owned());
+        }
+        Ok(bytes)
+    });
+    synced.listed = found.packs.len();
+    synced.changed |= recalls_changed;
+    Ok(synced)
 }
 
 /// The body at `address`, refused past `most` bytes.
@@ -169,15 +309,11 @@ fn fetch(address: &str, most: u64) -> Result<Vec<u8>, String> {
 fn take(
     root: &Path,
     listed: &[Listed],
-    fetch: &mut dyn FnMut(&str) -> Result<Vec<u8>, String>,
+    fetch: &mut dyn FnMut(&Listed) -> Result<Vec<u8>, String>,
 ) -> Synced {
     let folder = root.join("effects");
     let staging = root.join("staging");
-    let kept_path = root.join("effects.json");
-    let mut kept: Kept = std::fs::read(&kept_path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default();
+    let mut kept = Kept::read(root);
     let build = env!("CARGO_PKG_VERSION");
     let mut synced = Synced {
         listed: listed.len(),
@@ -202,7 +338,7 @@ fn take(
             claimed.extend(before.packages);
             continue;
         }
-        let packages = match fetch(&pack.manifest).and_then(|bytes| read_pack(&bytes)) {
+        let packages = match fetch(pack).and_then(|bytes| read_pack(&bytes)) {
             Ok(packages) => packages,
             Err(why) => {
                 log::warn!(
@@ -262,12 +398,7 @@ fn take(
         );
         synced.taken += 1;
         // After each pack, so a sync cut short keeps what it finished.
-        if let Err(error) = write_whole(
-            &kept_path,
-            &serde_json::to_vec_pretty(&kept).unwrap_or_default(),
-        ) {
-            log::warn!("library: what was taken could not be noted down: {error}");
-        }
+        kept.write(root);
     }
     let _ = std::fs::remove_dir_all(&staging);
     synced
@@ -599,6 +730,8 @@ mod tests {
             slug: slug.to_owned(),
             version: version.to_owned(),
             manifest: format!("https://example.test/{slug}/{version}/pack.json"),
+            sha256: String::new(),
+            bytes: 0,
         }
     }
 
@@ -627,13 +760,153 @@ mod tests {
         );
 
         let mut catalogue = concat_effects::Catalogue::default();
-        let errors = catalogue.load_library(&root.path().join("effects"));
+        let errors = catalogue.load_library(&root.path().join("effects"), &[], &mut Vec::new());
         assert!(errors.is_empty(), "{errors:?}");
         let loaded = catalogue.get("concat.pack-one").expect("loaded");
         assert!(loaded.library && loaded.folder.is_some());
 
         let again = take(root.path(), &list, &mut |_| panic!("nothing to fetch"));
         assert_eq!((again.changed, again.taken), (false, 0));
+    }
+
+    /// An index entry for `document` as version `version`, offered to
+    /// `share` in a hundred apps.
+    fn offer(version: &str, share: u8, document: &[u8]) -> serde_json::Value {
+        serde_json::json!({
+            "version": version,
+            "share": share,
+            "needs": { "pack": 1, "package": concat_effects::FORMAT, "abilities": [] },
+            "manifest": format!("https://example.test/{version}/pack.json"),
+            "sha256": digest(std::str::from_utf8(document).expect("text")),
+            "bytes": document.len(),
+        })
+    }
+
+    /// A signed index arrives, its pack is taken and what it recalls is
+    /// kept; the index before it, handed out again, is refused and takes
+    /// nothing away; and an index that has run out still says what is
+    /// recalled, and offers nothing.
+    #[test]
+    fn a_signed_index_brings_the_folder_level() {
+        use index::tests::{envelope, index as indexed, key, public};
+        let root = tempfile::tempdir().expect("a folder");
+        let (master, working) = (key(1), key(2));
+        let roots = [public(&master)];
+        let roots: Vec<&str> = roots.iter().map(String::as_str).collect();
+        let one = pack(&[package("concat.pack-one")]);
+        let two = pack(&[package("concat.pack-one"), package("concat.pack-two")]);
+
+        let first = envelope(
+            &master,
+            &working,
+            1,
+            &indexed(
+                4,
+                serde_json::json!([{ "slug": "concat-library", "versions": [offer("1", 100, &one)] }]),
+            ),
+        );
+        let synced = bring_level(root.path(), &first, &roots, 10, &mut |_| Ok(one.clone()))
+            .expect("it stands");
+        assert_eq!((synced.listed, synced.taken, synced.changed), (1, 1, true));
+        assert!(there(root.path(), "concat.pack-one"));
+        let kept = Kept::read(root.path());
+        assert_eq!((kept.index_serial, kept.keys_serial), (4, 1));
+        assert!(kept.recalled.iter().any(|recall| recall.names("concat.gone", 1)));
+        assert!(kept.bucket.is_some_and(|bucket| bucket < 100));
+
+        // A document that is not the one the index names is not a pack.
+        let second = envelope(
+            &master,
+            &working,
+            1,
+            &indexed(
+                5,
+                serde_json::json!([{ "slug": "concat-library", "versions": [offer("2", 100, &two)] }]),
+            ),
+        );
+        let wrong = bring_level(root.path(), &second, &roots, 10, &mut |_| Ok(one.clone()))
+            .expect("the index stands");
+        assert_eq!(wrong.taken, 0);
+        assert!(!there(root.path(), "concat.pack-two"));
+        let right = bring_level(root.path(), &second, &roots, 10, &mut |_| Ok(two.clone()))
+            .expect("the index stands");
+        assert_eq!(right.taken, 1);
+        assert!(there(root.path(), "concat.pack-two"));
+
+        // The earlier index, handed out again.
+        let old = bring_level(root.path(), &first, &roots, 10, &mut |_| panic!("nothing asked"));
+        assert!(old.is_err_and(|why| why.contains("taken before")));
+        assert!(there(root.path(), "concat.pack-two"));
+
+        // Keys by anyone else.
+        let forged = envelope(&key(7), &working, 9, &indexed(9, serde_json::json!([])));
+        assert!(bring_level(root.path(), &forged, &roots, 10, &mut |_| panic!("nothing asked")).is_err());
+        assert_eq!(Kept::read(root.path()).index_serial, 5);
+
+        // Past its date: nothing new, nothing lost.
+        let three = pack(&[package("concat.pack-three")]);
+        let mut late = indexed(
+            6,
+            serde_json::json!([{ "slug": "concat-library", "versions": [offer("3", 100, &three)] }]),
+        );
+        late["expires"] = 5.into();
+        late["recalled"] = serde_json::json!([{ "id": "concat.pack-one" }]);
+        let late = envelope(&master, &working, 1, &late);
+        let ran_out = bring_level(root.path(), &late, &roots, 10, &mut |_| panic!("nothing asked"))
+            .expect("the index stands");
+        assert_eq!((ran_out.taken, ran_out.changed), (0, true));
+        assert!(there(root.path(), "concat.pack-two"));
+        let kept = Kept::read(root.path());
+        assert_eq!(kept.index_serial, 6);
+        assert!(kept.recalled.iter().any(|recall| recall.names("concat.pack-one", 1)));
+    }
+
+    /// A version offered to a share of apps reaches an app inside the
+    /// share and not one outside it, and an app that took it goes back to
+    /// the version before when it is withdrawn.
+    #[test]
+    fn a_version_for_a_share_of_apps_is_taken_by_that_share_and_given_back() {
+        use index::tests::{envelope, index as indexed, key, public};
+        let (master, working) = (key(1), key(2));
+        let roots = [public(&master)];
+        let roots: Vec<&str> = roots.iter().map(String::as_str).collect();
+        let old = pack(&[package("concat.pack-one")]);
+        let new = pack(&[package("concat.pack-one"), package("concat.pack-two")]);
+        let staged = envelope(
+            &master,
+            &working,
+            1,
+            &indexed(
+                2,
+                serde_json::json!([{ "slug": "concat-library", "versions": [offer("2", 10, &new), offer("1", 100, &old)] }]),
+            ),
+        );
+        let withdrawn = envelope(
+            &master,
+            &working,
+            1,
+            &indexed(
+                3,
+                serde_json::json!([{ "slug": "concat-library", "versions": [offer("1", 100, &old)] }]),
+            ),
+        );
+        let mut document = |pack: &Listed| {
+            Ok(if pack.version == "2" { new.clone() } else { old.clone() })
+        };
+        for (bucket, early) in [(3_u8, true), (40, false)] {
+            let root = tempfile::tempdir().expect("a folder");
+            let kept = Kept {
+                bucket: Some(bucket),
+                ..Kept::default()
+            };
+            kept.write(root.path());
+            bring_level(root.path(), &staged, &roots, 10, &mut document).expect("it stands");
+            assert_eq!(there(root.path(), "concat.pack-two"), early, "bucket {bucket}");
+            assert!(there(root.path(), "concat.pack-one"));
+            bring_level(root.path(), &withdrawn, &roots, 10, &mut document).expect("it stands");
+            assert!(!there(root.path(), "concat.pack-two"), "bucket {bucket}");
+            assert!(there(root.path(), "concat.pack-one"));
+        }
     }
 
     /// A newer version replaces the pack: what it leaves out goes, what it
@@ -731,7 +1004,7 @@ mod tests {
         let second = pack(&[package("concat.shared"), package("concat.second")]);
         let list = [listed("first", "1"), listed("second", "1")];
         take(root.path(), &list, &mut |address| {
-            Ok(if address.contains("/first/") {
+            Ok(if address.manifest.contains("/first/") {
                 first.clone()
             } else {
                 second.clone()

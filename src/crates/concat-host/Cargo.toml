@@ -51,6 +51,10 @@ rustls-native-certs = "0.8"
 # A finished download is checked against the digest its table carries
 # before anything is allowed to call it installed; see models.rs.
 sha2 = "0.10"
+# The library's index is taken only when its signatures stand; see
+# packs/index.rs. The same ring as rustls's, and the base64 the API has.
+ring = "0.17"
+base64 = "0.22"
 # The log facade. The engine writes `log::warn!` and logs.rs is what puts
 # the line in a file; a phone puts it in logcat as well.
 log = { version = "0.4", features = ["std"] }

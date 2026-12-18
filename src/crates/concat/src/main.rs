@@ -100,6 +100,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let refused = concat_effects::Catalogue::install(
                 &dirs.effects(),
                 &concat_host::packs::effects(&dirs),
+                &concat_host::packs::recalled(&dirs),
             );
             for error in refused.all() {
                 log::warn!("effects: a package was not loaded: {error}");

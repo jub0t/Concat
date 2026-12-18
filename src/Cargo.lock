@@ -1265,6 +1265,7 @@ dependencies = [
  "naga",
  "proptest",
  "serde",
+ "tempfile",
  "thiserror 2.0.20",
  "toml",
 ]
@@ -1305,6 +1306,7 @@ dependencies = [
 name = "concat-host"
 version = "0.2.14"
 dependencies = [
+ "base64 0.22.1",
  "concat-core",
  "concat-doc",
  "concat-effects",
@@ -1322,6 +1324,7 @@ dependencies = [
  "log",
  "memmap2",
  "png 0.17.16",
+ "ring",
  "rustls",
  "rustls-native-certs",
  "schemars",

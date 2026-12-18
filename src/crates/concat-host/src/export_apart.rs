@@ -226,6 +226,7 @@ impl concat_worker::Job for Export {
             &dirs.effects(),
             &crate::packs::effects(&dirs),
             &order.packages,
+            &crate::packs::recalled(&dirs),
         );
         render(
             &order,
@@ -278,12 +279,19 @@ fn render(
 /// Loads the packages in `dir`, the user's, and in `library`, the
 /// library's, that the window holds, `kept`, and leaves out the rest: one
 /// the window refused - a shader that failed its trial there - is not
-/// drawn here either.
-fn install_packages(dir: &Path, library: &Path, kept: &[String]) {
-    if kept.is_empty() {
+/// drawn here either. What the library has `recalled` is left out as the
+/// window leaves it out, built-ins included, so the worker runs the
+/// install whenever there is a recall, even with nothing kept.
+fn install_packages(
+    dir: &Path,
+    library: &Path,
+    kept: &[String],
+    recalled: &[concat_effects::Recall],
+) {
+    if kept.is_empty() && recalled.is_empty() {
         return;
     }
-    let refused = concat_effects::Catalogue::install_with(dir, library, &mut |package| {
+    let refused = concat_effects::Catalogue::install_with(dir, library, recalled, &mut |package| {
         if kept.iter().any(|id| id == package.id()) {
             Ok(())
         } else {
@@ -389,6 +397,7 @@ mod tests {
             dir.path(),
             &dir.path().join("no-library"),
             &["user.kept".to_owned()],
+            &[],
         );
         let catalogue = concat_effects::Catalogue::builtin();
         let has = |id: &str| catalogue.packages().any(|package| package.id() == id);
