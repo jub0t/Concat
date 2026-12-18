@@ -46,6 +46,19 @@ export struct ModelData {
     manual: bool,
 }
 
+/// One row of the Add-ons page: a pack of effects, filters and
+/// transitions kept on this computer, and what it holds.
+export struct AddonData {
+    /// The pack's name for good, which a removal goes by.
+    slug: string,
+    /// What the pack calls itself.
+    name: string,
+    /// "1.2.0"
+    version: string,
+    /// "12 effects · 1.4 MB"
+    detail: string,
+}
+
 /// One line of the system report: what it is called, and what it says.
 export struct SystemFactData {
     label: string,
@@ -67,7 +80,7 @@ export struct ShortcutData {
 export struct SettingsData {
     open: bool,
     /// 0 General, 1 Appearance, 2 Transcriber, 3 Speech, 4 Remote, 5 About,
-    /// 6 Version, 7 Shortcuts
+    /// 6 Version, 7 Shortcuts, 8 Add-ons
     tab: int,
     language: int,
     /// what the log records: 0 errors only, 1 warnings, 2 normal, 3
@@ -155,6 +168,15 @@ export struct SettingsData {
     /// is. A key pressed while this is set binds instead of dispatching,
     /// and Escape puts it back to "".
     capturing: string,
+    /// The Add-ons page's rows: the packs kept on this computer, by slug.
+    addons: [AddonData],
+    /// "3 add-ons · 24 effects · 6 MB on disk", or that there are none.
+    addons-summary: string,
+    /// A check for new packs is running.
+    addons-checking: bool,
+    /// What the last check, import or removal said: done, or why not;
+    /// empty before anything was asked.
+    addons-note: string,
 }
 
 // Accuracy, as pips rather than a number: five little bars say "third of five"
@@ -417,6 +439,80 @@ component ModelRow inherits Rectangle {
                     ghost: true;
                     clicked => { root.choose-file(); }
                 }
+            }
+        }
+    }
+}
+
+// One add-on: the pack's name and version, what it holds, and the bin that
+// takes it off this computer. Its effects are on the shelves beside the
+// built-ins while it is here, so the row says what it is for rather than
+// what it is called.
+component AddonRow inherits Rectangle {
+    in property <AddonData> addon;
+
+    callback remove();
+
+    border-radius: Theme.r;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.line-strong : Theme.line;
+    background: Theme.raised;
+
+    animate border-color { duration: 120ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
+
+    // Under the row, so the bin above it takes its own presses.
+    touch := TouchArea { }
+
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 10px;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+
+                Text {
+                    text: root.addon.name;
+                    color: Theme.fg;
+                    font-size: Theme.fs;
+                    font-weight: Theme.weight-title;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: root.addon.version;
+                    color: Theme.fg-dim;
+                    font-family: Theme.font-technical;
+                    font-size: Theme.fs-sm;
+                    vertical-alignment: center;
+                }
+            }
+
+            Text {
+                text: root.addon.detail;
+                color: Theme.fg-muted;
+                font-size: Theme.fs-prose;
+                overflow: elide;
+            }
+        }
+
+        // As wide as its button and no wider: the row's stretch belongs to
+        // the name, not to an action.
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+
+            Button {
+                label: I18n.t("common.remove");
+                glyph: Glyph.trash;
+                square: true;
+                danger: true;
+                clicked => { root.remove(); }
             }
         }
     }
@@ -725,6 +821,14 @@ export component SettingsDialog inherits Sheet {
     callback version-chosen(index: int);
     callback install-version();
     callback install-cancel();
+    /// The Add-ons page: look for new packs now, import a pack document
+    /// picked by hand, take one off this computer, and open the folder
+    /// the packs are kept in.
+    callback addons-refresh();
+    callback addon-import();
+    callback addon-remove(slug: string);
+    callback addons-folder();
+    callback addons-docs();
     callback model-activated(id: string);
     callback model-download(id: string);
     callback model-cancel(id: string);
@@ -767,6 +871,7 @@ export component SettingsDialog inherits Sheet {
         {label: I18n.t("settings.shortcuts"), glyph: Glyph.keyboard, page: 7},
         {label: I18n.t("common.transcriber"), glyph: Glyph.waveform, page: 2},
         {label: I18n.t("common.speech"), glyph: Glyph.music, page: 3},
+        {label: I18n.t("settings.addons"), glyph: Glyph.slot, page: 8},
         {label: I18n.t("settings.automation"), glyph: Glyph.lock, page: 4},
         {label: I18n.t("settings.version"), glyph: Glyph.tag, page: 6},
         {label: I18n.t("settings.about"), glyph: Glyph.sparkle, page: 5},
@@ -1400,6 +1505,89 @@ export component SettingsDialog inherits Sheet {
                         remove => { root.model-remove(model.id); }
                         open-link => { root.model-open-link(model.id); }
                         choose-file => { root.model-choose-file(model.id); }
+                    }
+                }
+            }
+
+            // The Add-ons page: the packs of effects, filters and
+            // transitions kept on this computer, fetched from Concat's
+            // library, and the ways to bring one in or take one off.
+            // A pack's packages are read by the same loader a package
+            // dropped in by hand is, so nothing here is trusted for being
+            // ours; the page says what is here, not what to think of it.
+            if root.data.tab == 8: VerticalLayout {
+                padding-top: 10px;
+
+                DialogSection {
+                    ruled: false;
+                    first: true;
+                    title: I18n.t("settings.addons");
+                    hint: I18n.t("settings.addonsHint");
+
+                    // What is here, in one line: how many packs, how many
+                    // effects between them, and the room they take.
+                    Text {
+                        text: root.data.addons-summary;
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-prose;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+
+                        Button {
+                            label: root.data.addons-checking
+                                ? I18n.t("settings.checkingForAddons")
+                                : I18n.t("settings.checkForAddons");
+                            glyph: Glyph.reset;
+                            enabled: !root.data.addons-checking;
+                            clicked => { root.addons-refresh(); }
+                        }
+
+                        Button {
+                            label: I18n.t("settings.importAddon");
+                            glyph: Glyph.import;
+                            clicked => { root.addon-import(); }
+                        }
+
+                        Button {
+                            label: I18n.t("settings.openAddonsFolder");
+                            glyph: Glyph.folder;
+                            ghost: true;
+                            clicked => { root.addons-folder(); }
+                        }
+
+                        // How a pack of one's own is made, as a paper the
+                        // window carries: the button opens the copy it
+                        // writes out for this platform's viewer.
+                        Button {
+                            label: I18n.t("settings.addonsDocs");
+                            glyph: Glyph.book;
+                            ghost: true;
+                            clicked => { root.addons-docs(); }
+                        }
+                    }
+
+                    // What the last check, import or removal said: done, or
+                    // why not. A check that found nothing new says so here
+                    // rather than in a notice, which would be a toast for
+                    // nothing having happened.
+                    if root.data.addons-note != "": Text {
+                        text: root.data.addons-note;
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-prose;
+                        wrap: word-wrap;
+                    }
+
+                    VerticalLayout {
+                        spacing: 6px;
+
+                        for addon in root.data.addons: AddonRow {
+                            addon: addon;
+                            remove => { root.addon-remove(addon.slug); }
+                        }
                     }
                 }
             }

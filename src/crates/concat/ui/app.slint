@@ -428,6 +428,13 @@ export component App inherits Window {
     callback settings-version-chosen(index: int);
     callback settings-install-version();
     callback settings-install-cancel();
+    /// The Add-ons page: check for new packs, import one, take one off
+    /// this computer, and open the folder the packs are kept in.
+    callback settings-addons-refresh();
+    callback settings-addon-import();
+    callback settings-addon-remove(slug: string);
+    callback settings-addons-folder();
+    callback settings-addons-docs();
     /// The Shortcuts page: a row asked to capture the next keys, and the
     /// two ways out of a change — put one row back, or put them all back.
     callback settings-shortcut-capture(id: string);
@@ -1048,6 +1055,11 @@ export component App inherits Window {
         version-chosen(index) => { root.settings-version-chosen(index); }
         install-version => { root.settings-install-version(); }
         install-cancel => { root.settings-install-cancel(); }
+        addons-refresh => { root.settings-addons-refresh(); }
+        addon-import => { root.settings-addon-import(); }
+        addon-remove(slug) => { root.settings-addon-remove(slug); }
+        addons-folder => { root.settings-addons-folder(); }
+        addons-docs => { root.settings-addons-docs(); }
         model-activated(id) => { root.model-activated(id); }
         model-download(id) => { root.model-download(id); }
         model-cancel(id) => { root.model-cancel(id); }

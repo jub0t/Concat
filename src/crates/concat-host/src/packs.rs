@@ -18,6 +18,12 @@
 //! loader a package dropped in by hand is, and the window runs each
 //! shader's trial before it offers it; [`Trials`] remembers the ones that
 //! passed, so a library of hundreds is not tried again at every start.
+//!
+//! Settings › Add-ons is this module seen from the window: [`installed`]
+//! is its list of rows, [`remove`] takes one off this computer, and
+//! [`install_document`] takes in a pack's document picked by hand, as
+//! [`sync`] takes one the Hub lists. The document's shape is
+//! `docs/ADDONS.md`.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
@@ -65,6 +71,15 @@ pub struct Listed {
 #[derive(Deserialize)]
 struct Pack {
     format: u32,
+    /// The pack's name for good, what to call it on the add-ons page, and
+    /// which version this document is. A pack the Hub lists always has
+    /// them; one picked by hand may not, and is refused for the slug.
+    #[serde(default)]
+    slug: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    version: String,
     packages: Vec<Packed>,
 }
 
@@ -91,6 +106,10 @@ struct Kept {
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct KeptPack {
     version: String,
+    /// What the pack calls itself; empty in a note written before this
+    /// was kept, which the add-ons page reads as the slug.
+    #[serde(default)]
+    name: String,
     /// The build that took it. A later build takes the pack again: it may
     /// read a package this one could not.
     #[serde(default)]
@@ -125,6 +144,219 @@ pub fn sync(hub: &Hub, dirs: &AppDirs) -> Result<Synced, String> {
         }
         fetch(address, MAX_PACK_BYTES)
     }))
+}
+
+/// One pack as it is kept on this computer: what the add-ons page lists.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Installed {
+    /// The pack's name for good, which a removal goes by.
+    pub slug: String,
+    /// What its document called it; the slug, title-cased, when it said
+    /// nothing - a note written by an earlier build has no name in it.
+    pub name: String,
+    /// The version recorded for this pack.
+    pub version: String,
+    /// The packages of it that are in the folder now.
+    pub packages: usize,
+    /// The bytes those packages take on disk.
+    pub bytes: u64,
+}
+
+/// The packs kept under `dirs`, by slug: what the add-ons page lists.
+///
+/// A pack whose packages went missing is still listed, with the count it
+/// has left: the page is where a person sees that a check is worth
+/// running, and the check puts the missing ones back.
+pub fn installed(dirs: &AppDirs) -> Vec<Installed> {
+    let root = dirs.packs();
+    let folder = root.join("effects");
+    kept(&root)
+        .packs
+        .into_iter()
+        .map(|(slug, pack)| {
+            let mut packages = 0;
+            let mut bytes = 0;
+            for id in &pack.packages {
+                if !id_ok(id) || !folder.join(id).is_dir() {
+                    continue;
+                }
+                packages += 1;
+                bytes += folder_bytes(&folder.join(id));
+            }
+            Installed {
+                name: if pack.name.is_empty() {
+                    title(&slug)
+                } else {
+                    pack.name
+                },
+                version: pack.version,
+                packages,
+                bytes,
+                slug,
+            }
+        })
+        .collect()
+}
+
+/// Takes the pack `slug` off this computer: the packages only it holds
+/// leave the folder, and it leaves the note beside it. A package another
+/// kept pack also lists stays, as it would after a sync that dropped the
+/// pack. Returns how many packages were removed.
+///
+/// A package that will not go keeps its pack listed, with what is left of
+/// it, so the page shows a pack still there to try again rather than one
+/// gone with its files behind.
+pub fn remove(dirs: &AppDirs, slug: &str) -> Result<usize, String> {
+    let root = dirs.packs();
+    let folder = root.join("effects");
+    let mut kept = kept(&root);
+    let Some(pack) = kept.packs.remove(slug) else {
+        return Err(format!("no add-on named {slug} is kept here"));
+    };
+    let others: HashSet<&str> = kept
+        .packs
+        .values()
+        .flat_map(|other| other.packages.iter().map(String::as_str))
+        .collect();
+    let mut removed = 0;
+    let mut left = Vec::new();
+    for id in &pack.packages {
+        if others.contains(id.as_str()) || !id_ok(id) {
+            continue;
+        }
+        let place = folder.join(id);
+        if !place.is_dir() {
+            continue;
+        }
+        match std::fs::remove_dir_all(&place) {
+            Ok(()) => removed += 1,
+            Err(error) => {
+                log::warn!("library: the package {id} of {slug} could not be removed: {error}");
+                left.push(id.clone());
+            }
+        }
+    }
+    if !left.is_empty() {
+        kept.packs.insert(
+            slug.to_owned(),
+            KeptPack {
+                packages: left,
+                ..pack
+            },
+        );
+    }
+    write_whole(
+        &root.join("effects.json"),
+        &serde_json::to_vec_pretty(&kept).unwrap_or_default(),
+    )
+    .map_err(|error| format!("what is kept could not be noted down: {error}"))?;
+    Ok(removed)
+}
+
+/// Takes a pack document a person picked by hand - the file the Hub
+/// serves for a pack - and writes its packages into the folder, as a sync
+/// would. A pack of the same slug already here is replaced: what its
+/// newer version leaves out goes, and what it adds arrives. Returns the
+/// pack's slug and how many packages were written.
+pub fn install_document(dirs: &AppDirs, bytes: &[u8]) -> Result<(String, usize), String> {
+    let pack: Pack = serde_json::from_slice(bytes)
+        .map_err(|error| format!("its document could not be read: {error}"))?;
+    if !slug_ok(&pack.slug) {
+        return Err("it does not say which pack it is: a pack's document has a slug".to_owned());
+    }
+    if pack.version.is_empty() {
+        return Err("it does not say which version it is".to_owned());
+    }
+    let (_, packages) = read_pack(bytes)?;
+    let root = dirs.packs();
+    let folder = root.join("effects");
+    let staging = root.join("staging");
+    let mut kept = kept(&root);
+    let before = kept.packs.remove(&pack.slug).unwrap_or_default();
+    let others: HashSet<&str> = kept
+        .packs
+        .values()
+        .flat_map(|other| other.packages.iter().map(String::as_str))
+        .collect();
+    let mut own = Vec::new();
+    for (id, files) in &packages {
+        if others.contains(id.as_str()) {
+            log::warn!(
+                "library: the package {id} of {} belongs to another pack; it stays that one's",
+                pack.slug
+            );
+            continue;
+        }
+        match write_package(&folder, &staging, id, files) {
+            Ok(_) => own.push(id.clone()),
+            Err(why) => log::warn!(
+                "library: the package {id} of {} was not written: {why}",
+                pack.slug
+            ),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&staging);
+    if own.is_empty() {
+        return Err("none of its packages could be written".to_owned());
+    }
+    for gone in before.packages.iter().filter(|id| !own.contains(*id)) {
+        if !others.contains(gone.as_str()) && id_ok(gone) {
+            let _ = std::fs::remove_dir_all(folder.join(gone));
+        }
+    }
+    kept.packs.insert(
+        pack.slug.clone(),
+        KeptPack {
+            version: pack.version,
+            name: pack.name,
+            build: env!("CARGO_PKG_VERSION").to_owned(),
+            packages: own.clone(),
+        },
+    );
+    write_whole(
+        &root.join("effects.json"),
+        &serde_json::to_vec_pretty(&kept).unwrap_or_default(),
+    )
+    .map_err(|error| format!("what was taken could not be noted down: {error}"))?;
+    Ok((pack.slug, own.len()))
+}
+
+/// What `effects.json` under `root` says is kept; empty when it cannot be
+/// read, which is what a folder nothing was synced into looks like.
+fn kept(root: &Path) -> Kept {
+    std::fs::read(root.join("effects.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// The bytes the files in `folder` take: a package's files sit flat in
+/// its folder, so one level is all there is to count.
+fn folder_bytes(folder: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return 0;
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.metadata().ok())
+        .filter(|meta| meta.is_file())
+        .map(|meta| meta.len())
+        .sum()
+}
+
+/// A slug as a name: "concat-library" is "Concat Library", for a pack
+/// whose note was written before the document's name was kept.
+fn title(slug: &str) -> String {
+    slug.split('-')
+        .map(|word| {
+            let mut chars = word.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The effect packs the Hub lists, in its order.
@@ -202,8 +434,8 @@ fn take(
             claimed.extend(before.packages);
             continue;
         }
-        let packages = match fetch(&pack.manifest).and_then(|bytes| read_pack(&bytes)) {
-            Ok(packages) => packages,
+        let (name, packages) = match fetch(&pack.manifest).and_then(|bytes| read_pack(&bytes)) {
+            Ok(read) => read,
             Err(why) => {
                 log::warn!(
                     "library: the pack {} at version {} was not taken: {why}; what is kept stays",
@@ -256,6 +488,7 @@ fn take(
             pack.slug.clone(),
             KeptPack {
                 version: pack.version.clone(),
+                name,
                 build: build.to_owned(),
                 packages: own,
             },
@@ -273,12 +506,17 @@ fn take(
     synced
 }
 
-/// A pack's document as its packages, each an id and its files, in the
-/// document's order. A package that breaks a rule - a name that is not
-/// one, a file that does not match its digest, a manifest that is not this
-/// package's or that this build cannot read - is left out and logged; the
-/// rest of the pack stands. An error is a document that is no pack.
-fn read_pack(bytes: &[u8]) -> Result<Vec<(String, Vec<(String, String)>)>, String> {
+/// A package's id and its files, each a path and the digest it was
+/// checked against.
+type PackageFiles = (String, Vec<(String, String)>);
+
+/// A pack's document as its name and its packages, each an id and its
+/// files, in the document's order. A package that breaks a rule - a name
+/// that is not one, a file that does not match its digest, a manifest that
+/// is not this package's or that this build cannot read - is left out and
+/// logged; the rest of the pack stands. An error is a document that is no
+/// pack.
+fn read_pack(bytes: &[u8]) -> Result<(String, Vec<PackageFiles>), String> {
     let pack: Pack = serde_json::from_slice(bytes)
         .map_err(|error| format!("its document could not be read: {error}"))?;
     if pack.format != FORMAT {
@@ -290,6 +528,7 @@ fn read_pack(bytes: &[u8]) -> Result<Vec<(String, Vec<(String, String)>)>, Strin
     if pack.packages.len() > MAX_PACKAGES {
         return Err(format!("it holds over {MAX_PACKAGES} packages"));
     }
+    let name = pack.name;
     let mut seen = BTreeSet::new();
     let mut packages = Vec::new();
     for packed in pack.packages {
@@ -305,7 +544,7 @@ fn read_pack(bytes: &[u8]) -> Result<Vec<(String, Vec<(String, String)>)>, Strin
     if packages.is_empty() {
         return Err("none of its packages could be kept".to_owned());
     }
-    Ok(packages)
+    Ok((name, packages))
 }
 
 fn read_package(packed: Packed) -> Result<Vec<(String, String)>, String> {
@@ -826,5 +1065,81 @@ mod tests {
         assert!(reopened.passed(&folder));
         std::fs::write(folder.join("effect.wgsl"), "two").expect("written");
         assert!(!reopened.passed(&folder));
+    }
+
+    /// The add-ons page lists what a sync kept, with the name its
+    /// document gave it, and a removal takes its packages and its note
+    /// away - a pack of the same slug then being one that is not here.
+    #[test]
+    fn installed_lists_what_is_kept_and_remove_takes_it_away() {
+        let root = tempfile::tempdir().expect("a folder");
+        let dirs = AppDirs::under(root.path());
+        let document = pack(&[package("concat.one"), package("concat.two")]);
+        take(&dirs.packs(), &[listed("concat-library", "1")], &mut |_| {
+            Ok(document.clone())
+        });
+
+        let kept = installed(&dirs);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].slug, "concat-library");
+        assert_eq!(kept[0].name, "Concat Library");
+        assert_eq!(kept[0].version, "1");
+        assert_eq!(kept[0].packages, 2);
+        assert!(kept[0].bytes > 0, "the packages take room on disk");
+
+        assert_eq!(remove(&dirs, "concat-library").expect("removed"), 2);
+        assert!(!there(&dirs.packs(), "concat.one") && !there(&dirs.packs(), "concat.two"));
+        assert!(installed(&dirs).is_empty());
+        assert!(
+            remove(&dirs, "concat-library").is_err(),
+            "a pack that is not here cannot be removed"
+        );
+    }
+
+    /// A removal takes that pack's packages and leaves another pack's
+    /// alone: the note beside the folder still lists the one that stayed.
+    #[test]
+    fn remove_takes_only_its_own_pack() {
+        let root = tempfile::tempdir().expect("a folder");
+        let dirs = AppDirs::under(root.path());
+        let first = pack(&[package("concat.one")]);
+        let second = pack(&[package("concat.two")]);
+        take(
+            &dirs.packs(),
+            &[listed("first", "1"), listed("second", "1")],
+            &mut |address| {
+                Ok(if address.contains("/first/") {
+                    first.clone()
+                } else {
+                    second.clone()
+                })
+            },
+        );
+        assert_eq!(remove(&dirs, "first").expect("removed"), 1);
+        assert!(!there(&dirs.packs(), "concat.one"));
+        assert!(there(&dirs.packs(), "concat.two"));
+        let left = installed(&dirs);
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].slug, "second");
+    }
+
+    /// A pack document picked by hand goes in as a sync's would, and one
+    /// that is not a pack is refused without writing anything.
+    #[test]
+    fn a_picked_document_installs_like_a_sync() {
+        let root = tempfile::tempdir().expect("a folder");
+        let dirs = AppDirs::under(root.path());
+        let document = pack(&[package("concat.picked")]);
+        let (slug, count) = install_document(&dirs, &document).expect("installed");
+        assert_eq!((slug.as_str(), count), ("concat-library", 1));
+        assert!(there(&dirs.packs(), "concat.picked"));
+        assert_eq!(installed(&dirs)[0].packages, 1);
+
+        assert!(install_document(&dirs, b"<html>").is_err());
+        let no_slug = serde_json::json!({ "format": 1, "packages": [] }).to_string();
+        assert!(
+            install_document(&dirs, no_slug.as_bytes()).is_err(),
+            "a document with no slug names no pack"
+        );
     }
 }

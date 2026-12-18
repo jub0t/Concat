@@ -921,6 +921,13 @@ pub fn open_link(url: &str) -> Result<(), String> {
     opener::open(url).map_err(|error| error.to_string())
 }
 
+/// Opens a file in whatever this platform has for its kind: a guide the
+/// window carries, written out to be read. A file that has gone, or a
+/// kind nothing here handles, says why.
+pub fn open_file(path: &std::path::Path) -> Result<(), String> {
+    opener::open(path).map_err(|error| error.to_string())
+}
+
 /// Asks where to write a file, starting in `directory` - or the nearest
 /// folder above it, when it is not made yet; see [`dialog_start`] - with
 /// `name` filled in, limited to the family `filter` names. None when the
