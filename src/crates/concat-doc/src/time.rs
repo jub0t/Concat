@@ -684,20 +684,22 @@ impl Rate {
     /// Nobody means 2997/100 by 29.97: they mean 30000/1001, and over two
     /// hours the two are frames apart. So the spellings in use for the
     /// slowed rates - 23.976 and 23.98, 29.97, 47.952 and 47.95, 59.94,
-    /// 119.88, 239.76, and any closer writing of the same fractions -
-    /// become those fractions. Any other number is taken at its word to
-    /// the thousandth: 12.5 is 25/2. A number that is not above zero, is
-    /// too large, or is finer than a thousandth without being one of the
-    /// known rates is refused, since nothing sensible wrote it.
+    /// 119.88, 239.76 - become those fractions, and so does a writing
+    /// within half a thousandth of the fraction itself. Any other number
+    /// is taken at its word to the thousandth: 12.5 is 25/2, and 23.977
+    /// is 23977/1000. A number that is not above zero, is too large, or
+    /// is finer than a thousandth without being one of the known rates
+    /// is refused, since nothing sensible wrote it.
     pub fn from_decimal(per_second: f64) -> Result<Rate, RateError> {
         if !per_second.is_finite() || per_second <= 0.0 {
             return Err(RateError::NotANumber);
         }
         for whole in [24_u32, 30, 48, 60, 120, 240] {
             let slowed = f64::from(whole) * 1000.0 / 1001.0;
-            // To the thousandth this is the fraction itself; the two
-            // rounded to a hundredth are the spellings below.
-            if (per_second - slowed).abs() < 0.001 {
+            // Half a thousandth each side. The fraction and the thousandth
+            // it is written as sit inside that; the next thousandth, such
+            // as 23.977, does not. The hundredth spellings are below.
+            if (per_second - slowed).abs() < 0.0005 {
                 return Rate::new(whole * 1000, 1001);
             }
         }
@@ -976,6 +978,51 @@ mod tests {
         assert_eq!(Rate::from_decimal(47.952), Rate::new(48_000, 1001));
         assert_eq!(Rate::from_decimal(47.95), Rate::new(48_000, 1001));
         assert_eq!(Rate::from_decimal(239.76), Rate::new(240_000, 1001));
+    }
+
+    /// A thousandth beside a slowed spelling is that thousandth. The
+    /// spelling and the fraction itself stay the fraction.
+    #[test]
+    fn a_neighbouring_thousandth_of_a_slowed_rate_stays_written() {
+        for (decimal, rate) in [
+            // 24000/1001, written 23.976 and 23.98.
+            (23.976, Rate::new(24_000, 1001)),
+            (24_000.0 / 1001.0, Rate::new(24_000, 1001)),
+            (23.975, Rate::new(23_975, 1000)),
+            (23.977, Rate::new(23_977, 1000)),
+            (23.98, Rate::new(24_000, 1001)),
+            (23.979, Rate::new(23_979, 1000)),
+            (23.981, Rate::new(23_981, 1000)),
+            // 30000/1001, written 29.97.
+            (29.97, Rate::new(30_000, 1001)),
+            (30_000.0 / 1001.0, Rate::new(30_000, 1001)),
+            (29.969, Rate::new(29_969, 1000)),
+            (29.971, Rate::new(29_971, 1000)),
+            // 48000/1001, written 47.952 and 47.95.
+            (47.952, Rate::new(48_000, 1001)),
+            (47.95, Rate::new(48_000, 1001)),
+            (48_000.0 / 1001.0, Rate::new(48_000, 1001)),
+            (47.949, Rate::new(47_949, 1000)),
+            (47.951, Rate::new(47_951, 1000)),
+            (47.953, Rate::new(47_953, 1000)),
+            // 60000/1001, written 59.94.
+            (59.94, Rate::new(60_000, 1001)),
+            (60_000.0 / 1001.0, Rate::new(60_000, 1001)),
+            (59.939, Rate::new(59_939, 1000)),
+            (59.941, Rate::new(59_941, 1000)),
+            // 120000/1001, written 119.88.
+            (119.88, Rate::new(120_000, 1001)),
+            (120_000.0 / 1001.0, Rate::new(120_000, 1001)),
+            (119.879, Rate::new(119_879, 1000)),
+            (119.881, Rate::new(119_881, 1000)),
+            // 240000/1001, written 239.76.
+            (239.76, Rate::new(240_000, 1001)),
+            (240_000.0 / 1001.0, Rate::new(240_000, 1001)),
+            (239.759, Rate::new(239_759, 1000)),
+            (239.761, Rate::new(239_761, 1000)),
+        ] {
+            assert_eq!(Rate::from_decimal(decimal), rate, "{decimal}");
+        }
     }
 
     #[test]
