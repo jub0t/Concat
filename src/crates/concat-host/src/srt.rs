@@ -202,7 +202,11 @@ fn time(text: &str) -> Option<Tick> {
     let (hours, minutes, seconds) = (number(hours)?, number(minutes)?, number(seconds)?);
     let fraction = fraction.get(..fraction.len().min(3))?;
     let millis = number(fraction)? * 10_i64.pow(3 - fraction.len() as u32);
-    let total = ((hours * 60 + minutes) * 60 + seconds)
+    let total = hours
+        .checked_mul(60)?
+        .checked_add(minutes)?
+        .checked_mul(60)?
+        .checked_add(seconds)?
         .checked_mul(1000)?
         .checked_add(millis)?;
     Some(Tick::new(total.checked_mul(TICKS_PER_MS)?))
@@ -319,6 +323,53 @@ mod tests {
         assert!(parse("not subtitles at all\n\nreally").is_empty());
         assert!(parse("").is_empty());
         assert!(parse("1\n00:00:xx,000 --> 00:00:01,000\nNo\n").is_empty());
+    }
+
+    #[test]
+    fn overflowing_times_are_skipped_without_losing_later_cues() {
+        for invalid in [
+            "200000000000000000:00:00,000",  // hours times 60
+            "153722867280912930:08:00,000",  // adding minutes
+            "2562047788015216:00:00,000",    // minutes times 60
+            "01:00:9223372036854775807,000", // adding seconds
+            "00:00:9223372036854776,000",    // seconds to milliseconds
+            "00:00:20000000000,000",         // milliseconds to ticks
+            "1152921504606846976:00:00,000", // would wrap to zero in release
+        ] {
+            for timing in [
+                format!("{invalid} --> 00:00:02,000"),
+                format!("00:00:01,000 --> {invalid}"),
+            ] {
+                let cues = parse(&format!(
+                    "1\n{timing}\nOverflow\n\n2\n00:00:03,000 --> 00:00:04,000\nStill valid\n"
+                ));
+                assert_eq!(
+                    cues,
+                    vec![Cue {
+                        start: ms(3000),
+                        end: ms(4000),
+                        text: "Still valid".into(),
+                    }],
+                    "{timing}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_last_whole_millisecond_that_fits_is_preserved() {
+        let timestamp = |millis: i64| {
+            format!(
+                "{}:{:02}:{:02},{:03}",
+                millis / 3_600_000,
+                millis / 60_000 % 60,
+                millis / 1000 % 60,
+                millis % 1000
+            )
+        };
+        let last = i64::MAX / TICKS_PER_MS;
+        assert_eq!(time(&timestamp(last)), Some(Tick::new(last * TICKS_PER_MS)));
+        assert_eq!(time(&timestamp(last + 1)), None);
     }
 
     /// The formatting players draw is not words: italics, bold, a font's
