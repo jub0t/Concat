@@ -556,7 +556,7 @@ pub fn select_backend(
         // SAFETY: the process is single-threaded at this point - the
         // backend, the engine's threads and the window all come after
         // this function - so nothing reads the environment concurrently.
-        unsafe { std::env::set_var("CONCAT_GPU", "software") };
+        unsafe { concat_host::updates::draw_in_software() };
         gpu = None;
     } else if gpu.is_none() {
         log::warn!("gpu: wanted a GPU and found no adapter; the monitor composites on the CPU");
