@@ -349,6 +349,8 @@ impl Painter {
             stroke_width: 0.0,
             stroke_color: "#000000".to_owned(),
             shadow: true,
+            glow_color: "#ffffff".to_owned(),
+            glow_size: 0.0,
             background: String::new(),
             background_radius: 0.0,
             background_padding_x: 0.0,
