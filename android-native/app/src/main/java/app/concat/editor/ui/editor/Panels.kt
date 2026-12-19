@@ -290,7 +290,16 @@ fun PackagePanel(
                     tint = tileColour(pkg),
                     selected = pkg.id in applied,
                     enabled = clip != null || shelf == Shelf.Transitions,
-                ) { editor.applyPackage(pkg.kind, pkg.id, pkg.name) }
+                ) {
+                    // A second tap on a ticked effect or filter takes it off the
+                    // clip again; a transition is changed by picking another.
+                    val own = links.filter { it.third.id == pkg.id }
+                    if (clip != null && clip.kind != ClipKind.Transition && own.isNotEmpty()) {
+                        editor.removeLinks(clip.id, own.map { it.first to it.second })
+                    } else {
+                        editor.applyPackage(pkg.kind, pkg.id, pkg.name)
+                    }
+                }
             }
         }
         // The newest link's strength, live as the finger moves.
