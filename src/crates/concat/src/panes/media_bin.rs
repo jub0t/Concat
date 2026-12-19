@@ -233,10 +233,7 @@ impl MediaBin {
             MediaMsg::AddSelectedAtPlayhead => {
                 // Onto the timeline: the monitor goes back to it.
                 studio.close_source();
-                let media: Vec<MediaId> = cards(studio.committed())
-                    .filter(|item| self.selected.contains(&item.id))
-                    .map(|item| item.media)
-                    .collect();
+                let media = self.selected_in_order(studio.committed());
                 // One after another on one lane, as one step - not each at
                 // the playhead on a lane of its own, which stacked them.
                 let start = doc_view::tick(f64::from(studio.playhead.max(0.0)));
@@ -347,15 +344,36 @@ impl MediaBin {
 
     /// The items the bin shows, filtered and in the chosen order.
     fn visible<'a>(&self, doc: &'a Model) -> Vec<Card<'a>> {
-        let mut visible: Vec<Card<'a>> = cards(doc)
-            .filter(|item| Self::shows(self.filter, item))
-            .collect();
+        self.in_order(
+            cards(doc)
+                .filter(|item| Self::shows(self.filter, item))
+                .collect(),
+        )
+    }
+
+    /// The selection in the order the bin shows it, what goes on the
+    /// timeline when it is dragged or added: sorted by name, the clips land
+    /// by name, not in the order they were imported (#979). A selected file
+    /// the filter now hides still goes, where the sort would put it.
+    pub fn selected_in_order(&self, doc: &Model) -> Vec<MediaId> {
+        self.in_order(
+            cards(doc)
+                .filter(|item| self.selected.contains(&item.id))
+                .collect(),
+        )
+        .into_iter()
+        .map(|item| item.media)
+        .collect()
+    }
+
+    /// Cards, in the import order, put in the bin's chosen order.
+    fn in_order<'a>(&self, mut cards: Vec<Card<'a>>) -> Vec<Card<'a>> {
         match self.sort {
             // Added: the import order, as the document keeps it.
             0 => {}
-            1 => visible.sort_by_key(|item| item.name.to_lowercase()),
+            1 => cards.sort_by_key(|item| item.name.to_lowercase()),
             // Video, then audio, then stills; each by name.
-            2 => visible.sort_by(|a, b| {
+            2 => cards.sort_by(|a, b| {
                 let rank = |kind: &model::MediaKind| match kind {
                     model::MediaKind::Video => 0,
                     model::MediaKind::Audio => 1,
@@ -368,7 +386,7 @@ impl MediaBin {
             }),
             _ => {}
         }
-        visible
+        cards
     }
 
     /// The cards, as Slint shows them.
@@ -647,6 +665,38 @@ mod tests {
                 && bin.selected.contains(&id("i1"))
         );
         assert!(!bin.selected.contains(&id("v1")));
+    }
+
+    #[test]
+    fn the_selection_goes_to_the_timeline_in_the_bins_order() {
+        let mut bin = MediaBin::default();
+        let project = project();
+        let id = |short: &str| doc_view::parse::<MediaId>(&project.id(short)).expect("an id");
+        bin.selected = ["v1", "a1", "v2"].map(|short| project.id(short)).into();
+        // Added: v1 Zebra.mp4, a1 alpha.wav, v2 apple.mov.
+        assert_eq!(
+            bin.selected_in_order(project.doc()),
+            [id("v1"), id("a1"), id("v2")]
+        );
+        // By name: alpha.wav, apple.mov, Zebra.mp4 - not the import order (#979).
+        bin.sort = 1;
+        assert_eq!(
+            bin.selected_in_order(project.doc()),
+            [id("a1"), id("v2"), id("v1")]
+        );
+        // By kind: the videos by name, then the sound.
+        bin.sort = 2;
+        assert_eq!(
+            bin.selected_in_order(project.doc()),
+            [id("v2"), id("v1"), id("a1")]
+        );
+        // A filter that hides one of them does not drop it.
+        bin.sort = 1;
+        bin.filter = MediaFilter::Video;
+        assert_eq!(
+            bin.selected_in_order(project.doc()),
+            [id("a1"), id("v2"), id("v1")]
+        );
     }
 
     #[test]
