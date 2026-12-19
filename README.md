@@ -97,7 +97,7 @@ Concat is in **beta**: it works, and it still has edges. [Say so](https://github
 
 ✅ Supported · 🚧 Work in progress · 🧪 To be tested
 
-**System requirements** and the optional model sizes are on [the website](https://concatapp.com/guides/system-requirements).
+**System requirements** and the optional model sizes are on [the website](https://concatapp.com/guides/system-requirements). For the editor's dockable panels, see the [workspace layout guide](docs/WORKSPACE_LAYOUT.md).
 
 **[Code signing policy](CODE_SIGNING.md)**: why the Windows builds are not signed yet, and what Concat sends over the network (nothing you did not ask for).
 
