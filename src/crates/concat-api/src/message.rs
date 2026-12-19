@@ -554,6 +554,12 @@ pub struct ExportSpec {
     /// Constant rate factor; lower is better and bigger. 20 when absent.
     #[serde(default)]
     pub crf: Option<u8>,
+    /// Rate control: "vbr" (quality/CRF, default), "average" or "cbr".
+    #[serde(default)]
+    pub rate_mode: Option<String>,
+    /// Target bitrate in kbps (500..=400000), required for average or cbr.
+    #[serde(default)]
+    pub bitrate_kbps: Option<u32>,
     /// The x264 preset name. "medium" when absent.
     #[serde(default)]
     pub preset: Option<String>,
