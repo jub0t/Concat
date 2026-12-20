@@ -2596,40 +2596,37 @@ fn chain_choices(chain: &[&Effect]) -> Vec<ChainChoiceData> {
                 continue;
             }
             let value = doc_view::param_or(entry, &param.key, param.default);
-            let options: Vec<SharedString> = param
-                .values
-                .iter()
-                .enumerate()
-                .map(|(at, number)| {
-                    param
-                        .labels
-                        .get(at)
-                        .cloned()
-                        .unwrap_or_else(|| format!("{number}"))
-                        .into()
-                })
-                .collect();
-            choices.push(ChainChoiceData {
-                entry: index as i32,
-                key: param.key.as_str().into(),
-                label: param.label.as_str().into(),
-                options: ModelRc::new(VecModel::from(options)),
-                values: ModelRc::new(VecModel::from(
-                    param
-                        .values
-                        .iter()
-                        .map(|number| *number as f32)
-                        .collect::<Vec<_>>(),
-                )),
-                current: param
-                    .values
-                    .iter()
-                    .position(|number| (number - value).abs() < 1e-9)
-                    .unwrap_or(0) as i32,
-            });
+            choices.push(chain_choice(index as i32, param, value));
         }
     }
     choices
+}
+
+fn chain_choice(index: i32, param: &concat_effects::Param, value: f64) -> ChainChoiceData {
+    // The manifest pairs each value with a label at load.
+    let options: Vec<SharedString> = param.labels.iter().map(|s| s.as_str().into()).collect();
+    let values: Vec<f32> = param.values.iter().map(|v| *v as f32).collect();
+    ChainChoiceData {
+        entry: index,
+        key: param.key.as_str().into(),
+        label: param.label.as_str().into(),
+        options: ModelRc::new(VecModel::from(options)),
+        values: ModelRc::new(VecModel::from(values)),
+        current: param
+            .values
+            .iter()
+            .position(|number| (number - value).abs() < 1e-9)
+            .unwrap_or(0) as i32,
+    }
+}
+
+// Audio keeps each choice beside the dial it belongs to.
+pub(crate) fn audio_choice(id: SharedString, row: AppliedParamData) -> ChainChoiceData {
+    Catalogue::builtin()
+        .get(id.as_str())
+        .and_then(|package| package.manifest.param(row.key.as_str()))
+        .map(|param| chain_choice(row.entry, param, f64::from(row.value)))
+        .unwrap_or_default()
 }
 
 /// A chain as the inspector's stack draws it: one row per link, and one per
@@ -2688,7 +2685,8 @@ fn chain_rows(chain: &[&Effect]) -> (Vec<AppliedEntryData>, Vec<AppliedParamData
         for param in package.manifest.params.iter().filter(|param| {
             !param.kind.is_compound()
                 && param.kind != ParamType::Color
-                && param.kind != ParamType::Enum
+                // Audio choices share the tracked rows with the response graph.
+                && (param.kind != ParamType::Enum || package.kind() == PackageKind::Audio)
         }) {
             let step = if param.step > 0.0 {
                 param.step
@@ -2705,8 +2703,12 @@ fn chain_rows(chain: &[&Effect]) -> (Vec<AppliedEntryData>, Vec<AppliedParamData
                 max: param.max as f32,
                 step: step as f32,
                 default_value: param.default as f32,
-                value: doc_view::param_or(entry, &param.key, param.default) as f32,
-                fmt: format_of(&param.unit),
+                value: param.value_or_default(doc_view::param(entry, &param.key)) as f32,
+                fmt: if param.kind == ParamType::Enum {
+                    ParamFormat::Choice
+                } else {
+                    format_of(&param.unit)
+                },
                 keyable: false,
                 keyed: false,
                 here: false,
@@ -3744,6 +3746,110 @@ mod tests {
         assert_eq!((wheels[2].x, wheels[2].master), (0.25, -0.5));
         assert!(!wheels[2].keyable, "a stack's wheels take no keys");
         assert_eq!(curves[1].1.len(), 3, "the ends and the point put down");
+    }
+
+    #[test]
+    fn audio_cards_follow_their_own_rows_across_edits_and_reordering() {
+        use crate::audio_graphs::{compressor, for_entry};
+        use slint::{Model, ModelRc, VecModel};
+        use std::rc::Rc;
+
+        let eq = doc_view::new_effect("concat.equalizer");
+        let mut comp = doc_view::new_effect("concat.compressor");
+        let source = Rc::new(VecModel::from(chain_rows(&[&eq, &comp]).1));
+        let first = for_entry(ModelRc::from(source.clone()), 0);
+        let second = for_entry(ModelRc::from(source.clone()), 1);
+        assert_eq!(compressor(second.clone()).threshold, -18.0);
+        for (key, value) in [("threshold", -30.0), ("ratio", 4.5), ("makeup", 6.0)] {
+            doc_view::set_param(&mut comp, key, value);
+        }
+        super::sync(&source, chain_rows(&[&eq, &comp]).1);
+        let curve = compressor(second.clone());
+        assert_eq!(
+            (curve.threshold, curve.ratio, curve.makeup),
+            (-30.0, 4.5, 6.0)
+        );
+        super::sync(&source, chain_rows(&[&comp, &eq]).1);
+        assert_eq!(compressor(first), curve);
+        assert!(second.iter().all(|p| p.entry == 1));
+        for key in ["high_slope", "low_slope"] {
+            let mut row = second.iter().find(|p| p.key == key).unwrap();
+            assert_eq!(row.value, 12.0);
+            for slope in [6.0, 12.0, 18.0, 24.0, 48.0] {
+                row.value = slope;
+                let choice = super::audio_choice(eq.package.as_str().into(), row.clone());
+                assert_eq!(choice.entry, 1);
+                let index = choice.current as usize;
+                assert_eq!(choice.values.row_data(index), Some(slope));
+                assert_eq!(
+                    choice.options.row_data(index).unwrap().as_str(),
+                    format!("{slope} dB/oct")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_bypassed_equalizer_reopens_flat_with_its_settings_intact() {
+        use concat_doc::{commands::ItemPatch, file};
+        use slint::{ModelRc, VecModel};
+
+        let graph = |link: &concat_doc::model::Effect| {
+            let (rows, knobs) = chain_rows(&[&doc_view::new_effect("concat.echo"), link]);
+            let params = crate::audio_graphs::for_entry(ModelRc::new(VecModel::from(knobs)), 1);
+            crate::audio_graphs::equalizer(params, rows[1].on)
+        };
+        let mut eq = doc_view::new_effect("concat.equalizer");
+        let flat = graph(&eq);
+        assert_eq!(flat, "M0 12H1");
+        for (key, value) in [
+            ("highpass", 200.0),
+            ("lowpass", 8000.0),
+            ("mid", 2000.0),
+            ("gain", 6.0),
+        ] {
+            doc_view::set_param(&mut eq, key, value);
+        }
+        // Match the playback test at 200 Hz and 2 kHz.
+        let default_slopes = graph(&eq);
+        assert!(default_slopes.contains("L0.3333 14.946"));
+        assert!(default_slopes.contains("L0.6667 6.012"));
+        doc_view::set_param(&mut eq, "high_slope", 30.0);
+        assert_eq!(graph(&eq), default_slopes, "unknown slopes use the default");
+        for (key, value) in [("high_slope", 48.0), ("low_slope", 18.0), ("q", 4.0)] {
+            let before = graph(&eq);
+            doc_view::set_param(&mut eq, key, value);
+            assert_ne!(graph(&eq), before, "{key}");
+        }
+        let shaped = graph(&eq);
+        let mut bench = Bench::new();
+        let media = bench.add_media("voice.wav", MediaKind::Audio, 2.0);
+        let item = bench.add_clip(media, bench.main_lane(), 0.0);
+        eq.enabled = false;
+        bench.apply(&Command::UpdateClip {
+            item,
+            patch: ItemPatch {
+                filters: Some(vec![eq.clone()]),
+                ..Default::default()
+            },
+        });
+        let reopened = file::read(file::write(&bench.document).as_bytes())
+            .unwrap()
+            .document;
+        let clip = doc_view::item(&reopened, item).unwrap();
+        let mut link = doc_view::chain_owned(&clip.filters).remove(0);
+        assert_eq!(link.params, eq.params);
+        assert!(!link.enabled);
+        assert_eq!(graph(&link), flat);
+        link.enabled = true;
+        assert_eq!(graph(&link), shaped);
+
+        // A narrow peak between regular samples still reaches its gain.
+        let mut bell = doc_view::new_effect("concat.equalizer");
+        for (key, value) in [("mid", 9876.0), ("q", 20.0), ("gain", 12.0)] {
+            doc_view::set_param(&mut bell, key, value);
+        }
+        assert!(graph(&bell).contains(" 0.000L"));
     }
 
     /// A colour knob is a swatch in the stack, not a slider: at the chroma

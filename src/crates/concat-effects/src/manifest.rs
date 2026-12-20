@@ -22,10 +22,12 @@ use crate::Error;
 /// Format 2 is the scene-linear contract: the shader samples the working
 /// space as it is - linear light, unclipped, 1.0 the white of an SDR
 /// picture - and a package that draws the picture runs on the GPU alone,
-/// with no `[ffmpeg]` chain. A picture package must be format 2; format 1
+/// with no `[ffmpeg]` chain. Pictures need at least format 2. Format 1
 /// is left to sound packages, which are FFmpeg chains, and still parses so
 /// the looks an earlier build imported can be rewritten (`crate::looks`).
-pub const FORMAT: u32 = 2;
+///
+/// Format 3 lets an audio package omit its chain at neutral settings.
+pub const FORMAT: u32 = 3;
 
 /// The first format whose shaders sample the working space as it is.
 pub const SCENE_LINEAR: u32 = 2;
@@ -254,6 +256,15 @@ pub struct Param {
     pub labels: Vec<String>,
 }
 
+impl Param {
+    /// A project may carry a choice this package no longer offers.
+    pub fn value_or_default(&self, value: Option<f64>) -> f64 {
+        value
+            .filter(|v| self.kind != ParamType::Enum || self.values.contains(v))
+            .unwrap_or(self.default)
+    }
+}
+
 fn unit() -> f64 {
     1.0
 }
@@ -304,6 +315,10 @@ impl ParamType {
 #[derive(Deserialize, Clone, PartialEq, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Ffmpeg {
+    /// Omit this link when all the named knobs are at their defaults.
+    /// An empty list always runs the chain.
+    #[serde(default)]
+    pub bypass_at_default: Vec<String>,
     /// Named intermediate values, `"name = expression"`, evaluated in order
     /// before the chain. Each may read the parameters and the names before
     /// it.
@@ -620,6 +635,20 @@ impl Manifest {
                 }
             }
         }
+        if let Some(backend) = &self.ffmpeg
+            && !backend.bypass_at_default.is_empty()
+        {
+            if self.format < 3 {
+                return Err(self.invalid("bypass_at_default needs package format 3"));
+            }
+            for key in &backend.bypass_at_default {
+                if !seen.contains(key.as_str()) {
+                    return Err(
+                        self.invalid(format!("bypass_at_default names unknown parameter `{key}`"))
+                    );
+                }
+            }
+        }
         if let Some(card) = &self.card {
             self.validate_card(card)?;
         }
@@ -870,6 +899,15 @@ mod tests {
             "intensity",
         );
         rejects(&GOOD.replace("default = 10", "default = 99"), "outside");
+        let audio = GOOD.replace("kind = \"effect\"", "kind = \"audio\"");
+        rejects(
+            &format!("{audio}\nbypass_at_default = [\"radius\"]"),
+            "format 3",
+        );
+        rejects(
+            &format!("format = 3\n{audio}\nbypass_at_default = [\"sigma\"]"),
+            "unknown parameter",
+        );
         rejects(
             &GOOD.replace(
                 "[ffmpeg]\n        chain = \"gblur=sigma={fixed(radius, 1)}\"",

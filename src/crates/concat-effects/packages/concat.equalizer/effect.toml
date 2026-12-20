@@ -1,0 +1,99 @@
+format = 3
+
+[effect]
+id = "concat.equalizer"
+name = "Equalizer"
+kind = "audio"
+category = "Tone"
+order = 19
+description = "Shape the tone with high-pass and low-pass filters and a midrange bell."
+
+[[param]]
+key = "highpass"
+label = "High-pass"
+min = 20
+max = 2000
+default = 20
+step = 1
+unit = "Hz"
+
+[[param]]
+key = "high_slope"
+label = "High-pass slope"
+type = "enum"
+values = [6, 12, 18, 24, 48]
+labels = ["6 dB/oct", "12 dB/oct", "18 dB/oct", "24 dB/oct", "48 dB/oct"]
+min = 6
+max = 48
+default = 12
+
+[[param]]
+key = "lowpass"
+label = "Low-pass"
+min = 1000
+max = 20000
+default = 20000
+step = 1
+unit = "Hz"
+
+[[param]]
+key = "low_slope"
+label = "Low-pass slope"
+type = "enum"
+values = [6, 12, 18, 24, 48]
+labels = ["6 dB/oct", "12 dB/oct", "18 dB/oct", "24 dB/oct", "48 dB/oct"]
+min = 6
+max = 48
+default = 12
+
+[[param]]
+key = "mid"
+label = "Mid frequency"
+min = 100
+max = 10000
+default = 1000
+step = 1
+unit = "Hz"
+
+[[param]]
+key = "gain"
+label = "Mid gain"
+min = -12
+max = 12
+default = 0
+step = 0.5
+unit = "dB"
+
+[[param]]
+key = "q"
+label = "Mid Q"
+min = 0.1
+max = 20
+default = 1
+step = 0.01
+
+# Butterworth sections, lowest Q first. For order N the paired poles
+# have Q = 1/(2 cos((2k+1) pi/(2N))). Odd orders also need one real
+# pole. Use a prewarped biquad for it so all sections share the cutoff.
+# hp and lp are the active slopes, zero at the off stops.
+[ffmpeg]
+bypass_at_default = ["highpass", "lowpass", "gain"]
+let = [
+  "hp = if(highpass > 20, high_slope, 0)",
+  "hq = if(hp == 48, 0.50979558, if(hp == 24, 0.54119610, if(hp == 18, 1, 0.70710678)))",
+  "lp = if(lowpass < 20000, low_slope, 0)",
+  "lq = if(lp == 48, 0.50979558, if(lp == 24, 0.54119610, if(lp == 18, 1, 0.70710678)))",
+]
+chain = """\
+  aformat=sample_rates=48000:sample_fmts=dblp,\
+  biquad=a0=1+tan(PI*{highpass}/48000):a1=tan(PI*{highpass}/48000)-1:b0=1:b1=-1:enable={(hp == 6) + (hp == 18)},\
+  highpass=f={highpass}:p=2:w={fixed(hq, 8)}:enable={hp >= 12},\
+  highpass=f={highpass}:p=2:w={if(hp == 48, 0.60134489, 1.30656296)}:enable={hp >= 24},\
+  highpass=f={highpass}:p=2:w=0.89997622:enable={hp == 48},\
+  highpass=f={highpass}:p=2:w=2.56291545:enable={hp == 48},\
+  biquad=a0=1+tan(PI*{lowpass}/48000):a1=tan(PI*{lowpass}/48000)-1:b0=tan(PI*{lowpass}/48000):b1=tan(PI*{lowpass}/48000):enable={(lp == 6) + (lp == 18)},\
+  lowpass=f={lowpass}:p=2:w={fixed(lq, 8)}:enable={lp >= 12},\
+  lowpass=f={lowpass}:p=2:w={if(lp == 48, 0.60134489, 1.30656296)}:enable={lp >= 24},\
+  lowpass=f={lowpass}:p=2:w=0.89997622:enable={lp == 48},\
+  lowpass=f={lowpass}:p=2:w=2.56291545:enable={lp == 48},\
+  equalizer=f={mid}:t=q:w={fixed(q, 2)}:g={gain}:enable={gain != 0}"""
