@@ -1501,7 +1501,7 @@ impl Api {
                     label: model.label,
                     blurb: model.blurb,
                     family: family(model.family),
-                    english_only: false,
+                    english_only: model.english_only,
                     size_bytes: model.size_bytes,
                     downloaded: model.downloaded,
                 })

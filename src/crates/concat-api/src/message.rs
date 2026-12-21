@@ -877,7 +877,7 @@ pub struct ModelInfo {
     /// The family of voices it reads with: "chatterbox" or "system"; empty
     /// for a transcriber.
     pub family: String,
-    /// Whether it understands English alone (transcribers).
+    /// Whether it understands or speaks English alone.
     pub english_only: bool,
     /// About how much it downloads, in bytes.
     pub size_bytes: u64,

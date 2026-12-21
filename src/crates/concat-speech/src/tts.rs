@@ -4,7 +4,7 @@
 //! Text-to-speech: text in, a narration WAV in the project folder out.
 //!
 //! Three families of voice, one front. **Kokoro**, on the desktop, is one
-//! network with 54 voices of its own in eight languages, quick and light
+//! network with 40 voices of its own in five languages, quick and light
 //! ([`crate::kokoro`]); it is what reads anything but English.
 //! **Chatterbox Turbo**, on the desktop,
 //! reads in the voice of a recording - a stock one Concat carries, or the
@@ -46,7 +46,7 @@ pub enum Family {
     /// Resemble's Chatterbox Turbo: a voice is a reference recording.
     #[default]
     Chatterbox,
-    /// hexgrad's Kokoro: 54 voices of its own, in eight languages.
+    /// hexgrad's Kokoro: 40 voices of its own, in five languages.
     Kokoro,
     /// Kyutai's Pocket TTS: a voice is a recording, read in one of its
     /// languages, quickly on a plain CPU.
@@ -112,6 +112,8 @@ struct KnownModel {
     label: &'static str,
     /// One line for the settings row: what it is for.
     blurb: &'static str,
+    /// Whether this model only speaks English.
+    english_only: bool,
     approx_bytes: u64,
 }
 
@@ -122,13 +124,15 @@ const KNOWN_MODELS: &[KnownModel] = &[
         id: crate::chatterbox::BUNDLE_ID,
         label: "Studio voice",
         blurb: "The closest to a studio voice; reads in a stock voice or any sample of your own. English, slow, a gigabyte.",
+        english_only: true,
         approx_bytes: crate::chatterbox::BUNDLE_BYTES,
     },
     #[cfg(feature = "kokoro")]
     KnownModel {
         id: crate::kokoro::ID,
         label: "Many voices",
-        blurb: "54 voices in eight languages: English, Spanish, French, Hindi, Italian, Japanese, Chinese and Portuguese. Quick, and light on the machine.",
+        blurb: "40 voices in five languages: English, Spanish, Hindi, Italian and Portuguese. Quick, and light on the machine.",
+        english_only: false,
         approx_bytes: crate::kokoro::BYTES,
     },
     #[cfg(feature = "pocket")]
@@ -136,12 +140,14 @@ const KNOWN_MODELS: &[KnownModel] = &[
         id: crate::pocket::ID,
         label: "Quick voice",
         blurb: "Reads in any voice from a few seconds of it, quicker than it plays on most computers. English, German, Spanish, Italian and Portuguese; a language comes down the first time you read in it.",
+        english_only: false,
         approx_bytes: crate::pocket::BYTES,
     },
     KnownModel {
         id: SYSTEM_ID,
         label: "Phone voice",
         blurb: "Your phone's own voice: instant, in its language, with nothing to download.",
+        english_only: false,
         approx_bytes: 0,
     },
 ];
@@ -364,6 +370,8 @@ pub struct ModelStatus {
     pub label: String,
     /// One line on what it is for.
     pub blurb: String,
+    /// Whether this model only speaks English.
+    pub english_only: bool,
     /// Approximate download size in bytes, for display; 0 for the phone's
     /// voice, which downloads nothing.
     pub size_bytes: u64,
@@ -558,6 +566,7 @@ impl Speech {
                     family: family_of(model.id),
                     label: model.label.to_owned(),
                     blurb: model.blurb.to_owned(),
+                    english_only: model.english_only,
                     size_bytes: model.approx_bytes,
                     downloaded: model_downloaded(dirs, model.id),
                 })
@@ -1408,6 +1417,58 @@ mod tests {
         for model in KNOWN_MODELS {
             assert!(known(model.id).is_some());
         }
+    }
+
+    #[test]
+    fn model_metadata_matches_registered_capabilities() {
+        let dirs = AppDirs {
+            config: std::env::temp_dir().join(format!("concat-tts-meta-{}", std::process::id())),
+            data: std::env::temp_dir().join(format!("concat-tts-meta-{}", std::process::id())),
+        };
+        let status = Speech::status(&dirs).expect("status");
+        assert!(!status.models_dir.is_empty());
+
+        #[cfg(feature = "chatterbox")]
+        {
+            let chatterbox = status
+                .models
+                .iter()
+                .find(|m| m.id == crate::chatterbox::BUNDLE_ID)
+                .expect("chatterbox model");
+            assert!(chatterbox.english_only);
+        }
+
+        #[cfg(feature = "kokoro")]
+        {
+            let kokoro = status
+                .models
+                .iter()
+                .find(|m| m.id == KOKORO_ID)
+                .expect("kokoro model");
+            assert!(!kokoro.english_only);
+            let count = status
+                .voices
+                .iter()
+                .filter(|v| v.family == Family::Kokoro)
+                .count();
+            assert!(
+                kokoro.blurb.starts_with(&format!("{count} voices ")),
+                "blurb {:?} disagrees with {count} registered Kokoro voices",
+                kokoro.blurb
+            );
+        }
+
+        #[cfg(feature = "pocket")]
+        {
+            let pocket = status
+                .models
+                .iter()
+                .find(|m| m.id == POCKET_ID)
+                .expect("pocket model");
+            assert!(!pocket.english_only);
+        }
+
+        let _ = std::fs::remove_dir_all(&dirs.data);
     }
 
     /// The phone's voice is offered only where a phone handed one over,
