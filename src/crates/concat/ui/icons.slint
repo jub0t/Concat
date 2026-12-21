@@ -180,6 +180,7 @@ export enum Glyph {
     step-forward,
     skip-back,
     skip-forward,
+    repeat,
     text-mark,
     /// a framed pair of caption lines
     captions,
@@ -1001,6 +1002,11 @@ export component Icon inherits Rectangle {
             + " 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z M3 20V4";
     }
 
+    // Two arrows around the timeline.
+    if root.glyph == Glyph.repeat: Stroked {
+        size: root.size; tint: root.tint; weight: root.weight;
+        commands: "M3 11V9Q3 6 6 6H20M16 2L20 6L16 10 M21 13V15Q21 18 18 18H4M8 14L4 18L8 22";
+    }
     // lucide/skip-forward
     if root.glyph == Glyph.skip-forward: Stroked {
         size: root.size; tint: root.tint; weight: root.weight;

@@ -667,6 +667,7 @@
   "previewPane.fullScreen": "Просмотр во весь экран",
   "previewPane.half": "Половина",
   "previewPane.lookPreview": "Предпросмотр · дважды щёлкните карточку, чтобы добавить",
+  "previewPane.loopPlayback": "Зациклить воспроизведение таймлайна",
   "previewPane.nextFrame": "Следующий кадр",
   "previewPane.nothingUnderThePlayhead": "Под курсором ничего нет",
   "previewPane.pause": "Пауза",

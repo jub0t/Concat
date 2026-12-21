@@ -394,6 +394,16 @@ impl Pcm {
         f32::from(raw) / 32768.0
     }
 
+    fn interpolate(&self, index: i64, channel: usize, fraction: f32, at_cut: bool) -> f32 {
+        let sample = self.sample(index, channel);
+        // When upsampling, hold the last sample up to the loop boundary
+        // instead of blending it with silence past the decoded span.
+        if at_cut && index + 1 == self.frames as i64 {
+            return sample;
+        }
+        sample * (1.0 - fraction) + self.sample(index + 1, channel) * fraction
+    }
+
     /// The bytes of `count` frames from `from`, as many as there are.
     fn frames_bytes(&self, from: u64, count: u64) -> &[u8] {
         let from = from.min(self.frames);
@@ -524,6 +534,12 @@ enum Msg {
 }
 
 struct Shared {
+    /// Seconds as f64 bits, infinity for one pass. The clock keeps counting
+    /// across laps so speaker latency and the seek floor still apply.
+    loop_end: AtomicU64,
+    /// Full laps already heard when looping was switched off. Subtract
+    /// them from the clock instead of seeking over audio already queued.
+    loop_start: AtomicU64,
     /// Timeline position in microseconds, written by the mix callback.
     position_micros: AtomicU64,
     /// When the clock, run on from its last write, read zero: the time of
@@ -563,6 +579,8 @@ const MOST_AHEAD: std::time::Duration = std::time::Duration::from_millis(500);
 impl Shared {
     fn new() -> Self {
         Self {
+            loop_end: AtomicU64::new(f64::INFINITY.to_bits()),
+            loop_start: AtomicU64::new(0),
             position_micros: AtomicU64::new(0),
             origin_micros: AtomicI64::new(0),
             epoch: std::time::Instant::now(),
@@ -572,6 +590,15 @@ impl Shared {
             peak_left: AtomicU32::new(0),
             peak_right: AtomicU32::new(0),
         }
+    }
+
+    fn loop_end(&self) -> f64 {
+        f64::from_bits(self.loop_end.load(Ordering::Acquire))
+    }
+
+    fn timeline_time(&self, position: f64, end: f64) -> f64 {
+        let start = f64::from_bits(self.loop_start.load(Ordering::Relaxed));
+        in_lap((position - start).max(0.0), end)
     }
 
     /// Lands the clock at `heard`, the part of the timeline the speakers
@@ -641,6 +668,19 @@ impl Shared {
             self.stamp(self.position_now());
         }
     }
+}
+
+/// The same lap for the sample being mixed and, a buffer or two later,
+/// the picture shown when that sample is heard.
+fn in_lap(position: f64, end: f64) -> f64 {
+    let at = if position >= end {
+        position % end
+    } else {
+        position
+    };
+    // Adding sample periods can put the first sample of the next lap a
+    // fraction of a nanosecond before the cut.
+    if end - at < 1e-9 { 0.0 } else { at }
 }
 
 /// Asks Windows for a millisecond timer while something plays. Its default
@@ -873,7 +913,9 @@ impl Playback {
                     loop {
                         std::thread::sleep(std::time::Duration::from_millis(33));
                         if shared.playing.load(Ordering::Relaxed) {
-                            events.position(shared.position());
+                            events.position(
+                                shared.timeline_time(shared.position(), shared.loop_end()),
+                            );
                         }
                     }
                 })
@@ -914,9 +956,28 @@ impl Playback {
         if !self.fine.swap(true, Ordering::Relaxed) {
             fine_timer(true);
         }
+        self.shared.loop_start.store(0, Ordering::Relaxed);
         self.shared.stamp(position);
         self.shared.playing.store(true, Ordering::Relaxed);
         let _ = self.tx.send(Msg::Play(position.max(0.0)));
+    }
+
+    /// Repeat from zero at this many seconds until paused. Changing the
+    /// length or turning looping off keeps the place in the current lap.
+    pub fn set_loop_end(&self, end: Option<f64>) {
+        let end = end.filter(|&t| t > 0.0).unwrap_or(f64::INFINITY);
+        let old = self.shared.loop_end();
+        if end == old {
+            return;
+        }
+        if old.is_finite() {
+            let position = self.shared.position_now();
+            let start = position - self.shared.timeline_time(position, old);
+            self.shared
+                .loop_start
+                .store(start.to_bits(), Ordering::Relaxed);
+        }
+        self.shared.loop_end.store(end.to_bits(), Ordering::Release);
     }
 
     /// Stops playing; the position holds.
@@ -927,6 +988,7 @@ impl Playback {
             fine_timer(false);
         }
         let _ = self.tx.send(Msg::Pause);
+        self.set_loop_end(None);
     }
 
     /// Moves the playhead, playing or paused.
@@ -935,6 +997,7 @@ impl Playback {
         // The callback owns the clock while playing, but a paused callback
         // returns before storing - so a paused seek must land the shared
         // position itself, or the atomic keeps serving the pre-seek time.
+        self.shared.loop_start.store(0, Ordering::Relaxed);
         self.shared.stamp(clamped);
         let _ = self.tx.send(Msg::Seek(clamped));
     }
@@ -942,14 +1005,16 @@ impl Playback {
     /// The clock: timeline seconds, from the device's own sample counter.
     /// It moves a buffer at a time; see [`Playback::position_now`].
     pub fn position(&self) -> f64 {
-        self.shared.position()
+        self.shared
+            .timeline_time(self.shared.position(), self.shared.loop_end())
     }
 
     /// The clock as of now: [`Playback::position`] carried forward by the
     /// time since the device last reported, for drawing frames between its
     /// buffers. At most [`COAST`] ahead, so a stalled device stalls it.
     pub fn position_now(&self) -> f64 {
-        self.shared.position_now()
+        self.shared
+            .timeline_time(self.shared.position_now(), self.shared.loop_end())
     }
 
     /// Whether the transport is rolling.
@@ -1697,10 +1762,10 @@ where
     // playback resumes the same clips at the shared clock's position.
     let mut clips: Vec<ActiveClip> = locked(last_active).clone();
     let mut playing = shared.playing.load(Ordering::Relaxed);
-    let mut position = shared.position();
     // Where the last Play or seek put the playhead: the clock holds there
     // until the sound from it reaches the speakers.
-    let mut floor = position;
+    let mut floor = shared.position();
+    let mut played = 0u64;
 
     let failed = Arc::new(AtomicBool::new(false));
     let rx = Arc::clone(rx);
@@ -1722,13 +1787,13 @@ where
                         match message {
                             Msg::SetClips(next) => clips = next,
                             Msg::Play(at) => {
-                                position = at;
+                                played = 0;
                                 floor = at;
                                 playing = true;
                             }
                             Msg::Pause => playing = false,
                             Msg::Seek(at) => {
-                                position = at;
+                                played = 0;
                                 floor = at;
                                 sought = true;
                             }
@@ -1742,21 +1807,23 @@ where
                     // silent branch cannot overwrite a fresher play() store
                     // with its own stale idea of the position.
                     if sought {
-                        shared.stamp(position);
+                        shared.stamp(floor);
                     }
                     data.fill(T::from_sample(0.0));
                     return;
                 }
 
                 let silent = shared.muted.load(Ordering::Relaxed);
-                let begun = position;
+                let begun = floor + played as f64 * step;
+                let end = shared.loop_end();
+                let mut at = shared.timeline_time(begun, end);
                 let (mut loudest_left, mut loudest_right) = (0.0f32, 0.0f32);
                 for frame in data.chunks_mut(channels) {
                     let mut left = 0.0f32;
                     let mut right = 0.0f32;
 
                     for clip in &clips {
-                        let local = position - clip.start;
+                        let local = at - clip.start;
                         if local < 0.0 || local >= clip.duration {
                             continue;
                         }
@@ -1771,13 +1838,10 @@ where
                         let read = local * f64::from(PCM_RATE);
                         let index = read.floor() as i64 + clip.lead;
                         let fraction = (read - read.floor()) as f32;
+                        let at_cut = end - at < 1.0 / f64::from(PCM_RATE);
                         let pcm = &clip.pcm;
-                        left += gain
-                            * (pcm.sample(index, 0) * (1.0 - fraction)
-                                + pcm.sample(index + 1, 0) * fraction);
-                        right += gain
-                            * (pcm.sample(index, 1) * (1.0 - fraction)
-                                + pcm.sample(index + 1, 1) * fraction);
+                        left += gain * pcm.interpolate(index, 0, fraction, at_cut);
+                        right += gain * pcm.interpolate(index, 1, fraction, at_cut);
                     }
 
                     if silent {
@@ -1796,8 +1860,9 @@ where
                         *extra = T::from_sample(0.0);
                     }
 
-                    position += step;
+                    at = in_lap(at + step, end);
                 }
+                played += (data.len() / channels) as u64;
 
                 // One writer, so a load and a store keep the larger without
                 // a compare loop; the meters' swap may land between them and
@@ -2288,6 +2353,71 @@ mod tests {
             last_active: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
             fine: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    #[test]
+    fn a_loop_never_interpolates_with_silence_at_the_cut() {
+        // A nonzero last sample, halfway to the next one on a 96 kHz device.
+        let step = 1.0 / 96_000.0;
+        let mut at = 1.0 - 127.0 * step;
+        for _ in 0..126 {
+            at = super::in_lap(at + step, 1.0);
+        }
+        let mut map = memmap2::MmapMut::map_anon(48_000 * 4).unwrap();
+        map[47_999 * 4..47_999 * 4 + 2].copy_from_slice(&16384i16.to_le_bytes());
+        let pcm = super::Pcm {
+            map: map.make_read_only().unwrap(),
+            start: 0,
+            frames: 48_000,
+        };
+        let read = at * f64::from(super::PCM_RATE);
+        let sample = |cut| pcm.interpolate(read as i64, 0, read.fract() as f32, cut);
+        assert_eq!(sample(true), 0.5);
+        assert_eq!(sample(false), 0.25);
+        assert!(super::in_lap(at + step, 1.0) < 1e-9);
+        assert_eq!(super::in_lap(1.9999999999999793, 1.0), 0.0);
+    }
+
+    #[test]
+    fn only_a_nonempty_loop_crosses_the_end_and_keeps_playing() {
+        let playback = idle(Default::default());
+        playback.shared.driven.store(true, Ordering::Relaxed);
+        playback.play(0.75);
+        // Keep the interpolated clock at the supplied floor, independently
+        // of how long the test takes between reads.
+        playback.shared.stamp_heard(-1.0, 1.0);
+        assert_eq!(playback.position_now(), 1.0);
+        playback.set_loop_end(Some(0.0));
+        assert_eq!(playback.position_now(), 1.0);
+
+        playback.set_loop_end(Some(1.0));
+        assert_eq!(playback.position_now(), 0.0);
+        for lap in 1..=4 {
+            playback.shared.stamp_heard(-1.0, f64::from(lap) + 0.125);
+            assert_eq!(playback.position_now(), 0.125);
+            assert_eq!(playback.position(), 0.125);
+            assert!(playback.is_playing());
+        }
+        playback.set_loop_end(None);
+        assert_eq!(playback.position(), 0.125);
+        playback.shared.stamp_heard(-1.0, 5.0);
+        assert_eq!(playback.position_now(), 1.0);
+        playback.pause();
+    }
+
+    #[test]
+    fn a_manual_pause_holds_the_lap_and_leaves_the_next_preview_alone() {
+        let playback = idle(Default::default());
+        playback.shared.driven.store(true, Ordering::Relaxed);
+        playback.set_loop_end(Some(2.0));
+        playback.play(1.75);
+        playback.shared.stamp_heard(4.5, 1.75);
+        playback.pause();
+        assert!(!playback.is_playing());
+        assert_eq!(playback.position_now(), 0.5);
+        playback.play(3.0);
+        assert_eq!(playback.position(), 3.0);
+        playback.pause();
     }
 
     /// The engine itself, as the window drives it: a clip decoded, then

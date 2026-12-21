@@ -667,6 +667,7 @@
   "previewPane.fullScreen": "フルスクリーンプレビュー",
   "previewPane.half": "1/2",
   "previewPane.lookPreview": "プレビュー · カードをダブルクリックして追加",
+  "previewPane.loopPlayback": "タイムラインをループ再生",
   "previewPane.nextFrame": "次のフレーム",
   "previewPane.nothingUnderThePlayhead": "再生ヘッドの下に何もありません",
   "previewPane.pause": "一時停止",

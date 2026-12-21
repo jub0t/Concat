@@ -667,6 +667,7 @@
   "previewPane.fullScreen": "全屏预览",
   "previewPane.half": "一半",
   "previewPane.lookPreview": "预览 · 双击卡片即可添加",
+  "previewPane.loopPlayback": "循环播放时间线",
   "previewPane.nextFrame": "下一帧",
   "previewPane.nothingUnderThePlayhead": "播放头下没有内容",
   "previewPane.pause": "暂停",

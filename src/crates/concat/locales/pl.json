@@ -667,6 +667,7 @@
   "previewPane.fullScreen": "Podgląd na pełnym ekranie",
   "previewPane.half": "Połowa",
   "previewPane.lookPreview": "Podgląd · kliknij kartę dwukrotnie, aby ją dodać",
+  "previewPane.loopPlayback": "Odtwarzaj oś czasu w pętli",
   "previewPane.nextFrame": "Następna klatka",
   "previewPane.nothingUnderThePlayhead": "Nic pod głowicą odtwarzania",
   "previewPane.pause": "Wstrzymaj",

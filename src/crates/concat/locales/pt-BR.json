@@ -667,6 +667,7 @@
   "previewPane.fullScreen": "Pré-visualização em tela cheia",
   "previewPane.half": "Metade",
   "previewPane.lookPreview": "Prévia · clique duas vezes no cartão para adicioná-lo",
+  "previewPane.loopPlayback": "Reproduzir a linha do tempo em loop",
   "previewPane.nextFrame": "Próximo quadro",
   "previewPane.nothingUnderThePlayhead": "Nada sob o cursor",
   "previewPane.pause": "Pausar",

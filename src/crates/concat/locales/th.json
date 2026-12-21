@@ -667,6 +667,7 @@
   "previewPane.fullScreen": "แสดงตัวอย่างเต็มจอ",
   "previewPane.half": "ครึ่ง",
   "previewPane.lookPreview": "ดูตัวอย่าง · ดับเบิลคลิกที่การ์ดเพื่อเพิ่ม",
+  "previewPane.loopPlayback": "เล่นไทม์ไลน์วนซ้ำ",
   "previewPane.nextFrame": "เฟรมถัดไป",
   "previewPane.nothingUnderThePlayhead": "ไม่มีอะไรใต้หัวเล่น",
   "previewPane.pause": "หยุดชั่วคราว",

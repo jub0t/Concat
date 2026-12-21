@@ -221,6 +221,8 @@ export component Seat inherits Rectangle {
             duration: SourcePreview.open ? SourcePreview.duration : Editor.preview-duration;
             playhead-free: Editor.playhead-free && !SourcePreview.open;
             playing: SourcePreview.open ? SourcePreview.playing : Editor.playing;
+            loop-playback <=> Editor.loop-playback;
+            can-loop: !SourcePreview.open && !Editor.recording;
             source-name: SourcePreview.open ? SourcePreview.name : "";
             has-picture: Editor.has-picture;
             clip-name: Editor.preview-clip-name;
@@ -234,7 +236,7 @@ export component Seat inherits Rectangle {
             painting: Editor.painting && Editor.selected-clip.cutout == 2;
             picking: Editor.picking-colour && !SourcePreview.open;
 
-            play-toggled => { Editor.play-toggled(); }
+            play-toggled => { Editor.play-toggled(Editor.loop-playback); }
             seek(seconds) => {
                 if (SourcePreview.open) {
                     SourcePreview.seek(seconds);
