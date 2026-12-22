@@ -52,6 +52,7 @@ use concat_export::{ExportClip, ExportRequest};
 pub use concat_host::AppDirs;
 use concat_host::cutout::{self, AnalyseRequest, Cutouts};
 use concat_host::export::{self, Exporter};
+use concat_host::imports::Imports;
 use concat_host::preview::{FrameSpec, Monitor};
 use concat_host::stabilize::{StabilizeRequest, Stabilizers};
 use concat_host::templates::{self, SlotFill};
@@ -159,6 +160,7 @@ impl std::fmt::Display for Refusal {
 /// keeps every other process off it.
 struct Claim {
     holder: Holder,
+    imports: Imports,
     /// `None` where the folder would not take a lock file - one that
     /// cannot be written - which costs the guard, not the open.
     _lock: Option<lock::ProjectLock>,
@@ -205,6 +207,7 @@ impl OpenProjects {
                     key,
                     Claim {
                         holder,
+                        imports: Imports::default(),
                         _lock: lock,
                     },
                 );
@@ -220,6 +223,17 @@ impl OpenProjects {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .remove(&key);
+    }
+
+    /// Import progress shared with the holder, without granting a second
+    /// session access to the project. Released with the claim.
+    pub fn imports(&self, path: &str) -> Option<Imports> {
+        let key = key_of(path);
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&key)
+            .map(|claim| claim.imports.clone())
     }
 
     /// Who has `path` open, if anyone.
@@ -502,6 +516,10 @@ impl Api {
             }
             Request::MediaProbe { path } => {
                 Ok(Reply::Media(media::probe(&path).map_err(ApiError::failed)?))
+            }
+            Request::MediaImportStatus { path } => {
+                let imports = self.open.imports(&path).ok_or_else(|| not_open(&path))?;
+                Ok(Reply::ImportStatus(imports.status()))
             }
             Request::MediaImport { path, file } => view(self.import(&path, &file)?),
             Request::CatalogueList { kind } => Ok(Reply::Packages(catalogue(kind.as_deref())?)),
@@ -821,8 +839,22 @@ impl Api {
 
     /// Probes `file` and adds it to the bin of the project at `path`.
     pub fn import(&mut self, path: &str, file: &str) -> Result<EditorView, ApiError> {
-        let media = media::probe(file).map_err(ApiError::failed)?.to_new_media();
-        self.apply_doc(path, DocCommand::AddMedia { media })
+        self.session(path)?;
+        let imports = self.open.imports(path).ok_or_else(|| not_open(path))?;
+        imports.begin(1);
+        let result = media::probe(file)
+            .map_err(ApiError::failed)
+            .and_then(|summary| {
+                self.apply_doc(
+                    path,
+                    DocCommand::AddMedia {
+                        media: summary.to_new_media(),
+                    },
+                )
+            });
+        imports.probed(result.is_ok());
+        imports.applied();
+        result
     }
 
     /// [`Request::TemplateInstantiate`].

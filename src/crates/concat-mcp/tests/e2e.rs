@@ -152,6 +152,8 @@ fn an_agent_edits_previews_and_exports_a_project_headless() {
     let tools = listed["result"]["tools"].as_array().expect("tools");
     for name in [
         "project_create",
+        "media_import_status",
+        "media_import_wait",
         "edit_apply",
         "title_add",
         "preview_frame",
@@ -177,6 +179,19 @@ fn an_agent_edits_previews_and_exports_a_project_headless() {
     );
     assert_eq!(created["structuredContent"]["project"]["name"], "Agent Cut");
     let path = home.join("Agent Cut").to_string_lossy().into_owned();
+
+    let first = agent.tool("media_import_status", json!({ "path": path }));
+    assert_eq!(first["structuredContent"]["state"], "idle");
+    let (_, missing) = agent.ask(
+        "tools/call",
+        json!({
+            "name": "media_import", "arguments": { "path": path, "file": home.join("missing.mp4") },
+        }),
+    );
+    assert_eq!(missing["result"]["isError"], true);
+    let failed = agent.tool("media_import_status", json!({ "path": path }));
+    assert_eq!(failed["structuredContent"]["state"], "failed");
+    assert_eq!(failed["structuredContent"]["import"]["failed"], 1);
 
     let titled = agent.tool(
         "title_add",
@@ -320,6 +335,12 @@ fn an_agent_edits_previews_and_exports_a_project_headless() {
     }
     if status["state"] == "done" {
         assert!(Path::new(&output).exists());
+        agent.tool("media_import", json!({ "path": path, "file": output }));
+        let read = agent.tool("media_import_status", json!({ "path": path }));
+        let status = &read["structuredContent"];
+        assert_eq!(status["state"], "done");
+        assert_eq!(status["import"]["percentage"], 100.0);
+        assert_eq!(status["proxies"]["total"], 0);
     }
 
     // Writes stay under the home this server was given.
@@ -419,13 +440,25 @@ fn through_a_running_server_the_agent_shares_its_api() {
         config: home.join("server-config"),
         data: home.join("server-data"),
     };
+    let open = concat_api::OpenProjects::default();
+    let window = home.join("On screen");
+    std::fs::create_dir(&window).expect("project folder");
+    let path = window.to_string_lossy().into_owned();
+    open.claim(&path, concat_api::Holder::Window)
+        .expect("claimed");
+    let imports = open.imports(&path).expect("window's progress");
+    let shared = open.clone();
     let server = concat_server::Server::start(
         concat_server::Config {
             json: Some("127.0.0.1:0".parse().expect("an address")),
             roots: vec![home.clone()],
             ..concat_server::Config::default()
         },
-        move |events| Ok(Api::with_dirs(dirs, events)),
+        move |events| {
+            let mut api = Api::with_dirs(dirs, events);
+            api.share_open_projects(shared);
+            Ok(api)
+        },
     )
     .expect("a server");
     let address = server.json_addr().expect("listening").to_string();
@@ -444,6 +477,38 @@ fn through_a_running_server_the_agent_shares_its_api() {
         "project_create",
         json!({ "location": home.to_string_lossy(), "name": "Shared" }),
     );
+    // The window's project can be observed without opening a second session.
+    imports.begin(2);
+    imports.probed(true);
+    let read = agent.tool("media_import_status", json!({ "path": path }));
+    assert_eq!(read["structuredContent"]["import"]["percentage"], 50.0);
+    let other_path = home.join("Shared");
+    let other = agent.tool("media_import_status", json!({ "path": other_path }));
+    assert_eq!(other["structuredContent"]["state"], "idle");
+    let (notes, waited) = agent.ask(
+        "tools/call",
+        json!({
+            "name": "media_import_wait", "arguments": { "path": path, "timeoutSeconds": 0 },
+            "_meta": { "progressToken": "drop" },
+        }),
+    );
+    assert_eq!(notes[0]["params"]["progressToken"], "drop");
+    assert_eq!(waited["result"]["structuredContent"]["state"], "running");
+    imports.probed(false);
+    imports.applied();
+    let end = agent.tool("media_import_wait", json!({ "path": path }));
+    assert_eq!(end["structuredContent"]["state"], "failed");
+    assert_eq!(end["structuredContent"]["import"]["failed"], 1);
+    assert_eq!(open.holder(&path), Some(concat_api::Holder::Window));
+    open.release(&path);
+    let (_, closed) = agent.ask(
+        "tools/call",
+        json!({
+            "name": "media_import_status", "arguments": { "path": path },
+        }),
+    );
+    assert_eq!(closed["result"]["isError"], true);
+
     // The project the agent made is open in the server's API: another
     // caller of that server sees it.
     let mut other = concat_server::client::Client::connect(

@@ -23,10 +23,12 @@
 //! a file replaced on disk gets a fresh one and the old copy is swept with
 //! the rest of the cache.
 
-use std::collections::HashSet;
+use crate::imports::{CopyJob, Imports, Phase};
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use concat_core::frame::Signal;
 use concat_media::decode::{DecodeOptions, Decoder, FrameSource};
@@ -109,6 +111,39 @@ pub fn existing(project: &Path, media: &str, range: Option<ColorRange>) -> Optio
         .find(|path| path.is_file())
 }
 
+/// The copies requested together in one pass over the bin.
+#[derive(Default)]
+pub struct Copies(HashMap<PathBuf, (String, CopyJob)>);
+
+impl Copies {
+    /// Publish the whole queue at once, even if some copies were cached.
+    pub fn track(self, imports: &Imports) {
+        imports.track(self.0);
+    }
+
+    /// Like [`ensure`], remembering the writer for this pass over the bin.
+    pub fn ensure(
+        &mut self,
+        project: &Path,
+        media: &str,
+        width: u32,
+        height: u32,
+        range: Option<ColorRange>,
+        hdr: bool,
+    ) -> bool {
+        let Some((target, job)) = request(project, media, width, height, range, hdr) else {
+            return false;
+        };
+        let name = Path::new(media)
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        self.0.insert(target, (name, job));
+        true
+    }
+}
+
 /// Sees to it that `media` - `width` by `height`, read as `range` - has
 /// a proxy when it is worth one: an existing copy is adopted into the
 /// reader pool at once; otherwise one is queued to be written on the
@@ -122,34 +157,63 @@ pub fn ensure(
     range: Option<ColorRange>,
     hdr: bool,
 ) -> bool {
+    request(project, media, width, height, range, hdr).is_some()
+}
+
+fn request(
+    project: &Path,
+    media: &str,
+    width: u32,
+    height: u32,
+    range: Option<ColorRange>,
+    hdr: bool,
+) -> Option<(PathBuf, CopyJob)> {
     if !wanted(width, height) {
-        return false;
+        return None;
     }
-    let Some(target) = path_for(project, media, range, hdr) else {
-        return false;
-    };
+    let target = path_for(project, media, range, hdr)?;
     let pool = crate::scheduler().pool();
     if target.is_file() {
         if pool.proxy_of(Path::new(media)).as_deref() != Some(target.as_path()) {
-            pool.adopt_proxy(Path::new(media), target);
+            pool.adopt_proxy(Path::new(media), target.clone());
         }
-        return true;
+        let job = CopyJob::default();
+        job.set(Phase::Ready(Duration::ZERO));
+        return Some((target, job));
     }
+    let job = CopyJob::default();
     let writing = writing();
     {
         let mut writing = writing
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if !writing.insert(target.clone()) {
-            return true;
+        if let Some(existing) = writing.get(&target) {
+            return Some((target, existing.clone()));
         }
+        writing.insert(target.clone(), job.clone());
     }
     let source = media.to_owned();
     let size = size_for(width, height);
-    set_progress(&source, Some(0.0));
+    let copy = (target.clone(), job.clone());
+    preparing()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(source.clone(), job.clone());
     crate::scheduler().submit(Priority::Proxy, move || {
-        let written = write(&source, &target, size, range);
-        set_progress(&source, None);
+        let start = Instant::now();
+        job.set(Phase::Writing(0.0));
+        let written = encode(&source, &target, size, range, |fraction| {
+            job.set(Phase::Writing(fraction))
+        });
+        job.set(if written.is_ok() {
+            Phase::Ready(start.elapsed())
+        } else {
+            Phase::Failed
+        });
+        preparing()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&source);
         match written {
             Ok(()) => {
                 crate::scheduler()
@@ -164,22 +228,22 @@ pub fn ensure(
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .remove(&target);
     });
-    true
+    Some(copy)
 }
 
 /// The proxies being written now, by target, so one is never queued
 /// twice and a sweep leaves it for its writer to finish.
-fn writing() -> &'static Mutex<HashSet<PathBuf>> {
-    static WRITING: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
-    WRITING.get_or_init(|| Mutex::new(HashSet::new()))
+fn writing() -> &'static Mutex<HashMap<PathBuf, CopyJob>> {
+    static WRITING: OnceLock<Mutex<HashMap<PathBuf, CopyJob>>> = OnceLock::new();
+    WRITING.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 /// How far each file's proxy is, 0 to 1, by the file's path: queued at 0,
 /// moved on as its frames are written, gone once it is there or has
 /// failed. What a card says while a scrub over the file still lags.
-fn preparing() -> &'static Mutex<std::collections::HashMap<String, f32>> {
-    static PREPARING: OnceLock<Mutex<std::collections::HashMap<String, f32>>> = OnceLock::new();
-    PREPARING.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+fn preparing() -> &'static Mutex<HashMap<String, CopyJob>> {
+    static PREPARING: OnceLock<Mutex<HashMap<String, CopyJob>>> = OnceLock::new();
+    PREPARING.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 /// How far the proxy of the file at `media` is, 0 to 1, while it is queued
@@ -189,7 +253,11 @@ pub fn progress(media: &str) -> Option<f32> {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .get(media)
-        .copied()
+        .and_then(|job| match job.phase() {
+            Phase::Queued => Some(0.0),
+            Phase::Writing(fraction) => Some(fraction),
+            _ => None,
+        })
 }
 
 /// Whether any proxy is queued or being written: while one is, a window
@@ -199,20 +267,6 @@ pub fn any_preparing() -> bool {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .is_empty()
-}
-
-fn set_progress(media: &str, done: Option<f32>) {
-    let mut preparing = preparing()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    match done {
-        Some(fraction) => {
-            preparing.insert(media.to_owned(), fraction.clamp(0.0, 1.0));
-        }
-        None => {
-            preparing.remove(media);
-        }
-    }
 }
 
 /// Removes the proxies under `project` that `keep` does not name: the
@@ -233,7 +287,7 @@ pub fn sweep(project: &Path, keep: &HashSet<PathBuf>) -> usize {
         let path = entry.path();
         if path.extension().is_some_and(|extension| extension == "mp4")
             && !keep.contains(&path)
-            && !writing.contains(&path)
+            && !writing.contains_key(&path)
             && std::fs::remove_file(&path).is_ok()
         {
             removed += 1;
@@ -256,6 +310,16 @@ pub fn write(
     target: &Path,
     (width, height): (u32, u32),
     range: Option<ColorRange>,
+) -> Result<(), String> {
+    encode(source, target, (width, height), range, |_| {})
+}
+
+fn encode(
+    source: &str,
+    target: &Path,
+    (width, height): (u32, u32),
+    range: Option<ColorRange>,
+    progress: impl Fn(f32),
 ) -> Result<(), String> {
     let info = concat_media::probe(source).map_err(|error| error.to_string())?;
     let (rate, signal) = info
@@ -328,7 +392,7 @@ pub fn write(
             if let Some(expected) = expected
                 && written.is_multiple_of((expected / 100.0).ceil().max(1.0) as u64)
             {
-                set_progress(source, Some((written as f64 / expected) as f32));
+                progress(((written as f64 / expected) as f32).min(1.0));
             }
         }
         encoder.finish().map_err(|error| error.to_string())
@@ -540,11 +604,15 @@ mod tests {
         }
         let project = dir.join("project");
         let source = media.to_string_lossy().into_owned();
+        let imports = Imports::default();
+        let mut copies = Copies::default();
         assert!(
-            ensure(&project, &source, 2560, 1440, None, false),
+            copies.ensure(&project, &source, 2560, 1440, None, false),
             "worth a proxy"
         );
+        copies.track(&imports);
         crate::scheduler().drain();
+        assert_eq!(imports.status().proxies.counts.completed, 1);
         let proxy = existing(&project, &source, None).expect("the proxy was written");
         let info = concat_media::probe(&proxy).expect("probes");
         let video = info.video.expect("has pictures");
@@ -555,7 +623,11 @@ mod tests {
             Some(proxy.as_path())
         );
         // Second time round: nothing to write, still adopted.
-        assert!(ensure(&project, &source, 2560, 1440, None, false));
+        let mut cached = Copies::default();
+        assert!(cached.ensure(&project, &source, 2560, 1440, None, false));
+        cached.track(&imports);
+        assert_eq!(imports.status().state, crate::imports::ImportState::Done);
+        assert_eq!(imports.status().proxies.counts.percentage, 100.0);
         let time = FrameRate::THIRTY.time_of_frame(2);
         let moving = pool
             .frame(&concat_media::FrameRequest::new(&source, time, 480, 270).from_proxy(true))
@@ -619,7 +691,7 @@ mod tests {
         writing()
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(busy.clone());
+            .insert(busy.clone(), CopyJob::default());
         let keep: HashSet<PathBuf> = [kept.clone()].into_iter().collect();
         assert_eq!(sweep(&scratch, &keep), 1);
         assert!(kept.is_file() && busy.is_file() && partial.is_file());

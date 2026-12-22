@@ -39,6 +39,7 @@ pub mod enhance;
 pub mod export;
 pub mod export_apart;
 pub mod gpu_hang;
+pub mod imports;
 pub mod interrupt;
 pub mod jobs;
 pub mod lock;

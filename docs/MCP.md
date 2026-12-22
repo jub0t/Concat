@@ -56,7 +56,7 @@ Tools are named for what they do, and their argument schemas are generated from 
 | --- | --- |
 | Projects | `project_list`, `project_create`, `project_open`, `project_save`, `project_close`, `project_set_video` |
 | Reading | `timeline_read` (compact: lanes, clips in time order, media, ids), `project_get` (everything), `concat_version` |
-| Media | `media_probe`, `media_import` |
+| Media | `media_probe`, `media_import`, `media_import_status`, `media_import_wait` |
 | Editing | `clip_add`, `clips_add_sequence`, `clip_trim`, `clips_split`, `clips_move`, `clips_move_to_new_lane`, `clips_remove`, `clip_update`, `clip_transform`, `clip_speed`, `clip_frame`, `track_add`, `timeline_linkage` |
 | Picture | `clip_masks`, `mask_key_set`, `clip_stabilize`, `timeline_background` |
 | Titles and captions | `title_add`, `shapes_list` (the Stickers cards and the style each places), `title_style_words` (some words in another colour, weight, size...), `title_clear_word_styles`, `captions_add` (on a caption lane of their own; restyle them all with `edit_apply` and `setCaptionLook`) |
@@ -68,8 +68,53 @@ Tools are named for what they do, and their argument schemas are generated from 
 
 Edits stay in memory until `project_save`, as in the window. Times are seconds; a keyframe's position is a fraction of its clip (0 to 1); sizes and offsets are fractions of the frame.
 
+## Following a long import
+
+In window mode, pass the folder of the project on screen straight to
+`media_import_status`. Get the path from `project_list` if needed. There is
+no need to call `project_open` or to save the project. This works for files
+dropped on the window and gives no access to the edit.
+
+```json
+{"path": "/edits/Reel"}
+```
+
+The reply separates reading the files (`import`) from making the small
+playback copies (`proxies`). The bin can have all its files while the
+window still says Preparing.
+
+```json
+{
+  "state": "running",
+  "import": {"total": 4, "completed": 4, "failed": 0, "percentage": 100},
+  "proxies": {
+    "total": 4, "completed": 2, "failed": 0, "queued": 1,
+    "percentage": 62.5, "currentFile": "third.mov",
+    "currentFilePercentage": 50, "estimatedSecondsRemaining": 15
+  }
+}
+```
+
+Each file has equal weight within its stage. A failed file counts towards
+progress and is listed in `failed` instead of `completed`. A copy already
+in the cache counts as complete. The estimate uses the mean time per
+copy newly written in this batch and is null until one finishes or when
+none remain. It can vary widely with clip length.
+
+The state is `idle` before any work, `running` until both stages end, then
+`done` or `failed`. Overlapping drops count together. The last result stays
+until another batch starts or the project closes. Opening a project can
+itself start a batch of copies. A headless `media_import` is synchronous
+and reports the last file with no playback copies.
+
+`media_import_wait` takes the same path and an optional `timeoutSeconds`
+(default 60, maximum 600). It returns the same status, even on timeout.
+If still running, call again. With a progress token, notifications give
+each stage half the range and name the stage and its own percentage.
+Cancelling stops only the wait.
+
 ## Protocol
 
-MCP over stdio, newline-delimited JSON-RPC 2.0. Both protocol eras are served: the `initialize` handshake (2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05) and the per-request `_meta` of 2026-07-28 with `server/discover`. `ping`, `tools/list`, `tools/call`, progress notifications for `export_wait`, and `notifications/cancelled` are supported. Standard output carries only protocol; the server logs to standard error.
+MCP over stdio, newline-delimited JSON-RPC 2.0. Both protocol eras are served: the `initialize` handshake (2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05) and the per-request `_meta` of 2026-07-28 with `server/discover`. `ping`, `tools/list`, `tools/call`, progress notifications for `export_wait` and `media_import_wait`, and `notifications/cancelled` are supported. Standard output carries only protocol; the server logs to standard error.
 
 For scripts that do not speak MCP, the same API is served as JSON-RPC lines on a socket from Settings > Automation; see [the developer docs](https://concatapp.com/docs).

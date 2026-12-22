@@ -157,6 +157,14 @@ pub enum Request {
         file: String,
     },
 
+    /// The current or last import and its scrub copies. Also available
+    /// for the project open in the window, without opening it in the API.
+    #[serde(rename = "media.importStatus")]
+    MediaImportStatus {
+        /// The open project folder.
+        path: String,
+    },
+
     /// Every effect package the build knows, with its parameters, so a
     /// caller can build a valid chain without reading a manifest.
     #[serde(rename = "catalogue.list")]
@@ -773,6 +781,8 @@ pub enum Reply {
     Document(Value),
     /// [`Request::MediaProbe`].
     Media(MediaSummary),
+    /// [`Request::MediaImportStatus`].
+    ImportStatus(concat_host::imports::ImportStatus),
     /// [`Request::CatalogueList`].
     Packages(Vec<PackageInfo>),
     /// [`Request::TemplateList`].
