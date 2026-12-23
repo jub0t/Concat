@@ -19,6 +19,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -103,10 +104,10 @@ data class ProjectsUi(
 )
 
 /** The aspect choices for a new project, as frame sizes. */
-enum class Aspect(val label: String, val width: Int, val height: Int) {
-    Portrait("9:16", 1080, 1920),
-    Landscape("16:9", 1920, 1080),
-    Square("1:1", 1080, 1080),
+enum class Aspect(val label: String, val width: Int, val height: Int, val iconWidth: Int, val iconHeight: Int) {
+    Portrait("9:16", 1080, 1920, 10, 16),
+    Landscape("16:9", 1920, 1080, 16, 10),
+    Square("1:1", 1080, 1080, 13, 13),
 }
 
 private const val THUMBNAIL = ".concat-thumb.png"
@@ -548,7 +549,34 @@ private fun NewProjectDialog(onDismiss: () -> Unit, onCreate: (String, Aspect) -
                 OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text(stringResource(R.string.common_name)) })
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     for (option in Aspect.entries) {
-                        ChoiceChip(option.label, selected = aspect == option, onClick = { aspect = option })
+                        val selected = aspect == option
+                        val contentColor = if (selected) ConcatColors.accent else ConcatColors.fgMuted
+                        val bgColor = if (selected) ConcatColors.accent.copy(alpha = 0.16f) else ConcatColors.launchField
+                        val borderColor = if (selected) ConcatColors.accent else ConcatColors.line
+                        Row(
+                            modifier = Modifier
+                                .width(IntrinsicSize.Max)
+                                .clip(RoundedCornerShape(Radii.md))
+                                .background(bgColor)
+                                .border(1.dp, borderColor, RoundedCornerShape(Radii.md))
+                                .clickable { aspect = option }
+                                .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(option.iconWidth.dp)
+                                    .height(option.iconHeight.dp)
+                                    .border(1.5.dp, contentColor, RoundedCornerShape(2.dp)),
+                            )
+                            Text(
+                                text = option.label,
+                                style = ConcatType.label,
+                                color = contentColor,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
                 Text("30 fps", style = ConcatType.caption, color = ConcatColors.fgDim)
