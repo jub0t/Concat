@@ -1435,6 +1435,54 @@ fn replace_media_and_enhance() {
     assert_eq!(i.len, len(2.0));
 }
 
+/// A copy of a whole clip ends with its last picture, a little before the
+/// sound of the file it was made from: it is taken, reaching as far as the
+/// clip, whichever way it is put under it (#1080, #1044).
+#[test]
+fn a_copy_that_ends_with_its_last_picture_is_taken() {
+    for enhanced in [true, false] {
+        let mut h = project();
+        let a = add_media(&mut h, video("a", 4.05));
+        let one = clip_at(&mut h, a, 0.0);
+        exec(
+            &mut h,
+            Command::ReplaceClipMedia {
+                item: one,
+                file: video("copy", 4.0),
+                enhanced,
+                copy_start: TickDur::ZERO,
+                source_start: Some(Tick::ZERO),
+            },
+        );
+        let i = item(&h, one);
+        assert_eq!(i.len, len(4.05), "the clip keeps its length");
+        let Content::Media(cut) = &i.content else {
+            panic!()
+        };
+        let copy = cut.enhanced.as_ref().map_or(cut.media, |e| e.copy);
+        assert_eq!(m(&h).media.get(copy).unwrap().length, Some(len(4.05)));
+    }
+}
+
+/// One that is short by more than a last picture does not hold the clip.
+#[test]
+fn a_file_much_shorter_than_its_clip_is_refused() {
+    let mut h = project();
+    let a = add_media(&mut h, video("a", 4.0));
+    let one = clip_at(&mut h, a, 0.0);
+    let replaced = try_exec(
+        &mut h,
+        Command::ReplaceClipMedia {
+            item: one,
+            file: video("short", 3.0),
+            enhanced: false,
+            copy_start: TickDur::ZERO,
+            source_start: Some(Tick::ZERO),
+        },
+    );
+    assert!(replaced.is_err());
+}
+
 #[test]
 fn detach_and_reattach() {
     let mut h = project();

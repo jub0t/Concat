@@ -53,6 +53,7 @@ mod place;
 mod project;
 mod speed;
 
+pub use clips::SHORTFALL;
 pub use heard::{plays, shows};
 
 use std::collections::BTreeMap;

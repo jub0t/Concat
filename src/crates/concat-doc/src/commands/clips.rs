@@ -11,7 +11,7 @@ use crate::model::{
     Content, Effect, Enhanced, Entry, Item, ItemId, LaneId, Link, LinkKind, Media, MediaCut,
     MediaId, MediaKind, Picture, ShapeStyle, Sound, Take, Title,
 };
-use crate::time::{Tick, TickDur, TickLen};
+use crate::time::{TICKS_PER_SECOND, Tick, TickDur, TickLen};
 
 use super::place::{Stack, is_free, lanes};
 use super::speed::{window_limits, with_in_point};
@@ -31,6 +31,13 @@ fn length_of(file: &Media) -> TickLen {
         _ => STILL_LEN,
     }
 }
+
+/// How far a file may fall short of the clip it is put under and still be
+/// taken. A copy of a clip is as long as its pictures; the clip was as long
+/// as its file, whose sound runs a packet or two past the last of them, and
+/// a container rounds its length besides. A whole clip's own copy was
+/// refused over that, after the minutes it took to make (#1080, #1044).
+pub const SHORTFALL: TickDur = TickDur::new(TICKS_PER_SECOND / 10);
 
 impl Ed<'_> {
     fn media(&self, id: MediaId) -> Result<std::sync::Arc<Media>, CommandError> {
@@ -649,6 +656,28 @@ impl Ed<'_> {
         Ok(())
     }
 
+    /// Lets `media` reach as far as a clip just pointed at it shows, where
+    /// it falls short by no more than [`SHORTFALL`]: what is missing there
+    /// is the end of a last picture, which the monitor and the export both
+    /// hold. Falling short by more, it is left as it is and refused.
+    fn cover(&mut self, media: MediaId, end: Tick) -> Result<(), CommandError> {
+        let Some(file) = self.d.media.get(media) else {
+            return Ok(());
+        };
+        let Some(length) = file.length else {
+            return Ok(());
+        };
+        let wanted = end - Tick::ZERO;
+        let short = wanted - length.dur();
+        if file.kind == MediaKind::Image || short <= TickDur::ZERO || short > SHORTFALL {
+            return Ok(());
+        }
+        self.d
+            .media
+            .update(media, |file| file.length = wanted.to_len())?;
+        Ok(())
+    }
+
     /// `replaceClipMedia`.
     pub(crate) fn replace_media(
         &mut self,
@@ -688,6 +717,13 @@ impl Ed<'_> {
                 cut.time =
                     with_in_point(&cut.time, item.offset, floor_zero(start)).unwrap_or(cut.time);
             }
+        }
+        // How far into the new file the clip shows, at whichever end of it
+        // is later: a clip played backwards shows the later one first.
+        let ends = [item.offset, item.offset + item.len].map(|at| cut.time.source_of(at));
+        if let [Some(from), Some(to)] = ends {
+            let start = if enhanced { copy_start } else { TickDur::ZERO };
+            self.cover(media, from.max(to) - start)?;
         }
         self.update(id, |item| item.content = Content::Media(cut))
     }

@@ -3,6 +3,7 @@
 //! Cutouts, stabilization and Enhance.
 
 use concat_core::Halt;
+use concat_doc::commands::SHORTFALL;
 use concat_doc::model::{Cutout, CutoutMode, Media, MediaOrigin, Subject};
 
 use super::*;
@@ -937,7 +938,7 @@ impl Studio {
             file.name = format!("{} (enhanced {}x, {percent}%)", original.name, times(scale));
         }
         if let Some(length) = file.length.map(doc_view::len_secs)
-            && start + covered_seconds(&clip) > length + 1e-3
+            && start + covered_seconds(&clip) > length + doc_view::dur_secs(SHORTFALL)
         {
             self.notify(&t("studio.clipChangedWhileBeing"), true);
             return;
