@@ -1565,37 +1565,25 @@ fn sentences(paragraph: &str) -> Vec<String> {
     out
 }
 
-/// A sentence in lines of at most [`CAPTION_CHARS`], broken between words;
-/// a word longer than a line, or a run of CJK with no spaces, is broken
-/// where it must be.
+/// A sentence in lines of at most [`CAPTION_CHARS`] columns, broken between
+/// words; a word longer than a line is broken where it must be.
 fn wrap_caption(sentence: &str) -> Vec<String> {
+    use concat_doc::model::{columns, spaced, word_spans};
     let mut lines = Vec::new();
     let mut line = String::new();
-    let mut line_chars = 0;
-    for word in sentence.split_whitespace() {
-        let word_chars = word.chars().count();
-        if line_chars > 0 && line_chars + 1 + word_chars > CAPTION_CHARS {
+    for (word, _, _) in word_spans(sentence) {
+        let gap = usize::from(!line.is_empty() && spaced(&line, &word));
+        if !line.is_empty() && columns(&line) + gap + columns(&word) > CAPTION_CHARS {
             lines.push(std::mem::take(&mut line));
-            line_chars = 0;
-        }
-        if word_chars > CAPTION_CHARS {
-            let mut piece = String::new();
-            for ch in word.chars() {
-                piece.push(ch);
-                if piece.chars().count() == CAPTION_CHARS {
-                    lines.push(std::mem::take(&mut piece));
-                }
-            }
-            line = piece;
-            line_chars = line.chars().count();
-            continue;
-        }
-        if line_chars > 0 {
+        } else if gap > 0 {
             line.push(' ');
-            line_chars += 1;
         }
-        line.push_str(word);
-        line_chars += word_chars;
+        for ch in word.chars() {
+            if columns(&line) + columns(ch.encode_utf8(&mut [0; 4])) > CAPTION_CHARS {
+                lines.push(std::mem::take(&mut line));
+            }
+            line.push(ch);
+        }
     }
     if !line.is_empty() {
         lines.push(line);
@@ -1618,7 +1606,7 @@ fn edit_captions(studio: &mut Studio, edits: Vec<CaptionEdit>) {
 }
 
 /// The word of `text` a caret at byte `caret` is in, or the next one
-/// when it is between words, counted as whitespace parts them.
+/// when it is between words, counted as the document counts words.
 fn word_at(text: &str, caret: usize) -> Option<usize> {
     let at = text
         .char_indices()

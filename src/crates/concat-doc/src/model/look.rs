@@ -10,6 +10,7 @@
 
 use super::ids::Raw;
 use super::sequence::Color;
+use super::words::word_spans;
 
 /// A title: its words and their look.
 #[derive(Clone, PartialEq, Debug)]
@@ -403,11 +404,14 @@ fn mix(seed: u64) -> u64 {
 /// `words`, timed in `old`, moved onto `new`: a word whose text is still
 /// there, in the same order among the others kept, keeps its times on its
 /// new characters; a word changed or gone loses them, and a word added has
-/// none. Words are what whitespace parts; a timed word is matched by its
+/// none. Words are as [`word_spans`] has them; a timed word is matched by its
 /// own characters in `old`.
 pub fn realign_words(old: &str, words: &[TimedWord], new: &str) -> Vec<TimedWord> {
     if words.is_empty() {
         return Vec::new();
+    }
+    if let Some(moved) = respaced(old, words, new) {
+        return moved;
     }
     let old_chars: Vec<char> = old.chars().collect();
     let said: Vec<String> = words
@@ -453,6 +457,34 @@ pub fn realign_words(old: &str, words: &[TimedWord], new: &str) -> Vec<TimedWord
     out
 }
 
+/// `words` on `new` where it is `old` with only its spaces and line breaks
+/// other than they were: every word is still there. None where it is not.
+fn respaced(old: &str, words: &[TimedWord], new: &str) -> Option<Vec<TimedWord>> {
+    let dense = |text: &str| -> Vec<(char, u32)> {
+        (0..)
+            .zip(text.chars())
+            .filter(|(_, c)| !c.is_whitespace())
+            .map(|(at, c)| (c, at))
+            .collect()
+    };
+    let (before, after) = (dense(old), dense(new));
+    let same = before.len() == after.len() && before.iter().zip(&after).all(|(a, b)| a.0 == b.0);
+    if !same {
+        return None;
+    }
+    let moved = words.iter().filter_map(|word| {
+        // Its first character and its last, where each is now.
+        let first = before.iter().position(|(_, at)| *at >= word.from)?;
+        let last = before.iter().rposition(|(_, at)| *at < word.to)?;
+        (first <= last).then(|| TimedWord {
+            from: after[first].1,
+            to: after[last].1 + 1,
+            ..*word
+        })
+    });
+    Some(moved.collect())
+}
+
 /// The first of a title's timed words that breaks their rules - empty,
 /// past the words, overlapping or before the one before it, or timed with
 /// something not a number or ending before it starts - or none.
@@ -481,32 +513,6 @@ pub fn tidy_words(content: &str, words: &[TimedWord]) -> Vec<TimedWord> {
             after_last = word.to;
             out.push(*word);
         }
-    }
-    out
-}
-
-/// The words of `text` as whitespace parts them, each with the characters
-/// it starts at and ends one past.
-pub fn word_spans(text: &str) -> Vec<(String, u32, u32)> {
-    let mut out = Vec::new();
-    let mut word = String::new();
-    let mut from = 0u32;
-    let mut count = 0u32;
-    for c in text.chars() {
-        if c.is_whitespace() {
-            if !word.is_empty() {
-                out.push((std::mem::take(&mut word), from, count));
-            }
-        } else {
-            if word.is_empty() {
-                from = count;
-            }
-            word.push(c);
-        }
-        count += 1;
-    }
-    if !word.is_empty() {
-        out.push((word, from, count));
     }
     out
 }

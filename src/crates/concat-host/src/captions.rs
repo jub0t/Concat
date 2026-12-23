@@ -12,8 +12,8 @@
 
 use concat_doc::commands::{Command, Cue};
 use concat_doc::model::{
-    CaptionLook, Content, ItemId, LaneId, Model, SequenceId, TimedWord, Title, realign_words,
-    word_spans,
+    CaptionLook, Content, ItemId, LaneId, Model, SequenceId, TimedWord, Title, join_words,
+    realign_words, word_spans,
 };
 use concat_doc::{Tick, TickLen};
 
@@ -35,7 +35,8 @@ const SHORTEST: f64 = 0.2;
 /// long for a line has a line to itself.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Layout {
-    /// Characters a line holds, about.
+    /// Characters a line holds, about: a Chinese, Japanese or Korean one
+    /// counts as two, being as wide.
     pub chars_per_line: u32,
     /// Lines a screen holds.
     pub lines: u32,
@@ -178,33 +179,31 @@ pub fn heard_cues(heard: &[Heard], clip: Option<ItemId>, clip_start: f64, speed:
 }
 
 /// A stretch's words timed from its start on the timeline at `speed`,
-/// over the characters of `text`: the words as heard, laid end to end
-/// with a space between, moved onto `text` where it was corrected.
+/// over the characters of `text`: the words as heard, laid end to end as
+/// their script is written, moved onto `text` where it was corrected.
 fn timed(stretch: &Heard, text: &str, speed: f64) -> Vec<TimedWord> {
-    let mut joined = String::new();
-    let mut words = Vec::with_capacity(stretch.words.len());
-    let mut count = 0u32;
-    for word in &stretch.words {
-        let said = word.text.trim();
-        if said.is_empty() || !word.start.is_finite() || !word.end.is_finite() {
-            continue;
-        }
-        if !joined.is_empty() {
-            joined.push(' ');
-            count += 1;
-        }
-        let from = count;
-        joined.push_str(said);
-        count += said.chars().count() as u32;
-        let start = ((word.start - stretch.start) / speed).max(0.0);
-        words.push(TimedWord {
-            start,
-            end: ((word.end - stretch.start) / speed).max(start),
-            from,
-            to: count,
-            keyword: word.keyword,
-        });
-    }
+    let heard: Vec<&HeardWord> = stretch
+        .words
+        .iter()
+        .filter(|word| {
+            !word.text.trim().is_empty() && word.start.is_finite() && word.end.is_finite()
+        })
+        .collect();
+    let (joined, spans) = join_words(heard.iter().map(|word| word.text.trim()));
+    let words: Vec<TimedWord> = heard
+        .iter()
+        .zip(spans)
+        .map(|(word, (from, to))| {
+            let start = ((word.start - stretch.start) / speed).max(0.0);
+            TimedWord {
+                start,
+                end: ((word.end - stretch.start) / speed).max(start),
+                from,
+                to,
+                keyword: word.keyword,
+            }
+        })
+        .collect();
     realign_words(&joined, &words, text)
 }
 
@@ -263,7 +262,7 @@ pub struct CaptionRow {
     pub end: f64,
     /// What it says.
     pub text: String,
-    /// Its words, as whitespace parts them, in order.
+    /// Its words, in order.
     pub words: Vec<CaptionWord>,
     /// The clip it was heard in, which it stays with; none for one placed
     /// by hand, from a script or from a file.

@@ -224,6 +224,7 @@ pub mod item;
 pub mod look;
 pub mod media;
 pub mod sequence;
+mod words;
 
 use crate::document::{ChangePart, ChangeSet, Changed, Schema};
 use crate::id::{AnyId, RawId, TypedId};
@@ -246,7 +247,7 @@ pub use item::{
 pub use look::{
     CaptionLook, Gradient, LineHead, ShapeKind, ShapeShadow, ShapeStyle, StrokeAlign, StrokeDash,
     TextAlign, TextCase, TextRun, TimedWord, Title, VarietyOrder, WordLook, WordLooks, WordMotion,
-    WordMotionKind, WordTime, WordVariety, realign_words, tidy_words, word_spans,
+    WordMotionKind, WordTime, WordVariety, realign_words, tidy_words,
 };
 pub use media::{
     BeatMarks, ColorRange, ColorSpace, Media, MediaKind, MediaOrigin, Size, SoundStream,
@@ -257,6 +258,7 @@ pub use timing::{
     FASTEST, GraphFault, SLOWEST, Speed, SpeedGraph, SpeedPoint, TICK_LIMIT, TimeCurve, TimeMap,
     TimePoint, dur_in_range, len_in_range, tick_in_range,
 };
+pub use words::{columns, join_words, spaced, word_spans};
 
 /// A table of rows, as the comparison reads it: a plain one, or one that
 /// keeps an index.

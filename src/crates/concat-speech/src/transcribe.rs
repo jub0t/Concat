@@ -34,6 +34,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use concat_core::Halt;
+use concat_doc::model::{spaced, word_spans};
 use concat_host::{AppDirs, SingleFlight};
 use concat_media::{AudioDecoder, AudioOptions, SampleFormat};
 use serde::{Deserialize, Serialize};
@@ -1679,52 +1680,32 @@ struct HeardToken {
 
 /// Whisper's tokens as words: a token that starts with a space starts a
 /// word, and one that does not goes on with the word before - the pieces
-/// of a long word, and the punctuation after one. A word runs from its
-/// first token's start to its last's end, in seconds of what whisper
-/// heard, as sure as its tokens were on average; its bytes are read as
-/// text once whole, so a character split over two tokens is one again. A
-/// word with no letter or digit in it ("-", "...") goes with the word
-/// before it.
+/// of a long word, and the punctuation after one. A run of them in a
+/// script written without spaces is then parted into its own words (see
+/// [`word_spans`]). A word runs from its first token's start to its last's
+/// end, in seconds of what whisper heard, as sure as its tokens were on
+/// average; its bytes are read as text once whole, so a character split
+/// over two tokens is one again. A word with no letter or digit in it
+/// ("-", "...") goes with the word before it.
 fn token_words(tokens: &[HeardToken]) -> Vec<Word> {
-    // (bytes, start, end, sum of p, tokens)
-    let mut pieces: Vec<(Vec<u8>, i64, i64, f32, u32)> = Vec::new();
+    let mut runs: Vec<Vec<&HeardToken>> = Vec::new();
     for token in tokens {
         let starts = token
             .bytes
             .first()
             .is_some_and(|byte| byte.is_ascii_whitespace());
-        match pieces.last_mut() {
-            Some(piece) if !starts => {
-                piece.0.extend_from_slice(&token.bytes);
-                piece.2 = piece.2.max(token.t1);
-                piece.3 += token.p;
-                piece.4 += 1;
-            }
-            _ => pieces.push((
-                token.bytes.clone(),
-                token.t0,
-                token.t1.max(token.t0),
-                token.p,
-                1,
-            )),
+        match runs.last_mut() {
+            Some(run) if !starts => run.push(token),
+            _ => runs.push(vec![token]),
         }
     }
-    let mut words: Vec<Word> = Vec::with_capacity(pieces.len());
-    for (bytes, t0, t1, p, count) in pieces {
-        let text = String::from_utf8_lossy(&bytes).trim().to_owned();
-        if text.is_empty() {
-            continue;
-        }
-        let word = Word {
-            start: t0 as f64 / 100.0,
-            end: t1 as f64 / 100.0,
-            text,
-            confidence: (p / count as f32).clamp(0.0, 1.0),
-            keyword: false,
-        };
+    let mut words: Vec<Word> = Vec::with_capacity(runs.len());
+    for word in runs.iter().flat_map(|run| run_words(run)) {
         match words.last_mut() {
             Some(last) if !word.text.chars().any(char::is_alphanumeric) => {
-                last.text.push(' ');
+                if spaced(&last.text, &word.text) {
+                    last.text.push(' ');
+                }
                 last.text.push_str(&word.text);
                 last.end = last.end.max(word.end);
             }
@@ -1734,14 +1715,67 @@ fn token_words(tokens: &[HeardToken]) -> Vec<Word> {
     words
 }
 
+/// The words of a run of tokens with no space between them: one, or in a
+/// script written without spaces as many as a dictionary finds in it, each
+/// timed by the tokens its characters came in.
+fn run_words(run: &[&HeardToken]) -> Vec<Word> {
+    let bytes: Vec<u8> = run.iter().flat_map(|token| token.bytes.clone()).collect();
+    let text = String::from_utf8_lossy(&bytes);
+    let spans = word_spans(&text);
+    // Where each character starts, as a share of the text's bytes: the
+    // bytes as read, which are the tokens' own but for a broken character.
+    let starts: Vec<usize> = text
+        .char_indices()
+        .map(|(at, _)| at)
+        .chain([text.len()])
+        .collect();
+    let whole = spans.len() == 1;
+    spans
+        .into_iter()
+        .map(|(word, from, to)| {
+            let (from, to) = (starts[from as usize], starts[to as usize]);
+            let (mut start, mut end) = (f64::INFINITY, 0.0_f64);
+            let (mut sure, mut count) = (0.0, 0);
+            let mut at = 0;
+            for token in run {
+                let next = at + token.bytes.len();
+                if whole || (at < to && next > from) {
+                    // The part of the token that is this word's.
+                    let (t0, t1) = (token.t0 as f64, token.t1.max(token.t0) as f64);
+                    let share = |byte: usize| {
+                        let into = byte.saturating_sub(at) as f64;
+                        t0 + (t1 - t0) * (into / token.bytes.len().max(1) as f64).min(1.0)
+                    };
+                    let (first, last) = if whole {
+                        (t0, t1)
+                    } else {
+                        (share(from), share(to))
+                    };
+                    start = start.min(first);
+                    end = end.max(last);
+                    sure += token.p;
+                    count += 1;
+                }
+                at = next;
+            }
+            let start = if start.is_finite() { start } else { end };
+            Word {
+                start: start / 100.0,
+                end: end.max(start) / 100.0,
+                text: word,
+                confidence: (sure / count.max(1) as f32).clamp(0.0, 1.0),
+                keyword: false,
+            }
+        })
+        .collect()
+}
+
 /// Whether `words` are the line's words, timed in order: each starting no
 /// earlier than the one before, and not all at one moment.
 fn timed_well(words: &[Word], line: &str) -> bool {
-    let joined: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
-    let same = joined
-        .join(" ")
-        .split_whitespace()
-        .eq(line.split_whitespace());
+    let dense = |text: &str| -> String { text.split_whitespace().collect() };
+    let said: String = words.iter().map(|word| dense(&word.text)).collect();
+    let same = said == dense(line);
     let ordered = words.windows(2).all(|pair| pair[1].start >= pair[0].start);
     let spread = match (words.first(), words.last()) {
         (Some(first), Some(last)) => last.end > first.start,
@@ -1754,18 +1788,18 @@ fn timed_well(words: &[Word], line: &str) -> bool {
 /// by their length, one after the other. For a line whose words whisper
 /// did not time.
 fn spread(start: f64, end: f64, line: &str) -> Vec<Word> {
-    let words: Vec<&str> = line.split_whitespace().collect();
-    let total: usize = words.iter().map(|word| word.chars().count()).sum();
+    let words = word_spans(line);
+    let total: u32 = words.iter().map(|(_, from, to)| to - from).sum();
     let span = (end - start).max(0.0);
     let mut at = start;
     let mut out: Vec<Word> = words
-        .iter()
-        .map(|word| {
-            let share = span * word.chars().count() as f64 / total.max(1) as f64;
+        .into_iter()
+        .map(|(text, from, to)| {
+            let share = span * f64::from(to - from) / f64::from(total.max(1));
             let timed = Word {
                 start: at,
                 end: at + share,
-                text: (*word).to_owned(),
+                text,
                 confidence: 0.5,
                 keyword: false,
             };
@@ -2005,6 +2039,28 @@ mod tests {
             t1,
             p: 0.5,
         }
+    }
+
+    /// Chinese has no spaces for a token to start with: a run of tokens is
+    /// parted into its words, each timed by the tokens it came in.
+    #[test]
+    fn a_run_without_spaces_is_words_timed_by_their_tokens() {
+        let words = token_words(&[
+            token("今天".as_bytes(), 0, 40),
+            token("天气很好".as_bytes(), 40, 120),
+            token("，".as_bytes(), 120, 130),
+            token("我们去".as_bytes(), 130, 190),
+            token("公园".as_bytes(), 190, 240),
+            token("。".as_bytes(), 240, 250),
+        ]);
+        let text: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
+        assert_eq!(text, ["今天", "天气", "很好，", "我们", "去", "公园。"]);
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+        assert!(near(words[0].end, 0.4) && near(words[1].start, 0.4));
+        assert!(near(words[1].end, 0.8), "half way through its token");
+        assert!(near(words[2].end, 1.3), "its comma is part of it");
+        assert!(near(words[5].start, 1.9) && near(words[5].end, 2.5));
+        assert!(timed_well(&words, "今天天气很好，我们去公园。"));
     }
 
     /// A word is its tokens, from the first's start to the last's end: the

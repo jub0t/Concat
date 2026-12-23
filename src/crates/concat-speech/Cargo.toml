@@ -8,6 +8,7 @@ description = "Speech in and out: on-device transcription with whisper.cpp, and 
 
 [dependencies]
 concat-core.workspace = true
+concat-doc.workspace = true
 concat-host.workspace = true
 concat-media.workspace = true
 concat-worker.workspace = true

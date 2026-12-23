@@ -1249,6 +1249,7 @@ dependencies = [
 name = "concat-doc"
 version = "0.2.14"
 dependencies = [
+ "icu_segmenter",
  "proptest",
  "proptest-state-machine",
  "rustix 1.1.4",
@@ -1457,6 +1458,7 @@ name = "concat-speech"
 version = "0.2.14"
 dependencies = [
  "concat-core",
+ "concat-doc",
  "concat-host",
  "concat-infer",
  "concat-log",
@@ -3344,6 +3346,7 @@ version = "2.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "82d07aafccd67af15d02512a6adf5896fbc5ed00f2e99b471d2efa14016db3db"
 dependencies = [
+ "core_maths",
  "icu_collections",
  "icu_locale_fallback",
  "icu_provider",

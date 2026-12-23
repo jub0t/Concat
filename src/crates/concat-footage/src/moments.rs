@@ -558,7 +558,7 @@ pub fn title<'a>(words: impl Iterator<Item = &'a str>) -> String {
             out.push('…');
             break;
         }
-        if index > 0 {
+        if index > 0 && concat_doc::model::spaced(&out, word) {
             out.push(' ');
         }
         out.push_str(word);

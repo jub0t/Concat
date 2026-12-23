@@ -13,6 +13,7 @@
 use std::sync::atomic::AtomicBool;
 
 use concat_core::Halt;
+use concat_doc::model::{columns, spaced};
 use serde::{Deserialize, Serialize};
 
 use crate::transcribe::Segment;
@@ -138,11 +139,6 @@ fn ends_sentence(word: &str) -> bool {
     trimmed.ends_with(['.', '!', '?', '…', '。', '！', '？'])
 }
 
-/// Characters of a line, as a reader counts them.
-fn chars(text: &str) -> usize {
-    text.chars().count()
-}
-
 /// The captions `words` make, in order, laid out as `layout` says. A
 /// caption ends at a sentence's end or a pause of [`PAUSE`] or more, and a
 /// run of speech longer than a screen holds is cut between its words; a
@@ -186,6 +182,42 @@ const LEAN_COST: f64 = 1.0e6;
 /// against twenty-seven.
 const CLAUSE_WORTH: f64 = 300.0;
 
+/// How wide each word of a phrase reads, and the space before it: one
+/// column, or none in a script written without.
+struct Widths {
+    words: Vec<usize>,
+    gaps: Vec<usize>,
+}
+
+impl Widths {
+    fn of(phrase: &[&Word]) -> Widths {
+        let text = |word: &&Word| word.text.trim().to_owned();
+        let gaps = phrase
+            .windows(2)
+            .map(|pair| usize::from(spaced(&text(&pair[0]), &text(&pair[1]))));
+        Widths {
+            words: phrase
+                .iter()
+                .map(|word| columns(word.text.trim()))
+                .collect(),
+            gaps: std::iter::once(0).chain(gaps).collect(),
+        }
+    }
+
+    /// The words in `range`, as widths of their own.
+    fn part(&self, range: std::ops::Range<usize>) -> Widths {
+        Widths {
+            words: self.words[range.clone()].to_vec(),
+            gaps: self.gaps[range].to_vec(),
+        }
+    }
+
+    /// The space after word `at` on a line that ends before `end`.
+    fn after(&self, at: usize, end: usize) -> usize {
+        if at + 1 < end { self.gaps[at + 1] } else { 0 }
+    }
+}
+
 /// The characters a line holds, the words it holds, and the lines a
 /// screen holds, as counts.
 struct Room {
@@ -211,15 +243,16 @@ impl Room {
         count == 1 || (count <= self.words && chars <= self.chars)
     }
 
-    /// How many lines `lengths` take filled one after the other, each as
-    /// full as it goes: the fewest they can take.
-    fn lines_for(&self, lengths: &[usize]) -> usize {
+    /// How many lines the words in `range` take filled one after the other,
+    /// each as full as it goes: the fewest they can take.
+    fn lines_for(&self, widths: &Widths, range: std::ops::Range<usize>) -> usize {
         let mut lines = 0;
         let (mut count, mut chars) = (0, 0);
-        for &length in lengths {
-            if count > 0 && self.holds(count + 1, chars + 1 + length) {
+        for at in range {
+            let (length, gap) = (widths.words[at], widths.gaps[at]);
+            if count > 0 && self.holds(count + 1, chars + gap + length) {
                 count += 1;
-                chars += 1 + length;
+                chars += gap + length;
             } else {
                 lines += 1;
                 count = 1;
@@ -242,7 +275,7 @@ fn lay(phrase: &[&Word], layout: Layout, out: &mut Vec<Segment>) {
         return;
     }
     let room = Room::of(layout);
-    let lengths: Vec<usize> = phrase.iter().map(|word| chars(word.text.trim())).collect();
+    let widths = Widths::of(phrase);
     // best[j]: the fewest screens and least cost for the first j words,
     // and where the last of them starts. Of two as good, the one whose
     // last screen starts later: the earlier ones fuller.
@@ -251,12 +284,12 @@ fn lay(phrase: &[&Word], layout: Layout, out: &mut Vec<Segment>) {
     for end in 1..=n {
         let mut length = 0;
         for start in (0..end).rev() {
-            length += lengths[start] + usize::from(start + 1 < end);
+            length += widths.words[start] + widths.after(start, end);
             let seconds = phrase[end - 1].end - phrase[start].start;
             let one = end - start == 1;
             if !one
                 && (seconds > layout.max_seconds
-                    || room.lines_for(&lengths[start..end]) > room.lines)
+                    || room.lines_for(&widths, start..end) > room.lines)
             {
                 break;
             }
@@ -292,7 +325,7 @@ fn lay(phrase: &[&Word], layout: Layout, out: &mut Vec<Segment>) {
     }
     for range in cuts.into_iter().rev() {
         let words = &phrase[range.clone()];
-        let breaks = line_breaks(&lengths[range], words, &room);
+        let breaks = line_breaks(&widths.part(range), words, &room);
         out.push(segment_of(words, &breaks));
     }
 }
@@ -302,9 +335,9 @@ fn lay(phrase: &[&Word], layout: Layout, out: &mut Vec<Segment>) {
 /// ways to break them into that many, the one with the least sum of the
 /// lines' lengths squared - the most even - and never after a word that
 /// leans on the next where another break holds.
-fn line_breaks(lengths: &[usize], words: &[&Word], room: &Room) -> Vec<usize> {
-    let n = lengths.len();
-    let lines = room.lines_for(lengths);
+fn line_breaks(widths: &Widths, words: &[&Word], room: &Room) -> Vec<usize> {
+    let n = widths.words.len();
+    let lines = room.lines_for(widths, 0..n);
     if lines <= 1 {
         return Vec::new();
     }
@@ -316,7 +349,7 @@ fn line_breaks(lengths: &[usize], words: &[&Word], room: &Room) -> Vec<usize> {
         for end in 1..=n {
             let mut length = 0;
             for start in (0..end).rev() {
-                length += lengths[start] + usize::from(start + 1 < end);
+                length += widths.words[start] + widths.after(start, end);
                 if !room.holds(end - start, length) {
                     break;
                 }
@@ -354,8 +387,10 @@ fn segment_of(words: &[&Word], breaks: &[usize]) -> Segment {
     let start = words.first().map_or(0.0, |word| word.start);
     let mut text = String::new();
     for (index, word) in words.iter().enumerate() {
-        if index > 0 {
-            text.push(if breaks.contains(&index) { '\n' } else { ' ' });
+        if breaks.contains(&index) {
+            text.push('\n');
+        } else if index > 0 && spaced(&text, word.text.trim()) {
+            text.push(' ');
         }
         text.push_str(word.text.trim());
     }
@@ -767,6 +802,38 @@ mod tests {
         assert!(ends_sentence("why?)"));
         assert!(!ends_sentence("Mr"));
         assert!(!ends_sentence("well,"));
+    }
+
+    /// A long Chinese sentence is cut into captions a line holds, between
+    /// its words, with no space put between them (#1095).
+    #[test]
+    fn a_sentence_without_spaces_is_cut_between_its_words() {
+        let line = "今天天气非常好，我们一起去公园散步，然后在湖边吃了午饭，下午还看了一场很有意思的电影。";
+        let words: Vec<Word> = concat_doc::model::word_spans(line)
+            .into_iter()
+            .map(|(text, from, to)| Word {
+                start: f64::from(from) * 0.2,
+                end: f64::from(to) * 0.2,
+                text,
+                confidence: 1.0,
+                keyword: false,
+            })
+            .collect();
+        let short = captions(&words, Layout::SHORT);
+        assert!(short.len() >= 3, "{short:?}");
+        for caption in &short {
+            assert!(columns(&caption.text) <= 32, "{caption:?}");
+            assert!(!caption.text.contains(' '), "{caption:?}");
+        }
+        let whole: String = short.iter().map(|caption| caption.text.as_str()).collect();
+        assert_eq!(whole, line);
+        let kept: Vec<&str> = short
+            .iter()
+            .flat_map(|caption| caption.words.iter().map(|word| word.text.as_str()))
+            .collect();
+        let said: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
+        assert_eq!(kept, said, "no word is cut in two");
+        assert!(captions(&words, Layout::ONE_WORD).len() > 15);
     }
 
     #[test]

@@ -13,6 +13,10 @@ description = "The document's core: whole ticks for time, typed ids that are nev
 # way.
 serde = { version = "1", features = ["derive"] }
 
+# Where the words are in Chinese, Japanese, Thai and the other scripts
+# written without spaces. The window's own text layout brings it already.
+icu_segmenter = "2.3"
+
 # A save is flushed through the drive's own cache on macOS (F_FULLFSYNC),
 # which a plain fsync stops short of; rustix says it without unsafe code
 # here.
