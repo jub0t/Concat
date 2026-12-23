@@ -144,6 +144,13 @@ object Dimens {
     val emptyLane = 20.dp
     val ruler = 28.dp
     const val PREVIEW_SHARE = 0.42f
+
+    // On its side: from this wide, and a tablet rather than a phone from this tall.
+    const val WIDE_FROM = 600
+    const val TALL_FROM = 600
+    const val BESIDE_SHARE = 0.45f
+    const val DESK_PREVIEW_SHARE = 0.46f
+    val sidePanel = 400.dp
 }
 
 /** 200-250ms standard easing; springs for the playhead knob. */

@@ -4,6 +4,10 @@
 package app.concat.editor.ui.editor
 
 import android.app.Application
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.res.stringResource
 import app.concat.editor.R
 import androidx.activity.compose.BackHandler
@@ -25,7 +29,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,7 +37,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -241,25 +243,30 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         if (selected != null && panel == Panel.TextNew) panel = null
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding()) {
-        val total = maxHeight
+    Box(Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding()) {
         val imeVisible = WindowInsets.isImeVisible
-        val previewHeight: Dp = if (fullscreen) total - Dimens.topBar - Dimens.transport else total * Dimens.PREVIEW_SHARE
-        Column(Modifier.fillMaxSize()) {
-            TopBar(
+        val shape = editorShape()
+        EditorFrame(
+            shape = shape,
+            fullscreen = fullscreen,
+            typing = imeVisible,
+            panelOpen = panel != null,
+            top = {
+                TopBar(
                 name = view?.name ?: "",
                 resolution = view?.let { resolutionLabel(it) } ?: "",
                 canExport = view != null && view.clips.isNotEmpty(),
                 onClose = { model.close(onClosed) },
                 onRename = { renaming = true },
                 onExport = { exporting = true },
-            )
-
+              )
+            },
             // The preview, letterboxed on the page.
-            BoxWithConstraints(
-                Modifier.fillMaxWidth().height(previewHeight).padding(vertical = 6.dp),
+            preview = {
+              BoxWithConstraints(
+                Modifier.fillMaxSize().padding(vertical = 6.dp),
                 contentAlignment = Alignment.Center,
-            ) {
+              ) {
                 if (view != null) {
                     val aspect = if (view.height > 0) view.width.toFloat() / view.height else 9f / 16f
                     val roomW = maxWidth - 24.dp
@@ -299,9 +306,22 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                         }
                     }
                 }
-            }
-
-            Transport(
+                // What the editor has to say, for a moment, over the bottom of the preview.
+                ui.message?.let { message ->
+                    LaunchedEffect(message) {
+                        delay(3500)
+                        model.dismissMessage()
+                    }
+                    Box(
+                        Modifier.align(Alignment.BottomCenter).padding(horizontal = Spacing.xl, vertical = Spacing.sm)
+                            .clip(RoundedCornerShape(Radii.lg)).background(ConcatColors.raised).clickable { model.dismissMessage() }
+                            .padding(horizontal = Spacing.lg, vertical = 10.dp),
+                    ) { Text(message, style = ConcatType.label, color = ConcatColors.fg, textAlign = TextAlign.Center) }
+                }
+              }
+            },
+            transport = {
+              Transport(
                 position = ui.position,
                 duration = view?.duration ?: 0.0,
                 playing = ui.playing,
@@ -317,12 +337,9 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 onRedo = model::redo,
                 onKeyframe = model::toggleKeyframe,
                 onFullscreen = { fullscreen = !fullscreen },
-            )
-
-            if (!fullscreen) {
-                // Clipped, so a panel sliding up never draws over the toolbar.
-                BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
-                    val room = maxHeight
+              )
+            },
+            timeline = {
                     if (view != null) {
                         Timeline(
                             view = view,
@@ -350,8 +367,12 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                             cover = coverImage,
                         )
                     }
+            },
+            panel = {
+                // Clipped, so a panel sliding up never draws over the toolbar.
+                Box(Modifier.fillMaxSize().clipToBounds()) {
                     PanelSlot(visible = panel != null, modifier = Modifier.align(Alignment.BottomCenter)) {
-                        Box(Modifier.fillMaxWidth().heightIn(max = room)) {
+                        Box(Modifier.fillMaxWidth()) {
                             val close = { panel = null }
                             when (shownPanel) {
                                 Panel.Speed -> selected?.let { SpeedPanel(it, model::setSpeed, close) }
@@ -401,8 +422,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                         }
                     }
                 }
-
-                if (!imeVisible) {
+            },
+            tools = {
                     val tools = toolsFor(
                         selected = selected,
                         menu = menu,
@@ -437,22 +458,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                         ),
                     )
                     Toolbar(tools, key = "${selected?.kind}-${selected != null}-$menu")
-                }
-            }
-        }
-
-        // What the editor has to say, for a moment, over the bottom of the preview.
-        ui.message?.let { message ->
-            LaunchedEffect(message) {
-                delay(3500)
-                model.dismissMessage()
-            }
-            Box(
-                Modifier.align(Alignment.TopCenter).padding(top = Dimens.topBar + previewHeight - 52.dp).padding(horizontal = Spacing.xl)
-                    .clip(RoundedCornerShape(Radii.lg)).background(ConcatColors.raised).clickable { model.dismissMessage() }
-                    .padding(horizontal = Spacing.lg, vertical = 10.dp),
-            ) { Text(message, style = ConcatType.label, color = ConcatColors.fg, textAlign = TextAlign.Center) }
-        }
+            },
+        )
     }
 
     catalogueShelf?.let { shelf ->
@@ -463,6 +470,97 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         RenameDialog(view.name, onDismiss = { renaming = false }) {
             model.rename(it)
             renaming = false
+        }
+    }
+}
+
+/** How the editor's parts sit in the window. */
+private enum class EditorShape {
+    /** Upright: the preview over the timeline, a panel over the timeline. */
+    Stacked,
+
+    /** A phone on its side: too short to stack, so the preview is beside the timeline. */
+    Beside,
+
+    /** A tablet on its side: the timeline the whole width, a panel beside the preview. */
+    Desk,
+}
+
+/** By the window, not by the room left in it, so the keyboard coming up does not turn the editor. */
+@Composable
+private fun editorShape(): EditorShape {
+    val window = LocalConfiguration.current
+    return when {
+        window.screenWidthDp <= window.screenHeightDp || window.screenWidthDp < Dimens.WIDE_FROM -> EditorShape.Stacked
+        window.screenHeightDp < Dimens.TALL_FROM -> EditorShape.Beside
+        else -> EditorShape.Desk
+    }
+}
+
+/**
+ * The editor's six parts, placed for the window's shape. One layout that
+ * places the same parts elsewhere, so that turning the device keeps what
+ * each was doing: words half typed, a take being recorded, the timeline's
+ * scroll and zoom.
+ */
+@Composable
+private fun EditorFrame(
+    shape: EditorShape,
+    fullscreen: Boolean,
+    typing: Boolean,
+    panelOpen: Boolean,
+    top: @Composable () -> Unit,
+    preview: @Composable () -> Unit,
+    transport: @Composable () -> Unit,
+    timeline: @Composable () -> Unit,
+    panel: @Composable () -> Unit,
+    tools: @Composable () -> Unit,
+) {
+    Layout(contents = listOf(top, preview, transport, timeline, panel, tools), modifier = Modifier.fillMaxSize()) { parts, room ->
+        val width = room.maxWidth
+        val height = room.maxHeight
+        // On its side a phone has no height to spare for the bar once the
+        // picture has the screen, or the keyboard has half of it.
+        val bar = if (shape == EditorShape.Beside && (fullscreen || typing)) 0 else Dimens.topBar.roundToPx()
+        val controls = Dimens.transport.roundToPx()
+        val toolbar = if (fullscreen || typing) 0 else Dimens.toolbar.roundToPx()
+        val none = IntRect.Zero
+        val areas: List<IntRect> = when {
+            fullscreen -> {
+                val under = (height - controls).coerceAtLeast(bar)
+                listOf(IntRect(0, 0, width, bar), IntRect(0, bar, width, under), IntRect(0, under, width, height), none, none, none)
+            }
+            shape == EditorShape.Beside -> {
+                val split = (width * Dimens.BESIDE_SHARE).toInt()
+                val under = (height - controls).coerceAtLeast(bar)
+                val foot = (height - toolbar).coerceAtLeast(bar)
+                val work = IntRect(split, bar, width, foot)
+                listOf(IntRect(0, 0, width, bar), IntRect(0, bar, split, under), IntRect(0, under, split, height), work, work, IntRect(split, foot, width, height))
+            }
+            else -> {
+                val desk = shape == EditorShape.Desk
+                val under = bar + (height * (if (desk) Dimens.DESK_PREVIEW_SHARE else Dimens.PREVIEW_SHARE)).toInt()
+                val foot = (height - toolbar).coerceAtLeast(under + controls)
+                val work = IntRect(0, under + controls, width, foot)
+                val side = if (desk && panelOpen) width - Dimens.sidePanel.roundToPx() else width
+                listOf(
+                    IntRect(0, 0, width, bar),
+                    IntRect(0, bar, side, under),
+                    IntRect(0, under, side, under + controls),
+                    work,
+                    // Typing in a panel, it has the height the keyboard left.
+                    if (desk) IntRect(width - Dimens.sidePanel.roundToPx(), bar, width, if (typing) foot else under + controls) else work,
+                    IntRect(0, foot, width, height),
+                )
+            }
+        }
+        val placed = parts.zip(areas).map { (part, area) ->
+            // A part with no room is left out, and so neither drawn nor touched.
+            val shown = if (area.width > 0 && area.height > 0) part else emptyList()
+            area to shown.map { it.measure(Constraints.fixed(area.width, area.height)) }
+        }
+        layout(width, height) {
+            for ((area, part) in placed) part.forEach { it.placeRelative(area.left, area.top) }
         }
     }
 }

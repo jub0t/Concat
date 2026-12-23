@@ -5,6 +5,7 @@ package app.concat.editor.ui.projects
 
 import android.app.Application
 import app.concat.editor.R
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import android.graphics.BitmapFactory
 import android.text.format.DateUtils
@@ -250,6 +251,10 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
     fun dismissMessage() = _ui.update { it.copy(message = null) }
 }
 
+/** Two project cards beside each other on a phone held upright, more as the window is wider. */
+@Composable
+private fun tileColumns() = (LocalConfiguration.current.screenWidthDp / 200).coerceAtLeast(2)
+
 /**
  * Home: a big New project card, quick actions, and the projects as a grid
  * of cards with their frames, lengths and dates. A long press on a card
@@ -272,7 +277,7 @@ fun ProjectsScreen(
     val shown = ui.projects.filter { query.isBlank() || it.info.name.contains(query.trim(), ignoreCase = true) }
 
     LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
+        columns = GridCells.Fixed(tileColumns()),
         modifier = Modifier.fillMaxSize().background(ConcatColors.page).safeDrawingPadding(),
         contentPadding = PaddingValues(horizontal = Spacing.lg, vertical = Spacing.md),
         horizontalArrangement = Arrangement.spacedBy(Spacing.md),
