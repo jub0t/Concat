@@ -28,7 +28,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use concat_core::Halt;
 
@@ -602,27 +602,62 @@ fn replace_appimage(package: &Path) -> Result<Installed, String> {
     Ok(Installed::Replaced)
 }
 
+/// Whether this process put `CONCAT_GPU=software` in its own environment,
+/// rather than finding it there when it started.
+static SOFTWARE_BY_US: AtomicBool = AtomicBool::new(false);
+
+/// Draws in software from here on: sets `CONCAT_GPU=software` for this
+/// process and the workers it starts, and remembers that Concat set it, so
+/// a restart of Concat does not inherit it. The restart that turned Draw on
+/// the GPU back on used to start a Concat that found the variable, took it
+/// for the person's, and drew in software again: its exports ran on WARP
+/// at a fortieth of the speed (#1041). A value the person set before Concat
+/// started is theirs, is left alone, and a restart keeps it.
+///
+/// # Safety
+///
+/// As [`std::env::set_var`]: no other thread may read or write the
+/// environment meanwhile.
+pub unsafe fn draw_in_software() {
+    if std::env::var("CONCAT_GPU").is_ok_and(|value| value.trim().eq_ignore_ascii_case("software"))
+    {
+        return;
+    }
+    // SAFETY: the caller's.
+    unsafe { std::env::set_var("CONCAT_GPU", "software") };
+    SOFTWARE_BY_US.store(true, Ordering::Relaxed);
+}
+
+/// `command` started without the `CONCAT_GPU` that [`draw_in_software`]
+/// set, if it set one, so the Concat it starts reads its own settings.
+fn as_started(command: &mut Command) -> &mut Command {
+    if SOFTWARE_BY_US.load(Ordering::Relaxed) {
+        command.env_remove("CONCAT_GPU");
+    }
+    command
+}
+
 /// Starts the build now in place a moment from now, so the caller can quit
 /// first. Nothing on Windows, where the installer offers to start the app
 /// itself.
 pub fn relaunch() -> Result<(), String> {
     if cfg!(target_os = "macos") {
         let bundle = own_bundle().ok_or_else(|| "not running from an app bundle".to_owned())?;
-        detach(
+        detach(as_started(
             Command::new("sh")
                 .args(["-c", "sleep 1; open -n \"$0\""])
                 .arg(bundle),
-        )
+        ))
     } else if cfg!(target_os = "linux") {
         let target = std::env::var_os("APPIMAGE")
             .map(PathBuf::from)
             .or_else(|| std::env::current_exe().ok())
             .ok_or_else(|| "could not tell what to start".to_owned())?;
-        detach(
+        detach(as_started(
             Command::new("sh")
                 .args(["-c", "sleep 1; exec \"$0\""])
                 .arg(target),
-        )
+        ))
     } else {
         Ok(())
     }
@@ -646,12 +681,12 @@ pub fn restart(project: Option<&Path>) -> Result<(), String> {
     if cfg!(target_os = "macos")
         && let Some(bundle) = own_bundle()
     {
-        return detach(
+        return detach(as_started(
             Command::new("sh")
                 .args(["-c", "sleep 1; exec open -n \"$0\" --args \"$@\""])
                 .arg(bundle)
                 .args(&args),
-        );
+        ));
     }
     let target = std::env::var_os("APPIMAGE")
         .map(PathBuf::from)
@@ -660,14 +695,14 @@ pub fn restart(project: Option<&Path>) -> Result<(), String> {
     if cfg!(windows) {
         // The project is saved and its lock let go before this is called,
         // so the new window can open it straight away.
-        return detach(Command::new(target).args(&args));
+        return detach(as_started(Command::new(target).args(&args)));
     }
-    detach(
+    detach(as_started(
         Command::new("sh")
             .args(["-c", "sleep 1; exec \"$0\" \"$@\""])
             .arg(target)
             .args(&args),
-    )
+    ))
 }
 
 /// Runs a command to its end and reads its failure off standard error.
@@ -748,6 +783,22 @@ fn get_text(url: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A restart starts Concat without the `CONCAT_GPU=software` this
+    /// process set for itself (#1041), and with one the person set.
+    #[test]
+    fn a_restart_drops_the_software_concat_chose_and_keeps_the_persons() {
+        let drops = |command: &Command| {
+            command
+                .get_envs()
+                .any(|(key, value)| key == "CONCAT_GPU" && value.is_none())
+        };
+        SOFTWARE_BY_US.store(false, Ordering::Relaxed);
+        assert!(!drops(as_started(&mut Command::new("concat"))));
+        SOFTWARE_BY_US.store(true, Ordering::Relaxed);
+        assert!(drops(as_started(&mut Command::new("concat"))));
+        SOFTWARE_BY_US.store(false, Ordering::Relaxed);
+    }
 
     #[test]
     fn a_version_reads_a_tag_and_orders_by_its_numbers() {
