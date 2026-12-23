@@ -476,7 +476,10 @@ fn mix_graph_from(
             .get(index)
             .copied()
             .unwrap_or_else(|| Heard::whole(clip));
-        let delay_ms = ((clip.start + heard.from - origin) * 1000.0)
+        // Counted in samples: a cut on a frame of the picture falls between
+        // two milliseconds, and a clip rounded to one began over the end of
+        // the clip before it, or after a gap (#1140).
+        let delay = ((clip.start + heard.from - origin) * f64::from(MIX_RATE))
             .round()
             .max(0.0) as i64;
         // Each input is cut to its in-point, restamped from zero, then delayed
@@ -557,7 +560,11 @@ fn mix_graph_from(
             stage.push_str(",asetpts=PTS-STARTPTS");
         }
 
-        stage.push_str(&format!(",adelay={delay_ms}:all=1[a{index}]"));
+        // At the mix's rate before it is delayed: `S` counts the samples of
+        // whatever rate reaches the filter.
+        stage.push_str(&format!(
+            ",aresample={MIX_RATE},adelay=delays={delay}S:all=1[a{index}]"
+        ));
         chains.push(stage);
     }
 
@@ -1305,7 +1312,8 @@ fn run_mix(
     // Feed the sources round-robin and drain the sink after every push, so
     // no input runs ahead of the others by more than a frame: what a filter
     // has not consumed yet sits in memory.
-    for (index, first) in first_frames.into_iter().enumerate() {
+    for (index, mut first) in first_frames.into_iter().enumerate() {
+        hold_to(&mut first, inputs[index].clip_samples);
         let mut context = graph.get(&inputs[index].label).expect("source exists");
         context
             .source()
@@ -1365,6 +1373,11 @@ fn run_mix(
                         input.done = true;
                         continue;
                     }
+                    // Its last frame is cut where the clip ends. Whole, it
+                    // sounded on under the clip after it, for as long as
+                    // the codec's frames are: a clip cut in two was twice
+                    // as loud there (#1140).
+                    hold_to(&mut frame, input.clip_samples - input.samples_sent);
                     // Scope the add call so its borrow ends before the flush.
                     let added = {
                         let mut context = graph.get(&input.label).expect("source exists");
@@ -1394,6 +1407,15 @@ fn run_mix(
         }
     }
     Ok(())
+}
+
+/// Shortens `frame` to its first `samples`, where it holds more; never to
+/// none, which is no frame at all.
+fn hold_to(frame: &mut Audio, samples: i64) {
+    let samples = usize::try_from(samples).unwrap_or(0).max(1);
+    if frame.samples() > samples {
+        frame.set_samples(samples);
+    }
 }
 
 /// Joins an already-encoded video file and audio file into `output`.
@@ -1988,6 +2010,73 @@ mod tests {
         let _ = std::fs::remove_file(&output);
     }
 
+    /// A tone cut in two sounds as it did whole: neither piece under the
+    /// other, nor a gap between them, on a whole second and on a frame of
+    /// the picture that falls between two milliseconds (#1140).
+    #[test]
+    fn a_clip_cut_in_two_sounds_as_it_did_whole() {
+        use crate::samples::{AudioDecoder, AudioOptions, SampleFormat};
+        let dir = std::env::temp_dir();
+        let source = dir.join("concat-cut-tone.wav");
+        tone_wav(&source, 3.0);
+        let piece = |start: f64, duration: f64| AudioClip {
+            path: source.clone(),
+            stream: None,
+            start,
+            duration,
+            source_start: start,
+            speed: 1.0,
+            tempo: Vec::new(),
+            preserve_pitch: true,
+            volume: 1.0,
+            volume_curve: Track::default(),
+            fade_in: 0.0,
+            fade_out: 0.0,
+            filter_chain: String::new(),
+        };
+        let heard = |clips: &[AudioClip]| -> Vec<f32> {
+            let output = dir.join(format!("concat-cut-tone-{}.m4a", clips.len()));
+            mix_to_file(clips, 2.0, &output).expect("mixes");
+            let options = AudioOptions {
+                rate: MIX_RATE,
+                channels: 1,
+                format: SampleFormat::F32,
+                ..AudioOptions::default()
+            };
+            let mut decoder = AudioDecoder::open(&output, &options).expect("opens the mix");
+            let mut samples = Vec::new();
+            while let Some(frame) = decoder.next_frame().expect("decodes") {
+                let bytes = &frame.data(0)[..frame.samples() * 4];
+                samples.extend(
+                    bytes
+                        .chunks_exact(4)
+                        .map(|b| f32::from_ne_bytes([b[0], b[1], b[2], b[3]])),
+                );
+            }
+            let _ = std::fs::remove_file(&output);
+            samples
+        };
+        // The loudest sample of each ten milliseconds round the cut.
+        let peaks = |samples: &[f32], cut: f64| -> Vec<f32> {
+            let from = ((cut - 0.05) * f64::from(MIX_RATE)) as usize;
+            samples[from..from + 9600]
+                .chunks(480)
+                .map(|some| some.iter().fold(0.0_f32, |most, one| most.max(one.abs())))
+                .collect()
+        };
+        let whole = heard(&[piece(0.0, 2.0)]);
+        for cut in [1.0, 31.0 / 30.0] {
+            let pieces = heard(&[piece(0.0, cut), piece(cut, 2.0 - cut)]);
+            for (uncut, joined) in peaks(&whole, cut).iter().zip(peaks(&pieces, cut)) {
+                assert!(
+                    (joined / uncut - 1.0).abs() < 0.05,
+                    "cut at {cut}: {joined} where the whole tone is {uncut}"
+                );
+            }
+        }
+        let _ = std::fs::remove_file(&source);
+    }
+
     /// A trimmed clip's mix ends when the timeline does. Two pieces of one
     /// file, the second cut in at two seconds, mixed to sixteen: the mix
     /// must come out, and be sixteen seconds long.
@@ -2103,7 +2192,7 @@ mod tests {
         assert_eq!((heard.from, heard.to), (0.25, 2.0));
         let graph = mix_graph_from(&[shaped], &[heard], 1.25, &[]).expect("valid");
         assert!(
-            graph.contains("asetpts=PTS-STARTPTS+0.250000/TB,afade=t=in:st=0:d=0.5000:curve=qua,asetpts=PTS-STARTPTS,adelay=0:all=1"),
+            graph.contains("asetpts=PTS-STARTPTS+0.250000/TB,afade=t=in:st=0:d=0.5000:curve=qua,asetpts=PTS-STARTPTS,aresample=48000,adelay=delays=0S:all=1"),
             "graph was: {graph}"
         );
         assert!(Heard::inside(&clip("a.mp4"), 2.0, 3.0).is_none());
