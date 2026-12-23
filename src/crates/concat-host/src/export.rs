@@ -203,14 +203,16 @@ pub fn run_on(
             stage,
         });
     };
-    let result = render_on(
-        request,
-        compositor,
-        Reporter {
-            progress: &mut report,
-            cancel,
-        },
-    );
+    let result = caught(|| {
+        render_on(
+            request,
+            compositor,
+            Reporter {
+                progress: &mut report,
+                cancel,
+            },
+        )
+    });
     // How it ended, and where its time went, is the engine's own line
     // (`render_on`); this adds only how far a stopped one had got.
     if result.is_err() {
@@ -218,6 +220,22 @@ pub fn run_on(
         log::info!("export: stopped in {stage_now} at frame {frame} of {total}");
     }
     result
+}
+
+/// Runs `render`, a panic in it an export that failed saying what the
+/// panic said: whoever waits for the export hears how it ended either way.
+fn caught(render: impl FnOnce() -> Result<String, Halt>) -> Result<String, Halt> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(render)).unwrap_or_else(|panic| {
+        let said = panic
+            .downcast_ref::<&str>()
+            .map(|text| (*text).to_owned())
+            .or_else(|| panic.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "no reason given".to_owned());
+        log::error!("export: panicked: {said}");
+        Err(Halt::Failed(format!(
+            "The export stopped unexpectedly: {said}"
+        )))
+    })
 }
 
 /// The slot for the one export that can run at a time - enforced, not
@@ -247,5 +265,23 @@ impl Exporter {
     /// Whether an export is running.
     pub fn is_busy(&self) -> bool {
         self.slot.is_busy()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_export_that_panics_is_one_that_failed_saying_why() {
+        let frame = 7;
+        match caught(|| panic!("no picture for frame {frame}")) {
+            Err(Halt::Failed(said)) => assert!(said.contains("no picture for frame 7"), "{said}"),
+            other => panic!("ended with {other:?}"),
+        }
+        assert!(matches!(
+            caught(|| Err(Halt::Cancelled)),
+            Err(Halt::Cancelled)
+        ));
     }
 }
