@@ -64,8 +64,10 @@ impl Studio {
                 ))
             })
             .collect();
+        let mut copies = concat_host::proxy::Copies::default();
+        let requested = !unproxied.is_empty();
         for (id, path, width, height, range, hdr) in unproxied {
-            concat_host::proxy::ensure(
+            copies.ensure(
                 std::path::Path::new(&project_path),
                 &path,
                 width,
@@ -74,6 +76,9 @@ impl Studio {
                 hdr,
             );
             self.proxied.insert(id);
+        }
+        if requested && let Some(imports) = self.host.open_projects.imports(&project_path) {
+            copies.track(&imports);
         }
         /// A media item whose own art is missing, or another of its audio
         /// streams whose waveform a clip plays.

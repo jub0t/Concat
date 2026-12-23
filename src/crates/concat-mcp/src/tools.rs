@@ -27,9 +27,9 @@ use crate::summary;
 /// The longest preview side handed back when the agent names no size: a
 /// frame an agent can look at without a 4K PNG in its context.
 const PREVIEW_SIDE: f64 = 1280.0;
-/// How often a wait asks how an export stands.
+/// How often a wait asks for status.
 const POLL: Duration = Duration::from_millis(250);
-/// How long `export_wait` waits when told nothing, and at most.
+/// How long a tool waits when told nothing, and at most.
 const WAIT_DEFAULT: f64 = 60.0;
 const WAIT_LONGEST: f64 = 600.0;
 /// How many places `export_wait` counts an export's stages in, each an
@@ -76,8 +76,11 @@ pub enum Action {
     TimelineRead,
     /// Titles at the given times, as one batch.
     Captions,
-    /// `export.status` until the job ends or the time is up.
-    ExportWait,
+    /// Ask for status until the work ends or the time is up.
+    Wait {
+        /// The API method to poll.
+        method: &'static str,
+    },
     /// `updateClip` with only a mask.
     Mask,
     /// `preview.frame`, as an image.
@@ -257,6 +260,23 @@ pub fn catalogue() -> Vec<Tool> {
             Summary,
         )
         .idempotent(),
+        method(
+            "media_import_status",
+            "Media import status",
+            "Reports the current or last import for an open project, including the project on screen in window mode. Pass its path directly, without project_open. Returns state (idle, running, done or failed), import and proxies (each with total, completed, failed and percentage), queued copies, current file and estimated seconds remaining when known.",
+            "media.importStatus",
+            Raw,
+        )
+        .reading(),
+        Tool {
+            name: "media_import_wait",
+            title: "Wait for media import",
+            description: "Waits for the import and its playback copies, reporting progress. Returns media_import_status after at most timeoutSeconds (default 60, maximum 600). Call again if still running. Cancelling the wait leaves the import going.",
+            read_only: true,
+            destructive: false,
+            idempotent: true,
+            action: Action::Wait { method: "media.importStatus" },
+        },
         method(
             "edit_apply",
             "Apply an edit",
@@ -504,7 +524,7 @@ pub fn catalogue() -> Vec<Tool> {
             read_only: true,
             destructive: false,
             idempotent: true,
-            action: Action::ExportWait,
+            action: Action::Wait { method: "export.status" },
         },
         method(
             "export_cancel",
@@ -658,8 +678,8 @@ fn input_schema(schemas: &Schemas, tool: &Tool) -> Option<Value> {
         Action::Command { op } => schemas.command(op),
         Action::Version => schemas.method("version"),
         Action::TimelineRead => schemas.method("project.get"),
-        Action::ExportWait => {
-            let mut schema = schemas.method("export.status")?;
+        Action::Wait { method } => {
+            let mut schema = schemas.method(method)?;
             schema["properties"]["timeoutSeconds"] = json!({
                 "type": "number",
                 "minimum": 0,
@@ -778,7 +798,13 @@ fn run(tool: &Tool, arguments: Value, context: Context<'_>) -> Result<Outcome, A
             let result = backend.call(captions(arguments)?)?;
             Ok(Outcome::json(summary::view(&result)))
         }
-        Action::ExportWait => export_wait(arguments, backend, context.cancelled, context.progress),
+        Action::Wait { method } => wait(
+            method,
+            arguments,
+            backend,
+            context.cancelled,
+            context.progress,
+        ),
         Action::PreviewFrame => preview(arguments, backend),
         Action::Mask => {
             let result = backend.call(mask(arguments)?)?;
@@ -882,9 +908,9 @@ fn captions(mut arguments: Value) -> Result<Request, ApiError> {
     )
 }
 
-/// `export_wait`: the job's status once it has ended, or when the time is
-/// up, with progress reported on the way.
-fn export_wait(
+/// The status once the work ends or time runs out, with progress on the way.
+fn wait(
+    method: &str,
     mut arguments: Value,
     backend: &mut dyn Backend,
     cancelled: &AtomicBool,
@@ -903,53 +929,90 @@ fn export_wait(
             })?
             .min(WAIT_LONGEST),
     };
-    let status = request("export.status", arguments)?;
+    let status = request(method, arguments)?;
+    let import = matches!(status, Request::MediaImportStatus { .. });
+    let (stopped, retry) = if import {
+        (
+            "stopped waiting; the import goes on",
+            "still running: call media_import_wait again, or media_import_status",
+        )
+    } else {
+        (
+            "stopped waiting; the export goes on",
+            "still running: call export_wait again, or export_status",
+        )
+    };
     let until = Instant::now() + Duration::from_secs_f64(timeout);
     let mut reported = -1.0_f64;
     loop {
         let mut current = backend.call(status.clone())?;
         let running = current["state"] == "running";
         if let Some(progress) = progress {
-            let stage = current["stage"].as_str().unwrap_or_default();
-            let fraction = current["fraction"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0);
-            let overall = if running {
-                // Short of 100 until the job has ended: a last stage done
-                // is not yet a file written.
-                ((stage_place(stage) + fraction) / STAGE_PLACES * 100.0).min(99.9)
+            let (overall, message) = if import {
+                import_progress(&current, running)
             } else {
-                100.0
+                export_progress(&current, running)
             };
-            // A progress value must rise; a stage that starts over at 0
-            // says nothing new until it passes where the last one was.
+            // Only report a rise, even if a stage restarts or more files arrive.
+            let overall = (overall * 10.0).round() / 10.0;
             if overall > reported {
                 reported = overall;
-                let frames = match (current["frame"].as_i64(), current["total"].as_i64()) {
-                    (Some(frame), Some(total)) if total > 0 => format!(" {frame}/{total}"),
-                    _ => String::new(),
-                };
-                let state = current["state"].as_str().unwrap_or_default();
-                progress(
-                    (overall * 10.0).round() / 10.0,
-                    100.0,
-                    format!("{state} {stage}{frames}").trim().to_owned(),
-                );
+                progress(overall, 100.0, message);
             }
         }
         if !running {
             return Ok(Outcome::json(current));
         }
         if cancelled.load(Ordering::Relaxed) {
-            return Err(ApiError::new(
-                ErrorCode::Cancelled,
-                "stopped waiting; the export goes on",
-            ));
+            return Err(ApiError::new(ErrorCode::Cancelled, stopped));
         }
         if Instant::now() >= until {
-            current["note"] = json!("still running: call export_wait again, or export_status");
+            current["note"] = json!(retry);
             return Ok(Outcome::json(current));
         }
         std::thread::sleep(POLL);
     }
+}
+
+/// The two stages share the notification range. The reply keeps each
+/// stage's own percentage, including when a project needs no copies.
+fn import_progress(current: &Value, running: bool) -> (f64, String) {
+    if !running {
+        return (
+            100.0,
+            current["state"].as_str().unwrap_or_default().to_owned(),
+        );
+    }
+    let (stage, start) = if current["proxies"]["total"].as_u64().unwrap_or(0) > 0 {
+        ("proxies", 50.0)
+    } else {
+        ("import", 0.0)
+    };
+    let percent = current[stage]["percentage"].as_f64().unwrap_or(0.0);
+    (
+        (start + percent / 2.0).min(99.9),
+        format!("{stage} {percent:.1}%"),
+    )
+}
+
+fn export_progress(current: &Value, running: bool) -> (f64, String) {
+    let stage = current["stage"].as_str().unwrap_or_default();
+    let fraction = current["fraction"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0);
+    let overall = if running {
+        // A last stage done is not yet a file written.
+        ((stage_place(stage) + fraction) / STAGE_PLACES * 100.0).min(99.9)
+    } else {
+        100.0
+    };
+    let frames = match (current["frame"].as_i64(), current["total"].as_i64()) {
+        (Some(frame), Some(total)) if total > 0 => format!(" {frame}/{total}"),
+        _ => String::new(),
+    };
+    let state = current["state"].as_str().unwrap_or_default();
+    (
+        overall,
+        format!("{state} {stage}{frames}").trim().to_owned(),
+    )
 }
 
 /// `preview_frame`: the picture as an image, or the file written.
@@ -1026,6 +1089,11 @@ mod tests {
             (
                 "project_set_video",
                 json!({ "path": "/tmp/Cut", "video": { "width": 1920, "height": 1080, "rateNum": 30000, "rateDen": 1001 } }),
+            ),
+            ("media_import_status", json!({ "path": "/tmp/Cut" })),
+            (
+                "media_import_wait",
+                json!({ "path": "/tmp/Cut", "timeoutSeconds": 5 }),
             ),
             ("media_probe", json!({ "path": "/tmp/a.mp4" })),
             (
@@ -1204,12 +1272,12 @@ mod tests {
                 Action::Version => request("version", sample.clone()),
                 Action::TimelineRead => request("project.get", sample.clone()),
                 Action::Captions => captions(sample.clone()),
-                Action::ExportWait => {
+                Action::Wait { method } => {
                     let mut sample = sample.clone();
                     sample
                         .as_object_mut()
                         .map(|fields| fields.remove("timeoutSeconds"));
-                    request("export.status", sample)
+                    request(method, sample)
                 }
                 Action::PreviewFrame => request("preview.frame", sample.clone()),
                 Action::Mask => mask(sample.clone()),
@@ -1287,7 +1355,8 @@ mod tests {
                 .push((progress, total, message));
         };
         let cancelled = AtomicBool::new(false);
-        export_wait(
+        wait(
+            "export.status",
             json!({ "job": "j1", "timeoutSeconds": 30 }),
             &mut backend,
             &cancelled,
@@ -1295,6 +1364,50 @@ mod tests {
         )
         .expect("waits");
         heard.into_inner().expect("unpoisoned")
+    }
+
+    #[test]
+    fn an_import_wait_follows_the_bin_into_playback_preparation() {
+        let mut backend = Replay {
+            statuses: vec![
+                json!({"state": "running", "import": {"percentage": 100.0}}),
+                json!({"state": "running", "proxies": {"total": 2, "percentage": 25.0}}),
+                json!({"state": "done"}),
+            ],
+            next: 0,
+        };
+        let heard = std::cell::RefCell::new(Vec::new());
+        let report = |value, total, message| heard.borrow_mut().push((value, total, message));
+        let end = wait(
+            "media.importStatus",
+            json!({"path": "/tmp/Cut"}),
+            &mut backend,
+            &AtomicBool::new(false),
+            Some(&report),
+        )
+        .expect("waits");
+        assert_eq!(end.structured.expect("status")["state"], "done");
+        assert_eq!(figures(&heard.borrow()), [50.0, 62.5, 100.0]);
+        assert_eq!(heard.borrow()[1].2, "proxies 25.0%");
+    }
+
+    #[test]
+    fn cancelling_an_import_wait_only_stops_polling() {
+        let mut backend = Replay {
+            statuses: vec![
+                json!({"state": "running", "proxies": {"total": 2, "percentage": 25.0}}),
+            ],
+            next: 0,
+        };
+        let result = wait(
+            "media.importStatus",
+            json!({"path": "/tmp/Cut"}),
+            &mut backend,
+            &AtomicBool::new(true),
+            None,
+        );
+        assert_eq!(result.err().expect("cancelled").code, ErrorCode::Cancelled);
+        assert_eq!(backend.next, 1);
     }
 
     fn figures(heard: &[(f64, f64, String)]) -> Vec<f64> {

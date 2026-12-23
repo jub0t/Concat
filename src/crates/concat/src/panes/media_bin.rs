@@ -189,17 +189,31 @@ impl MediaBin {
                 });
             }
             MediaMsg::Import(paths) => {
-                if paths.is_empty() || studio.session.is_none() {
+                let Some(session) = studio.session.as_ref() else {
+                    return;
+                };
+                if paths.is_empty() {
                     return;
                 }
+                let imports = studio
+                    .host
+                    .open_projects
+                    .imports(session.path())
+                    .unwrap_or_default();
+                imports.begin(paths.len());
+                let worker = imports.clone();
                 spawn_in_project(
                     move || {
                         paths
                             .iter()
                             .map(|path| media::probe(&path.to_string_lossy()))
+                            .inspect(|result| worker.probed(result.is_ok()))
                             .collect::<Vec<_>>()
                     },
-                    |studio, _, _, results| studio.handle(Msg::Media(MediaMsg::Imported(results))),
+                    move |studio, _, _, results| {
+                        studio.handle(Msg::Media(MediaMsg::Imported(results)));
+                        imports.applied();
+                    },
                 );
             }
             MediaMsg::Imported(results) => {
