@@ -307,7 +307,7 @@ impl DropHandler {
 /// give or take a few pixels of its padding, which is where a caret is
 /// placed rather than where a field is left.
 fn press_misses_focused_input(window: &slint::Window, x: f32, y: f32) -> bool {
-    use slint::private_unstable_api::re_exports::{LogicalPoint, TextInput, WindowInner};
+    use slint::private_unstable_api::re_exports::{TextInput, WindowInner};
 
     let focused = WindowInner::from_pub(window).focus_item.borrow().upgrade();
     let Some(item) = focused else {
@@ -316,14 +316,78 @@ fn press_misses_focused_input(window: &slint::Window, x: f32, y: f32) -> bool {
     if item.downcast::<TextInput>().is_none() {
         return false;
     }
-    const SLACK: f32 = 8.0;
-    let origin = item.map_to_window(LogicalPoint::default());
-    let size = item.geometry().size;
+    // The widest padding round typed words: `ResizeBox`'s at its sides.
+    const SLACK: f32 = 10.0;
+    // From the input's own place in its parent: mapping a point leaves the
+    // item's x and y out, and in a text box the words start a padding down,
+    // so a press under their last line missed the box it was in, and what
+    // was typed next ran as shortcuts (#1141).
+    let geometry = item.geometry();
+    let origin = item.map_to_window(geometry.origin);
+    let size = geometry.size;
     let inside = x >= origin.x - SLACK
         && x <= origin.x + size.width + SLACK
         && y >= origin.y - SLACK
         && y <= origin.y + size.height + SLACK;
     !inside
+}
+
+#[cfg(test)]
+mod focus_tests {
+    use super::press_misses_focused_input;
+    use slint::ComponentHandle;
+    use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+    use slint::platform::{Platform, WindowAdapter};
+    use std::rc::Rc;
+
+    // A text box as the panels have them: words 10 px in and 8 px down.
+    slint::slint! {
+        #[edition = "1.19"]
+        export component Box inherits Window {
+            width: 200px;
+            height: 200px;
+            forward-focus: words;
+            Rectangle {
+                x: 50px;
+                y: 50px;
+                width: 100px;
+                height: 56px;
+                words := TextInput {
+                    x: 10px;
+                    y: 8px;
+                    width: 80px;
+                    height: 40px;
+                }
+            }
+        }
+    }
+
+    struct InMemory(Rc<MinimalSoftwareWindow>);
+
+    impl Platform for InMemory {
+        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, slint::PlatformError> {
+            Ok(self.0.clone())
+        }
+    }
+
+    /// A press anywhere in the box keeps the typing in it, its padding on
+    /// every side included; one outside leaves it (#1141).
+    #[test]
+    fn a_press_in_a_text_boxs_padding_is_on_its_words() {
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(std::boxed::Box::new(InMemory(window.clone())))
+            .expect("a platform");
+        let shown = self::Box::new().expect("a window");
+        shown.show().expect("shown");
+        window.dispatch_event(slint::platform::WindowEvent::WindowActiveChanged(true));
+        let misses = |x, y| press_misses_focused_input(shown.window(), x, y);
+        for (x, y) in [(100.0, 51.0), (100.0, 105.0), (51.0, 78.0), (149.0, 78.0)] {
+            assert!(!misses(x, y), "{x}, {y} is in the box");
+        }
+        for (x, y) in [(100.0, 40.0), (100.0, 120.0), (20.0, 78.0), (180.0, 78.0)] {
+            assert!(misses(x, y), "{x}, {y} is outside it");
+        }
+    }
 }
 
 impl CustomApplicationHandler for DropHandler {
