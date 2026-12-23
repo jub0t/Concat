@@ -50,6 +50,9 @@ impl Fact for Sound {
     const VERSION: u32 = 1;
 }
 
+/// The stretches of speech in a reading, from one second to another.
+type Speech = Result<Vec<(f64, f64)>, String>;
+
 impl Sound {
     /// The sound of a file's audio stream (the first when `None`), from
     /// the store when it was heard before. `progress` hears 0..1.
@@ -86,7 +89,7 @@ impl Sound {
         stream: Option<u32>,
         cancel: &AtomicBool,
         progress: &mut dyn FnMut(f32),
-        voices: &mut dyn FnMut(&[f32]) -> Result<Vec<(f64, f64)>, String>,
+        voices: &mut dyn FnMut(&[f32]) -> Speech,
     ) -> Result<Sound, Halt> {
         let told = |error: concat_media::Error| Halt::from(error.to_string());
         let whole = concat_media::probe(path)

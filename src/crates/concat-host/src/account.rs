@@ -1046,8 +1046,10 @@ mod tests {
         let (store, _folder) = store();
         store.save("first").expect("kept");
         store.save("second").expect("kept again");
-        let Store::File(path) = &store else {
-            panic!("a file store");
+        let path = match &store {
+            Store::File(path) => path,
+            #[cfg(target_os = "macos")]
+            Store::System => panic!("a file store"),
         };
         let mode = std::fs::metadata(path)
             .expect("the file")

@@ -204,6 +204,17 @@ pub struct Row {
 /// A place in the text: a line, and a piece in it.
 type Place = (usize, usize);
 
+/// A file with sound on the timeline that was not listened to yet.
+struct Unheard {
+    source: Source,
+    path: String,
+    sound: Arc<Sound>,
+    /// The stretches of it in use, in its own seconds.
+    windows: Vec<(f64, f64)>,
+    /// How many seconds of them are still to be listened to.
+    left: f64,
+}
+
 /// What the page's workers are at.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Work {
@@ -832,17 +843,22 @@ impl TranscriptPane {
         if self.work != Work::Idle {
             return;
         }
-        let jobs: Vec<(Source, String, Arc<Sound>, Vec<(f64, f64)>, f64)> =
-            files(studio.committed())
-                .into_iter()
-                .filter_map(|(source, windows)| {
-                    let known = self.facts.get(&source)?;
-                    let left = left(known, &windows);
-                    let path = self.paths.get(&source)?.clone();
-                    (left > 0.0).then(|| (source, path, Arc::clone(&known.sound), windows, left))
+        let jobs: Vec<Unheard> = files(studio.committed())
+            .into_iter()
+            .filter_map(|(source, windows)| {
+                let known = self.facts.get(&source)?;
+                let left = left(known, &windows);
+                let path = self.paths.get(&source)?.clone();
+                (left > 0.0).then(|| Unheard {
+                    source,
+                    path,
+                    sound: Arc::clone(&known.sound),
+                    windows,
+                    left,
                 })
-                .collect();
-        let whole: f64 = jobs.iter().map(|job| job.4).sum();
+            })
+            .collect();
+        let whole: f64 = jobs.iter().map(|job| job.left).sum();
         if whole <= 0.0 {
             return;
         }
@@ -861,7 +877,14 @@ impl TranscriptPane {
         spawn_long_in_project(
             move || {
                 let mut before = 0.0;
-                for (source, path, sound, windows, left) in jobs {
+                for job in jobs {
+                    let Unheard {
+                        source,
+                        path,
+                        sound,
+                        windows,
+                        left,
+                    } = job;
                     let mut within = 0.0;
                     let mut listen = |from: f64, long: f64| {
                         let request = TranscribeRequest {
