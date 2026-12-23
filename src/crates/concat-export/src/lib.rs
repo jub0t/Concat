@@ -1064,6 +1064,64 @@ pub fn render(request: &ExportRequest, reporter: Reporter<'_>) -> Result<String,
     render_on(request, None, reporter)
 }
 
+/// Every distinct path the export is about to read that is not a file on
+/// disk, in the order the clips name it. Empty paths and directories count as
+/// missing; non-file clips and unread hidden or muted clips are skipped.
+fn missing_source_files<'a>(visible: &[&'a ExportClip], sound: &[&'a ExportClip]) -> Vec<&'a str> {
+    let mut missing = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut check = |path: &'a str| {
+        if seen.insert(path) && !Path::new(path).is_file() {
+            missing.push(path);
+        }
+    };
+    for clip in visible {
+        if clip.kind.is_visual() {
+            check(&clip.path);
+        }
+    }
+    for clip in sound {
+        if clip.has_audio == Some(false) {
+            continue;
+        }
+        if let Some(stems) = &clip.voice {
+            if stems.voice_gain > 0.0 {
+                check(&stems.voice);
+            }
+            if stems.rest_gain > 0.0 {
+                check(&stems.rest);
+            }
+        } else {
+            check(&clip.path);
+        }
+    }
+    missing
+}
+
+/// Formats the missing-source refusal message for one or several paths.
+fn missing_sources_error(missing: &[&str]) -> String {
+    fn display(path: &str) -> &str {
+        if path.is_empty() {
+            "(empty path)"
+        } else {
+            path
+        }
+    }
+    if let [only] = missing {
+        format!(
+            "cannot export because a source file is missing: {}",
+            display(only)
+        )
+    } else {
+        let list: Vec<&str> = missing.iter().copied().map(display).collect();
+        format!(
+            "cannot export because {} source files are missing: {}",
+            list.len(),
+            list.join(", ")
+        )
+    }
+}
+
 /// Renders `request` and returns the path written, drawing on `compositor`
 /// where the caller has one to lend - the window's, a sibling of the
 /// monitor's on the device the window draws with - and on a device of its
@@ -1181,6 +1239,19 @@ pub fn render_on(
             .filter(|clip| clip.kind == ClipKind::Video && !clip.muted),
     );
 
+    let (timeline_end, total_frames) = timeline_extent(&resolved, rate, request.effect_time_offset);
+    if total_frames <= 0 {
+        return Err("the timeline is empty".into());
+    }
+
+    // Refuse up front if any file the export will read is missing, before
+    // probing audio streams (which would silently drop a missing clip with
+    // unknown `has_audio`), making output folders, or rendering a frame (#720).
+    let missing = missing_source_files(&visible, &sound);
+    if !missing.is_empty() {
+        return Err(missing_sources_error(&missing).into());
+    }
+
     // An unmuted clip can still have no audio stream - a screen recording, a
     // silent render. FFmpeg refuses a filtergraph that names `[N:a]` on such
     // an input rather than treating it as silence, so membership in the mix
@@ -1195,11 +1266,6 @@ pub fn render_on(
             })
         })
     });
-
-    let (timeline_end, total_frames) = timeline_extent(&resolved, rate, request.effect_time_offset);
-    if total_frames <= 0 {
-        return Err("the timeline is empty".into());
-    }
 
     // Render into siblings of the output so the move at the end stays on one
     // filesystem, then clean up whatever we made.
@@ -6193,5 +6259,436 @@ mod tests {
             begun.elapsed().as_secs_f64(),
             std::fs::metadata(&written).map_or(0, |meta| meta.len())
         );
+    }
+
+    fn temp_export_dir(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "concat-export-{label}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_nanos())
+        ));
+        std::fs::create_dir_all(&dir).expect("a temp dir");
+        dir
+    }
+
+    fn tiny_mp4(path: &Path) -> bool {
+        use concat_core::frame::Frame;
+        use concat_media::{EncodeOptions, Encoder, FrameSink};
+
+        let Ok(mut encoder) =
+            Encoder::create(path, 64, 64, FrameRate::THIRTY, &EncodeOptions::default())
+        else {
+            return false;
+        };
+        for _ in 0..6 {
+            encoder.write_frame(&Frame::black(64, 64)).expect("writes");
+        }
+        encoder.finish().expect("finishes");
+        true
+    }
+
+    fn tiny_request(output: &Path, clips: Vec<ExportClip>) -> ExportRequest {
+        ExportRequest {
+            canvas: [0, 0, 0, 255],
+            output: output.to_string_lossy().into_owned(),
+            width: 64,
+            height: 64,
+            rate_num: 30,
+            rate_den: 1,
+            crf: 30,
+            preset: "ultrafast".into(),
+            codec: VideoCodec::H264,
+            ten_bit: false,
+            rate_mode: RateMode::Vbr,
+            bitrate_kbps: 0,
+            color_range: concat_media::ColorRange::Limited,
+            color_space: ColorSpace::Sdr,
+            hdr: false,
+            effect_time_offset: 0.0,
+            clips,
+            resume: None,
+        }
+    }
+
+    /// A missing source at the end of the timeline must be refused up front:
+    /// no frames drawn, no output folder made, no file left, and the missing
+    /// path named (#720).
+    #[test]
+    fn missing_source_at_end_refuses_export_before_rendering() {
+        let root = temp_export_dir("end-case");
+        let valid = root.join("valid.mp4");
+        if !tiny_mp4(&valid) {
+            let _ = std::fs::remove_dir_all(&root);
+            return;
+        }
+        let missing = root.join("gone-at-end.mp4");
+        let mut first = clip("video", 0, 0.0, 0.2, 0.0);
+        first.path = valid.to_string_lossy().into_owned();
+        first.has_audio = Some(false);
+        let mut second = clip("video", 0, 0.2, 0.2, 0.0);
+        second.path = missing.to_string_lossy().into_owned();
+        second.has_audio = Some(false);
+
+        let out_dir = root.join("out");
+        let output = out_dir.join("result.mp4");
+        let request = tiny_request(&output, vec![first, second]);
+        let cancel = AtomicBool::new(false);
+        let mut reports = 0usize;
+        let mut progress = |_: i64, _: i64, _: &'static str| reports += 1;
+        let err = render_on(
+            &request,
+            None,
+            Reporter {
+                progress: &mut progress,
+                cancel: &cancel,
+            },
+        )
+        .expect_err("must refuse missing source");
+        let Halt::Failed(message) = err else {
+            panic!("expected Halt::Failed, got {err:?}");
+        };
+        let missing_text = missing.to_string_lossy();
+        assert!(
+            message.contains("source file is missing") && message.contains(missing_text.as_ref()),
+            "expected error naming missing file {missing_text}, got: {message}"
+        );
+        assert_eq!(reports, 0, "expected zero progress reports before refusal");
+        assert!(!out_dir.exists(), "output directory must not be created");
+        assert!(!output.exists(), "output file must not exist");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// An unmuted audio clip or audio-only video with unknown `has_audio`
+    /// must be refused up front rather than silently dropped by probing (#720).
+    #[test]
+    fn missing_audio_with_unknown_has_audio_refuses_export() {
+        let root = temp_export_dir("audio-case");
+        let missing_wav = root.join("missing.wav");
+        let missing_vid = root.join("missing-audio-only.mp4");
+
+        let mut audio_clip = clip("audio", 0, 0.0, 0.2, 0.0);
+        audio_clip.path = missing_wav.to_string_lossy().into_owned();
+        audio_clip.has_audio = None;
+
+        let mut audio_only_video = clip("video", 1, 0.0, 0.2, 0.0);
+        audio_only_video.path = missing_vid.to_string_lossy().into_owned();
+        audio_only_video.hidden = true;
+        audio_only_video.muted = false;
+        audio_only_video.has_audio = None;
+
+        for (item, expected) in [
+            (audio_clip, missing_wav.to_string_lossy().into_owned()),
+            (audio_only_video, missing_vid.to_string_lossy().into_owned()),
+        ] {
+            let output = root.join("never").join("out.mp4");
+            let request = tiny_request(&output, vec![item]);
+            let cancel = AtomicBool::new(false);
+            let mut progress = |_: i64, _: i64, _: &'static str| {};
+            let err = render_on(
+                &request,
+                None,
+                Reporter {
+                    progress: &mut progress,
+                    cancel: &cancel,
+                },
+            )
+            .expect_err("must refuse missing audio clip");
+            let Halt::Failed(message) = err else {
+                panic!("expected Halt::Failed, got {err:?}");
+            };
+            assert!(
+                message.contains("source file is missing") && message.contains(&expected),
+                "expected missing error naming {expected}, got: {message}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Duplicate references to the same missing file appear once, and every
+    /// distinct missing file is named in order (#720).
+    #[test]
+    fn multiple_and_duplicate_missing_sources_are_all_named_once() {
+        let root = temp_export_dir("multi-case");
+        let missing_a = root.join("alpha.mp4");
+        let missing_b = root.join("beta.png");
+
+        let mut a1 = clip("video", 0, 0.0, 0.2, 0.0);
+        a1.path = missing_a.to_string_lossy().into_owned();
+        a1.has_audio = Some(false);
+        let mut a2 = clip("video", 0, 0.2, 0.2, 0.0);
+        a2.path = missing_a.to_string_lossy().into_owned();
+        a2.has_audio = Some(false);
+        let mut b = clip("image", 1, 0.0, 0.2, 0.0);
+        b.path = missing_b.to_string_lossy().into_owned();
+
+        let output = root.join("out").join("result.mp4");
+        let request = tiny_request(&output, vec![a1, a2, b]);
+        let cancel = AtomicBool::new(false);
+        let mut progress = |_: i64, _: i64, _: &'static str| {};
+        let err = render_on(
+            &request,
+            None,
+            Reporter {
+                progress: &mut progress,
+                cancel: &cancel,
+            },
+        )
+        .expect_err("must refuse missing sources");
+        let Halt::Failed(message) = err else {
+            panic!("expected Halt::Failed, got {err:?}");
+        };
+        let a_text = missing_a.to_string_lossy();
+        let b_text = missing_b.to_string_lossy();
+        assert_eq!(
+            message.matches(a_text.as_ref()).count(),
+            1,
+            "duplicate missing path should be listed once: {message}"
+        );
+        assert_eq!(
+            message.matches(b_text.as_ref()).count(),
+            1,
+            "second missing path should be listed once: {message}"
+        );
+        let a_pos = message.find(a_text.as_ref()).expect("alpha present");
+        let b_pos = message.find(b_text.as_ref()).expect("beta present");
+        assert!(a_pos < b_pos, "expected deterministic order: {message}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Non-file clips (layer, sound layer, transition) and unread hidden or
+    /// muted clips must never cause a missing-file refusal (#720).
+    #[test]
+    fn missing_check_ignores_non_file_and_unread_clips() {
+        let root = temp_export_dir("ignore-case");
+        let valid = root.join("valid.mp4");
+        if !tiny_mp4(&valid) {
+            let _ = std::fs::remove_dir_all(&root);
+            return;
+        }
+        let mut ok_clip = clip("video", 0, 0.0, 0.1, 0.0);
+        ok_clip.path = valid.to_string_lossy().into_owned();
+        ok_clip.has_audio = Some(false);
+
+        let layer = ExportClip::blank(ClipKind::Layer, 0.0, 0.1, 1);
+        let sound_layer = ExportClip::blank(ClipKind::SoundLayer, 0.0, 0.1, 2);
+        let transition = ExportClip::blank(ClipKind::Transition, 0.0, 0.1, 3);
+
+        let mut hidden_image = clip("image", 4, 0.0, 0.1, 0.0);
+        hidden_image.path = root.join("hidden.png").to_string_lossy().into_owned();
+        hidden_image.hidden = true;
+
+        let mut muted_audio = clip("audio", 5, 0.0, 0.1, 0.0);
+        muted_audio.path = root.join("muted.wav").to_string_lossy().into_owned();
+        muted_audio.muted = true;
+
+        let mut hidden_muted_video = clip("video", 6, 0.0, 0.1, 0.0);
+        hidden_muted_video.path = root.join("off.mp4").to_string_lossy().into_owned();
+        hidden_muted_video.hidden = true;
+        hidden_muted_video.muted = true;
+
+        let mut silent_hidden_video = clip("video", 7, 0.0, 0.1, 0.0);
+        silent_hidden_video.path = root.join("silent.mp4").to_string_lossy().into_owned();
+        silent_hidden_video.hidden = true;
+        silent_hidden_video.muted = false;
+        silent_hidden_video.has_audio = Some(false);
+
+        let output = root.join("out.mp4");
+        let request = tiny_request(
+            &output,
+            vec![
+                ok_clip,
+                layer,
+                sound_layer,
+                transition,
+                hidden_image,
+                muted_audio,
+                hidden_muted_video,
+                silent_hidden_video,
+            ],
+        );
+        let cancel = AtomicBool::new(false);
+        let mut progress = |_: i64, _: i64, _: &'static str| {};
+        render_on(
+            &request,
+            None,
+            Reporter {
+                progress: &mut progress,
+                cancel: &cancel,
+            },
+        )
+        .expect("unread and non-file clips must not fail export");
+        assert!(output.exists(), "output file should be written");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Empty paths and directory paths on read visual/audio clips are refused
+    /// as missing before rendering (#720).
+    #[test]
+    fn empty_and_directory_source_paths_are_refused() {
+        let root = temp_export_dir("empty-dir-case");
+        let dir_path = root.join("folder.mp4");
+        std::fs::create_dir_all(&dir_path).expect("dir");
+
+        let mut empty_clip = clip("video", 0, 0.0, 0.2, 0.0);
+        empty_clip.path.clear();
+        empty_clip.has_audio = Some(false);
+
+        let mut dir_clip = clip("image", 0, 0.0, 0.2, 0.0);
+        dir_clip.path = dir_path.to_string_lossy().into_owned();
+
+        let out_empty = root.join("out1").join("a.mp4");
+        let cancel = AtomicBool::new(false);
+        let mut progress = |_: i64, _: i64, _: &'static str| {};
+        let err_empty = render_on(
+            &tiny_request(&out_empty, vec![empty_clip]),
+            None,
+            Reporter {
+                progress: &mut progress,
+                cancel: &cancel,
+            },
+        )
+        .expect_err("empty path must be refused");
+        let Halt::Failed(msg_empty) = err_empty else {
+            panic!("expected Halt::Failed");
+        };
+        assert!(
+            msg_empty.contains("source file is missing") && msg_empty.contains("(empty path)"),
+            "got: {msg_empty}"
+        );
+        assert!(!out_empty.parent().unwrap().exists());
+
+        let out_dir = root.join("out2").join("b.mp4");
+        let err_dir = render_on(
+            &tiny_request(&out_dir, vec![dir_clip]),
+            None,
+            Reporter {
+                progress: &mut progress,
+                cancel: &cancel,
+            },
+        )
+        .expect_err("directory path must be refused");
+        let Halt::Failed(msg_dir) = err_dir else {
+            panic!("expected Halt::Failed");
+        };
+        assert!(
+            msg_dir.contains("source file is missing")
+                && msg_dir.contains(dir_path.to_string_lossy().as_ref()),
+            "got: {msg_dir}"
+        );
+        assert!(!out_dir.parent().unwrap().exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// When a clip uses voice stems, only active stems (`gain > 0.0`) are
+    /// checked for audio; a hidden video's original file and muted stems are
+    /// not checked (#720).
+    #[test]
+    fn voice_stems_check_only_active_stems() {
+        let root = temp_export_dir("stems-case");
+        let original = root.join("orig.mp4");
+        let active_stem = root.join("voice.wav");
+        let muted_stem = root.join("rest.wav");
+
+        let mut stemmed = clip("video", 0, 0.0, 0.2, 0.0);
+        stemmed.path = original.to_string_lossy().into_owned();
+        stemmed.hidden = true;
+        stemmed.muted = false;
+        stemmed.has_audio = Some(true);
+        stemmed.voice = Some(VoiceStems {
+            voice: active_stem.to_string_lossy().into_owned(),
+            rest: muted_stem.to_string_lossy().into_owned(),
+            voice_gain: 1.0,
+            rest_gain: 0.0,
+        });
+
+        let output = root.join("out").join("result.mp4");
+        let cancel = AtomicBool::new(false);
+        let mut progress = |_: i64, _: i64, _: &'static str| {};
+        let err = render_on(
+            &tiny_request(&output, vec![stemmed]),
+            None,
+            Reporter {
+                progress: &mut progress,
+                cancel: &cancel,
+            },
+        )
+        .expect_err("missing active stem must be refused");
+        let Halt::Failed(message) = err else {
+            panic!("expected Halt::Failed, got {err:?}");
+        };
+        assert!(
+            message.contains("source file is missing")
+                && message.contains(active_stem.to_string_lossy().as_ref()),
+            "active stem must be named: {message}"
+        );
+        assert!(
+            !message.contains(original.to_string_lossy().as_ref()),
+            "unread original path must not be named: {message}"
+        );
+        assert!(
+            !message.contains(muted_stem.to_string_lossy().as_ref()),
+            "muted stem must not be named: {message}"
+        );
+        assert!(
+            !output.parent().unwrap().exists(),
+            "output directory must not be created before refusal"
+        );
+
+        let valid = root.join("valid.mp4");
+        if tiny_mp4(&valid) {
+            let mut ok_clip = clip("video", 0, 0.0, 0.1, 0.0);
+            ok_clip.path = valid.to_string_lossy().into_owned();
+            ok_clip.has_audio = Some(false);
+            let mut both_muted = clip("video", 1, 0.0, 0.1, 0.0);
+            both_muted.path = original.to_string_lossy().into_owned();
+            both_muted.hidden = true;
+            both_muted.muted = false;
+            both_muted.has_audio = Some(true);
+            both_muted.voice = Some(VoiceStems {
+                voice: active_stem.to_string_lossy().into_owned(),
+                rest: muted_stem.to_string_lossy().into_owned(),
+                voice_gain: 0.0,
+                rest_gain: 0.0,
+            });
+            let out_ok = root.join("both-muted.mp4");
+            render_on(
+                &tiny_request(&out_ok, vec![ok_clip, both_muted]),
+                None,
+                Reporter {
+                    progress: &mut progress,
+                    cancel: &cancel,
+                },
+            )
+            .expect("fully muted stems on hidden video must not refuse export");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// An empty-extent timeline still reports `"the timeline is empty"` before
+    /// checking missing source paths (#720).
+    #[test]
+    fn timeline_empty_check_still_wins_over_missing_sources() {
+        let root = temp_export_dir("empty-tl-case");
+        let mut zero = clip("video", 0, 0.0, 0.0, 0.0);
+        zero.path = root.join("missing.mp4").to_string_lossy().into_owned();
+        let output = root.join("out.mp4");
+        let cancel = AtomicBool::new(false);
+        let mut progress = |_: i64, _: i64, _: &'static str| {};
+        let err = render_on(
+            &tiny_request(&output, vec![zero]),
+            None,
+            Reporter {
+                progress: &mut progress,
+                cancel: &cancel,
+            },
+        )
+        .expect_err("empty timeline must fail");
+        let Halt::Failed(message) = err else {
+            panic!("expected Halt::Failed");
+        };
+        assert_eq!(message, "the timeline is empty");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
