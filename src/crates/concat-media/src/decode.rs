@@ -561,6 +561,7 @@ fn video_filter(
     width: u32,
     height: u32,
     color: Option<&ColorSignal>,
+    resized: bool,
 ) -> String {
     let mut parts: Vec<String> = Vec::new();
     if let Some(turn) = ffi::rotation_filters(rotation) {
@@ -586,7 +587,19 @@ fn video_filter(
         }
         _ => String::new(),
     };
-    parts.push(format!("scale={width}:{height}:flags=bilinear{convert}"));
+    // swscale's quick way from YUV to RGB rounds down where it also resizes:
+    // white came out as 253 and every colour two or three steps dark
+    // (#1137). Asked to be exact it is not, at a third more time at 1080p
+    // and below. At the picture's own size the quick way is right, and
+    // three times as fast.
+    let exact = if resized && !color.is_some_and(ColorSignal::is_wide) {
+        "+accurate_rnd+full_chroma_int"
+    } else {
+        ""
+    };
+    parts.push(format!(
+        "scale={width}:{height}:flags=bilinear{exact}{convert}"
+    ));
     if let Some(chain) = &options.filter_chain {
         parts.push(chain.clone());
         parts.push(format!("scale={width}:{height}:flags=bilinear"));
@@ -1494,12 +1507,19 @@ impl Decoder {
                 "",
             )
             .map_err(|error| ffi::fail_said("buffer sink", &self.path, error))?;
+        // The picture's own size, as it stands once turned.
+        let shown = if self.rotation.rem_euclid(180) == 90 {
+            (height, width)
+        } else {
+            (width, height)
+        };
         let spec = video_filter(
             self.rotation,
             &self.options,
             self.width,
             self.height,
             Some(&self.color),
+            shown != (self.width, self.height),
         );
         graph
             .output("in", 0)
@@ -1868,16 +1888,67 @@ mod tests {
             .scaled_to(640, 360)
             .filtered("hue=s=0");
         assert_eq!(
-            video_filter(0, &options, 640, 360, None),
+            video_filter(0, &options, 640, 360, None, false),
             "scale=640:360:flags=bilinear,hue=s=0,scale=640:360:flags=bilinear,format=rgba",
         );
+    }
+
+    /// White is white and a grey is its grey at every size, not two steps
+    /// darker where the picture is made larger or smaller (#1137).
+    #[test]
+    fn a_resized_picture_is_as_light_as_its_file() {
+        for (width, height) in [(640, 360), (1280, 720), (480, 270)] {
+            for (level, want) in [(235_u8, 255_u8), (126, 128)] {
+                let mut graph = ffmpeg::filter::Graph::new();
+                let find = |name| ffmpeg::filter::find(name).expect("in every build");
+                graph
+                    .add(
+                        &find("buffer"),
+                        "in",
+                        "video_size=640x360:pix_fmt=yuv420p:time_base=1/25:colorspace=bt709:range=tv",
+                    )
+                    .expect("a source");
+                graph.add(&find("buffersink"), "out", "").expect("a sink");
+                let resized = (width, height) != (640, 360);
+                let spec = video_filter(0, &DecodeOptions::default(), width, height, None, resized);
+                graph
+                    .output("in", 0)
+                    .and_then(|graph| graph.input("out", 0))
+                    .and_then(|graph| graph.parse(&spec))
+                    .expect("parses");
+                graph.validate().expect("valid");
+                let mut frame = ffmpeg::frame::Video::new(ffmpeg::format::Pixel::YUV420P, 640, 360);
+                frame.set_color_space(ffmpeg::color::Space::BT709);
+                frame.set_color_range(ffmpeg::color::Range::MPEG);
+                frame.set_pts(Some(0));
+                frame.data_mut(0).fill(level);
+                frame.data_mut(1).fill(128);
+                frame.data_mut(2).fill(128);
+                graph
+                    .get("in")
+                    .expect("the source")
+                    .source()
+                    .add(&frame)
+                    .expect("takes the frame");
+                let mut out = ffmpeg::frame::Video::empty();
+                graph
+                    .get("out")
+                    .expect("the sink")
+                    .sink()
+                    .frame(&mut out)
+                    .expect("gives it back");
+                assert_eq!(&out.data(0)[..3], &[want; 3], "{width}x{height}, {level}");
+            }
+        }
     }
 
     #[test]
     fn rotation_comes_first() {
         let options = DecodeOptions::default();
-        assert!(video_filter(90, &options, 1080, 1920, None).starts_with("transpose=clock,"));
-        assert!(video_filter(0, &options, 1920, 1080, None).starts_with("scale="));
+        assert!(
+            video_filter(90, &options, 1080, 1920, None, false).starts_with("transpose=clock,")
+        );
+        assert!(video_filter(0, &options, 1920, 1080, None, false).starts_with("scale="));
     }
 
     #[test]
@@ -1893,7 +1964,7 @@ mod tests {
         };
         assert!(!sdr.is_wide());
         assert_eq!(
-            video_filter(0, &options, 640, 360, Some(&sdr)),
+            video_filter(0, &options, 640, 360, Some(&sdr), false),
             "scale=640:360:flags=bilinear,format=rgba"
         );
         let hdr = ColorSignal {
@@ -1904,7 +1975,7 @@ mod tests {
             implied: false,
         };
         assert!(hdr.is_wide() && hdr.is_hdr());
-        let spec = video_filter(0, &options, 640, 360, Some(&hdr));
+        let spec = video_filter(0, &options, 640, 360, Some(&hdr), false);
         assert!(spec.starts_with("scale=640:360:flags=bilinear:in_primaries=bt2020:in_transfer=smpte2084:in_color_matrix=bt2020nc:in_range=tv:out_primaries=bt709"), "{spec}");
         assert!(spec.contains("intent=perceptual,format=rgba"), "{spec}");
         // wide gamut with an SDR curve converts too, and the untagged
@@ -1918,7 +1989,7 @@ mod tests {
         };
         assert!(wide.is_wide() && !wide.is_hdr());
         assert!(
-            video_filter(0, &options, 64, 64, Some(&wide))
+            video_filter(0, &options, 64, 64, Some(&wide), false)
                 .contains(":in_transfer=auto:in_color_matrix=auto:in_range=auto:")
         );
     }
@@ -1981,20 +2052,48 @@ mod tests {
             implied,
         };
         assert_eq!(
-            video_filter(0, &options, 640, 360, Some(&signal(Range::JPEG, true))),
+            video_filter(
+                0,
+                &options,
+                640,
+                360,
+                Some(&signal(Range::JPEG, true)),
+                false
+            ),
             "scale=640:360:flags=bilinear:in_range=pc,format=rgba"
         );
         assert_eq!(
-            video_filter(0, &options, 640, 360, Some(&signal(Range::MPEG, true))),
+            video_filter(
+                0,
+                &options,
+                640,
+                360,
+                Some(&signal(Range::MPEG, true)),
+                false
+            ),
             "scale=640:360:flags=bilinear,format=rgba"
         );
         assert_eq!(
-            video_filter(0, &options, 640, 360, Some(&signal(Range::JPEG, false))),
+            video_filter(
+                0,
+                &options,
+                640,
+                360,
+                Some(&signal(Range::JPEG, false)),
+                false
+            ),
             "scale=640:360:flags=bilinear,format=rgba"
         );
         let limited = options.clone().in_range(Some(ColorRange::Limited));
         assert_eq!(
-            video_filter(0, &limited, 640, 360, Some(&signal(Range::JPEG, true))),
+            video_filter(
+                0,
+                &limited,
+                640,
+                360,
+                Some(&signal(Range::JPEG, true)),
+                false
+            ),
             "scale=640:360:flags=bilinear:in_range=tv,format=rgba"
         );
     }
@@ -2018,19 +2117,19 @@ mod tests {
             .scaled_to(640, 360)
             .in_range(Some(ColorRange::Full));
         assert_eq!(
-            video_filter(0, &full, 640, 360, Some(&sdr)),
+            video_filter(0, &full, 640, 360, Some(&sdr), false),
             "scale=640:360:flags=bilinear:in_range=pc,format=rgba"
         );
         let limited = DecodeOptions::default()
             .scaled_to(640, 360)
             .in_range(Some(ColorRange::Limited));
         assert_eq!(
-            video_filter(0, &limited, 640, 360, Some(&sdr)),
+            video_filter(0, &limited, 640, 360, Some(&sdr), false),
             "scale=640:360:flags=bilinear:in_range=tv,format=rgba"
         );
         let untold = DecodeOptions::default().scaled_to(640, 360);
         assert_eq!(
-            video_filter(0, &untold, 640, 360, Some(&sdr)),
+            video_filter(0, &untold, 640, 360, Some(&sdr), false),
             "scale=640:360:flags=bilinear,format=rgba",
             "with no override the filter says nothing about range"
         );
@@ -2045,7 +2144,7 @@ mod tests {
             implied: false,
         };
         assert!(
-            video_filter(0, &full, 640, 360, Some(&hdr_full)).contains(":in_range=pc:"),
+            video_filter(0, &full, 640, 360, Some(&hdr_full), false).contains(":in_range=pc:"),
             "a wide picture carries the range among its conversion terms"
         );
         assert_eq!(ColorRange::parse("PC"), Some(ColorRange::Full));
