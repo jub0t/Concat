@@ -20,6 +20,7 @@ concat-host = { workspace = true, features = ["gpu"] }
 concat-doc.workspace = true
 concat-export.workspace = true
 concat-media.workspace = true
+concat-render.workspace = true
 concat-speech.workspace = true
 uniffi = "=0.32.2"
 thiserror.workspace = true

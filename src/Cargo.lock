@@ -1401,6 +1401,7 @@ dependencies = [
  "concat-export",
  "concat-host",
  "concat-media",
+ "concat-render",
  "concat-speech",
  "jni-sys 0.3.1",
  "log",
