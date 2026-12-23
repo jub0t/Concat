@@ -253,7 +253,11 @@ mod tests {
         assert!(
             written
                 .lines()
-                .last()
+                .rfind(|line| {
+                    line.contains(
+                        "logs::tests::a_run_opens_with_what_a_report_is_asked_first_and_ends_in_order",
+                    )
+                })
                 .is_some_and(|line| line.contains("run ended cleanly")),
             "{written}"
         );

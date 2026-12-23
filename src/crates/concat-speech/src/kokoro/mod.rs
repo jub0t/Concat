@@ -1729,7 +1729,7 @@ pub(crate) mod tests {
              Nobody in the village could remember a night when the light had failed."
         );
         let (mut samples, read) = kokoro
-            .speak_timed(&text, &voice, 1.0, &go, &mut |_| {})
+            .speak_timed(&text, voice, 1.0, &go, &mut |_| {})
             .expect("read");
         // Where the sound of a word after a pause begins, against where
         // the network says it put the word: the edge a listener hears.
