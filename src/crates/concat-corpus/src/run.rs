@@ -84,6 +84,20 @@ const PIP_SEARCH: f64 = 0.15;
 /// comes back with it: 9.3 ms of silence on a four-second export.
 const SOUND_PACKET_SECONDS: f64 = 1024.0 / 48_000.0;
 
+/// Prints where every thread of this process stands: an export that never
+/// ends says what it is waiting for, on a runner nobody can attach to. Only
+/// macOS has a tool for it on every machine.
+fn print_stacks() {
+    #[cfg(target_os = "macos")]
+    match std::process::Command::new("/usr/bin/sample")
+        .args([&std::process::id().to_string(), "1", "-mayDie"])
+        .output()
+    {
+        Ok(sampled) => eprintln!("{}", String::from_utf8_lossy(&sampled.stdout)),
+        Err(error) => eprintln!("the threads could not be sampled: {error}"),
+    }
+}
+
 /// Runs case `name` from `cases`, writing its report and any failed frames
 /// to `out/<name>/`. That folder is emptied first. The working files - the
 /// media, the projects, the export - are kept under `work/` there when the
@@ -738,6 +752,7 @@ impl Runner<'_> {
                 }
                 Ok(_) => {}
                 Err(_) => {
+                    print_stacks();
                     return Err(format!(
                         "the export did not finish in {} s",
                         EXPORT_TIMEOUT.as_secs()
