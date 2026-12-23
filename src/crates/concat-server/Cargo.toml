@@ -15,6 +15,13 @@ serde = { version = "1", features = ["derive"] }
 # hands out, so the server is never open to whoever reaches the socket.
 getrandom = "0.3"
 
+[target.'cfg(windows)'.dependencies]
+# json.rs: a read under way is called off when its caller is hung up on.
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_System_IO",
+] }
+
 [dev-dependencies]
 tempfile = "3"
 

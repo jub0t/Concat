@@ -83,6 +83,8 @@ impl Socket for TcpStream {
     }
     fn hang_up(&self) {
         let _ = self.shutdown(Shutdown::Both);
+        #[cfg(windows)]
+        call_off_reads(self);
     }
     fn read_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()> {
         self.set_read_timeout(timeout)
@@ -94,6 +96,23 @@ impl Socket for TcpStream {
         self.peer_addr()
             .map(|address| Peer::Ip(address.ip()))
             .unwrap_or(Peer::Local)
+    }
+}
+
+/// Ends a read already waiting on `stream`. On Windows a shutdown refuses
+/// the reads that come after it and leaves the one under way waiting for
+/// the other end, so a caller that kept its side open kept its thread, its
+/// seat and its place among the subscribers for as long as it liked. The
+/// read called off comes back as interrupted, is tried again, and is then
+/// refused by the shutdown before it.
+#[cfg(windows)]
+fn call_off_reads(stream: &TcpStream) {
+    use std::os::windows::io::AsRawSocket;
+    let handle = stream.as_raw_socket() as windows_sys::Win32::Foundation::HANDLE;
+    // SAFETY: the handle is `stream`'s own, open for as long as it is
+    // borrowed, and a null overlapped names every request on it.
+    unsafe {
+        windows_sys::Win32::System::IO::CancelIoEx(handle, std::ptr::null());
     }
 }
 
