@@ -86,6 +86,8 @@ data class MediaItem(
     val height: Int = 0,
     /** A template's slot: the file a person's own replaces when the template is used. */
     val placeholder: Boolean = false,
+    /** Whether this item came from a Motion Photo container and can switch between photo and video. */
+    val motionPhoto: Boolean = false,
 )
 
 /** One lane; [captions] is a caption lane's shared look (`{style, offsetY}`), none for any other. */
@@ -200,6 +202,7 @@ data class ProjectView(
                         width = it.optInt("width"),
                         height = it.optInt("height"),
                         placeholder = it.optBoolean("placeholder"),
+                        motionPhoto = it.optBoolean("motionPhoto", false),
                     )
                 },
                 tracks = (timeline.optJSONArray("tracks") ?: JSONArray()).objects().map {

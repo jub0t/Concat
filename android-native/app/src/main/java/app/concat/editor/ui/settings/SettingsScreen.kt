@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.concat.editor.BuildConfig
+import app.concat.editor.MotionPhotoImport
 import app.concat.editor.api.ModelInfo
 import app.concat.editor.api.VersionInfo
 import app.concat.editor.concat
@@ -71,6 +73,13 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     val fake get() = app.api.engine.isFake
     private val _version = MutableStateFlow<VersionInfo?>(null)
     val version: StateFlow<VersionInfo?> = _version
+    private val _motionPhotoImport = MutableStateFlow(app.motionPhotoImport)
+    val motionPhotoImport: StateFlow<MotionPhotoImport> = _motionPhotoImport
+
+    fun setMotionPhotoImport(mode: MotionPhotoImport) {
+        app.motionPhotoImport = mode
+        _motionPhotoImport.value = mode
+    }
 
     fun load() {
         models.refresh()
@@ -93,6 +102,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
     val models by model.models.state.collectAsStateWithLifecycle()
     val version by model.version.collectAsStateWithLifecycle()
+    val motionPhotoImport by model.motionPhotoImport.collectAsStateWithLifecycle()
     var deleting by remember { mutableStateOf<ModelInfo?>(null) }
     LaunchedEffect(Unit) { model.load() }
     BackHandler(onBack = onBack)
@@ -110,6 +120,39 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
         ) {
             item { Heading(stringResource(R.string.settings_language)) }
             item { LanguageRow() }
+            item { Heading("Media import") }
+            item {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface).padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.settings_motionPhotos),
+                        color = Palette.text,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        stringResource(R.string.settings_motionPhotosHint),
+                        color = Palette.muted,
+                        fontSize = 12.sp,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    for (option in MotionPhotoImport.entries) {
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                .clickable { model.setMotionPhotoImport(option) }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = motionPhotoImport == option,
+                                onClick = { model.setMotionPhotoImport(option) },
+                            )
+                            Text(stringResource(option.label), color = Palette.text, fontSize = 14.sp)
+                        }
+                    }
+                }
+            }
             item { Heading(stringResource(R.string.phoneSettings_captionsModels)) }
             items(models.info.transcribers, key = { "t-${it.id}" }) { info ->
                 ModelRow(info, models.downloads[info.id]?.fraction, onDownload = { model.models.download(info) }, onDelete = { deleting = info })

@@ -106,6 +106,21 @@ class FakeEngineBridge(context: Context) : EngineBridge {
         "edit.undo" -> session(request).let { step(it, it.undo, it.redo) }
         "edit.redo" -> session(request).let { step(it, it.redo, it.undo) }
         "media.import" -> session(request).let { session -> edit(session) { import(session, request.getString("file")) } }
+        "media.motionPhotoDetect" -> JSONObject().put("detected", false)
+        "media.motionPhotoUse" -> session(request).let { session ->
+            edit(session) {
+                val mediaId = request.getString("mediaId")
+                val mode = request.getString("mode")
+                val entry = session.media.objectsList().firstOrNull { it.getString("id") == mediaId }
+                    ?: throw Refusal("notFound", "no such file $mediaId")
+                val nextKind = if (mode == "photo") "image" else "video"
+                entry.put("kind", nextKind)
+                for (clip in session.clipList()) {
+                    if (clip.optString("mediaId") == mediaId) clip.put("kind", nextKind)
+                }
+                null
+            }
+        }
         "export.run" -> export(request)
         "export.cancel" -> JSONObject().also { cancelled += request.getString("job") }
         "catalogue.list" -> FakeCatalogue.list(request.optString("kind").ifEmpty { null })
@@ -907,7 +922,7 @@ class FakeEngineBridge(context: Context) : EngineBridge {
         val name = source.name
         val lower = name.lowercase()
         var kind = when {
-            lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") || lower.endsWith(".webp") || lower.endsWith(".heic") -> "image"
+            lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") || lower.endsWith(".webp") || lower.endsWith(".heic") || lower.endsWith(".heif") -> "image"
             lower.endsWith(".mp3") || lower.endsWith(".m4a") || lower.endsWith(".wav") || lower.endsWith(".ogg") || lower.endsWith(".aac") || lower.endsWith(".flac") -> "audio"
             else -> "video"
         }

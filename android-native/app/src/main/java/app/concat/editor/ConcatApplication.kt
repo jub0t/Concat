@@ -17,12 +17,33 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
+/** How Samsung / Google Motion Photos are imported on Android. */
+enum class MotionPhotoImport(val wire: String, val label: Int) {
+    Video("video", R.string.settings_motionPhotoVideo),
+    Photo("photo", R.string.settings_motionPhotoPhoto),
+    Ask("ask", R.string.settings_motionPhotoAsk),
+    ;
+
+    companion object {
+        fun fromWire(value: String?): MotionPhotoImport =
+            entries.firstOrNull { it.wire == value } ?: Video
+    }
+}
+
 /** One editor per process: the API, and the export that outlives any screen. */
 class ConcatApplication : Application() {
     override fun attachBaseContext(base: Context) = super.attachBaseContext(AppLanguage.wrap(base))
 
     /** Work that belongs to the process, not to a screen: an export, a save on the way out. */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private val prefs by lazy { getSharedPreferences("concat_prefs", Context.MODE_PRIVATE) }
+
+    var motionPhotoImport: MotionPhotoImport
+        get() = MotionPhotoImport.fromWire(prefs.getString("motion_photo_import", null))
+        set(value) {
+            prefs.edit().putString("motion_photo_import", value.wire).apply()
+        }
 
     private val engine: Result<EngineBridge> by lazy { runCatching { EngineFactory.create(this) } }
 

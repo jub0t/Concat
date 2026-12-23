@@ -12,11 +12,11 @@
 //! as [`MediaMsg::Imported`], one batch of `AddMedia` commands.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use concat_doc::commands::Command;
 use concat_doc::model::{self, Media, MediaId, MediaOrigin, Model};
-use concat_host::media::{self, MediaSummary};
+use concat_host::media;
 
 use crate::doc_view;
 
@@ -58,8 +58,19 @@ pub enum MediaMsg {
     RemoveSelected,
     /// Files picked, dropped or handed over by the platform.
     Import(Vec<PathBuf>),
+    /// An import batch split into non-motion media and Motion Photos when
+    /// the preference is `Ask`.
+    Inspected {
+        normal: Vec<Result<Media, String>>,
+        motion: Vec<PathBuf>,
+    },
+    /// The user answered the batch Motion Photo prompt.
+    ImportMotionPhotos {
+        paths: Vec<PathBuf>,
+        as_video: bool,
+    },
     /// The import's worker is done probing.
-    Imported(Vec<Result<MediaSummary, String>>),
+    Imported(Vec<Result<Media, String>>),
     /// Everything selected goes on the timeline at the playhead.
     AddSelectedAtPlayhead,
 }
@@ -189,46 +200,85 @@ impl MediaBin {
                 });
             }
             MediaMsg::Import(paths) => {
-                if paths.is_empty() || studio.session.is_none() {
+                if paths.is_empty() {
                     return;
                 }
+                let Some(project_dir) = studio
+                    .session
+                    .as_ref()
+                    .map(|session| PathBuf::from(session.path()))
+                else {
+                    return;
+                };
+                let pref = studio.prefs.motion_photo_import();
+                if pref == crate::prefs::MotionPhotoImport::Ask {
+                    spawn_in_project(
+                        move || {
+                            let mut normal = Vec::new();
+                            let mut motion = Vec::new();
+                            for path in paths {
+                                if matches!(concat_host::motion_photo::detect(&path), Ok(Some(_))) {
+                                    motion.push(path);
+                                } else {
+                                    normal.push(
+                                        media::probe(&path.to_string_lossy())
+                                            .map(|summary| summary.to_new_media()),
+                                    );
+                                }
+                            }
+                            (normal, motion)
+                        },
+                        |studio, _, _, (normal, motion)| {
+                            studio.handle(Msg::Media(MediaMsg::Inspected { normal, motion }))
+                        },
+                    );
+                } else {
+                    let as_video = pref == crate::prefs::MotionPhotoImport::Video;
+                    spawn_in_project(
+                        move || {
+                            paths
+                                .iter()
+                                .map(|path| probe_import_path(&project_dir, path, as_video))
+                                .collect::<Vec<_>>()
+                        },
+                        |studio, _, _, results| {
+                            studio.handle(Msg::Media(MediaMsg::Imported(results)))
+                        },
+                    );
+                }
+            }
+            MediaMsg::Inspected { normal, motion } => {
+                if !normal.is_empty() {
+                    self.apply_imported(normal, studio);
+                }
+                if !motion.is_empty() {
+                    studio.confirm =
+                        Some(crate::studio::Confirm::MotionPhotoImport { paths: motion });
+                }
+            }
+            MediaMsg::ImportMotionPhotos { paths, as_video } => {
+                if paths.is_empty() {
+                    return;
+                }
+                let Some(project_dir) = studio
+                    .session
+                    .as_ref()
+                    .map(|session| PathBuf::from(session.path()))
+                else {
+                    return;
+                };
                 spawn_in_project(
                     move || {
                         paths
                             .iter()
-                            .map(|path| media::probe(&path.to_string_lossy()))
+                            .map(|path| probe_import_path(&project_dir, path, as_video))
                             .collect::<Vec<_>>()
                     },
                     |studio, _, _, results| studio.handle(Msg::Media(MediaMsg::Imported(results))),
                 );
             }
             MediaMsg::Imported(results) => {
-                let mut commands = Vec::new();
-                let mut failures = Vec::new();
-                for result in results {
-                    match result {
-                        Ok(summary) => commands.push(Command::AddMedia {
-                            media: summary.to_new_media(),
-                        }),
-                        Err(error) => failures.push(error),
-                    }
-                }
-                let added = commands.len();
-                if !commands.is_empty() {
-                    studio.apply(Command::Batch { commands });
-                }
-                if let Some(error) = failures.first() {
-                    studio.notify(&probe_error(error), true);
-                } else if added > 0 {
-                    studio.notify(
-                        &if added == 1 {
-                            t("mediaBin.importedOneFile")
-                        } else {
-                            tf("mediaBin.importedFiles", &[&added])
-                        },
-                        false,
-                    );
-                }
+                self.apply_imported(results, studio);
             }
             MediaMsg::AddSelectedAtPlayhead => {
                 // Onto the timeline: the monitor goes back to it.
@@ -421,6 +471,55 @@ impl MediaBin {
             })
             .collect()
     }
+
+    fn apply_imported(&mut self, results: Vec<Result<Media, String>>, studio: &mut Studio) {
+        let mut commands = Vec::new();
+        let mut failures = Vec::new();
+        for result in results {
+            match result {
+                Ok(media) => commands.push(Command::AddMedia { media }),
+                Err(error) => failures.push(error),
+            }
+        }
+        let added = commands.len();
+        if !commands.is_empty() {
+            studio.apply(Command::Batch { commands });
+        }
+        if let Some(error) = failures.first() {
+            studio.notify(&probe_error(error), true);
+        } else if added > 0 {
+            studio.notify(
+                &if added == 1 {
+                    t("mediaBin.importedOneFile")
+                } else {
+                    tf("mediaBin.importedFiles", &[&added])
+                },
+                false,
+            );
+        }
+    }
+}
+
+fn probe_import_path(project_dir: &Path, path: &Path, as_video: bool) -> Result<Media, String> {
+    let source_str = path.to_string_lossy().into_owned();
+    let container_name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| source_str.clone());
+    if as_video
+        && let Some(mp4) = concat_host::motion_photo::extract_if_detected(path, project_dir)
+            .map_err(|error| error.to_string())?
+    {
+        let mut item = media::probe(&mp4.to_string_lossy())?.to_new_media();
+        item.name = container_name;
+        item.motion_photo = Some(source_str);
+        return Ok(item);
+    }
+    let mut item = media::probe(&source_str)?.to_new_media();
+    if !as_video && matches!(concat_host::motion_photo::detect(path), Ok(Some(_))) {
+        item.motion_photo = Some(source_str);
+    }
+    Ok(item)
 }
 
 /// The document's kind as the card's. A kind a later build wrote shows

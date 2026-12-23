@@ -473,6 +473,9 @@ fn bin_item(id: MediaId, media: &Media) -> Value {
         out["width"] = json!(size.width.get());
         out["height"] = json!(size.height.get());
     }
+    if media.motion_photo.is_some() {
+        out["motionPhoto"] = json!(true);
+    }
     out
 }
 

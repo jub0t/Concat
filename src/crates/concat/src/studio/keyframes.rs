@@ -2447,6 +2447,24 @@ impl Studio {
             action("add", t("studio.addAtPlayhead"), Glyph::Plus, false),
             rule(),
         ];
+        if item.motion_photo.is_some() {
+            if item.kind == model::MediaKind::Image {
+                rows.push(action(
+                    "use-video",
+                    t("mediaBin.useAsVideo"),
+                    Glyph::Film,
+                    false,
+                ));
+            } else if item.kind == model::MediaKind::Video {
+                rows.push(action(
+                    "use-photo",
+                    t("mediaBin.useAsPhoto"),
+                    Glyph::Image,
+                    false,
+                ));
+            }
+            rows.push(rule());
+        }
         if item.kind != model::MediaKind::Audio {
             let range = item.range.as_ref();
             rows.push(MenuItemData {
@@ -2480,14 +2498,60 @@ impl Studio {
         let Some(row) = self.media.row_of(id) else {
             return;
         };
-        let Some(media) = doc_view::parse::<MediaId>(id)
-            .filter(|media| doc_view::media(self.doc(), *media).is_some())
-        else {
+        let Some(media) = doc_view::parse::<MediaId>(id) else {
+            return;
+        };
+        let Some(item) = doc_view::media(self.doc(), media).cloned() else {
             return;
         };
         let range = |range| Command::SetMediaColorRange { media, range };
         match action {
             "add" => self.place_at_playhead(&format!("media:{row}")),
+            "use-video" | "use-photo" => {
+                let Some(container) = item.motion_photo.clone() else {
+                    return;
+                };
+                let Some(project_dir) = self
+                    .session
+                    .as_ref()
+                    .map(|session| std::path::PathBuf::from(session.path()))
+                else {
+                    return;
+                };
+                let as_video = action == "use-video";
+                let name = item.name.clone();
+                let media_key = id.to_owned();
+                spawn_in_project(
+                    move || {
+                        let source = std::path::Path::new(&container);
+                        if !source.is_file() {
+                            return Err(tf("mediaBin.motionPhotoMissing", &[&container]));
+                        }
+                        let mut next = if as_video {
+                            let mp4 = concat_host::motion_photo::extract_if_detected(
+                                source,
+                                &project_dir,
+                            )
+                            .map_err(|error| error.to_string())?
+                            .ok_or_else(|| tf("mediaBin.motionPhotoMissing", &[&container]))?;
+                            concat_host::media::probe(&mp4.to_string_lossy())?.to_new_media()
+                        } else {
+                            concat_host::media::probe(&container)?.to_new_media()
+                        };
+                        next.name = name;
+                        next.motion_photo = Some(container);
+                        Ok(next)
+                    },
+                    move |studio, _, _, result| match result {
+                        Ok(file) => {
+                            studio.media.thumbs.remove(&media_key);
+                            studio.apply(Command::ReplaceMedia { media, file });
+                            studio.refresh_art();
+                        }
+                        Err(error) => studio.notify(&crate::host::probe_error(&error), true),
+                    },
+                );
+            }
             "remove" => self.handle(crate::panes::Msg::Media(
                 crate::panes::media_bin::MediaMsg::Remove(row),
             )),

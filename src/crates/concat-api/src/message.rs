@@ -155,6 +155,29 @@ pub enum Request {
         path: String,
         /// The file to import.
         file: String,
+        /// How to import a Motion Photo (`"video"` or `"photo"`); defaults
+        /// to `"video"` when omitted.
+        #[serde(default)]
+        motion_photo: Option<MotionPhotoMode>,
+    },
+    /// Checks whether `file` is a Samsung / Google Motion Photo with an
+    /// embedded MP4 video stream.
+    #[serde(rename = "media.motionPhotoDetect")]
+    MediaMotionPhotoDetect {
+        /// The file to inspect.
+        file: String,
+    },
+    /// Switches an imported Motion Photo bin entry between its still
+    /// photo and its embedded video stream in place.
+    #[serde(rename = "media.motionPhotoUse")]
+    MediaMotionPhotoUse {
+        /// The project folder.
+        path: String,
+        /// The bin entry's id.
+        media_id: String,
+        /// `"video"` to use the embedded MP4, or `"photo"` to use the
+        /// original still image.
+        mode: MotionPhotoMode,
     },
 
     /// Every effect package the build knows, with its parameters, so a
@@ -803,6 +826,28 @@ pub enum Reply {
     Captions(Vec<CaptionInfo>),
     /// [`Request::CaptionsEdit`].
     CaptionsEdited(Box<CaptionsEdited>),
+    /// [`Request::MediaMotionPhotoDetect`].
+    MotionPhoto(MotionPhotoInfo),
+}
+
+/// How a Samsung / Google Motion Photo is imported or used.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MotionPhotoMode {
+    /// Use the embedded MP4 video stream.
+    Video,
+    /// Use the original JPEG/HEIC still image.
+    Photo,
+}
+
+/// What [`Request::MediaMotionPhotoDetect`] reports for a file.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MotionPhotoInfo {
+    /// Whether an embedded MP4 video stream was detected.
+    pub detected: bool,
 }
 
 /// One title's or shape's painted block, in fractions of the frame, before

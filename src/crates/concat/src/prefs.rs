@@ -321,6 +321,38 @@ impl PlayheadStep {
     }
 }
 
+/// How Samsung / Google Motion Photos are handled when imported.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MotionPhotoImport {
+    /// Extract the embedded MP4 video stream and import it as Video.
+    #[default]
+    Video,
+    /// Import the original JPEG/HEIC file as a still Image.
+    Photo,
+    /// Ask once per import batch when Motion Photos are present.
+    Ask,
+}
+
+impl MotionPhotoImport {
+    /// Every choice, in the order Settings lists them.
+    pub const ALL: [MotionPhotoImport; 3] = [
+        MotionPhotoImport::Video,
+        MotionPhotoImport::Photo,
+        MotionPhotoImport::Ask,
+    ];
+
+    /// Where this choice sits in [`MotionPhotoImport::ALL`].
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|mode| *mode == self).unwrap_or(0)
+    }
+
+    /// The choice on Settings' row `index`; `None` for a row there is not.
+    pub fn at(index: usize) -> Option<MotionPhotoImport> {
+        Self::ALL.get(index).copied()
+    }
+}
+
 /// Remembered preferences.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -398,6 +430,10 @@ pub struct Preferences {
     /// `None` is a frame of the timeline's rate. Read it through
     /// [`Preferences::playhead_step`].
     pub playhead_step: Option<PlayheadStep>,
+    /// How Samsung / Google Motion Photos are handled when imported.
+    /// `None` extracts the embedded MP4 video stream automatically. Read it
+    /// through [`Preferences::motion_photo_import`].
+    pub motion_photo_import: Option<MotionPhotoImport>,
     /// Scrub copies: every video gets a small copy written in the
     /// background, every frame of it a keyframe, which a scrub reads so the
     /// picture keeps up with the hand, and playback at Half and Quarter
@@ -605,6 +641,12 @@ impl Preferences {
     /// `playhead_step`.
     pub fn playhead_step(&self) -> PlayheadStep {
         self.playhead_step.unwrap_or_default()
+    }
+
+    /// How Motion Photos are handled when imported; see
+    /// `motion_photo_import`.
+    pub fn motion_photo_import(&self) -> MotionPhotoImport {
+        self.motion_photo_import.unwrap_or_default()
     }
 
     /// Whether videos get scrub copies; see `scrub_copies`.
@@ -1155,6 +1197,24 @@ mod tests {
             assert_eq!(PlayheadStep::at(step.index()), Some(step));
         }
         assert_eq!(PlayheadStep::at(PlayheadStep::ALL.len()), None);
+    }
+
+    #[test]
+    fn motion_photo_import_defaults_to_video_and_round_trips() {
+        let untouched: Preferences = serde_json::from_str("{}").unwrap();
+        assert_eq!(untouched.motion_photo_import(), MotionPhotoImport::Video);
+
+        for mode in MotionPhotoImport::ALL {
+            let chosen = Preferences {
+                motion_photo_import: Some(mode),
+                ..Preferences::default()
+            };
+            let text = serde_json::to_string(&chosen).unwrap();
+            let back: Preferences = serde_json::from_str(&text).unwrap();
+            assert_eq!(back.motion_photo_import(), mode, "{text}");
+            assert_eq!(MotionPhotoImport::at(mode.index()), Some(mode));
+        }
+        assert_eq!(MotionPhotoImport::at(MotionPhotoImport::ALL.len()), None);
     }
 
     /// A kept look comes back as the title it was kept from, through the

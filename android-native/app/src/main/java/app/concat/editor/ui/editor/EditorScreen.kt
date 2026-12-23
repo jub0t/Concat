@@ -89,8 +89,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import app.concat.editor.MotionPhotoImport
 import app.concat.editor.api.Clip
 import app.concat.editor.api.ClipKind
+import app.concat.editor.api.MediaItem
 import app.concat.editor.api.ProjectView
 import app.concat.editor.concat
 import app.concat.editor.ui.components.AccentButton
@@ -424,8 +426,10 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                 }
             },
             tools = {
+                    val selectedMedia = selected?.let { view?.mediaOf(it) }
                     val tools = toolsFor(
                         selected = selected,
+                        selectedMedia = selectedMedia,
                         menu = menu,
                         mainTrackId = mainTrackId,
                         panel = panel,
@@ -457,7 +461,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                             model = model,
                         ),
                     )
-                    Toolbar(tools, key = "${selected?.kind}-${selected != null}-$menu")
+                    Toolbar(tools, key = "${selected?.kind}-${selected != null}-${selectedMedia?.motionPhoto}-$menu")
             },
         )
     }
@@ -471,6 +475,34 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
             model.rename(it)
             renaming = false
         }
+    }
+    ui.motionPhotoPrompt?.let { prompt ->
+        val count = prompt.files.size
+        AlertDialog(
+            onDismissRequest = { model.resolveMotionPhotoPrompt(null) },
+            title = { Text(stringResource(R.string.mediaBin_motionPhotoAskTitle)) },
+            text = {
+                Text(
+                    if (count == 1) stringResource(R.string.mediaBin_motionPhotoAskOne)
+                    else stringResource(R.string.mediaBin_motionPhotoAskMany, count),
+                )
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { model.resolveMotionPhotoPrompt(MotionPhotoImport.Photo) }) {
+                        Text(stringResource(R.string.mediaBin_importAsPhotos))
+                    }
+                    TextButton(onClick = { model.resolveMotionPhotoPrompt(MotionPhotoImport.Video) }) {
+                        Text(stringResource(R.string.mediaBin_importAsVideo))
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { model.resolveMotionPhotoPrompt(null) }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
     }
 }
 
@@ -716,7 +748,7 @@ private class ToolActions(
 
 /** The toolbar for what is selected (or the menu open when nothing is): only what the engine does. */
 @Composable
-private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: Panel?, actions: ToolActions): List<Tool> {
+private fun toolsFor(selected: Clip?, selectedMedia: MediaItem?, menu: Menu, mainTrackId: String?, panel: Panel?, actions: ToolActions): List<Tool> {
     val a = actions
     val m = a.model
     fun open(which: Panel) = { a.openPanel(which) }
@@ -801,6 +833,17 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
             }
         }
         if (picture || selected.kind == ClipKind.Audio) add(Tool(ConcatIcons.Import, stringResource(R.string.export_replace)) { a.replace(selected.kind == ClipKind.Audio) })
+        if (selectedMedia?.motionPhoto == true && picture) {
+            val toVideo = selected.kind == ClipKind.Image
+            add(
+                Tool(
+                    if (toVideo) ConcatIcons.Film else ConcatIcons.Image,
+                    stringResource(
+                        if (toVideo) R.string.mediaBin_useAsVideo else R.string.mediaBin_useAsPhoto,
+                    ),
+                ) { m.useMotionPhoto(selected, asVideo = toVideo) },
+            )
+        }
         // A file the template asks a person for, when this project is saved as one.
         if (picture || selected.kind == ClipKind.Audio) {
             val slot = a.view?.media?.firstOrNull { it.id == selected.mediaId }?.placeholder == true

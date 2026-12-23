@@ -47,6 +47,7 @@ pub mod machine;
 pub mod media;
 pub mod memory;
 pub mod models;
+pub mod motion_photo;
 pub mod net;
 pub mod packs;
 pub mod playback;

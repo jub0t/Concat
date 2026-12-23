@@ -62,8 +62,8 @@ pub use message::{
     API_VERSION, ApiError, CaptionEditOp, CaptionInfo, CaptionLayoutChange, CaptionLayoutInfo,
     CaptionSegment, CaptionStyleInfo, CaptionWord, CaptionWordInfo, CaptionsEdited, ClipBounds,
     Dirs, Done, EditorView, ErrorCode, Event, ExportSpec, Fill, JobState, JobStatus, ModelInfo,
-    ModelsInfo, PackageInfo, ParamInfo, PeaksInfo, Picture, Reply, Request, Response, SettingsView,
-    ShapeCard, Started, VersionInfo, VoiceItem, Written,
+    ModelsInfo, MotionPhotoInfo, MotionPhotoMode, PackageInfo, ParamInfo, PeaksInfo, Picture,
+    Reply, Request, Response, SettingsView, ShapeCard, Started, VersionInfo, VoiceItem, Written,
 };
 
 /// The export sheet's middle quality, and what an export gets when the
@@ -503,7 +503,25 @@ impl Api {
             Request::MediaProbe { path } => {
                 Ok(Reply::Media(media::probe(&path).map_err(ApiError::failed)?))
             }
-            Request::MediaImport { path, file } => view(self.import(&path, &file)?),
+            Request::MediaImport {
+                path,
+                file,
+                motion_photo,
+            } => view(self.import_with_mode(
+                &path,
+                &file,
+                motion_photo.unwrap_or(MotionPhotoMode::Video),
+            )?),
+            Request::MediaMotionPhotoDetect { file } => Ok(Reply::MotionPhoto(MotionPhotoInfo {
+                detected: concat_host::motion_photo::detect(Path::new(&file))
+                    .map_err(|error| ApiError::failed(error.to_string()))?
+                    .is_some(),
+            })),
+            Request::MediaMotionPhotoUse {
+                path,
+                media_id,
+                mode,
+            } => view(self.motion_photo_use(&path, &media_id, mode)?),
             Request::CatalogueList { kind } => Ok(Reply::Packages(catalogue(kind.as_deref())?)),
             Request::TemplateList => Ok(Reply::Templates(templates::list(&self.dirs.config))),
             Request::ShapesList => Ok(Reply::Shapes(shape_cards())),
@@ -821,8 +839,96 @@ impl Api {
 
     /// Probes `file` and adds it to the bin of the project at `path`.
     pub fn import(&mut self, path: &str, file: &str) -> Result<EditorView, ApiError> {
-        let media = media::probe(file).map_err(ApiError::failed)?.to_new_media();
+        self.import_with_mode(path, file, MotionPhotoMode::Video)
+    }
+
+    /// Probes `file` (extracting an embedded Motion Photo video stream when
+    /// `mode` is [`MotionPhotoMode::Video`]) and adds it to the bin of the
+    /// project at `path`.
+    pub fn import_with_mode(
+        &mut self,
+        path: &str,
+        file: &str,
+        mode: MotionPhotoMode,
+    ) -> Result<EditorView, ApiError> {
+        let project_root = PathBuf::from(self.session(path)?.path());
+        let media = probe_for_import(&project_root, file, mode)?;
         self.apply_doc(path, DocCommand::AddMedia { media })
+    }
+
+    /// [`Request::MediaMotionPhotoUse`]: switches an imported Motion Photo
+    /// bin entry between its original still image and its embedded video
+    /// stream in place.
+    pub fn motion_photo_use(
+        &mut self,
+        path: &str,
+        media_id: &str,
+        mode: MotionPhotoMode,
+    ) -> Result<EditorView, ApiError> {
+        let id: dm::MediaId = media_id
+            .parse()
+            .map_err(|error| ApiError::invalid(format!("{media_id:?} is no file's id: {error}")))?;
+        let (project_root, container, name, already_matches) = {
+            let session = self.session(path)?;
+            let doc = session.document();
+            let Some(item) = doc.media.get(id) else {
+                return Err(ApiError::new(
+                    ErrorCode::NotFound,
+                    format!("no file {media_id} in the bin"),
+                ));
+            };
+            let Some(container) = item.motion_photo.clone() else {
+                return Err(ApiError::new(
+                    ErrorCode::Refused,
+                    "This file is not a Motion Photo",
+                ));
+            };
+            let already = match mode {
+                MotionPhotoMode::Video => item.kind == dm::MediaKind::Video,
+                MotionPhotoMode::Photo => item.kind == dm::MediaKind::Image,
+            };
+            (
+                PathBuf::from(session.path()),
+                container,
+                item.name.clone(),
+                already,
+            )
+        };
+        if already_matches {
+            return Ok(view_of(self.session(path)?, None));
+        }
+        let source = Path::new(&container);
+        if !source.is_file() {
+            return Err(ApiError::failed(format!(
+                "The original Motion Photo file could not be found: {container}"
+            )));
+        }
+        let mut next = match mode {
+            MotionPhotoMode::Photo => media::probe(&container)
+                .map_err(ApiError::failed)?
+                .to_new_media(),
+            MotionPhotoMode::Video => {
+                let mp4 = concat_host::motion_photo::extract_if_detected(source, &project_root)
+                    .map_err(|e| ApiError::failed(e.to_string()))?
+                    .ok_or_else(|| {
+                        ApiError::failed(format!(
+                            "No embedded Motion Photo video was found in {container}"
+                        ))
+                    })?;
+                media::probe(&mp4.to_string_lossy())
+                    .map_err(ApiError::failed)?
+                    .to_new_media()
+            }
+        };
+        next.name = name;
+        next.motion_photo = Some(container);
+        self.apply_doc(
+            path,
+            DocCommand::ReplaceMedia {
+                media: id,
+                file: next,
+            },
+        )
     }
 
     /// [`Request::TemplateInstantiate`].
@@ -2275,6 +2381,43 @@ fn picture_cover(file: &str, width: u32, height: u32) -> Result<Vec<u8>, ApiErro
     Ok(pixels)
 }
 
+fn probe_for_import(
+    project_root: &Path,
+    file: &str,
+    mode: MotionPhotoMode,
+) -> Result<dm::Media, ApiError> {
+    let source = Path::new(file);
+    let container_name = source
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| file.to_owned());
+    match mode {
+        MotionPhotoMode::Video => {
+            if let Some(mp4) = concat_host::motion_photo::extract_if_detected(source, project_root)
+                .map_err(|error| ApiError::failed(error.to_string()))?
+            {
+                let mut item = media::probe(&mp4.to_string_lossy())
+                    .map_err(ApiError::failed)?
+                    .to_new_media();
+                item.name = container_name;
+                item.motion_photo = Some(file.to_owned());
+                return Ok(item);
+            }
+            Ok(media::probe(file).map_err(ApiError::failed)?.to_new_media())
+        }
+        MotionPhotoMode::Photo => {
+            let mut item = media::probe(file).map_err(ApiError::failed)?.to_new_media();
+            if concat_host::motion_photo::detect(source)
+                .map_err(|error| ApiError::failed(error.to_string()))?
+                .is_some()
+            {
+                item.motion_photo = Some(file.to_owned());
+            }
+            Ok(item)
+        }
+    }
+}
+
 /// [`Request::ShapesList`]: every Stickers card with the look it places.
 fn shape_cards() -> Vec<ShapeCard> {
     wire::shape_cards()
@@ -2916,6 +3059,7 @@ mod tests {
             audio_tracks: Vec::new(),
             origin: None,
             color_space: Default::default(),
+            motion_photo: None,
         }
     }
 
@@ -4117,5 +4261,140 @@ mod tests {
             "{}",
             refused.message
         );
+    }
+
+    #[test]
+    fn motion_photo_detect_import_and_switch_in_place() {
+        use concat_core::frame::Frame;
+        use concat_core::time::FrameRate;
+        use concat_media::{EncodeOptions, Encoder, FrameSink};
+
+        let (mut api, scratch, _events) = api();
+        let path = project(&mut api, &scratch, "Motion");
+
+        // Build a valid MP4 via concat-media and embed it in a Motion Photo JPEG.
+        let mp4_path = scratch.path().join("src.mp4");
+        let mut encoder = Encoder::create(
+            &mp4_path,
+            32,
+            24,
+            FrameRate::THIRTY,
+            &EncodeOptions::default(),
+        )
+        .expect("creates encoder");
+        let mut frame = Frame::black(32, 24);
+        frame.fill([10, 200, 120, 255]);
+        for _ in 0..6 {
+            encoder.write_frame(&frame).expect("writes frame");
+        }
+        encoder.finish().expect("finishes mp4");
+        let mp4_bytes = std::fs::read(&mp4_path).expect("reads mp4");
+
+        let mut jpg_bytes: Vec<u8> = vec![
+            0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x02, 0x00,
+            0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xFF, 0xFE, 0x00, 0x10, 0x4C, 0x61, 0x76, 0x63,
+            0x36, 0x32, 0x2E, 0x32, 0x38, 0x2E, 0x31, 0x30, 0x33, 0x00, 0xFF, 0xDB, 0x00, 0x43,
+            0x00, 0x08, 0x04, 0x04, 0x04, 0x04, 0x04, 0x05, 0x05, 0x05, 0x05, 0x05, 0x05, 0x06,
+            0x06, 0x06, 0x06, 0x06, 0x06, 0x06, 0x06, 0x06, 0x06, 0x06, 0x06, 0x06, 0x07, 0x07,
+            0x07, 0x08, 0x08, 0x08, 0x07, 0x07, 0x07, 0x06, 0x06, 0x07, 0x07, 0x08, 0x08, 0x08,
+            0x08, 0x09, 0x09, 0x09, 0x08, 0x08, 0x08, 0x08, 0x09, 0x09, 0x0A, 0x0A, 0x0A, 0x0C,
+            0x0C, 0x0B, 0x0B, 0x0E, 0x0E, 0x0E, 0x11, 0x11, 0x14, 0xFF, 0xC4, 0x00, 0x4B, 0x00,
+            0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x06, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x06, 0x10, 0x01, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x11, 0x01,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x00, 0x10, 0x00, 0x10, 0x03, 0x01, 0x22,
+            0x00, 0x02, 0x11, 0x00, 0x03, 0x11, 0x00, 0xFF, 0xDA, 0x00, 0x0C, 0x03, 0x01, 0x00,
+            0x02, 0x11, 0x03, 0x11, 0x00, 0x3F, 0x00, 0x8B, 0x00, 0x50, 0x25, 0xFF, 0xD9,
+        ];
+        jpg_bytes.extend_from_slice(b"MotionPhoto_Data");
+        jpg_bytes.extend_from_slice(&mp4_bytes);
+        let jpg_path = scratch.path().join("PXL_20261201.jpg");
+        std::fs::write(&jpg_path, &jpg_bytes).expect("writes motion photo");
+
+        // Plain PNG is not detected as a Motion Photo.
+        let png_path = scratch.path().join("plain.png");
+        let mut png_bytes = Vec::new();
+        encode_png(&mut png_bytes, 4, 4, &[255u8; 4 * 4 * 4]).expect("encodes png");
+        std::fs::write(&png_path, &png_bytes).expect("writes png");
+
+        match ok(api.dispatch(Request::MediaMotionPhotoDetect {
+            file: png_path.to_string_lossy().into_owned(),
+        })) {
+            Reply::MotionPhoto(info) => assert!(!info.detected),
+            _ => panic!("unexpected reply"),
+        }
+        let jpg_str = jpg_path.to_string_lossy().into_owned();
+        match ok(api.dispatch(Request::MediaMotionPhotoDetect {
+            file: jpg_str.clone(),
+        })) {
+            Reply::MotionPhoto(info) => assert!(info.detected),
+            _ => panic!("unexpected reply"),
+        }
+
+        // Default import (motion_photo: None) extracts MP4 and imports as video.
+        let imported = view(ok(api.dispatch(Request::MediaImport {
+            path: path.clone(),
+            file: jpg_str.clone(),
+            motion_photo: None,
+        })));
+        let media_id = imported.created_id.clone().expect("minted media id");
+        let media_table = imported.project["media"].as_object().expect("media table");
+        assert_eq!(media_table.len(), 1);
+        let entry = &media_table[&media_id];
+        assert!(
+            entry.get("kind").is_none(),
+            "default MediaKind::Video is omitted: {entry}"
+        );
+        assert_eq!(entry["name"], "PXL_20261201.jpg");
+        assert_eq!(entry["motion_photo"], jpg_str);
+        assert!(entry["path"].as_str().unwrap().ends_with(".mp4"));
+
+        // Switch Video -> Photo in place, keeping the same MediaId.
+        let as_photo = view(ok(api.dispatch(Request::MediaMotionPhotoUse {
+            path: path.clone(),
+            media_id: media_id.clone(),
+            mode: MotionPhotoMode::Photo,
+        })));
+        let photo_table = as_photo.project["media"].as_object().expect("media table");
+        assert_eq!(photo_table.len(), 1);
+        let photo_entry = &photo_table[&media_id];
+        assert_eq!(photo_entry["kind"], "image");
+        assert_eq!(photo_entry["path"], jpg_str);
+        assert_eq!(photo_entry["motion_photo"], jpg_str);
+
+        // Switch Photo -> Video in place.
+        let as_video = view(ok(api.dispatch(Request::MediaMotionPhotoUse {
+            path: path.clone(),
+            media_id: media_id.clone(),
+            mode: MotionPhotoMode::Video,
+        })));
+        let video_table = as_video.project["media"].as_object().expect("media table");
+        assert!(video_table[&media_id].get("kind").is_none());
+        assert!(
+            video_table[&media_id]["path"]
+                .as_str()
+                .unwrap()
+                .ends_with(".mp4")
+        );
+
+        // Importing explicitly as Photo imports the still while retaining motion_photo provenance.
+        let jpg2_path = scratch.path().join("PXL_20261202.jpg");
+        std::fs::write(&jpg2_path, &jpg_bytes).expect("writes second motion photo");
+        let jpg2_str = jpg2_path.to_string_lossy().into_owned();
+        let imported_photo = view(ok(api.dispatch(Request::MediaImport {
+            path,
+            file: jpg2_str.clone(),
+            motion_photo: Some(MotionPhotoMode::Photo),
+        })));
+        let photo_id = imported_photo.created_id.clone().expect("minted photo id");
+        let media_table2 = imported_photo.project["media"]
+            .as_object()
+            .expect("media table");
+        assert_eq!(media_table2.len(), 2);
+        assert_eq!(media_table2[&photo_id]["kind"], "image");
+        assert_eq!(media_table2[&photo_id]["path"], jpg2_str);
+        assert_eq!(media_table2[&photo_id]["motion_photo"], jpg2_str);
     }
 }
