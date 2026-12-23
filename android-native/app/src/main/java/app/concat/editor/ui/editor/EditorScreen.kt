@@ -480,26 +480,26 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
         val count = prompt.files.size
         AlertDialog(
             onDismissRequest = { model.resolveMotionPhotoPrompt(null) },
-            title = { Text("Motion Photos") },
+            title = { Text(stringResource(R.string.mediaBin_motionPhotoAskTitle)) },
             text = {
                 Text(
-                    if (count == 1) "Motion Photo found. Import its embedded video or as a still photo?"
-                    else "$count Motion Photos found. Import their embedded videos or as still photos?",
+                    if (count == 1) stringResource(R.string.mediaBin_motionPhotoAskOne)
+                    else stringResource(R.string.mediaBin_motionPhotoAskMany, count),
                 )
             },
             confirmButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { model.resolveMotionPhotoPrompt(MotionPhotoImport.Photo) }) {
-                        Text("Import as photos")
+                        Text(stringResource(R.string.mediaBin_importAsPhotos))
                     }
                     TextButton(onClick = { model.resolveMotionPhotoPrompt(MotionPhotoImport.Video) }) {
-                        Text("Import as video")
+                        Text(stringResource(R.string.mediaBin_importAsVideo))
                     }
                 }
             },
             dismissButton = {
                 TextButton(onClick = { model.resolveMotionPhotoPrompt(null) }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.common_cancel))
                 }
             },
         )
@@ -838,7 +838,9 @@ private fun toolsFor(selected: Clip?, selectedMedia: MediaItem?, menu: Menu, mai
             add(
                 Tool(
                     if (toVideo) ConcatIcons.Film else ConcatIcons.Image,
-                    if (toVideo) "Use as video" else "Use as photo",
+                    stringResource(
+                        if (toVideo) R.string.mediaBin_useAsVideo else R.string.mediaBin_useAsPhoto,
+                    ),
                 ) { m.useMotionPhoto(selected, asVideo = toVideo) },
             )
         }

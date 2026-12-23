@@ -18,10 +18,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 /** How Samsung / Google Motion Photos are imported on Android. */
-enum class MotionPhotoImport(val wire: String, val label: String) {
-    Video("video", "Import as video"),
-    Photo("photo", "Import as photo"),
-    Ask("ask", "Ask each time"),
+enum class MotionPhotoImport(val wire: String, val label: Int) {
+    Video("video", R.string.settings_motionPhotoVideo),
+    Photo("photo", R.string.settings_motionPhotoPhoto),
+    Ask("ask", R.string.settings_motionPhotoAsk),
     ;
 
     companion object {

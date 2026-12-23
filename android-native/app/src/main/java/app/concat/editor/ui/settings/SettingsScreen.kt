@@ -126,9 +126,13 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Palette.surface).padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text("Motion Photos", color = Palette.text, fontWeight = FontWeight.Medium)
                     Text(
-                        "Samsung and Google Motion Photos contain an embedded video inside a JPEG or HEIC photo.",
+                        stringResource(R.string.settings_motionPhotos),
+                        color = Palette.text,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        stringResource(R.string.settings_motionPhotosHint),
                         color = Palette.muted,
                         fontSize = 12.sp,
                     )
@@ -144,7 +148,7 @@ fun SettingsScreen(onBack: () -> Unit, model: SettingsViewModel = viewModel()) {
                                 selected = motionPhotoImport == option,
                                 onClick = { model.setMotionPhotoImport(option) },
                             )
-                            Text(option.label, color = Palette.text, fontSize = 14.sp)
+                            Text(stringResource(option.label), color = Palette.text, fontSize = 14.sp)
                         }
                     }
                 }
