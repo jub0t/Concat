@@ -501,7 +501,6 @@ impl Studio {
             width,
             height,
             moving: false,
-            proxy: false,
             color_space,
             canvas,
             nearest: false,

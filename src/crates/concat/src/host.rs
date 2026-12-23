@@ -948,7 +948,7 @@ pub fn window_art(
 ) -> WindowArt {
     let from = window_start(level, cell) * duration;
     let to = from + window_span(level) * duration;
-    let strip = media::filmstrip_between(&path, from, to, STRIP_FRAMES, STRIP_HEIGHT)
+    let strip = media::filmstrip_glance(&path, from, to, STRIP_FRAMES, STRIP_HEIGHT)
         .ok()
         .map(|frame| (frame, STRIP_FRAMES));
     if let Some((frame, frames)) = &strip {
@@ -1082,18 +1082,8 @@ pub fn media_peaks(id: String, path: String, project: String, stream: Option<u32
 
 /// Decodes the filmstrip of a piece of footage, sampled across the whole
 /// of it, and files it in the project's artwork cache.
-pub fn media_strip(
-    id: String,
-    path: String,
-    project: String,
-    range: Option<concat_media::ColorRange>,
-) -> MediaArt {
-    // The filmstrip reads the proxy where the file has one: the tiles are
-    // small, and a 4K file's frames cost more than they show.
-    let strip_source = concat_host::proxy::existing(std::path::Path::new(&project), &path, range)
-        .map(|proxy| proxy.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.clone());
-    let strip = media::filmstrip(&strip_source, STRIP_FRAMES, STRIP_HEIGHT)
+pub fn media_strip(id: String, path: String, project: String) -> MediaArt {
+    let strip = media::filmstrip(&path, STRIP_FRAMES, STRIP_HEIGHT)
         .ok()
         .map(|frame| (frame, STRIP_FRAMES));
     if let Some((frame, frames)) = &strip {

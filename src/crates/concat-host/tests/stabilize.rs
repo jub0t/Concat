@@ -303,7 +303,6 @@ fn a_shaky_shot_is_measured_and_held_still() {
                     width: WIDTH,
                     height: HEIGHT,
                     moving: false,
-                    proxy: false,
                     color_space: ColorSpace::default(),
                     // The exact frame: this compares it with the export's.
                     nearest: false,

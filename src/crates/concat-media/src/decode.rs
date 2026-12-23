@@ -966,14 +966,17 @@ impl Decoder {
             .map_err(|error| ffi::fail("codec parameters", path, error))?;
         let (accelerated, named) = match codec {
             Codec::Software => (None, None),
-            Codec::On(device, charge) => (
-                device.attach(&mut context).map(|format| OnChip::Accel {
-                    device: device.kind(),
-                    format,
-                    _charge: charge,
-                }),
-                None,
-            ),
+            Codec::On(device, charge) => match device.attach(&mut context) {
+                Some((format, found)) => (
+                    Some(OnChip::Accel {
+                        device: device.kind(),
+                        format,
+                        _charge: charge,
+                    }),
+                    Some(found),
+                ),
+                None => (None, None),
+            },
             Codec::Named(name) => {
                 let found = decoder::find_by_name(name).ok_or_else(|| Error::Missing {
                     what: "decoder",
@@ -1314,7 +1317,11 @@ impl Decoder {
                         feed::Stall::Receive(error) => ("decode a frame", error.to_string()),
                         _ => ("keep decoding", "it stopped taking packets".to_owned()),
                     };
-                    hardware::note_fallback(device, stage, &detail);
+                    if self.last_pts.is_none() && self.decoder.id() == ffmpeg::codec::Id::AV1 {
+                        hardware::note_no_av1();
+                    } else {
+                        hardware::note_fallback(device, stage, &detail);
+                    }
                     self.resume_in_software(self.last_pts, self.last_pts.is_some())?;
                     continue;
                 }
@@ -2748,11 +2755,11 @@ mod tests {
         assert!(red > 150, "the picture came through: red {red}");
     }
 
-    /// A video codec the device has no decoder for - AV1, which this FFmpeg
-    /// reads through dav1d alone - decodes in software on every thread
-    /// asked for, not on the few a reader on the device runs (#873).
+    /// AV1 decodes on the chip where it has a decoder, and where it has
+    /// none in software, on every thread asked for and not on the few a
+    /// reader on the device runs (#873). Every frame comes either way.
     #[test]
-    fn a_codec_the_device_lacks_keeps_its_threads() {
+    fn av1_decodes_on_the_chip_or_on_every_thread() {
         use crate::{EncodeOptions, Encoder, FrameSink, VideoCodec};
         let path =
             std::env::temp_dir().join(format!("concat-decode-av1-{}.mp4", std::process::id()));
@@ -2780,12 +2787,14 @@ mod tests {
             ..DecodeOptions::default().accelerated(device)
         };
         let mut decoder = Decoder::open(&path, &options).expect("opens");
-        let threads = decoder.codec_threads();
         let frames = drain(&mut decoder);
         let _ = std::fs::remove_file(&path);
-        assert_eq!(decoder.hardware(), None, "AV1 is dav1d's here");
-        assert_eq!(threads, 6, "every thread asked for");
         assert_eq!(frames.len(), 10);
+        if decoder.hardware().is_some() {
+            assert_eq!(decoder.codec_name(), "av1", "dav1d drives no chip");
+        } else {
+            assert_eq!(decoder.codec_threads(), 6, "every thread asked for");
+        }
     }
 
     /// A device the linked FFmpeg does not carry is asked for and quietly

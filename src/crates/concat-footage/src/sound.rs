@@ -54,6 +54,12 @@ impl Fact for Sound {
 type Speech = Result<Vec<(f64, f64)>, String>;
 
 impl Sound {
+    /// What is known of a file's sound without hearing it: what the store
+    /// has.
+    pub fn known(dirs: &AppDirs, path: &Path, stream: Option<u32>) -> Option<Sound> {
+        Store::open(dirs).get(&Key::of(path).ok()?, &stream.unwrap_or(0).to_string())
+    }
+
     /// The sound of a file's audio stream (the first when `None`), from
     /// the store when it was heard before. `progress` hears 0..1.
     pub fn of(

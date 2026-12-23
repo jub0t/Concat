@@ -179,6 +179,9 @@ impl Studio {
         }
         let start = doc_view::tick(f64::from(plan.start));
         let len = doc_view::len(f64::from(plan.duration));
+        // Only a magnetic timeline makes room by moving what is there.
+        // Off, a drop onto a clip lands on a lane of its own above it.
+        let ripple = self.prefs.magnetic();
         let created = if plan.kind == ClipKind::Text {
             self.add_title(Some(lane), start, len, &plan.media)
         } else if plan.kind == ClipKind::Shape {
@@ -203,14 +206,14 @@ impl Studio {
                 media,
                 start,
                 lane: Some(lane),
-                ripple: true,
+                ripple,
             })
         } else if let Some(media) = doc_view::parse::<MediaId>(&plan.media) {
             self.apply_making(Command::AddClip {
                 media,
                 lane,
                 start,
-                ripple: true,
+                ripple,
             })
         } else {
             None

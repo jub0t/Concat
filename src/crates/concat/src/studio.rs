@@ -1130,11 +1130,11 @@ pub struct Studio {
     /// What the last art scan was for: the document's revision, the
     /// screen, and how much was pending. The scan runs when one of them
     /// changes and is a comparison on the pointer stream between.
-    art_stamp: Option<(u64, bool, usize, bool)>,
-    /// Media whose proxy has been seen to, this project: `proxy::ensure`
-    /// costs two stats of the file, and once is enough.
-    proxied: HashSet<String>,
+    art_stamp: Option<(u64, bool, usize)>,
     window_pending: HashSet<String>,
+    /// Cell strips that could not be decoded, so they are not asked for
+    /// again on every pointer event for as long as they are on screen.
+    window_failed: HashSet<String>,
     /// Envelopes, keyed by the things they are computed from. A move
     /// changes none of them, and a publish happens on every frame of one.
     waves: RefCell<HashMap<String, SharedString>>,
@@ -3062,8 +3062,8 @@ impl Studio {
             art_pending: HashSet::new(),
             art_failed: HashSet::new(),
             art_stamp: None,
-            proxied: HashSet::new(),
             window_pending: HashSet::new(),
+            window_failed: HashSet::new(),
             waves: RefCell::new(HashMap::new()),
             lanes: crate::panes::timeline::TimelinePane::default(),
             selection: Vec::new(),

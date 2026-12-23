@@ -2120,7 +2120,7 @@ impl Studio {
     /// missing. Separate from `publish` because it mutates.
     pub fn refresh_art(&mut self) {
         // Called after every callback, the pointer stream included. The
-        // scan over every media item - stats for proxies, JPEGs read back,
+        // scan over every media item - JPEGs read back,
         // decodes queued - runs when the document, the screen or what is
         // pending changed, and is one comparison otherwise. The lanes'
         // cell strips follow the view, which moves on that stream, so
@@ -2130,8 +2130,6 @@ impl Studio {
             self.revision,
             self.on_start,
             self.art_pending.len() + self.posters_pending.len(),
-            // Scrub copies switched on in Settings are seen to at once.
-            self.prefs.scrub_copies(),
         );
         if self.art_stamp == Some(stamp) {
             if !self.on_start {

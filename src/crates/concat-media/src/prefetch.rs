@@ -62,28 +62,25 @@ pub enum Priority {
     Waveform,
     /// A file's own filmstrip, sampled across the whole of it.
     Artwork,
-    /// A proxy being written: minutes of work nobody is waiting on.
-    Proxy,
 }
 
 impl Priority {
     /// Every priority, most urgent first.
-    pub const ALL: [Priority; 6] = [
+    pub const ALL: [Priority; 5] = [
         Priority::Playback,
         Priority::Filmstrip,
         Priority::Poster,
         Priority::Waveform,
         Priority::Artwork,
-        Priority::Proxy,
     ];
 
     /// Whether a job of this priority is background work: what the
-    /// reserved worker never takes, and what runs one at a time for a
-    /// proxy.
+    /// reserved worker never takes. Every picture of a filmstrip is, so
+    /// the frames ahead of the playhead always have a worker.
     fn background(self) -> bool {
         matches!(
             self,
-            Priority::Waveform | Priority::Artwork | Priority::Proxy
+            Priority::Filmstrip | Priority::Waveform | Priority::Artwork
         )
     }
 }
@@ -150,8 +147,6 @@ struct Queue {
     lanes: [VecDeque<Job>; Priority::ALL.len()],
     /// Background jobs running now; see [`Priority::background`].
     background_running: usize,
-    /// Proxy jobs running now: at most one.
-    proxy_running: usize,
     /// Jobs of any priority running now.
     running: usize,
     closed: bool,
@@ -167,15 +162,11 @@ struct Lane {
 
 impl Lane {
     /// The most urgent job a worker may take now, honouring the reserve:
-    /// background work never takes the last free worker, and a proxy runs
-    /// alone among proxies.
+    /// background work never takes the last free worker.
     fn take(&self, queue: &mut Queue) -> Option<(Priority, Job)> {
         let reserve = if self.workers > 1 { 1 } else { 0 };
         for priority in Priority::ALL {
             if priority.background() && queue.background_running + reserve >= self.workers {
-                continue;
-            }
-            if priority == Priority::Proxy && queue.proxy_running > 0 {
                 continue;
             }
             if let Some(job) = queue.lanes[priority as usize].pop_front() {
@@ -219,7 +210,6 @@ impl Prefetcher {
             queue: Mutex::new(Queue {
                 lanes: Default::default(),
                 background_running: 0,
-                proxy_running: 0,
                 running: 0,
                 closed: false,
             }),
@@ -418,9 +408,6 @@ fn work(lane: &Lane) {
                     if taken.0.background() {
                         queue.background_running += 1;
                     }
-                    if taken.0 == Priority::Proxy {
-                        queue.proxy_running += 1;
-                    }
                     break taken;
                 }
                 queue = lane
@@ -454,9 +441,6 @@ impl Drop for Finished<'_> {
         queue.running -= 1;
         if self.priority.background() {
             queue.background_running -= 1;
-        }
-        if self.priority == Priority::Proxy {
-            queue.proxy_running -= 1;
         }
         drop(queue);
         // A finished job frees a worker for a job the reserve was holding
@@ -495,8 +479,8 @@ mod tests {
         assert_eq!(ran.load(Ordering::SeqCst), 1, "the job after the panic ran");
         let queue = lock(&prefetcher.lane.queue);
         assert_eq!(
-            (queue.running, queue.background_running, queue.proxy_running),
-            (0, 0, 0),
+            (queue.running, queue.background_running),
+            (0, 0),
             "the counters came back down"
         );
     }
@@ -523,7 +507,6 @@ mod tests {
         }
         for (priority, name) in [
             (Priority::Artwork, "art-1"),
-            (Priority::Proxy, "proxy"),
             (Priority::Poster, "poster"),
             (Priority::Filmstrip, "strip"),
             (Priority::Artwork, "art-2"),
@@ -541,7 +524,7 @@ mod tests {
         prefetcher.drain();
         assert_eq!(
             *order.lock().unwrap(),
-            vec!["play", "strip", "poster", "wave", "art-1", "art-2", "proxy"]
+            vec!["play", "strip", "poster", "wave", "art-1", "art-2"]
         );
     }
 

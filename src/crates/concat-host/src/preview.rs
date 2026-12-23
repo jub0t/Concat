@@ -41,12 +41,6 @@ pub struct FrameSpec {
     /// The picture is moving - playing - rather than paused or scrubbed:
     /// what tells the scheduler which way to decode ahead.
     pub moving: bool,
-    /// Read each file's proxy where it has one - the low stand-in that
-    /// keeps playback smooth - rather than the file. A moving picture at
-    /// less than full quality; at Full the file itself plays, since a
-    /// proxy drawn at full size is a blur, which is what Full was picked
-    /// against.
-    pub proxy: bool,
     /// What the timeline is output in: an HDR one keeps its clips' light
     /// above white and is rolled off for the SDR screen.
     pub color_space: ColorSpace,
@@ -229,7 +223,7 @@ impl Monitor {
         spec: FrameSpec,
     ) -> Result<concat_export::PreviewSources, String> {
         let plan = self.plan_for(clips, settings, spec);
-        concat_export::preview_sources_of(&self.pool, &plan, spec.time, spec.proxy, spec.nearest)
+        concat_export::preview_sources_of(&self.pool, &plan, spec.time, spec.nearest)
     }
 
     /// Draws [`Monitor::frame_sources`] into a texture on the device this
@@ -375,13 +369,8 @@ impl Monitor {
         strict: bool,
     ) -> Result<(Vec<u8>, bool), String> {
         let plan = self.plan_for(clips, settings, spec);
-        let sources = concat_export::preview_sources_of(
-            &self.pool,
-            &plan,
-            spec.time,
-            spec.proxy,
-            spec.nearest,
-        )?;
+        let sources =
+            concat_export::preview_sources_of(&self.pool, &plan, spec.time, spec.nearest)?;
         let exact = sources.exact();
         sources.pixels(strict).map(|pixels| (pixels, exact))
     }
@@ -404,7 +393,6 @@ impl Monitor {
             &plan,
             spec.time,
             frames.min(concat_media::prefetch::AHEAD),
-            spec.proxy,
         );
         let fps = (f64::from(settings.rate.num()) / f64::from(settings.rate.den().max(1))).max(1.0);
         // The file a cut leads into, read a second early: opening a reader
@@ -422,7 +410,7 @@ impl Monitor {
         if !spec.moving {
             early.clear();
         } else {
-            let far = concat_export::preview_moments(&plan, spec.time + NEXT_CUT, 1, spec.proxy)
+            let far = concat_export::preview_moments(&plan, spec.time + NEXT_CUT, 1)
                 .pop()
                 .map(|far| far.frames)
                 .unwrap_or_default();

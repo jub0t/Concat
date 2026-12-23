@@ -88,8 +88,6 @@ export struct SettingsData {
     /// a scale set by hand in the environment decides the window's size,
     /// and the row can change nothing
     scale-by-environment: bool,
-    /// large files get a smaller copy for playback
-    proxies: bool,
     library: bool,
     /// a launch opens with the panels and the window where the last
     /// session left them
@@ -703,7 +701,6 @@ export component SettingsDialog inherits Sheet {
     /// The steps a scrub moves in, as a row of the dropdown; see
     /// `playhead-step`.
     callback playhead-step-changed(index: int);
-    callback proxies-changed(on: bool);
     callback library-changed(on: bool);
     callback remember-layout-changed(on: bool);
     callback gpu-changed(on: bool);
@@ -1072,19 +1069,6 @@ export component SettingsDialog inherits Sheet {
                     on: root.data.playhead-stops;
                     open: false;
                     switched(on) => { root.playhead-stops-changed(on); }
-                }
-
-                // Off, playback reads the files themselves. On, a file
-                // larger than HD gets a smaller copy, written once in the
-                // background, which Half and Quarter play from.
-                DialogSection {
-                    ruled: false;
-                    title: I18n.t("settings.proxies");
-                    hint: I18n.t("settings.proxiesHint");
-                    switchable: true;
-                    on: root.data.proxies;
-                    open: false;
-                    switched(on) => { root.proxies-changed(on); }
                 }
 
                 // On, the effects, filters and transitions the library

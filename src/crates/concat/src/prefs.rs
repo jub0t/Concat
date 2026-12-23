@@ -49,7 +49,7 @@ static GAVE_UP: AtomicBool = AtomicBool::new(false);
 /// keys it does not know as the file has them - a newer build's settings
 /// outlive a run of an older one - but these it lets go; see
 /// [`Preferences::software_gpu`].
-const RETIRED: [&str; 1] = ["softwareGpu"];
+const RETIRED: [&str; 2] = ["softwareGpu", "drawInSoftware"];
 
 /// The keys whose value is a set of choices made one at a time - the
 /// voiceover panel's, the server's, each rebound shortcut - which a save
@@ -398,17 +398,6 @@ pub struct Preferences {
     /// `None` is a frame of the timeline's rate. Read it through
     /// [`Preferences::playhead_step`].
     pub playhead_step: Option<PlayheadStep>,
-    /// Scrub copies: every video gets a small copy written in the
-    /// background, every frame of it a keyframe, which a scrub reads so the
-    /// picture keeps up with the hand, and playback at Half and Quarter
-    /// too; see concat_host::proxy. `None` is on: the copy is a 540p
-    /// software encode of about 48 MB a minute.
-    ///
-    /// Stored as `scrubCopies`. It was `proxies`, off by default when a
-    /// proxy was a full re-encode of every file larger than HD and helped
-    /// playback only; the `false` saved under that name was that default,
-    /// not anyone's choice, so it is left behind with the old name.
-    pub scrub_copies: Option<bool>,
     /// Whether the library's packs are brought level at start: the
     /// effects, filters and transitions beyond the built-ins, fetched from
     /// the Hub; see concat_host::packs. `None` is on. Off, no request is
@@ -416,15 +405,16 @@ pub struct Preferences {
     pub library_sync: Option<bool>,
     /// Drawing in software: the window and the compositor on the
     /// platform's software rasteriser (WARP, lavapipe) instead of the GPU,
-    /// as the person chose in Settings > General or with `concat
-    /// --software`. Kept until they turn it back. Read at launch.
+    /// as the person chose by turning Hardware acceleration off in
+    /// Settings > General. Kept until they turn it back. Read at launch.
     ///
-    /// Not the `softwareGpu` key 0.2.8 wrote: that one a safe start also
-    /// set, for good, and nothing can tell the two apart. Left behind, it
-    /// gives every machine a safe start trapped on the CPU one more go on
+    /// Not the keys earlier builds wrote, `softwareGpu` and
+    /// `drawInSoftware`: a safe start set the one and `--software` the
+    /// other, for good, and nothing can tell those from a choice. Left
+    /// behind, they give every machine trapped on the CPU one more go on
     /// its GPU - a hover drew a 14700K at "Very High" power (#476) - and
     /// a GPU that still dies starting puts it back in software by itself.
-    #[serde(rename = "drawInSoftware")]
+    #[serde(rename = "hardwareAccelerationOff")]
     pub software_gpu: bool,
     /// The build whose launch died while starting, which put the window in
     /// software by itself (see `safe_start`): until another build starts,
@@ -435,8 +425,8 @@ pub struct Preferences {
     /// The graphics card a frame was left unfinished on - one it never
     /// finished, or a run that ended waiting for one, most likely with the
     /// machine frozen (see `concat_host::gpu_hang`) - which keeps Concat
-    /// in software, every GPU left alone, until the person turns Draw on
-    /// the GPU back on. Not undone by an update, as a crash while starting
+    /// in software, every GPU left alone, until the person turns
+    /// Hardware acceleration back on. Not undone by an update, as a crash while starting
     /// is: a card that hangs takes the whole machine with it, on every
     /// try (#994).
     pub gpu_hung: Option<String>,
@@ -605,11 +595,6 @@ impl Preferences {
     /// `playhead_step`.
     pub fn playhead_step(&self) -> PlayheadStep {
         self.playhead_step.unwrap_or_default()
-    }
-
-    /// Whether videos get scrub copies; see `scrub_copies`.
-    pub fn scrub_copies(&self) -> bool {
-        self.scrub_copies.unwrap_or(true)
     }
 
     /// Whether the library's packs are fetched; see `library_sync`.
@@ -832,7 +817,7 @@ impl Preferences {
             }
             None if died_starting => {
                 log::warn!(
-                    "start: the last launch closed while starting; this build draws in software until the next one, or until Draw on the GPU is turned back on"
+                    "start: the last launch closed while starting; this build draws in software until the next one, or until Hardware acceleration is turned back on"
                 );
                 self.software_after_crash = Some(build.to_owned());
                 true
@@ -1598,18 +1583,20 @@ mod tests {
         assert!(back.draws_in_software());
     }
 
-    /// The `softwareGpu` key 0.2.8 wrote is let go, safe start's and the
+    /// The keys earlier builds wrote are let go, safe start's and the
     /// person's alike, so the GPU gets one more go; the new key round-trips.
     #[test]
-    fn the_old_software_key_is_let_go() {
-        let older: Preferences = serde_json::from_str(r#"{"softwareGpu": true}"#).unwrap();
-        assert!(!older.draws_in_software());
+    fn the_old_software_keys_are_let_go() {
+        for key in RETIRED {
+            let older: Preferences = serde_json::from_str(&format!("{{\"{key}\": true}}")).unwrap();
+            assert!(!older.draws_in_software(), "{key}");
+        }
         let prefs = Preferences {
             software_gpu: true,
             ..Preferences::default()
         };
         let text = serde_json::to_string(&prefs).unwrap();
-        assert!(text.contains("\"drawInSoftware\":true"), "{text}");
+        assert!(text.contains("\"hardwareAccelerationOff\":true"), "{text}");
         let back: Preferences = serde_json::from_str(&text).unwrap();
         assert!(back.software_gpu);
     }
@@ -1645,7 +1632,8 @@ mod tests {
     #[test]
     fn a_file_that_would_not_read_is_never_saved_over() {
         let dirs = scratch("settings-locked");
-        let written = br#"{"magnetic": true, "magneticChosen": true, "drawInSoftware": true}"#;
+        let written =
+            br#"{"magnetic": true, "magneticChosen": true, "hardwareAccelerationOff": true}"#;
         std::fs::write(dirs.config.join(FILE), written).expect("a settings file");
 
         let prefs = Preferences::load_reading(&dirs, locked, &[Duration::ZERO; 3]);
@@ -1669,7 +1657,7 @@ mod tests {
         let saved = on_disk(&dirs);
         assert_eq!(saved["dark"], false);
         assert_eq!(saved["magnetic"], true);
-        assert_eq!(saved["drawInSoftware"], true);
+        assert_eq!(saved["hardwareAccelerationOff"], true);
         let _ = std::fs::remove_dir_all(dirs.config.parent().expect("a root"));
     }
 

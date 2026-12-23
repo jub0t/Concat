@@ -3158,7 +3158,7 @@ impl Device<'_> {
                 return Err(format!(
                     "Concat draws in software, with no GPU, and the frame at {:.3}s has effects \
                      or HDR that only the GPU draws; the export stops rather than write it \
-                     without them. Draw on the GPU in Settings > General exports it",
+                     without them. Hardware acceleration in Settings > General exports it",
                     time.as_f64()
                 ));
             }
@@ -3515,24 +3515,21 @@ pub fn preview_sources(
     pool: &concat_media::ReaderPool,
     request: &PreviewFrameRequest,
 ) -> Result<PreviewSources, String> {
-    preview_sources_of(pool, &preview_timeline(request), request.time, false, false)
+    preview_sources_of(pool, &preview_timeline(request), request.time, false)
 }
 
 /// The pool's request for one planned layer: the source frame at the
 /// level that covers the output, so the cached picture is the file's and
-/// no knob invalidates it. `proxy` reads the file's stand-in where it has
-/// one: for a picture that is moving, never for the paused monitor.
+/// no knob invalidates it.
 fn frame_request(
     plan: &PreviewPlan,
     layer: &concat_render::PlannedLayer,
     (width, height): (u32, u32),
     still: bool,
-    proxy: bool,
 ) -> concat_media::FrameRequest {
     concat_media::FrameRequest::new(&layer.media, layer.source_time, width, height)
         .covering(plan.width.max(width), plan.height.max(height))
         .as_still(still)
-        .from_proxy(proxy)
         .in_range(plan.built.ranges.get(&layer.clip).copied())
         // The compositor fits the picture into its place, so an untreated
         // frame is drawn at the level it was decoded at - deep, for an HDR
@@ -3542,7 +3539,7 @@ fn frame_request(
 }
 
 /// [`preview_sources`] for one instant of a plan already built. With
-/// `proxy`, a file with a stand-in is read from it. With `nearest` - a
+/// `nearest` - a
 /// scrub - a picture that would take long to reach is shown by the nearest
 /// one at hand instead (see `ReaderPool::frame_nearest`), and the sources
 /// say whether that happened; the caller asks again without it once the
@@ -3551,7 +3548,6 @@ pub fn preview_sources_of(
     pool: &concat_media::ReaderPool,
     plan: &PreviewPlan,
     seconds: f64,
-    proxy: bool,
     nearest: bool,
 ) -> Result<PreviewSources, String> {
     let rate = plan.rate;
@@ -3589,7 +3585,6 @@ pub fn preview_sources_of(
             layer,
             (decode_width, decode_height),
             stills.contains(&layer.clip),
-            proxy,
         );
         let found = if nearest {
             pool.frame_nearest(&request).map(|found| {
@@ -3785,7 +3780,7 @@ pub fn preview_prefetch_of(
     seconds: f64,
     frames: u32,
 ) {
-    for moment in preview_moments(plan, seconds, frames, false) {
+    for moment in preview_moments(plan, seconds, frames) {
         for request in &moment.frames {
             let _ = pool.frame(request);
         }
@@ -3796,12 +3791,7 @@ pub fn preview_prefetch_of(
 /// prefetcher takes them: the next `frames` output instants of `plan`,
 /// nearest first, with every visible layer's request at each. Nothing is
 /// decoded here; see `concat_media::Prefetcher::advance`.
-pub fn preview_moments(
-    plan: &PreviewPlan,
-    seconds: f64,
-    frames: u32,
-    proxy: bool,
-) -> Vec<concat_media::Moment> {
+pub fn preview_moments(plan: &PreviewPlan, seconds: f64, frames: u32) -> Vec<concat_media::Moment> {
     let rate = plan.rate;
     let BuiltTimeline {
         timeline,
@@ -3824,7 +3814,7 @@ pub fn preview_moments(
                             .get(&layer.clip)
                             .copied()
                             .unwrap_or((plan.width, plan.height));
-                        frame_request(plan, layer, size, stills.contains(&layer.clip), proxy)
+                        frame_request(plan, layer, size, stills.contains(&layer.clip))
                     })
                     .collect(),
             }

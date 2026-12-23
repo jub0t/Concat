@@ -416,7 +416,6 @@ impl MediaBin {
                     thumbnail: self.thumbs.get(&item.id).cloned().unwrap_or_default(),
                     wave,
                     selected: self.selected.contains(&item.id),
-                    preparing: concat_host::proxy::progress(&item.path).unwrap_or(-1.0),
                 }
             })
             .collect()

@@ -1178,7 +1178,6 @@ impl Api {
                     width,
                     height,
                     moving: false,
-                    proxy: false,
                     color_space: concat_export::ColorSpace::of(&settings.color),
                     canvas: [
                         settings.canvas.r,
@@ -2463,30 +2462,25 @@ fn segment_words(
     segment: &CaptionSegment,
     heard: &[CaptionWord],
 ) -> Vec<concat_speech::words::Word> {
-    use concat_doc::model::{TimedWord, realign_words, word_spans};
-    let mut joined = String::new();
-    let mut timed = Vec::with_capacity(heard.len());
-    let mut count = 0u32;
-    for word in heard {
-        let text = word.text.trim();
-        if text.is_empty() || !word.start.is_finite() || !word.end.is_finite() {
-            continue;
-        }
-        if !joined.is_empty() {
-            joined.push(' ');
-            count += 1;
-        }
-        let from = count;
-        joined.push_str(text);
-        count += text.chars().count() as u32;
-        timed.push(TimedWord {
+    use concat_doc::model::{TimedWord, join_words, realign_words, word_spans};
+    let heard: Vec<&CaptionWord> = heard
+        .iter()
+        .filter(|word| {
+            !word.text.trim().is_empty() && word.start.is_finite() && word.end.is_finite()
+        })
+        .collect();
+    let (joined, spans) = join_words(heard.iter().map(|word| word.text.trim()));
+    let timed: Vec<TimedWord> = heard
+        .iter()
+        .zip(spans)
+        .map(|(word, (from, to))| TimedWord {
             start: word.start,
             end: word.end.max(word.start),
             from,
-            to: count,
+            to,
             keyword: word.keyword,
-        });
-    }
+        })
+        .collect();
     let kept = realign_words(&joined, &timed, &segment.text);
     let tokens = word_spans(&segment.text);
     // Each of the text's words with its times, where it kept them.

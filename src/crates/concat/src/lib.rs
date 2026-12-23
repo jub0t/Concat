@@ -510,6 +510,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         studio.notify(&i18n::t("start.safeMode"), false);
     } else if safe == SafeStart::Hung {
         studio.notify(&i18n::t("start.gpuHung"), false);
+    } else if safe == SafeStart::Chosen {
+        studio.notify(&i18n::t("start.gpuOff"), false);
     } else if platform::no_graphics_driver() {
         // The machine's own state, not a choice: what makes Concat slow
         // here, and what fixes it, said once.
@@ -1847,6 +1849,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         page.on_shortest_changed(on_window!(|state, seconds: f32| {
             state.handle(Msg::Transcript(M::ShortestChanged(f64::from(seconds))));
         }));
+        page.on_find_pauses(on_window!(|state| {
+            state.handle(Msg::Transcript(M::FindPauses));
+        }));
         page.on_cut_pauses(on_window!(|state| {
             state.handle(Msg::Transcript(M::CutPauses));
         }));
@@ -2647,9 +2652,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_settings_playhead_step_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Settings(SettingsMsg::PlayheadStepChanged(index)));
     }));
-    app.on_settings_proxies_changed(on_window!(|state, on: bool| {
-        state.handle(Msg::Settings(SettingsMsg::ProxiesChanged(on)));
-    }));
     app.on_settings_library_changed(on_window!(|state, on: bool| {
         state.handle(Msg::Settings(SettingsMsg::LibraryChanged(on)));
     }));
@@ -3259,23 +3261,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // Every stall of the window's thread, in the log; see the function.
     let _window_watch = watch_window_thread();
 
-    // The bin's "Preparing" while scrub copies are written: its cards
-    // redrawn twice a second as long as any copy is under way, and once
-    // more after the last, so the words go when the copy is there.
-    let preparing = slint::Timer::default();
-    let was_preparing = std::cell::Cell::new(false);
-    preparing.start(
-        slint::TimerMode::Repeated,
-        std::time::Duration::from_millis(500),
-        move || {
-            let now = concat_host::proxy::any_preparing();
-            let before = was_preparing.replace(now);
-            if now || before {
-                Shell::with(|shell, _| shell.studio.borrow().publish_bin(&shell.models));
-            }
-        },
-    );
-
     let reader_sweep = slint::Timer::default();
     let quiet = std::cell::Cell::new((u64::MAX, false));
     let pressure = std::cell::Cell::new(concat_render::memory::pressure());
@@ -3544,8 +3529,8 @@ fn wind_down(
 /// (#994).
 ///
 /// A frame a GPU never finished, on an earlier run, keeps the launch in
-/// software the same way, on every build, until the person turns Draw on
-/// the GPU back on: see `concat_host::gpu_hang`.
+/// software the same way, on every build, until the person turns Hardware
+/// acceleration back on: see `concat_host::gpu_hang`.
 fn safe_start() -> (Option<concat_host::jobs::Tripwire>, SafeStart) {
     if !cfg!(any(windows, target_os = "linux", target_os = "macos")) {
         return (None, SafeStart::No);
@@ -3563,7 +3548,7 @@ fn safe_start() -> (Option<concat_host::jobs::Tripwire>, SafeStart) {
     let hung = concat_host::gpu_hang::take_last(&dirs);
     if let Some(card) = hung.clone() {
         log::warn!(
-            "start: {card} did not finish a frame last time; Concat keeps off the GPU and draws in software until Draw on the GPU is turned back on"
+            "start: {card} did not finish a frame last time; Concat keeps off the GPU and draws in software until Hardware acceleration is turned back on"
         );
         preferences.gpu_hung = Some(card);
         changed = true;
@@ -3596,11 +3581,10 @@ fn safe_start() -> (Option<concat_host::jobs::Tripwire>, SafeStart) {
             );
         }
         // The setting does not record who turned it off: the switch in
-        // Settings, `--software`, or Concat 0.2.8, which turned it off for
-        // good after any start that failed. So the line says all three.
+        // Settings, or an earlier build's `--software`. So the line says both.
         Err(_) if preferences.software_gpu => {
             log::info!(
-                "start: {how} · the setting that draws on the GPU is off (turned off in Settings, by --software, or by Concat 0.2.8 after a start that failed)"
+                "start: {how} · the setting that draws on the GPU is off (turned off in Settings, or by --software in an earlier build)"
             );
         }
         // The launch that set it has said so in `settle_start` already.
@@ -3612,7 +3596,7 @@ fn safe_start() -> (Option<concat_host::jobs::Tripwire>, SafeStart) {
     if preferences.draws_in_software() && std::env::var_os("CONCAT_GPU").is_none() {
         // SAFETY: on a desk the process is single-threaded here, as for the
         // scale above.
-        unsafe { std::env::set_var("CONCAT_GPU", "software") };
+        unsafe { concat_host::updates::draw_in_software() };
     }
     // A crash while starting is said on every launch it holds, not only
     // the first: the person on the CPU is the one who wants to know why
@@ -3620,7 +3604,7 @@ fn safe_start() -> (Option<concat_host::jobs::Tripwire>, SafeStart) {
     // hung is said once, on the launch that keeps off it: it holds until
     // the person turns the GPU back on, and Settings shows it off.
     let safe = if preferences.software_gpu {
-        SafeStart::No
+        SafeStart::Chosen
     } else if hung.is_some() {
         SafeStart::Hung
     } else if preferences.gpu_hung.is_some() {
@@ -3640,17 +3624,22 @@ enum SafeStart {
     /// Nothing to say: it draws as the person chose, or as it was said
     /// before.
     No,
+    /// The GPU switch in Settings is off. Said on every launch: it makes
+    /// everything slower and hotter, and people had it off for months
+    /// without knowing.
+    Chosen,
     /// The last launch of this build closed while starting.
     Crashed,
     /// A frame a GPU never finished, on the run before.
     Hung,
 }
 
-/// `concat --software`: Settings > General's GPU switch turned off before
-/// the window opens, so this launch and every one after it draws in
-/// software - the way into a window that a driver draws as coloured
-/// squares, where the switch itself cannot be seen. The switch turns it
-/// back on. Nothing where [`safe_start`] has no software rasteriser.
+/// `concat --software`: this launch, and only this one, draws in software -
+/// the way into a window that a driver draws as coloured squares, where
+/// Settings > General's GPU switch cannot be seen. Nothing is saved: it once
+/// turned the switch off for good, and a person who had tried it on one bad
+/// day drew on the CPU from then on. Nothing where [`safe_start`] has no
+/// software rasteriser.
 pub fn draw_in_software() {
     if !cfg!(any(windows, target_os = "linux", target_os = "macos")) {
         log::warn!(
@@ -3658,15 +3647,8 @@ pub fn draw_in_software() {
         );
         return;
     }
-    let Ok(dirs) = concat_host::AppDirs::locate() else {
-        return;
-    };
-    let mut preferences = prefs::Preferences::load(&dirs);
-    if !preferences.software_gpu {
-        log::warn!("start: drawing in software from now on, as --software asks");
-        preferences.software_gpu = true;
-        preferences.save(&dirs);
-    }
+    // SAFETY: `main` calls this before anything has started a thread.
+    unsafe { concat_host::updates::draw_in_software() };
 }
 
 /// Ends the process with `code`, the log flushed first, and the threads

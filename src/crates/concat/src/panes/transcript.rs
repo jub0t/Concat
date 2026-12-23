@@ -7,8 +7,10 @@
 //!
 //! What a file sounds like and what is said in it are facts about the
 //! file, kept by `concat-footage`: found once by a worker here, and read
-//! from there ever after. Opening the page finds where the pauses are,
-//! which takes seconds; the words are listened for when asked.
+//! from there ever after. Opening the page shows what is known already and
+//! works nothing out: hearing an hour of sound through is a minute of the
+//! processor's, and is done when a button asks for it - the pauses alone,
+//! or the words, which need them.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
@@ -51,6 +53,8 @@ pub enum TranscriptMsg {
     Download,
     /// Listen for the words not heard yet.
     Listen,
+    /// Find the pauses, and nothing more.
+    FindPauses,
     /// Stop listening. What was heard by then is kept.
     Cancel,
     /// What a worker found out about one file.
@@ -160,8 +164,18 @@ const OFFERED: usize = 12;
 pub struct Found {
     source: Source,
     path: String,
-    /// None when it could not be read; the log says why.
-    known: Option<Known>,
+    what: Learnt,
+}
+
+/// What a worker learnt of a file.
+#[derive(Debug)]
+enum Learnt {
+    /// All there is to know.
+    Known(Known),
+    /// Nobody heard it yet, and the worker was not asked to.
+    Unheard,
+    /// It could not be read; the log says why.
+    Failed,
 }
 
 /// The fillers the page offers, in its order.
@@ -221,6 +235,8 @@ pub enum Work {
     /// Nothing.
     #[default]
     Idle,
+    /// Reading what the store knows of each file.
+    Recalling,
     /// Finding what each file sounds like.
     Looking,
     /// Listening for words.
@@ -256,6 +272,8 @@ pub struct TranscriptPane {
     paths: BTreeMap<Source, String>,
     /// Files that could not be read, so they are not asked again.
     failed: BTreeSet<Source>,
+    /// Files whose sound nobody heard yet, with their paths.
+    unheard: BTreeMap<Source, String>,
     work: Work,
     cancel: Arc<AtomicBool>,
     /// Listen as soon as the model is here: it was fetched to.
@@ -305,6 +323,7 @@ impl Default for TranscriptPane {
             facts: Facts::new(),
             paths: BTreeMap::new(),
             failed: BTreeSet::new(),
+            unheard: BTreeMap::new(),
             work: Work::Idle,
             cancel: Arc::default(),
             then_listen: false,
@@ -366,24 +385,28 @@ impl TranscriptPane {
                 let id = best_model(studio).to_owned();
                 studio.handle(Msg::Settings(SettingsMsg::ModelDownload(id)));
             }
-            TranscriptMsg::Listen => self.listen(studio),
+            TranscriptMsg::Listen => {
+                self.then_listen = true;
+                self.follow(studio);
+            }
+            TranscriptMsg::FindPauses => self.hear(studio),
             TranscriptMsg::Cancel => {
                 self.then_listen = false;
                 self.cancel.store(true, Ordering::Relaxed);
                 studio.host.transcriber.cancel();
             }
             TranscriptMsg::Found(found) => {
-                let Found {
-                    source,
-                    path,
-                    known,
-                } = *found;
-                match known {
-                    Some(known) => {
+                let Found { source, path, what } = *found;
+                self.unheard.remove(&source);
+                match what {
+                    Learnt::Known(known) => {
                         self.facts.insert(source, known);
                         self.paths.insert(source, path);
                     }
-                    None => {
+                    Learnt::Unheard => {
+                        self.unheard.insert(source, path);
+                    }
+                    Learnt::Failed => {
                         self.failed.insert(source);
                     }
                 }
@@ -767,28 +790,64 @@ impl TranscriptPane {
                 .get(source.0)
                 .is_some_and(|media| paths.get(source) == Some(&media.path))
         });
+        self.unheard.retain(|source, path| {
+            doc.media
+                .get(source.0)
+                .is_some_and(|media| *path == media.path)
+        });
         self.lay(studio);
         if self.work == Work::Idle {
             let unknown: Vec<(Source, String)> = files(doc)
                 .into_iter()
                 .filter(|(source, _)| {
-                    !self.facts.contains_key(source) && !self.failed.contains(source)
+                    !self.facts.contains_key(source)
+                        && !self.failed.contains(source)
+                        && !self.unheard.contains_key(source)
                 })
                 .filter_map(|(source, _)| Some((source, doc.media.get(source.0)?.path.clone())))
                 .collect();
             if !unknown.is_empty() {
-                self.look(unknown, studio);
+                self.look(unknown, false, studio);
             } else if self.then_listen && fetched(studio).is_none() {
                 // Here, or not to be had; the window said which.
-                self.then_listen = false;
-                self.listen(studio);
+                if model(studio).is_some() && self.to_hear(studio) {
+                    self.hear(studio);
+                } else {
+                    self.then_listen = false;
+                    self.listen(studio);
+                }
             }
         }
     }
 
-    /// Finds out how each file sounds, and what the store knows is said.
-    fn look(&mut self, files: Vec<(Source, String)>, studio: &Studio) {
-        self.work = Work::Looking;
+    /// Whether the timeline has sound nobody heard yet, which is where its
+    /// pauses are still to be found.
+    pub fn to_hear(&self, studio: &Studio) -> bool {
+        files(studio.committed())
+            .keys()
+            .any(|source| self.unheard.contains_key(source))
+    }
+
+    /// Hears the sound on the timeline that nobody heard yet.
+    fn hear(&mut self, studio: &Studio) {
+        if self.work != Work::Idle {
+            return;
+        }
+        let files: Vec<(Source, String)> = files(studio.committed())
+            .into_keys()
+            .filter_map(|source| Some((source, self.unheard.get(&source)?.clone())))
+            .collect();
+        if !files.is_empty() {
+            self.look(files, true, studio);
+        }
+    }
+
+    /// Finds out what the store knows of each file, its sound and its
+    /// words; with `hear`, a sound it does not know is heard through.
+    fn look(&mut self, files: Vec<(Source, String)>, hear: bool, studio: &Studio) {
+        self.work = if hear { Work::Looking } else { Work::Recalling };
+        self.message.clear();
+        self.progress = (0.0, 0.05);
         self.cancel = Arc::default();
         let cancel = Arc::clone(&self.cancel);
         let dirs = studio.host.dirs.clone();
@@ -802,28 +861,34 @@ impl TranscriptPane {
         let epoch = crate::host::project_epoch();
         spawn_long_in_project(
             move || {
-                for (source, path) in files {
+                let share = 1.0 / files.len() as f32;
+                for (index, (source, path)) in files.into_iter().enumerate() {
                     let file = Path::new(&path);
-                    let sound = match Sound::of(&dirs, file, source.1, &cancel, &mut |_| {}) {
-                        Ok(sound) => Some(sound),
+                    let mut report = |part: f32| {
+                        let done = share * (index as f32 + part);
+                        tell(epoch, TranscriptMsg::Progress(done, (done + 0.02).min(1.0)));
+                    };
+                    let sound = if hear {
+                        Sound::of(&dirs, file, source.1, &cancel, &mut report).map(Some)
+                    } else {
+                        Ok(Sound::known(&dirs, file, source.1))
+                    };
+                    let what = match sound {
+                        Ok(Some(sound)) => {
+                            let said =
+                                Said::known(&dirs, file, source.1, &heard_by, language.as_deref());
+                            Learnt::Known(known(sound, said, language.as_deref()))
+                        }
+                        Ok(None) => Learnt::Unheard,
                         Err(Halt::Cancelled) => return Err(Halt::Cancelled),
                         Err(Halt::Failed(error)) => {
                             log::warn!("transcript: a file's sound was not read: {error}");
-                            None
+                            Learnt::Failed
                         }
                     };
-                    let known = sound.map(|sound| {
-                        let said =
-                            Said::known(&dirs, file, source.1, &heard_by, language.as_deref());
-                        known(sound, said, language.as_deref())
-                    });
                     tell(
                         epoch,
-                        TranscriptMsg::Found(Box::new(Found {
-                            source,
-                            path,
-                            known,
-                        })),
+                        TranscriptMsg::Found(Box::new(Found { source, path, what })),
                     );
                 }
                 Ok(())
@@ -940,7 +1005,7 @@ impl TranscriptPane {
                         TranscriptMsg::Found(Box::new(Found {
                             source,
                             path: path.clone(),
-                            known: Some(known),
+                            what: Learnt::Known(known),
                         })),
                     );
                     before += left;
@@ -1156,7 +1221,7 @@ impl TranscriptPane {
         match self.work {
             Work::Looking => return Stage::Looking,
             Work::Listening => return Stage::Listening,
-            Work::Idle => {}
+            Work::Idle | Work::Recalling => {}
         }
         let everything = files.iter().all(|(source, windows)| {
             self.failed.contains(source)

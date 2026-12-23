@@ -35,46 +35,6 @@ impl Studio {
             return;
         };
         let project_path = session.path().to_owned();
-        // With proxies on in Settings, a file larger than HD gets a proxy
-        // for playback and the filmstrips, written once on the scheduler's
-        // proxy lane; see concat_host::proxy. Asked once per file per
-        // project. Off, the default, nothing is written.
-        type Unproxied = (
-            String,
-            String,
-            u32,
-            u32,
-            Option<concat_media::ColorRange>,
-            bool,
-        );
-        let unproxied: Vec<Unproxied> = doc_view::bin(self.doc())
-            .filter(|_| self.prefs.scrub_copies())
-            .filter(|(_, item)| item.kind == model::MediaKind::Video && !item.placeholder)
-            .map(|(id, item)| (id.to_string(), item))
-            .filter(|(id, _)| !self.proxied.contains(id))
-            .filter_map(|(id, item)| {
-                let size = item.size?;
-                Some((
-                    id,
-                    item.path.clone(),
-                    size.width.get(),
-                    size.height.get(),
-                    item.range.as_ref().and_then(concat_export::engine_range),
-                    matches!(item.color, model::ColorSpace::Hlg | model::ColorSpace::Pq),
-                ))
-            })
-            .collect();
-        for (id, path, width, height, range, hdr) in unproxied {
-            concat_host::proxy::ensure(
-                std::path::Path::new(&project_path),
-                &path,
-                width,
-                height,
-                range,
-                hdr,
-            );
-            self.proxied.insert(id);
-        }
         /// A media item whose own art is missing, or another of its audio
         /// streams whose waveform a clip plays.
         struct Want {
@@ -86,9 +46,6 @@ impl Studio {
             /// The stream whose waveform alone is wanted, or `None` for
             /// the item's own art: its picture, filmstrip and waveform.
             stream: Option<u32>,
-            /// The levels the file is read as, so the filmstrip reads the
-            /// proxy written for that reading.
-            range: Option<concat_media::ColorRange>,
         }
         let doc = self.doc();
         let want_of = |id: MediaId, item: &model::Media, stream: Option<u32>| Want {
@@ -98,7 +55,6 @@ impl Studio {
             has_audio: item.has_sound,
             duration: item.length.map(doc_view::len_secs),
             stream,
-            range: item.range.as_ref().and_then(concat_export::engine_range),
         };
         let mut wanted: Vec<Want> = doc_view::bin(doc)
             .filter(|(_, item)| !item.placeholder && !item.path.is_empty())
@@ -151,7 +107,6 @@ impl Studio {
                 has_audio,
                 duration,
                 stream,
-                range,
             } = want;
             let project = project_path.clone();
 
@@ -217,7 +172,7 @@ impl Studio {
             if missing.strip {
                 self.art_pending.insert(strip_key(&id));
                 spawn_art(
-                    move || media_strip(id, path, project, range),
+                    move || media_strip(id, path, project),
                     |studio, _, _, art: MediaArt| {
                         let key = strip_key(&art.id);
                         studio.art_pending.remove(&key);
@@ -240,8 +195,7 @@ impl Studio {
     /// read when it was asked for, and are found now - back where they
     /// were, or relinked. A failure is otherwise never asked twice, so a
     /// card stayed blank until the project was opened again. A song's
-    /// beats, heard with its waveform, and the proxy a file could not be
-    /// written from are asked for again too.
+    /// beats, heard with its waveform, are asked for again too.
     pub(crate) fn forget_failed_art(&mut self, ids: &[String]) {
         if ids.is_empty() {
             return;
@@ -254,7 +208,8 @@ impl Studio {
         });
         for id in ids {
             self.beats_failed.remove(id);
-            self.proxied.remove(id);
+            self.window_failed
+                .retain(|key| !key.starts_with(id.as_str()));
         }
     }
 
@@ -344,6 +299,7 @@ impl Studio {
             if !shown.insert(key.clone())
                 || self.windows.contains_key(&key)
                 || self.window_pending.contains(&key)
+                || self.window_failed.contains(&key)
             {
                 continue;
             }
@@ -379,8 +335,13 @@ impl Studio {
                 |studio, _, _, art: WindowArt| {
                     let key = window_key(&art.id, art.level, art.cell);
                     studio.window_pending.remove(&key);
-                    if let Some((frame, frames)) = art.strip {
-                        studio.windows.insert(key, Strip::of(&frame, frames));
+                    match art.strip {
+                        Some((frame, frames)) => {
+                            studio.windows.insert(key, Strip::of(&frame, frames));
+                        }
+                        None => {
+                            studio.window_failed.insert(key);
+                        }
                     }
                 },
             );

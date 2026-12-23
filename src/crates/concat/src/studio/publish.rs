@@ -167,6 +167,7 @@ impl Studio {
         ) as i32);
         let (count, time) = pane.pauses();
         page.set_pauses(count as i32);
+        page.set_to_hear(pane.to_hear(self));
         page.set_pauses_time(length(time));
         page.set_shortest(pane.shortest() as f32);
         let (count, time) = pane.fillers();
@@ -225,13 +226,6 @@ impl Studio {
             .map_or((-1, -1), |(line, word)| (line as i32, word as i32));
         page.set_playing_line(line);
         page.set_playing_word(word);
-    }
-
-    /// The bin's cards and nothing else: what the scrub copies' progress
-    /// needs redrawn while they are written, without the lanes and the
-    /// rest of the window a whole publish would rebuild twice a second.
-    pub fn publish_bin(&self, models: &Models) {
-        super::sync(&models.media, self.media.rows(self));
     }
 
     /// The project's saved state and the toast, and nothing else: what a

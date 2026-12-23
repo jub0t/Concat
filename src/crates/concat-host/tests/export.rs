@@ -2218,14 +2218,9 @@ fn cuts_between_frames_leave_no_black_frame() {
             );
             let missing: Vec<usize> = (0..exported.frames.len())
                 .filter(|&index| {
-                    let sources = concat_export::preview_sources_of(
-                        &pool,
-                        &plan,
-                        index as f64 / fps,
-                        false,
-                        false,
-                    )
-                    .unwrap_or_else(|error| panic!("{label}: frame {index}: {error}"));
+                    let sources =
+                        concat_export::preview_sources_of(&pool, &plan, index as f64 / fps, false)
+                            .unwrap_or_else(|error| panic!("{label}: frame {index}: {error}"));
                     let pixels = sources.pixels(true).expect("the monitor draws the frame");
                     let at = ((HEIGHT / 2 * WIDTH + WIDTH / 2) * 4) as usize;
                     second_of_colour([pixels[at], pixels[at + 1], pixels[at + 2]]).is_none()
@@ -2333,14 +2328,9 @@ fn shots_whose_sound_outlasts_their_picture_leave_no_black_frame() {
         let fps = rate.fps().as_f64();
         let unseen: Vec<usize> = (0..exported.frames.len())
             .filter(|&index| {
-                let sources = concat_export::preview_sources_of(
-                    &pool,
-                    &plan,
-                    index as f64 / fps,
-                    false,
-                    false,
-                )
-                .unwrap_or_else(|error| panic!("{label}: frame {index}: {error}"));
+                let sources =
+                    concat_export::preview_sources_of(&pool, &plan, index as f64 / fps, false)
+                        .unwrap_or_else(|error| panic!("{label}: frame {index}: {error}"));
                 let pixels = sources.pixels(true).expect("the monitor draws the frame");
                 let at = ((HEIGHT / 2 * WIDTH + WIDTH / 2) * 4) as usize;
                 second_of_colour([pixels[at], pixels[at + 1], pixels[at + 2]]).is_none()

@@ -54,7 +54,6 @@ pub mod preview;
 #[cfg(test)]
 mod project_save_tests;
 pub mod projects;
-pub mod proxy;
 pub mod record;
 pub mod reverse;
 mod route;
@@ -82,7 +81,7 @@ pub use titles::{TitleClip, Titles};
 
 /// The one scheduler every decode for the screen goes through: the
 /// monitor's frames and the frames ahead of the playhead first, then
-/// filmstrips, the bin's artwork and proxies in turn, on a few threads
+/// filmstrips, the bin's artwork in turn, on a few threads
 /// with one always kept clear of the background work. Owns the reader
 /// pool the monitors read; see `concat_media::Prefetcher`.
 pub fn scheduler() -> &'static std::sync::Arc<concat_media::Prefetcher> {

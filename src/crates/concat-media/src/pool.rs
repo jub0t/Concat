@@ -26,9 +26,6 @@
 //!   kept in a second, smaller cache, so turning an effect knob costs a
 //!   filter per frame and not a decode per frame, and scrubbing back over
 //!   ground already covered costs a hash lookup whatever the knobs say.
-//! - **Proxies.** A file can be given a stand-in - a smaller copy of
-//!   itself - and a request that says so reads that instead, under its own
-//!   key. Playback reads the proxy; the paused monitor reads the original.
 //!
 //! Frames roll into the cache as decoding passes them, so rolling forward
 //! to frame N caches N-1 frames of the path there.
@@ -102,12 +99,8 @@ pub struct FrameRequest {
     pub pre: Option<String>,
     /// The effect chain, run at the output size after the fit.
     pub chain: Option<String>,
-    /// Read the file's proxy where it has one; see
-    /// [`ReaderPool::adopt_proxy`].
-    pub proxy: bool,
     /// The levels the file is read as, over its own tag; `None` reads the
-    /// tag. See [`DecodeOptions::color_range`]. Never applied to a proxy:
-    /// a proxy was written from the corrected picture and tagged true.
+    /// tag. See [`DecodeOptions::color_range`].
     pub range: Option<ColorRange>,
     /// The caller draws the frame at whatever size it comes: with no `pre`
     /// and no `chain`, the source frame at its level is served as it is,
@@ -135,7 +128,6 @@ impl FrameRequest {
             still: false,
             pre: None,
             chain: None,
-            proxy: false,
             range: None,
             any_size: false,
             deep: false,
@@ -188,12 +180,6 @@ impl FrameRequest {
     /// Served deep where it can be; see [`FrameRequest::deep`].
     pub fn deep_when_untreated(mut self, deep: bool) -> Self {
         self.deep = deep;
-        self
-    }
-
-    /// Reads the proxy where there is one. See [`FrameRequest::proxy`].
-    pub fn from_proxy(mut self, proxy: bool) -> Self {
-        self.proxy = proxy;
         self
     }
 }
@@ -535,9 +521,6 @@ struct MediaFacts {
     /// [`crate::VideoStream::keyframes`]. Empty for a still and for a
     /// container with no index.
     keyframes: Arc<[Rational]>,
-    /// The picture has an alpha channel, which no proxy keeps; see
-    /// [`crate::VideoStream::alpha`].
-    alpha: bool,
 }
 
 impl MediaFacts {
@@ -710,9 +693,6 @@ pub struct ReaderPool {
     /// Titles held as the part of their canvas that has ink; see
     /// [`ReaderPool::hold_sparse`]. Kept by bytes, newest last.
     sparse: Mutex<HeldSparse>,
-    /// The stand-in for each file that has one; see
-    /// [`ReaderPool::adopt_proxy`].
-    proxies: Mutex<HashMap<PathBuf, PathBuf>>,
     /// What a decoded frame of each file has cost a reader walking to an
     /// exact frame, in seconds, seek included: a running average, which
     /// [`ReaderPool::frame_nearest`] weighs a walk by.
@@ -820,7 +800,6 @@ impl ReaderPool {
             facts: Mutex::new(HashMap::new()),
             memory: Mutex::new((HashMap::new(), std::collections::VecDeque::new())),
             sparse: Mutex::new((HashMap::new(), std::collections::VecDeque::new(), 0)),
-            proxies: Mutex::new(HashMap::new()),
             pace: Mutex::new(HashMap::new()),
             counters: Counters::default(),
             ways: Mutex::new(std::collections::BTreeMap::new()),
@@ -926,7 +905,6 @@ impl ReaderPool {
                     frames: None,
                     size: None,
                     keyframes: Arc::from([]),
-                    alpha: false,
                 }),
             );
         }
@@ -966,7 +944,6 @@ impl ReaderPool {
                     frames: None,
                     size: None,
                     keyframes: Arc::from([]),
-                    alpha: false,
                 })
             });
         }
@@ -998,20 +975,6 @@ impl ReaderPool {
         }
         let source = self.memory.lock().ok()?.0.get(path).cloned()?;
         Some(crate::treat::treat_to(&source, width, height, chain))
-    }
-
-    /// Makes `proxy` the file read for `original` by every request that
-    /// asks for a proxy: a smaller copy, the same frames at the same
-    /// instants. Cached under its own name, so the original's frames stay.
-    pub fn adopt_proxy(&self, original: &Path, proxy: PathBuf) {
-        if let Ok(mut proxies) = self.proxies.lock() {
-            proxies.insert(original.to_path_buf(), proxy);
-        }
-    }
-
-    /// The proxy adopted for `original`, if one was.
-    pub fn proxy_of(&self, original: &Path) -> Option<PathBuf> {
-        self.proxies.lock().ok()?.get(original).cloned()
     }
 
     /// Drops every cached frame cut from `path` and its probed facts: for
@@ -1082,49 +1045,12 @@ impl ReaderPool {
         }
     }
 
-    /// The file a request reads: its proxy when it asks for one and the
-    /// file has one, the file itself otherwise. Never the proxy of a file
-    /// with an alpha channel: the proxy has none, so the clear parts of
-    /// its picture would cover the lanes below in black while it plays.
-    /// None is written for such a file now; this passes over the ones
-    /// earlier builds wrote.
-    fn path_for(&self, request: &FrameRequest) -> PathBuf {
-        if request.proxy
-            && let Some(proxy) = self.proxy_of(&request.path)
-            && !self
-                .facts_for(&request.path, request.still)
-                .is_ok_and(|facts| facts.alpha)
-        {
-            return proxy;
-        }
-        request.path.clone()
-    }
-
     /// The source frame a request needs and where it sits: the file it
     /// reads, its facts, and the key of the frame at the level that covers
     /// the request.
     fn locate(&self, request: &FrameRequest) -> Result<(Arc<MediaFacts>, SourceKey)> {
         Self::count(&self.counters.asked);
-        let mut path = self.path_for(request);
-        let facts = match self.facts_for(&path, request.still) {
-            Ok(facts) => facts,
-            // A proxy that cannot be read - the cache cleared under the
-            // pool, a folder moved - is forgotten, and the original read
-            // instead: a stand-in that has gone is not a missing picture.
-            Err(error) if path != request.path => {
-                log::warn!(
-                    "{}: proxy {} unreadable ({error}); reading the original",
-                    request.path.display(),
-                    path.display()
-                );
-                if let Ok(mut proxies) = self.proxies.lock() {
-                    proxies.remove(&request.path);
-                }
-                path = request.path.clone();
-                self.facts_for(&path, request.still)?
-            }
-            Err(error) => return Err(error),
-        };
+        let facts = self.facts_for(&request.path, request.still)?;
         let index = facts.index_at(request.time);
         // A still is cut to the size asked for: one decode, kept, and the
         // levels of a photograph are not worth a photograph's worth of
@@ -1139,9 +1065,6 @@ impl ReaderPool {
             _ if facts.still => even(request.size.0, request.size.1),
             _ => even(request.cover.0, request.cover.1),
         };
-        // A proxy is read as it is tagged: it was written from the
-        // corrected picture, so the correction applied twice would undo it.
-        let range = (path == request.path).then_some(request.range).flatten();
         // Deep only where the frame is served as it is: a fit or a chain
         // here is FFmpeg, which takes eight bits.
         let deep =
@@ -1149,11 +1072,11 @@ impl ReaderPool {
         Ok((
             facts,
             SourceKey {
-                path,
+                path: request.path.clone(),
                 width,
                 height,
                 index,
-                range,
+                range: request.range,
                 deep,
             },
         ))
@@ -1665,7 +1588,6 @@ impl ReaderPool {
                     frames: None,
                     size: None,
                     keyframes: Arc::from([]),
-                    alpha: false,
                 }
             } else {
                 let info = probe::probe(path)?;
@@ -1698,7 +1620,6 @@ impl ReaderPool {
                         .video
                         .as_ref()
                         .map_or_else(|| Arc::from([]), |video| Arc::clone(&video.keyframes)),
-                    alpha: info.video.as_ref().is_some_and(|video| video.alpha),
                 }
             }
         };
@@ -1798,7 +1719,7 @@ impl ReaderPool {
         Ok(opened)
     }
 
-    /// Drops every warm reader, cached frame and adopted proxy - for when
+    /// Drops every warm reader, cached frame - for when
     /// the media set changes wholesale, like closing a project.
     pub fn clear(&self) {
         if let Ok(mut readers) = self.readers.lock() {
@@ -1814,9 +1735,6 @@ impl ReaderPool {
         if let Ok(mut cache) = self.treated.lock() {
             let budget = cache.budget;
             *cache = FrameCache::new(budget);
-        }
-        if let Ok(mut proxies) = self.proxies.lock() {
-            proxies.clear();
         }
     }
 }
@@ -2340,85 +2258,6 @@ pub(crate) mod tests {
         assert!(Arc::ptr_eq(&first, &again), "the same remembered frame");
         assert_eq!(pool.stats().since(before).decoded, 0, "no second walk");
         let _ = std::fs::remove_file(&path);
-    }
-
-    /// A proxy that has gone from disk is forgotten on the first request
-    /// that asks for it, and the original serves the frame.
-    #[test]
-    fn a_proxy_that_vanished_falls_back_to_the_original() {
-        let path = counting_video("proxy-gone", 32, 10);
-        let pool = ReaderPool::new(64 * 1024 * 1024, 2);
-        let gone =
-            std::env::temp_dir().join(format!("concat-no-such-proxy-{}.mp4", std::process::id()));
-        pool.adopt_proxy(&path, gone.clone());
-        assert_eq!(pool.proxy_of(&path), Some(gone));
-        let frame = pool
-            .frame(
-                &FrameRequest::new(&path, FrameRate::THIRTY.time_of_frame(3), 32, 32)
-                    .from_proxy(true),
-            )
-            .expect("the original serves the frame");
-        assert_eq!((frame.width(), frame.height()), (32, 32));
-        assert!(
-            pool.proxy_of(&path).is_none(),
-            "the dead proxy is forgotten"
-        );
-        let _ = std::fs::remove_file(&path);
-    }
-
-    /// A file with an alpha channel is read itself even when a request
-    /// asks for its proxy: the proxy is opaque, and would cover the lanes
-    /// below in black where the file is clear.
-    #[test]
-    fn a_proxy_is_not_read_for_a_file_with_alpha() {
-        let original = format!("{}/fixtures/alpha-vp9.webm", env!("CARGO_MANIFEST_DIR"));
-        let original = PathBuf::from(original);
-        let proxy = counting_video("opaque-proxy", 32, 30);
-        let pool = ReaderPool::new(64 * 1024 * 1024, 4);
-        pool.adopt_proxy(&original, proxy.clone());
-        let request = FrameRequest::new(&original, Rational::ZERO, 16, 16).from_proxy(true);
-        let frame = pool.source(&request).expect("decodes");
-        let clear = frame
-            .pixels()
-            .chunks_exact(4)
-            .filter(|pixel| pixel[3] < 8)
-            .count();
-        assert!(
-            clear > frame.pixels().len() / 8,
-            "the file's clear ground, not the proxy's opaque one"
-        );
-        let _ = std::fs::remove_file(&proxy);
-    }
-
-    /// A request that says so reads the adopted proxy, under its own key;
-    /// a request that does not reads the original.
-    #[test]
-    fn a_proxy_is_read_when_asked_for_and_the_original_otherwise() {
-        let original = counting_video("proxied", 64, 30);
-        let proxy = counting_video("proxy", 32, 30);
-        let pool = ReaderPool::new(64 * 1024 * 1024, 4);
-        pool.adopt_proxy(&original, proxy.clone());
-        let rate = FrameRate::THIRTY;
-
-        let request = FrameRequest::new(&original, rate.time_of_frame(10), 16, 16);
-        let from_original = pool.source(&request).expect("original decodes");
-        assert_eq!(
-            (from_original.width(), from_original.height()),
-            (16, 16),
-            "64 halved twice covers 16"
-        );
-        let from_proxy = pool
-            .source(&request.clone().from_proxy(true))
-            .expect("proxy decodes");
-        assert_eq!((from_proxy.width(), from_proxy.height()), (16, 16));
-        let stats = pool.stats();
-        assert!(stats.decoded >= 2, "both files were read: {stats:?}");
-        assert_eq!(pool.proxy_of(&original), Some(proxy.clone()));
-
-        pool.clear();
-        assert_eq!(pool.proxy_of(&original), None, "cleared with the rest");
-        let _ = std::fs::remove_file(&original);
-        let _ = std::fs::remove_file(&proxy);
     }
 
     /// A JPEG still through a pool that cannot cache: every request has to

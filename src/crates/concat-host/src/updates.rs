@@ -688,8 +688,37 @@ fn run(command: &mut Command) -> Result<(), String> {
     })
 }
 
+/// This process set `CONCAT_GPU` itself; see [`draw_in_software`].
+static SOFTWARE_BY_US: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Draws in software from here on, in this process and the workers it
+/// starts, by the environment they all read. A Concat started again by
+/// this one does not take it over: the switch that turns the GPU back on
+/// asks for a restart, and the new window came up in software all the same.
+///
+/// # Safety
+///
+/// Call it only before the process has started a second thread.
+pub unsafe fn draw_in_software() {
+    if std::env::var_os("CONCAT_GPU").is_none() {
+        SOFTWARE_BY_US.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    // SAFETY: single-threaded, by the caller's word.
+    unsafe { std::env::set_var("CONCAT_GPU", "software") };
+}
+
+/// Takes back out of a command's environment what this process put into
+/// its own.
+fn as_started(command: &mut Command) -> &mut Command {
+    if SOFTWARE_BY_US.load(std::sync::atomic::Ordering::Relaxed) {
+        command.env_remove("CONCAT_GPU");
+    }
+    command
+}
+
 /// Starts a command and lets it go, with no pipes back to this process.
 fn detach(command: &mut Command) -> Result<(), String> {
+    let command = as_started(command);
     let program = command.get_program().to_string_lossy().into_owned();
     command
         .stdin(std::process::Stdio::null())
@@ -748,6 +777,18 @@ fn get_text(url: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Software chosen by this run is this run's: the Concat it starts next
+    /// reads the setting afresh.
+    #[test]
+    fn a_restart_does_not_inherit_software_drawing() {
+        let mut command = Command::new("concat");
+        assert_eq!(as_started(&mut command).get_envs().count(), 0);
+        SOFTWARE_BY_US.store(true, std::sync::atomic::Ordering::Relaxed);
+        let removed: Vec<_> = as_started(&mut command).get_envs().collect();
+        SOFTWARE_BY_US.store(false, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(removed, [(std::ffi::OsStr::new("CONCAT_GPU"), None)]);
+    }
 
     #[test]
     fn a_version_reads_a_tag_and_orders_by_its_numbers() {

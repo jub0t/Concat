@@ -65,6 +65,8 @@ export global Transcript {
     /// The pauses that would go, and the time they take.
     in property <int> pauses;
     in property <string> pauses-time;
+    /// Some of the sound was not heard yet: its pauses are to be found.
+    in property <bool> to-hear;
     in property <float> shortest: 0.6;
     /// The same of the fillers ticked, how many there are of each kind and
     /// whether it is ticked: hesitations, repeats, phrases.
@@ -105,6 +107,7 @@ export global Transcript {
     callback listen();
     callback cancel();
     callback shortest-changed(seconds: float);
+    callback find-pauses();
     callback cut-pauses();
     callback kind-toggled(kind: int);
     callback cut-fillers();
@@ -398,7 +401,7 @@ export component TranscriptPage inherits Rectangle {
             first: true;
             title: I18n.t("transcript.removePauses");
             collapsible: true;
-            open: !root.has-text;
+            open: false;
             summary: Transcript.pauses > 0 ? Transcript.pauses-time : "";
 
             DialogRow {
@@ -422,7 +425,13 @@ export component TranscriptPage inherits Rectangle {
                     vertical-alignment: center;
                 }
             }
-            CutRow {
+            if Transcript.to-hear: Button {
+                block: true;
+                label: I18n.t("transcript.findPauses");
+                enabled: !root.busy;
+                clicked => { Transcript.find-pauses(); }
+            }
+            if !Transcript.to-hear: CutRow {
                 count: Transcript.pauses;
                 time: Transcript.pauses-time;
                 cut => { Transcript.cut-pauses(); }
@@ -604,7 +613,7 @@ export component TranscriptPage inherits Rectangle {
                     font-size: Theme.fs;
                     vertical-alignment: center;
                 }
-                if Transcript.stage != TranscriptStage.looking: Text {
+                Text {
                     text: "\{Math.floor(Transcript.progress * 100)}%";
                     color: Theme.fg-muted;
                     font-family: Theme.font-technical;
@@ -613,13 +622,12 @@ export component TranscriptPage inherits Rectangle {
                 }
             }
             if root.busy: Progress {
-                value: Transcript.stage == TranscriptStage.looking ? 0 : Transcript.progress;
-                ceiling: Transcript.stage == TranscriptStage.looking ? 0.9
-                    : Math.max(Transcript.progress, Transcript.ceiling);
+                value: Transcript.progress;
+                ceiling: Math.max(Transcript.progress, Transcript.ceiling);
                 step: 4s;
                 live: true;
             }
-            if Transcript.stage == TranscriptStage.listening: HorizontalLayout {
+            if Transcript.stage == TranscriptStage.listening || Transcript.stage == TranscriptStage.looking: HorizontalLayout {
                 alignment: start;
                 Button {
                     label: I18n.t("common.cancel");

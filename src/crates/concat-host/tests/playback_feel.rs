@@ -88,7 +88,6 @@ fn playback_feel() {
         width,
         height,
         moving: true,
-        proxy: false,
         color_space: Default::default(),
         canvas: [0, 0, 0, 255],
         nearest: false,

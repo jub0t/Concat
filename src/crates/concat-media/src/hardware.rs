@@ -57,7 +57,7 @@
 
 use std::collections::HashMap;
 use std::ptr;
-use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, Once};
 use std::time::Duration;
 
@@ -737,11 +737,15 @@ impl Device {
     }
 
     /// Hands the codec context this device, before it opens. Returns the
-    /// device's pixel format when the codec can decode on it, and `None`,
+    /// device's pixel format and the decoder to open the context with when
+    /// the codec can decode on it, and `None`,
     /// having touched nothing, when it cannot: that codec is a software
     /// one whatever the preference.
-    pub(crate) fn attach(&self, context: &mut ffmpeg::codec::Context) -> Option<Pixel> {
-        let codec = decoder::find(context.id())?;
+    pub(crate) fn attach(
+        &self,
+        context: &mut ffmpeg::codec::Context,
+    ) -> Option<(Pixel, ffmpeg::Codec)> {
+        let codec = device_decoder(context.id())?;
         let format = self.pixel_format(&codec)?;
         // SAFETY: the context is not opened yet. The codec takes its own
         // reference to the device and releases it when it closes.
@@ -753,7 +757,7 @@ impl Device {
             }
             (*raw).get_format = Some(pick_format);
         }
-        Some(format)
+        Some((format, codec))
     }
 }
 
@@ -774,6 +778,35 @@ impl Drop for Device {
     fn drop(&mut self) {
         // SAFETY: our own reference, released once.
         unsafe { sys::av_buffer_unref(&mut self.context) };
+    }
+}
+
+/// Set once this machine's chip has turned an AV1 stream down.
+static NO_AV1: AtomicBool = AtomicBool::new(false);
+
+/// The decoder that drives a desktop device for a stream of `codec`: the
+/// one libavcodec opens unasked, except for AV1. That one is dav1d, which
+/// knows no device; FFmpeg's own `av1` decoder does nothing but drive one.
+/// A 4K AV1 video took dav1d thirteen times the processor time it takes the
+/// chip of an M5, and played with half its frames skipped.
+///
+/// `None` for AV1 once the chip has turned a stream of it down - chips from
+/// before about 2020 have no AV1 - so that each reader after does not ask.
+fn device_decoder(codec: ffmpeg::codec::Id) -> Option<ffmpeg::Codec> {
+    if codec != ffmpeg::codec::Id::AV1 {
+        return decoder::find(codec);
+    }
+    if NO_AV1.load(Ordering::Relaxed) {
+        return None;
+    }
+    decoder::find_by_name("av1")
+}
+
+/// Notes that the chip gave not one picture of an AV1 stream; see
+/// [`device_decoder`].
+pub(crate) fn note_no_av1() {
+    if !NO_AV1.swap(true, Ordering::Relaxed) {
+        log::info!("the video chip gave no picture of an AV1 stream; AV1 decodes on the CPU");
     }
 }
 

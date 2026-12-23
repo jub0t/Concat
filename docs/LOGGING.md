@@ -169,7 +169,7 @@ log::error!("export: stopped at frame {frame} of {frames}: {error}; the file was
   what was being done, why it failed (the underlying error, as it came), and
   what happens next.
 - **Name things as the interface does** when the person did them (`Split`,
-  `Draw on the GPU`), and as the system does when the machine did (`Metal`,
+  `Hardware acceleration`), and as the system does when the machine did (`Metal`,
   `h264_videotoolbox`, an adapter's own name).
 
 ### Topics
