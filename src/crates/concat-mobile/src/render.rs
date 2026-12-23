@@ -682,6 +682,7 @@ struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32> 
                         pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
                             label: Some("concat spike"),
                             required_limits: adapter.limits(),
+                            memory_hints: concat_render::memory::hints(),
                             ..Default::default()
                         }))
                         .map_err(|error| format!("no device: {error}"))?;

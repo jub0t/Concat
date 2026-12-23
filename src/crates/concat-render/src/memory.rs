@@ -32,9 +32,9 @@
 //!   (textures; everything on an integrated GPU) or the non-local one
 //!   (buffers the CPU reads or writes on a card, which live in system
 //!   memory), and refuses once the process's usage plus the larger of the
-//!   request and a whole allocator block - 128 MB on the card, 64 MB in
-//!   system memory - reaches 95% of the budget. Device loss is either
-//!   segment past 99%.
+//!   request and a whole allocator block - 8 MB on the card, 4 MB in
+//!   system memory, by [`hints`] - reaches 95% of the budget. Device loss
+//!   is either segment past 99%.
 //! - **Metal** and OpenGL ES have no gates; Metal's figures are said all the
 //!   same, so a report from a Mac reads like one from anywhere else.
 //!
@@ -178,6 +178,20 @@ impl Memory {
             .filter(|heap| heap.budget.is_some())
             .max_by_key(|heap| heap.size.or(heap.budget))
     }
+}
+
+/// How a device takes its memory from the driver: in blocks of 8 MB that
+/// grow to 64, for every device Concat opens.
+///
+/// wgpu's own choice is blocks of 128 MB growing to 256, one series for
+/// each kind of resource, and on Direct3D 12 its gate refuses a texture of
+/// any size unless a whole first block more would fit. A card with little
+/// memory was called full long before it was: an Intel chip given 609 MB
+/// held 254 as its device opened and 593 four frames into a 1080p export,
+/// which ran out of memory there (#1104). The large pictures a frame is
+/// made of are pooled, so blocks are asked for seldom at either size.
+pub fn hints() -> wgpu::MemoryHints {
+    wgpu::MemoryHints::MemoryUsage
 }
 
 /// How many times a device of this process has run out of memory: what

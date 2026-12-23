@@ -1390,11 +1390,12 @@ fn the_pool_budget_follows_what_the_textures_cost() {
     assert_eq!(large, 512 * MB);
     let tiny = pool_budget_for(wgpu::DeviceType::DiscreteGpu, Some(100 * MB));
     assert_eq!(tiny, POOL_FLOOR);
-    // Integrated graphics keep theirs: the card figure is system memory.
-    assert_eq!(
-        pool_budget_for(wgpu::DeviceType::IntegratedGpu, Some(100 * MB)),
-        integrated
-    );
+    // Integrated graphics too, 256 MB at most: #1104's Intel chip in a
+    // 4 GB machine, and one in a machine with memory to spare.
+    let shared = pool_budget_for(wgpu::DeviceType::IntegratedGpu, Some(609 * MB));
+    assert_eq!(shared, 609 * MB / 5);
+    let roomy = pool_budget_for(wgpu::DeviceType::IntegratedGpu, Some(8000 * MB));
+    assert_eq!(roomy, integrated);
 }
 
 /// A device of the process that runs out of memory halves the layer pool

@@ -1149,8 +1149,10 @@ struct PooledTexture {
 /// live there too - a flat 512 MB was a third of a 2 GB card, which ran
 /// out (#873). On integrated graphics - Intel, AMD's APUs, Apple's chips -
 /// and on a virtual GPU they come out of system memory beside the frame
-/// cache, so half that; on the software adapter they are system memory
-/// outright, so a quarter.
+/// cache, so half that, and again no more than a fifth of the budget: an
+/// Intel chip in a 4 GB machine is given some 600 MB, and a flat 256 MB
+/// was near half of it (#1104). On the software adapter they are system
+/// memory outright, so a quarter.
 pub fn pool_budget_for(device: wgpu::DeviceType, card_budget: Option<u64>) -> u64 {
     const MB: u64 = 1024 * 1024;
     match device {
@@ -1160,7 +1162,9 @@ pub fn pool_budget_for(device: wgpu::DeviceType, card_budget: Option<u64>) -> u6
         wgpu::DeviceType::Cpu => 128 * MB,
         wgpu::DeviceType::IntegratedGpu
         | wgpu::DeviceType::VirtualGpu
-        | wgpu::DeviceType::Other => 256 * MB,
+        | wgpu::DeviceType::Other => {
+            card_budget.map_or(256 * MB, |budget| (budget / 5).clamp(POOL_FLOOR, 256 * MB))
+        }
     }
 }
 
@@ -1571,6 +1575,7 @@ impl WgpuCompositor {
                 match pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
                     label: Some("concat compositor"),
                     required_limits: limits_for(&adapter.limits()),
+                    memory_hints: crate::memory::hints(),
                     ..Default::default()
                 })) {
                     Ok(opened) => opened,
