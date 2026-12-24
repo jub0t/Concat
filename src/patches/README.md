@@ -127,3 +127,20 @@ Textures, buffers the GPU alone uses, readback buffers and Direct3D 12 are
 gated exactly as published. Nothing else differs from the published crate;
 `Cargo.lock` and the registry metadata files are left out. Drop the copy
 once wgpu's own gate follows the allocator's fallback.
+
+## wgpu-core 30.0.1
+
+A wait with a time limit reads how far the device has got, then tidies up
+what is done and learns whether the queue is empty. When the wait timed out
+and another thread retires the last of the work between the two, the
+published crate finds an empty queue short of what was waited for and
+asserts, which ends the process. Concat waits in looks of a few
+milliseconds (`WAIT_SLICE` in concat-render's gpu.rs) on a device the
+monitor, the effect cards and an export share, so it can meet this on any
+slow frame.
+
+One change, marked `Concat:` in `src/device/resource.rs`
+(`Device::maintain`): whether the wait got there is kept, and an empty
+queue after a wait that did not is answered as the timeout it was. wgpu 31
+does the same. Nothing else differs from the published crate; `Cargo.lock`
+and the registry metadata files are left out. Drop the copy with wgpu 31.

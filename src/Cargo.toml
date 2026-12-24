@@ -197,3 +197,7 @@ whisper-rs-sys = { path = "patches/whisper-rs-sys" }
 # longer loses the device (#746; see patches/README.md). 30.0.1 exactly;
 # bump it with wgpu, re-applying the change.
 wgpu-hal = { path = "patches/wgpu-hal" }
+# wgpu's core, as published, with a short wait that times out beside another
+# thread's poll reported as a timeout, as wgpu 31 does, instead of ending the
+# process (see patches/README.md). 30.0.1 exactly; dropped with wgpu 31.
+wgpu-core = { path = "patches/wgpu-core" }
