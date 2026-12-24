@@ -55,6 +55,9 @@ pub enum SettingsMsg {
     ShortcutResetAll,
     /// Show this run's log in the file manager.
     ShowLog,
+    /// Show this run's settings, models and everything else folder in the
+    /// file manager.
+    ShowDataFolder,
     LanguageChanged(i32),
     /// The log level's row: an index into [`LOG_LEVELS`].
     LogLevelChanged(i32),
@@ -406,6 +409,16 @@ impl SettingsPane {
                     .unwrap_or_else(|| concat_host::logs::folder(&studio.host.dirs));
                 if let Err(error) = platform::reveal(&target.to_string_lossy()) {
                     studio.notify(&i18n::tf("settings.couldNotShowLog", &[&error]), true);
+                }
+            }
+            SettingsMsg::ShowDataFolder => {
+                if let Err(error) = platform::reveal(
+                    &studio.host.dirs.data.to_string_lossy(),
+                ) {
+                    studio.notify(
+                        &i18n::tf("settings.couldNotShowLog", &[&error]),
+                        true,
+                    );
                 }
             }
             SettingsMsg::LanguageChanged(index) => {
@@ -1350,6 +1363,7 @@ impl SettingsPane {
                 )
                 .into()
             },
+            data_folder: studio.host.dirs.data.to_string_lossy().into(),
             version: env!("CARGO_PKG_VERSION").into(),
             update_status: self.update_status.as_str().into(),
             checking: self.checking,

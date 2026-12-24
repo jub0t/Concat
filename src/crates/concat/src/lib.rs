@@ -185,7 +185,25 @@ pub fn run() -> Result<(), slint::PlatformError> {
 /// unreadable project leaves the launch screen open with the usual error notice.
 /// Each invocation creates its own window; this does not control another instance.
 pub fn run_with_project(project: Option<std::path::PathBuf>) -> Result<(), slint::PlatformError> {
-    start(project, Smoke::No)
+    start(None, project, Smoke::No)
+}
+
+/// Starts with a folder of the app's own choosing for settings, models and
+/// everything else the app keeps between runs, instead of the platform's
+/// default one.
+pub fn run_with_project_in(
+    dirs: concat_host::AppDirs,
+    project: Option<std::path::PathBuf>,
+) -> Result<(), slint::PlatformError> {
+    start_in(dirs, project, Smoke::No)
+}
+
+fn start_in(
+    dirs: concat_host::AppDirs,
+    project: Option<std::path::PathBuf>,
+    smoke: Smoke,
+) -> Result<(), slint::PlatformError> {
+    start(Some(dirs), project, smoke)
 }
 
 /// Starts the way [`run`] does, as far as the window's first publish, and
@@ -199,7 +217,7 @@ pub fn run_with_project(project: Option<std::path::PathBuf>) -> Result<(), slint
 /// No project is opened, so the recents list is not touched; the
 /// preferences are read, and a log file written, as on any launch.
 pub fn smoke() -> Result<(), slint::PlatformError> {
-    start(None, Smoke::Start)
+    start(None, None, Smoke::Start)
 }
 
 /// Starts the way [`run`] does and then exports a project of `clip`, made
@@ -209,7 +227,7 @@ pub fn smoke() -> Result<(), slint::PlatformError> {
 /// it is not. For CI, where a launch-only run never reaches an export: an
 /// export that froze the window on every phone shipped twice (#747).
 pub fn smoke_export(clip: std::path::PathBuf) -> Result<(), slint::PlatformError> {
-    start(None, Smoke::Export(clip))
+    start(None, None, Smoke::Export(clip))
 }
 
 /// Which of CI's runs a launch is, if any.
@@ -333,16 +351,19 @@ fn watch_window_thread() -> slint::Timer {
     tick
 }
 
-fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint::PlatformError> {
+fn start(
+    dirs: Option<concat_host::AppDirs>,
+    project: Option<std::path::PathBuf>,
+    smoke: Smoke,
+) -> Result<(), slint::PlatformError> {
     // The interface scale: a percent of the display's own, applied once
     // the window is up and kept through moves between monitors; see
     // `platform::apply_ui_scale`. https://github.com/jub0t/Concat/issues/320
-    if let Ok(dirs) = concat_host::AppDirs::locate() {
-        let percent = prefs::Preferences::load(&dirs)
-            .ui_scale
-            .filter(|percent| prefs::UI_SCALES.contains(percent));
-        platform::set_ui_scale(percent);
-    }
+    let dirs = dirs.unwrap_or_else(|| concat_host::AppDirs::locate().expect("locates"));
+    let percent = prefs::Preferences::load(&dirs)
+        .ui_scale
+        .filter(|percent| prefs::UI_SCALES.contains(percent));
+    platform::set_ui_scale(percent);
 
     // Not for a smoke run: it exits through `leave`, past the mark's drop,
     // and the mark it left put the next real launch in software for nothing.
@@ -354,9 +375,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // Every frame this process waits too long for on a GPU is written
     // down as it waits, so one that freezes the machine is known on the
     // next start (see `concat_host::gpu_hang`, and `safe_start`).
-    if let Ok(dirs) = concat_host::AppDirs::locate() {
-        concat_host::gpu_hang::install(&dirs);
-    }
+    concat_host::gpu_hang::install(&dirs);
 
     // The shell doesn't exist yet - it needs the window the backend is about
     // to help create - but `Shell::with` is a no-op until `Shell::install`
@@ -486,7 +505,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         quit
     });
 
-    let host = match Host::start(gpu) {
+    let host = match Host::start(gpu, Some(dirs.clone())) {
         Ok(host) => host,
         Err(error) => {
             log::error!("start: the engine could not start: {error}; the window does not open");
@@ -2631,6 +2650,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     });
     app.on_settings_show_log(on_window!(|state| {
         state.handle(Msg::Settings(SettingsMsg::ShowLog));
+    }));
+    app.on_settings_show_data_folder(on_window!(|state| {
+        state.handle(Msg::Settings(SettingsMsg::ShowDataFolder));
     }));
     app.on_settings_language_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Settings(SettingsMsg::LanguageChanged(index)));

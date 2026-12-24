@@ -134,6 +134,9 @@ export struct SettingsData {
     server-local: bool,
     /// "3 installed · 612 MB on disk"
     disk: string,
+    /// where settings, models and everything else the app keeps between
+    /// runs live: the main folder
+    data-folder: string,
     version: string,
     /// what the Version page says under the version: looking, up to date,
     /// a newer release out, or why it could not look
@@ -736,6 +739,9 @@ export component SettingsDialog inherits Sheet {
     callback shortcut-capture(id: string);
     callback shortcut-reset(id: string);
     callback shortcut-reset-all();
+    /// Open this run's settings, models and everything else folder in the
+    /// file manager.
+    callback show-data-folder();
     /// Focus handed back to the window's own scope, where the keymap
     /// listens: the capture field gives it up when its key has been
     /// heard, and the window answers with its own `keys.focus()`.
@@ -1791,6 +1797,21 @@ export component SettingsDialog inherits Sheet {
                         color: Theme.fg;
                         font-size: Theme.fs-lg;
                         font-weight: Theme.weight-title;
+                    }
+
+                    Text {
+                        text: root.data.data-folder;
+                        color: Theme.fg-muted;
+                        font-family: Theme.font-technical;
+                        font-size: Theme.fs-sm;
+                        vertical-alignment: center;
+                    }
+
+                    IconButton {
+                        glyph: Glyph.folder;
+                        label: I18n.t("settings.showTheDataFolder");
+                        icon-size: 13px;
+                        clicked => { root.show-data-folder(); }
                     }
                 }
 

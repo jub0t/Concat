@@ -6,7 +6,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-const USAGE: &str = "usage: concat [--project <PROJECT_DIRECTORY> | --software | --mcp [auto|window|headless] | --schema | --version | --smoke | --smoke-export <CLIP> | --whisper-cpu]";
+const USAGE: &str = "usage: concat [--project <PROJECT_DIRECTORY> | --software | --mcp [auto|window|headless] | --schema | --version | --smoke | --smoke-export <CLIP> | --whisper-cpu | --data-dir <DIRECTORY>]";
 
 /// The flag the window starts its encoder helper with.
 pub const PROBE_ENCODERS: &str = concat_media::encode::apart::FLAG;
@@ -70,6 +70,11 @@ pub enum Launch {
     /// encoder that crashes takes this worker down and not the editor
     /// (see `concat_worker`).
     Worker(String),
+    /// The window, but using the folder named for settings, models and
+    /// everything else the app keeps between runs. Given once at start; not
+    /// remembered, so the folder beside the executable is the one every
+    /// later launch shows until this flag is given again.
+    DataDir(PathBuf),
 }
 
 /// No arguments preserves the launch screen; a project names its directory.
@@ -118,6 +123,12 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Launch, String>
             .filter(|path| !path.is_empty() && path != "--project")
             .ok_or_else(|| "--project requires a project directory".to_string())?;
         Launch::Normal(Some(PathBuf::from(path)))
+    } else if option == "--data-dir" {
+        let path = args
+            .next()
+            .filter(|path| !path.is_empty() && path != "--data-dir")
+            .ok_or_else(|| "--data-dir requires a directory".to_string())?;
+        Launch::DataDir(PathBuf::from(path))
     } else {
         return Err(USAGE.into());
     };

@@ -131,6 +131,11 @@ fn main() -> Result<(), slint::PlatformError> {
             concat::draw_in_software();
             concat::run_with_project(None).inspect_err(concat::report_startup_failure)
         }
+        Launch::DataDir(directory) => {
+            let dirs = concat_host::AppDirs::under(&directory);
+            let _ = std::fs::create_dir_all(&dirs.config);
+            concat::run_with_project_in(dirs, None).inspect_err(concat::report_startup_failure)
+        }
         // Logged and returned, never put up in a dialog: a smoke run is a
         // machine's, and a modal box with nobody to press OK would hang it
         // rather than fail it. Returning the error exits non-zero.

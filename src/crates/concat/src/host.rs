@@ -69,9 +69,11 @@ impl Host {
     /// Starts every service. The audio device may not be there yet; playback
     /// keeps trying on its own thread and says so through a toast. `gpu` is
     /// the window's device; with it the monitor composites where the window
-    /// draws.
-    pub fn start(gpu: Option<Gpu>) -> Result<Host, String> {
-        let dirs = AppDirs::locate()?;
+    /// draws. `dirs`, when given, is where settings, models and everything
+    /// else the app keeps between runs live; when none, the platform's own
+    /// folder is used.
+    pub fn start(gpu: Option<Gpu>, dirs: Option<AppDirs>) -> Result<Host, String> {
+        let dirs = dirs.unwrap_or_else(|| AppDirs::locate()?);
         let _ = std::fs::create_dir_all(&dirs.config);
         let host = Host {
             titles: Arc::new(concat_host::Titles::new(&dirs)),
