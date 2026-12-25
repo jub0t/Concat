@@ -24,9 +24,27 @@ use concat_doc::model::Frame as DocumentSettings;
 use concat_export::ColorSpace;
 use concat_export::ExportClip;
 
-/// How far ahead of the playhead playback opens the file a cut leads to;
-/// see [`Monitor::prefetch`].
-const NEXT_CUT: f64 = 1.0;
+/// How many seconds before a cut playback begins to get a reader to it; see
+/// [`Monitor::prepare_cuts`]. Reaching a frame can mean decoding eight
+/// seconds of 4K from the keyframe before it, which takes about one, and
+/// layers that cut together wait for each other. A second on a phone: its
+/// chip has few decoders, and one taken this early is one a layer that is
+/// playing goes without.
+const CUTS_AHEAD: f64 = if cfg!(target_os = "android") {
+    1.0
+} else {
+    3.0
+};
+
+/// A cut playback is coming to: when and on which track, the file, and the
+/// instant in it. Two that lead to one place in a file are still two, each
+/// with a reader to play on from there.
+type Cut = (
+    concat_core::time::Rational,
+    usize,
+    PathBuf,
+    concat_core::time::Rational,
+);
 
 /// A frame request: the instant and the size, with the clips coming from
 /// the session that owns them.
@@ -61,9 +79,9 @@ pub struct Monitor {
     /// and scrubbing ask for many instants of one document, and the plan
     /// is the half of a frame that does not depend on the instant.
     plan: Arc<Mutex<Option<PlanEntry>>>,
-    /// The files a coming cut leads into that playback has already sent
-    /// to be opened early, so each is opened once and not once a frame.
-    early: Arc<Mutex<Vec<PathBuf>>>,
+    /// The coming cuts playback has already sent a reader to, so each is
+    /// sent one once and not once a frame.
+    early: Arc<Mutex<Vec<Cut>>>,
     #[cfg(feature = "gpu")]
     gpu: Option<Arc<Mutex<concat_render::WgpuCompositor>>>,
 }
@@ -395,50 +413,7 @@ impl Monitor {
             frames.min(concat_media::prefetch::AHEAD),
         );
         let fps = (f64::from(settings.rate.num()) / f64::from(settings.rate.den().max(1))).max(1.0);
-        // The file a cut leads into, read a second early: opening a reader
-        // and seeking it costs more than the quarter second the frames
-        // ahead cover, so a cut would otherwise wait on it. Only files the
-        // frames ahead do not read already, and not pinned - this is to
-        // have the reader open and its first frames cached by the cut.
-        // Once per file: this runs every frame, the pool opens a reader
-        // outside its lock, and a file sent again before its first open
-        // finished would be opened again beside it.
-        let mut early = self
-            .early
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if !spec.moving {
-            early.clear();
-        } else {
-            let far = concat_export::preview_moments(&plan, spec.time + NEXT_CUT, 1)
-                .pop()
-                .map(|far| far.frames)
-                .unwrap_or_default();
-            let near = |path: &PathBuf| {
-                moments
-                    .iter()
-                    .any(|near| near.frames.iter().any(|read| &read.path == path))
-            };
-            // A file stays sent while a cut ahead or the frames ahead
-            // still read it; after that, a later cut into it opens it anew.
-            early.retain(|path| near(path) || far.iter().any(|read| &read.path == path));
-            let fresh: Vec<_> = far
-                .into_iter()
-                .filter(|request| {
-                    !request.still && !near(&request.path) && !early.contains(&request.path)
-                })
-                .collect();
-            early.extend(fresh.iter().map(|request| request.path.clone()));
-            if !fresh.is_empty() {
-                let pool = Arc::clone(&self.pool);
-                crate::scheduler().submit(concat_media::Priority::Filmstrip, move || {
-                    for request in &fresh {
-                        let _ = pool.frame(request);
-                    }
-                });
-            }
-        }
-        drop(early);
+        self.prepare_cuts(&plan, spec);
         crate::scheduler().advance(
             concat_media::Cursor {
                 time: spec.time,
@@ -448,6 +423,65 @@ impl Monitor {
             1.0 / fps,
             moments,
         );
+    }
+
+    /// Gets a reader to each cut playback is coming to, soonest first and
+    /// one at a time, before the frames ahead reach it; see
+    /// `concat_media::ReaderPool::prepare`. Asked every frame: a cut is
+    /// sent once, and again only when no reader could be spared for it. One
+    /// the playhead has passed, or jumped away from, is not begun.
+    fn prepare_cuts(&self, plan: &concat_export::PreviewPlan, spec: FrameSpec) {
+        let coming = if spec.moving {
+            concat_export::preview_cuts(plan, spec.time, CUTS_AHEAD)
+        } else {
+            Vec::new()
+        };
+        let cut = |next: &concat_export::Coming| -> Cut {
+            let request = &next.request;
+            (next.time, next.track, request.path.clone(), request.time)
+        };
+        let fresh: Vec<_> = {
+            let mut early = self
+                .early
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            early.retain(|sent| coming.iter().any(|next| cut(next) == *sent));
+            coming
+                .into_iter()
+                .filter(|next| {
+                    let cut = cut(next);
+                    let new = !early.contains(&cut);
+                    if new {
+                        early.push(cut);
+                    }
+                    new
+                })
+                .collect()
+        };
+        // As far into a clip as playback looks ahead of a cut is as far as
+        // its reader has to be ready for.
+        let most = concat_core::time::Rational::approximate(CUTS_AHEAD);
+        for next in fresh {
+            let lasts = most.map_or(next.lasts, |most| most.min(next.lasts));
+            let pool = Arc::clone(&self.pool);
+            let early = Arc::clone(&self.early);
+            crate::scheduler().submit(concat_media::Priority::Filmstrip, move || {
+                let cut = cut(&next);
+                let sent = || {
+                    early
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                };
+                if !sent().contains(&cut) {
+                    return;
+                }
+                // A file that will not open fails the frame itself too, and
+                // that has somewhere to say so.
+                if matches!(pool.prepare(&next.request, lasts), Ok(false)) {
+                    sent().retain(|sent| *sent != cut);
+                }
+            });
+        }
     }
 
     /// Compiles every packaged effect's pipeline for the window's device in

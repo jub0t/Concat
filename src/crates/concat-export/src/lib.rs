@@ -3787,6 +3787,79 @@ pub fn preview_prefetch_of(
     }
 }
 
+/// A clip the playhead is coming to, and its first picture.
+#[derive(Clone, Debug)]
+pub struct Coming {
+    /// When its first picture shows, in timeline seconds.
+    pub time: Rational,
+    /// Which track it is on, bottom-most first.
+    pub track: usize,
+    /// That picture.
+    pub request: concat_media::FrameRequest,
+    /// How much of the file it shows from there, in the file's seconds.
+    pub lasts: Rational,
+}
+
+/// The footage that starts within `within` seconds after `seconds`, soonest
+/// first: what a reader has to be sought to before the playhead is there. A
+/// still costs nothing to reach and is left out, and so is a clip whose
+/// picture runs on from the one before it - a clip cut in two and not
+/// moved - which the reader playing reaches by itself.
+pub fn preview_cuts(plan: &PreviewPlan, seconds: f64, within: f64) -> Vec<Coming> {
+    let rate = plan.rate;
+    let frame = rate.frame_duration();
+    let BuiltTimeline {
+        timeline,
+        stills,
+        decode_sizes,
+        ..
+    } = &plan.built;
+    let mut coming: Vec<Coming> = timeline
+        .tracks()
+        .filter(|(_, track)| track.enabled)
+        .flat_map(|(_, track)| track.clips().iter().copied())
+        .filter(|id| !stills.contains(id))
+        .filter_map(|id| {
+            let clip = timeline.clip(id)?;
+            let start = clip.start;
+            let starts = start.as_f64();
+            if starts <= seconds || starts > seconds + within {
+                return None;
+            }
+            // The first output frame the clip is on.
+            let mut shown = quantise(starts, rate);
+            if shown < start {
+                shown += frame;
+            }
+            let at = plan_frame(timeline, shown);
+            let layer = at.layers.iter().find(|layer| layer.clip == id)?;
+            let step = frame * layer.speed * Rational::from_int(2);
+            let runs_on = plan_frame(timeline, shown - frame)
+                .layers
+                .iter()
+                .any(|before| {
+                    let moved = layer.source_time - before.source_time;
+                    before.media == layer.media && moved >= Rational::ZERO && moved <= step
+                });
+            if runs_on {
+                return None;
+            }
+            let size = decode_sizes
+                .get(&id)
+                .copied()
+                .unwrap_or((plan.width, plan.height));
+            Some(Coming {
+                time: shown,
+                track: layer.track,
+                request: frame_request(plan, layer, size, false),
+                lasts: clip.duration * layer.speed,
+            })
+        })
+        .collect();
+    coming.sort_by_key(|next| (next.time, next.track));
+    coming
+}
+
 /// The instants after `seconds` and the frames each is made of, as a
 /// prefetcher takes them: the next `frames` output instants of `plan`,
 /// nearest first, with every visible layer's request at each. Nothing is
@@ -3824,6 +3897,38 @@ pub fn preview_moments(plan: &PreviewPlan, seconds: f64, frames: u32) -> Vec<con
 
 #[cfg(test)]
 mod tests {
+    /// The cuts a playhead is coming to are the clips whose picture has to
+    /// be sought: elsewhere in the file playing as much as in another, and
+    /// not where a clip cut in two runs on, a still, or one out of reach.
+    #[test]
+    fn the_coming_cuts_are_the_ones_a_reader_must_be_sought_for() {
+        use crate::{ClipKind, ExportClip};
+        let clip = |kind, path: &str, start: f64, from: f64, track| ExportClip {
+            path: path.into(),
+            source_start: from,
+            media_width: Some(64),
+            media_height: Some(36),
+            media_duration: Some(60.0),
+            has_audio: Some(false),
+            ..ExportClip::blank(kind, start, 1.0, track)
+        };
+        let clips = [
+            clip(ClipKind::Video, "/nowhere/a.mp4", 0.0, 10.0, 0),
+            clip(ClipKind::Video, "/nowhere/a.mp4", 1.0, 11.0, 0),
+            clip(ClipKind::Video, "/nowhere/a.mp4", 2.0, 40.0, 0),
+            clip(ClipKind::Video, "/nowhere/b.mp4", 2.0, 5.0, 1),
+            clip(ClipKind::Image, "/nowhere/c.png", 2.5, 0.0, 2),
+            clip(ClipKind::Video, "/nowhere/b.mp4", 3.0, 20.0, 1),
+        ];
+        let plan = crate::preview_plan(&clips, 64, 36, 30, 1, Default::default(), [0, 0, 0, 255]);
+        let coming: Vec<(f64, f64)> = crate::preview_cuts(&plan, 0.5, 2.0)
+            .iter()
+            .map(|next| (next.time.as_f64(), next.request.time.as_f64()))
+            .collect();
+        assert_eq!(coming, [(2.0, 40.0), (2.0, 5.0)]);
+        assert_eq!(crate::preview_cuts(&plan, 2.0, 2.0).len(), 1);
+    }
+
     /// An Animate pick reaches the frame: a clip from the document with a
     /// Slide Left in and a Fade out is off to the side at its start, at
     /// rest in the middle and faded at its end, on the path the monitor

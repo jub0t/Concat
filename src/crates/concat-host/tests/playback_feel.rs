@@ -107,6 +107,7 @@ fn playback_feel() {
     let begun = Instant::now();
     let frame_time = Duration::from_secs_f64(1.0 / rate);
     let (mut waits, mut late, mut dropped, mut shown) = (Vec::new(), 0, 0_i64, 0);
+    let mut stalls: Vec<String> = Vec::new();
     let mut last: Option<i64> = None;
     while begun.elapsed().as_secs_f64() < seconds {
         let now = begun.elapsed().as_secs_f64();
@@ -127,6 +128,10 @@ fn playback_feel() {
         let waited = asked.elapsed();
         if waited > frame_time {
             late += 1;
+            stalls.push(format!(
+                "{:.0} ms at {time:.2} s",
+                waited.as_secs_f64() * 1000.0
+            ));
         }
         waits.push(waited.as_secs_f64() * 1000.0);
         shown += 1;
@@ -152,4 +157,7 @@ fn playback_feel() {
         at(0.99),
         at(1.0)
     );
+    if !stalls.is_empty() {
+        eprintln!("play waited {}", stalls.join(", "));
+    }
 }

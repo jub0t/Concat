@@ -78,6 +78,16 @@ fn reader_threads() -> u16 {
 /// a 4K file does not hold a decoder per playback worker.
 const READERS_PER_KEY: usize = 3;
 
+/// How long since a reader was last asked for before a coming cut may take
+/// it: a clip that is playing asks its reader every frame, so one left
+/// alone this long belongs to a clip that has ended.
+const RETIRED: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// How long a reader stays kept for the cut it was prepared for. Longer
+/// than any cut is prepared ahead, so only a playhead that went elsewhere
+/// leaves one to run out.
+const KEPT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// What one frame request asks for; see [`ReaderPool::frame`].
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct FrameRequest {
@@ -568,6 +578,22 @@ struct Warm {
     aim: i64,
     /// When it was last asked for; see [`ReaderPool::close_idle`].
     touched: std::time::Instant,
+    /// It stands at the first frame of a cut not reached yet, and is not
+    /// taken for anywhere else meanwhile; see [`ReaderPool::prepare`].
+    kept: bool,
+}
+
+impl Warm {
+    /// Whether it is still kept for a coming cut.
+    fn is_kept(&self) -> bool {
+        self.kept && self.touched.elapsed() < KEPT
+    }
+
+    /// Whether a coming cut may take it: kept for no other, and nobody
+    /// playing from it.
+    fn is_free(&self) -> bool {
+        !self.is_kept() && self.touched.elapsed() >= RETIRED
+    }
 }
 
 /// The warm readers and their recency, behind one short lock. A reader is
@@ -605,15 +631,31 @@ impl Readers {
                 .enumerate()
                 .filter(|(_, warm)| &warm.key == key)
         };
+        // A clip playing through the place a coming cut leads to stays on
+        // its own reader; the one kept there is for the cut. Past a few
+        // frames, the one kept is what the cut is here for.
         let near = mine()
-            .filter_map(|(at, warm)| Some((claim_cost(warm.aim, target)?, at)))
+            .filter_map(|(at, warm)| {
+                let cost = claim_cost(warm.aim, target)?;
+                let rank = match warm.is_kept() {
+                    false if cost <= i64::from(crate::prefetch::AHEAD) => 0,
+                    true => 1,
+                    false => 2,
+                };
+                Some((rank, cost, at))
+            })
             .min()
-            .map(|(_, at)| at);
+            .map(|(.., at)| at);
         // At the cap the coldest seeks, as the one reader always did: a
-        // seek is an open without the open.
+        // seek is an open without the open. One kept for a coming cut goes
+        // last, or the cut would find its reader gone.
         let at = near.or_else(|| {
             (mine().count() >= READERS_PER_KEY)
-                .then(|| mine().next())?
+                .then(|| {
+                    mine()
+                        .find(|(_, warm)| !warm.is_kept())
+                        .or_else(|| mine().next())
+                })?
                 .map(|(at, _)| at)
         })?;
         let mut warm = self.warm.remove(at);
@@ -625,10 +667,64 @@ impl Readers {
             target
         };
         warm.touched = std::time::Instant::now();
+        warm.kept = false;
         let reader = Arc::clone(&warm.reader);
         self.warm.push(warm);
         Some(reader)
     }
+
+    /// A free reader of `key` for a cut to `target` that is still to come,
+    /// kept for it from here on. Never one that is playing, however near:
+    /// it will have gone past by the cut, and a roll would hold its lock
+    /// while the frames being shown wait. Nor one kept for another cut to
+    /// the same frame, which that cut plays on from.
+    fn claim_ahead(&mut self, key: &ReaderKey, target: i64) -> Ahead {
+        let mine = |warm: &&Warm| &warm.key == key;
+        if self.warm.iter().filter(mine).count() < READERS_PER_KEY {
+            return if self.warm.len() < self.max || self.warm.iter().any(Warm::is_free) {
+                Ahead::Open
+            } else {
+                Ahead::Later
+            };
+        }
+        let Some(at) = self
+            .warm
+            .iter()
+            .position(|warm| &warm.key == key && warm.is_free())
+        else {
+            return Ahead::Later;
+        };
+        let mut warm = self.warm.remove(at);
+        warm.aim = target;
+        warm.touched = std::time::Instant::now();
+        warm.kept = true;
+        let reader = Arc::clone(&warm.reader);
+        self.warm.push(warm);
+        Ahead::Reader(reader)
+    }
+
+    /// Makes room for one more reader: the coldest go, those kept for a
+    /// coming cut after the rest.
+    fn make_room(&mut self) {
+        while self.warm.len() >= self.max {
+            let at = self
+                .warm
+                .iter()
+                .position(|warm| !warm.is_kept())
+                .unwrap_or(0);
+            self.warm.remove(at);
+        }
+    }
+}
+
+/// What [`Readers::claim_ahead`] found for a coming cut.
+enum Ahead {
+    /// This one.
+    Reader(Arc<Mutex<Reader>>),
+    /// None, and there is room to open one.
+    Open,
+    /// None, and every reader is in use or kept: ask again later.
+    Later,
 }
 
 /// What the pool has done so far: the numbers a scrub benchmark asserts.
@@ -1439,12 +1535,124 @@ impl ReaderPool {
         let shared = self.reader(
             path, key.width, key.height, None, None, key.range, key.deep, facts, key.index, false,
         )?;
+        self.read_source(&shared, facts, key, false)
+    }
+
+    /// Gets a reader to the first frame of a cut the playhead has not
+    /// reached: opened or sought, walked there from the keyframe before it,
+    /// and kept there for the cut. The walk is up to a whole group of
+    /// pictures - eight seconds of 4K in some stock footage - and a cut
+    /// that began it a few frames early froze the monitor for the rest of
+    /// it, whether it led into another file or elsewhere in the one
+    /// playing.
+    ///
+    /// The first frame being cached is no reason not to: three layers of 4K
+    /// go through the whole cache in about a second, so by the cut it is
+    /// gone. The reader holds its picture itself. Only a stretch cached
+    /// whole - the `lasts` seconds of the file the clip shows - in a cache
+    /// with room to spare needs no reader, as on a short timeline played
+    /// round and round.
+    ///
+    /// False when no reader could be spared: every one is playing or kept
+    /// for a nearer cut, and the caller asks again a frame later.
+    pub fn prepare(&self, request: &FrameRequest, lasts: Rational) -> Result<bool> {
+        let (facts, key) = self.locate(request)?;
+        let last = facts.index_at(request.time + lasts);
+        let covered = || {
+            self.sources.lock().is_ok_and(|cache| {
+                let mut at = key.clone();
+                cache.held() <= cache.budget / 2
+                    && (key.index..=last).all(|index| {
+                        at.index = index;
+                        cache.holds(&at)
+                    })
+            })
+        };
+        if facts.still || covered() {
+            return Ok(true);
+        }
+        let reader_key: ReaderKey = (
+            key.path.clone(),
+            key.width,
+            key.height,
+            None,
+            None,
+            key.range,
+            key.deep,
+            false,
+        );
+        let poisoned = || crate::error::Error::NoFrame {
+            path: key.path.clone(),
+        };
+        let claimed = self
+            .readers
+            .lock()
+            .map_err(|_| poisoned())?
+            .claim_ahead(&reader_key, key.index);
+        let shared = match claimed {
+            Ahead::Reader(reader) => reader,
+            Ahead::Later => return Ok(false),
+            Ahead::Open => {
+                let reader = Reader::open(
+                    &key.path,
+                    key.width,
+                    key.height,
+                    None,
+                    None,
+                    key.range,
+                    key.deep,
+                    facts.rate,
+                    facts.still,
+                    key.index,
+                    false,
+                )?;
+                self.note_way(&reader);
+                let opened = Arc::new(Mutex::new(reader));
+                let mut readers = self.readers.lock().map_err(|_| poisoned())?;
+                readers.make_room();
+                readers.warm.push(Warm {
+                    key: reader_key,
+                    reader: Arc::clone(&opened),
+                    aim: key.index,
+                    touched: std::time::Instant::now(),
+                    kept: true,
+                });
+                opened
+            }
+        };
+        self.read_source(&shared, &facts, &key, true)?;
+        Ok(true)
+    }
+
+    /// Counts how `reader` decodes; see [`ReaderPool::readers_opened`].
+    fn note_way(&self, reader: &Reader) {
+        if let Ok(mut ways) = self.ways.lock() {
+            let decoder = &reader.decoder;
+            let way = match decoder.hardware() {
+                Some(device) => format!("{} on {}", decoder.codec_name(), device.label()),
+                None => format!("{} in software", decoder.codec_name()),
+            };
+            *ways.entry(way).or_default() += 1;
+        }
+    }
+
+    /// The source frame `key` names, read by the reader claimed for it.
+    /// With `stand` the reader is brought to the frame even when it is
+    /// cached: the caller wants it there, for the frames after.
+    fn read_source(
+        &self,
+        shared: &Mutex<Reader>,
+        facts: &MediaFacts,
+        key: &SourceKey,
+        stand: bool,
+    ) -> Result<Arc<Frame>> {
+        let path = key.path.as_path();
         let mut reader = shared.lock().map_err(|_| crate::error::Error::NoFrame {
             path: path.to_path_buf(),
         })?;
         // Another caller may have moved this reader while this one waited
         // for it; the answer may even be cached by now.
-        if let Some(frame) = self.cached_source(key) {
+        if !stand && let Some(frame) = self.cached_source(key) {
             Self::count(&self.counters.source_hits);
             return Ok(frame);
         }
@@ -1455,9 +1663,13 @@ impl ReaderPool {
             key.index = at;
             self.remember_source(key, frame);
         };
+        // A frame the reader stands on was decoded before now, and says
+        // nothing of what a walk costs.
+        let stood = reader.last.as_ref().is_some_and(|(at, _)| *at == key.index);
         let begun = std::time::Instant::now();
         let found = self.pull(&mut reader, facts, key.index, &remember)?;
-        if passed.get() > 0
+        if !stood
+            && passed.get() > 0
             && let Ok(mut pace) = self.pace.lock()
         {
             let per = begun.elapsed().as_secs_f64() / f64::from(passed.get());
@@ -1482,6 +1694,17 @@ impl ReaderPool {
         remember: &dyn Fn(i64, Arc<Frame>),
     ) -> Result<Option<Arc<Frame>>> {
         let rate = facts.rate;
+        // Where a reader kept for a cut stands: on the frame, decoded some
+        // time ago and out of the cache again by now, maybe.
+        if let Some((at, frame)) = &reader.last
+            && *at == target
+            && !facts.still
+        {
+            let frame = Arc::clone(frame);
+            remember(target, Arc::clone(&frame));
+            return Ok(Some(frame));
+        }
+
         let next = (reader.next_index != i64::MIN).then_some(reader.next_index);
         if !facts.still && plan_access(next, target) == Access::Seek {
             reader.seek(rate, target)?;
@@ -1687,14 +1910,7 @@ impl ReaderPool {
             target,
             keyframes,
         )?;
-        if let Ok(mut ways) = self.ways.lock() {
-            let decoder = &reader.decoder;
-            let way = match decoder.hardware() {
-                Some(device) => format!("{} on {}", decoder.codec_name(), device.label()),
-                None => format!("{} in software", decoder.codec_name()),
-            };
-            *ways.entry(way).or_default() += 1;
-        }
+        self.note_way(&reader);
         let opened = Arc::new(Mutex::new(reader));
         let mut readers = self
             .readers
@@ -1707,14 +1923,13 @@ impl ReaderPool {
             // filled the key; theirs wins.
             return Ok(reader);
         }
-        while readers.warm.len() >= readers.max {
-            readers.warm.remove(0);
-        }
+        readers.make_room();
         readers.warm.push(Warm {
             key,
             reader: Arc::clone(&opened),
             aim: target,
             touched: std::time::Instant::now(),
+            kept: false,
         });
         Ok(opened)
     }
@@ -2121,6 +2336,71 @@ pub(crate) mod tests {
             pool.stats().since(before).decoded,
             40,
             "one decode per frame, no seeks"
+        );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// A cut that was prepared for plays on from its first frame at one
+    /// decode a frame, though the cache let that frame go meanwhile, and
+    /// though the clip before it played through the same place.
+    #[test]
+    fn a_prepared_cut_is_played_from_without_a_walk() {
+        let path = counting_video("prepared", 64, 300);
+        let pool = ReaderPool::new(64 * 1024 * 1024, 8);
+        let rate = FrameRate::THIRTY;
+        let request = |index: i64| FrameRequest::new(&path, rate.time_of_frame(index), 64, 64);
+        let red = |index: i64| i32::from(pool.frame(&request(index)).expect("decodes").pixels()[0]);
+        red(60);
+        let prepared = pool.prepare(&request(70), Rational::from_int(1));
+        assert!(prepared.expect("decodes"), "a reader was to be had");
+        assert_eq!(pool.readers.lock().expect("lock").warm.len(), 2);
+        for index in 61..=100 {
+            red(index);
+        }
+        pool.trim(0);
+        let before = pool.stats();
+        for index in 70..75 {
+            let shown = red(index);
+            assert!(
+                (shown - index as i32 * 2).abs() <= 6,
+                "frame {index} shows {shown}"
+            );
+        }
+        assert_eq!(
+            pool.stats().since(before).decoded,
+            4,
+            "the first was the reader's own, the rest a decode each"
+        );
+        assert_eq!(pool.readers.lock().expect("lock").warm.len(), 2);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// Preparing a cut takes no reader that is playing or kept for another
+    /// cut: with none to spare it says so, and the caller asks again.
+    #[test]
+    fn a_coming_cut_waits_for_a_reader_nobody_is_using() {
+        let path = counting_video("spared", 64, 300);
+        let pool = ReaderPool::new(64 * 1024 * 1024, 8);
+        let rate = FrameRate::THIRTY;
+        let request = |index: i64| FrameRequest::new(&path, rate.time_of_frame(index), 64, 64);
+        let prepare = |index: i64| {
+            pool.prepare(&request(index), Rational::from_int(1))
+                .expect("decodes")
+        };
+        assert!(prepare(100));
+        assert!(prepare(200), "each cut has a reader of its own");
+        pool.frame(&request(10)).expect("decodes");
+        assert!(!prepare(280), "one plays and two are kept");
+        std::thread::sleep(RETIRED + std::time::Duration::from_millis(50));
+        assert!(prepare(280), "the one that played is free");
+        let aims: Vec<i64> = {
+            let readers = pool.readers.lock().expect("lock");
+            readers.warm.iter().map(|warm| warm.aim).collect()
+        };
+        assert_eq!(
+            aims,
+            [100, 200, 280],
+            "the kept ones stayed where they were"
         );
         let _ = std::fs::remove_file(&path);
     }
