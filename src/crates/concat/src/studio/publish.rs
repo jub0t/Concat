@@ -756,6 +756,17 @@ impl Studio {
             },
         );
 
+        let grade = if graded_clip {
+            grade_of(&effects)
+        } else {
+            Graded::default()
+        };
+        let panel = app.global::<Grade>();
+        panel.set_changed(grade.changed);
+        panel.set_wheels_changed(grade.wheels);
+        panel.set_curves_changed(grade.curves);
+        panel.set_keyed(grade.keyed);
+
         // The wheels and curves: the chain's by link, the colour panel's
         // keyable at the playhead. Each curve's points go into the model
         // kept for it.

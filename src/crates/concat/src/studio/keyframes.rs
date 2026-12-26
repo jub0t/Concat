@@ -1191,7 +1191,7 @@ impl Studio {
         let shape = doc_view::shape(clip).cloned().unwrap_or_default();
         let steady = self.stabilize_readout(clip);
         let enhance_preview = enhance.preview.is_some();
-        let (enhance_before, enhance_after, (estimate_total, estimate_frames, estimate_per_frame)) =
+        let (enhance_before, enhance_after, enhance_estimate) =
             enhance.preview.take().unwrap_or_default();
         let current_mask = self.current_mask(clip);
         let fresh_mask = doc_view::mask_of(
@@ -1385,7 +1385,7 @@ impl Studio {
                 .is_some_and(|(fetching, _)| *fetching),
             reverse_progress: self.reverse_jobs.get(id).copied().unwrap_or(-1.0),
             enhance_linked: enhanced.is_some(),
-            enhance_on: self.enhance_ticked(clip),
+            enhance_on: enhanced.is_some_and(|enhanced| enhanced.on),
             enhance_busy: !self.enhance_jobs.is_empty() || self.enhance_previewing.is_some(),
             enhance_scale: enhance.scale,
             shape_kind: doc_view::SHAPE_KINDS
@@ -1445,8 +1445,6 @@ impl Studio {
             shape_shadow_blur: shadow.as_ref().map_or(0.02, |s| s.blur) as f32,
             shape_shadow_distance: shadow.as_ref().map_or(0.012, |s| s.distance) as f32,
             shape_shadow_angle: shadow.as_ref().map_or(90.0, |s| s.angle) as f32,
-            enhance_auto: self.enhance_scale <= 0.0,
-            enhance_auto_scale: enhance.auto_scale,
             enhance_max_scale: enhance.max_scale,
             enhance_source_size: enhance.source.into(),
             enhance_output_size: enhance.output.into(),
@@ -1465,9 +1463,9 @@ impl Studio {
             enhance_preview,
             enhance_before,
             enhance_after,
-            enhance_estimate_total: estimate_total.into(),
-            enhance_estimate_frames: estimate_frames.into(),
-            enhance_estimate_per_frame: estimate_per_frame.into(),
+            enhance_estimate: enhance_estimate.into(),
+            enhance_ready: enhance.ready && enhanced.is_none(),
+            enhance_model_mb: enhance.model_mb,
         }
     }
 
@@ -1486,7 +1484,6 @@ impl Studio {
         // The row shows what will happen: an ask this file cannot take as
         // the scale it is held to.
         readout.scale = scale;
-        readout.auto_scale = concat_vision::enhance::auto_scale(width, height);
         readout.max_scale = concat_vision::enhance::max_scale(width, height);
         if width > 0 && height > 0 {
             let (ow, oh) = concat_vision::enhance::size_at(width, height, scale);
@@ -1498,6 +1495,24 @@ impl Studio {
         } else {
             String::new()
         };
+        let installed = self.host.enhancers.installed();
+        readout.model_mb = if installed {
+            0
+        } else {
+            let bytes = concat_vision::models::ModelId::Enhance.spec().bytes;
+            (bytes as f64 / 1e6).ceil() as i32
+        };
+        readout.ready = installed
+            && !self.playing
+            && media.size.is_some()
+            && self.enhance_jobs.is_empty()
+            && self.enhance_previewing.is_none()
+            && !self.host.enhancers.is_busy()
+            && self.enhance_preview_for(id, &media_id, scale).is_none()
+            && self
+                .enhance_tried
+                .as_ref()
+                .is_none_or(|(tried, at)| tried != id || (at - scale).abs() > 1e-4);
         let still = self.kind(clip) == Kind::Image;
         readout.preview = self
             .enhance_preview_for(id, &media_id.to_string(), scale)
@@ -1514,24 +1529,16 @@ impl Studio {
                     let rate = media.rate.map_or(30.0, |rate| rate.display_per_second());
                     span.min(length) * rate
                 };
-                let per_frame = preview.tile_seconds * preview.tiles_per_frame as f64;
                 let total = concat_host::enhance::estimate_seconds(
                     preview.tile_seconds,
                     preview.tiles_per_frame,
                     frames,
                 );
-                // The time, and for a video what it is made of: the frames
-                // and each one's time. A still is one frame, said once.
-                let estimate = if still {
-                    (crate::format::span(total), String::new(), String::new())
-                } else {
-                    (
-                        crate::format::span(total),
-                        format!("{:.0}", frames.max(1.0)),
-                        format!("{per_frame:.1} s"),
-                    )
-                };
-                (preview.before.clone(), preview.after.clone(), estimate)
+                (
+                    preview.before.clone(),
+                    preview.after.clone(),
+                    crate::format::span(total),
+                )
             });
         readout
     }

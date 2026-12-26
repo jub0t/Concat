@@ -347,6 +347,44 @@ impl Studio {
         });
     }
 
+    /// The colour panel's Reset: every knob, wheel and curve of the
+    /// selected clips back to the default, keys and all, as one undo step.
+    /// The link stays, so an adjustment layer is still one.
+    pub fn adjust_reset(&mut self) {
+        self.edit_adjust_link(|link, _| link.params.clear());
+    }
+
+    /// The colour panel's Compare, held or let go: the monitor draws the
+    /// selected clips without their grade while it is held. Nothing in the
+    /// project changes.
+    pub fn adjust_compare(&mut self, on: bool) {
+        let clips = if on { self.edit_targets() } else { Vec::new() };
+        if self.ungraded != clips {
+            self.ungraded = clips;
+            self.request_preview();
+        }
+    }
+
+    /// The document as Compare shows it, the colour links of the clips it
+    /// is held on left out; None while it is not held, or once the
+    /// selection has moved off them under a button still down.
+    pub(super) fn ungraded_doc(&self) -> Option<Doc> {
+        if self.ungraded.is_empty() || self.ungraded != self.edit_targets() {
+            return None;
+        }
+        let mut doc = Doc::clone(self.doc());
+        for id in &self.ungraded {
+            if let Some(id) = doc_view::parse::<ItemId>(id) {
+                // An id that is gone has no grade to leave out.
+                let _ = doc.items.update(id, |clip| {
+                    clip.effects
+                        .retain(|entry| entry.known().is_none_or(|link| link.package != ADJUST_ID));
+                });
+            }
+        }
+        Some(doc)
+    }
+
     // ── the Speed tab's curve ──
 
     /// The clip the Speed tab's curve belongs to: the one selected, when it

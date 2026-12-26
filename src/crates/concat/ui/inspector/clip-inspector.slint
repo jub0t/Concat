@@ -15,6 +15,7 @@ import {
     SectionHeader,
 } from "../primitives/panel.slint";
 import { Button, Progress } from "../primitives/modal.slint";
+import { NumberField } from "../primitives/number-field.slint";
 import { SegmentedControl } from "../primitives/segmented-control.slint";
 import { MotionPicker, MotionTiles } from "motion-picker.slint";
 import { Select } from "../primitives/select.slint";
@@ -30,6 +31,7 @@ import {
     Rail,
     ResetButton,
     SearchField,
+    SlideRow,
     Subhead,
     Switch,
     SwitchRow,
@@ -1102,12 +1104,13 @@ component StabilizeRow inherits Row {
 component EnhanceRow inherits VerticalLayout {
     in property <float> progress;
     in property <bool> fetching;
+    callback stop();
 
     padding-left: Theme.pad;
     padding-right: Theme.pad;
     padding-top: 4px;
     padding-bottom: 4px;
-    spacing: 6px;
+    spacing: 8px;
 
     HorizontalLayout {
         Text {
@@ -1130,6 +1133,12 @@ component EnhanceRow inherits VerticalLayout {
     bar := Progress {
         value: root.progress;
         live: true;
+    }
+    Button {
+        block: true;
+        danger: true;
+        label: I18n.t("clipInspector.enhanceTerminate");
+        clicked => { root.stop(); }
     }
 }
 
@@ -2475,7 +2484,6 @@ component Comparison inherits Rectangle {
     /// Where the line is, 0 at the left edge to 1 at the right.
     in-out property <float> split: 0.5;
 
-    height: 180px;
     background: Theme.well;
     border-radius: Theme.r-sm;
     clip: true;
@@ -2560,28 +2568,21 @@ component Comparison inherits Rectangle {
 /// Enhance: the picture restored and enlarged by the model, into a copy the
 /// clip then shows.
 ///
-/// The header's tick never starts minutes of work by itself: it turns the
-/// section on - its settings, its preview and its button come alive - and,
-/// once there is a copy, switches the clip between the copy and its
-/// original without running the model again. The run is the button's:
-/// Enhance, Enhance again once there is a copy, and Terminate while one is
-/// going.
-///
-/// Below the tick, what the run is made with. Scale is any size from the
-/// picture's own to as large as 2K allows, in hundredths: Auto picks
-/// twice, or what fits, and moving the slider makes it the person's own;
-/// the line under it says the copy's size in pixels, which is what anyone
-/// is choosing. Strength is the answer to the waxen, "plastic" faces a
-/// full-strength enhancer is known for: it blends the model's answer back
-/// towards the original. The preview runs the frame under the playhead at
-/// those settings and shows before and after as one picture split by a
-/// line, with what a whole run will cost.
+/// What it gains comes first: the frame under the playhead, before and
+/// after, one picture split by a line that is dragged. It makes itself when
+/// the tab is opened, wherever the model is already on this computer; where
+/// it is not, a button offers it and says what the download is. Under it
+/// the two choices there are - how large, by the sizes people know, and how
+/// strong, which is the answer to the waxen, "plastic" faces a
+/// full-strength enhancer is known for - and the one button, which does the
+/// whole clip in the background. Once there is a copy, a switch goes
+/// between it and the original without running the model again.
 export component EnhancePanel inherits VerticalLayout {
     in property <SelectedClipData> selected;
 
-    /// The tick: the section on or off, and the copy shown or not.
+    /// The switch: the copy shown, or the original.
     callback enhance-set(on: bool);
-    /// Times larger, 1 to 4; zero is Auto.
+    /// Times larger, 1 to 4, held to what the file may take.
     callback enhance-scale(scale: float);
     callback enhance-strength(strength: float);
     callback enhance-preview();
@@ -2589,112 +2590,147 @@ export component EnhancePanel inherits VerticalLayout {
     /// clip's run is going, its end.
     callback enhance-run();
 
-    /// This clip's run is going: the button stops it rather than starts one.
+    /// This clip's run is going.
     property <bool> running: root.selected.enhance-progress >= 0;
-    /// The section is ticked: everything under the header answers.
-    property <bool> live: root.selected.enhance-on;
     /// There is room to enlarge: under 2K on both sides.
     property <bool> can-grow: root.selected.enhance-max-scale > 1.001;
+    /// Twice is a size of its own, short of 2K.
+    property <bool> has-twice: root.selected.enhance-max-scale > 2.001;
+    /// The size in force, as a place in the row of them.
+    property <int> size-at:
+        root.selected.enhance-scale >= root.selected.enhance-max-scale - 0.001 ? 0
+        : root.has-twice && Math.abs(root.selected.enhance-scale - 2) < 0.001 ? 1
+        : root.selected.enhance-scale <= 1.001 ? (root.has-twice ? 2 : 1)
+        : -1;
 
     property <float> strength;
-    property <float> scale;
 
-    init => {
-        root.strength = root.selected.enhance-strength;
-        root.scale = root.selected.enhance-scale;
-    }
-    // Put back on every publish: a drag on the row takes its binding, and
-    // the next clip's file may not take the scale this one showed.
-    changed selected => {
-        root.strength = root.selected.enhance-strength;
-        root.scale = root.selected.enhance-scale;
-        mode.current = root.selected.enhance-auto ? 0 : 1;
+    init => { root.strength = root.selected.enhance-strength; }
+    // Put back on every publish: a drag on the row takes its binding.
+    changed selected => { root.strength = root.selected.enhance-strength; }
+
+    // A moment after the tab, the clip or the size settles, so walking
+    // through clips with the tab open does not start the model on each.
+    Timer {
+        interval: 400ms;
+        running: root.selected.enhance-ready;
+        triggered => { root.enhance-preview(); }
     }
 
     Section {
         first: true;
         SectionHeader {
             title: I18n.t("common.enhance");
-            switchable: true;
-            on: root.selected.enhance-on;
-            switched(on) => { root.enhance-set(on); }
             HelpButton {
                 text: I18n.t("clipInspector.enhanceExplain");
             }
         }
 
         SectionBody {
-            if root.running: EnhanceRow {
-                progress: root.selected.enhance-progress;
-                fetching: root.selected.enhance-fetching;
-            }
-            if !root.running && root.selected.enhance-linked: Note {
-                text: root.selected.enhance-on
-                    ? I18n.t("clipInspector.enhanceShowingCopy")
-                    : I18n.t("clipInspector.enhanceShowingOriginal");
+            padding-top: 10px;
+            spacing: 10px;
+
+            // Which of the two the clip shows, once there are two.
+            if root.selected.enhance-linked: HorizontalLayout {
+                padding-left: Theme.pad;
+                padding-right: Theme.pad;
+                SegmentedControl {
+                    options: [I18n.t("clipInspector.enhanceShowEnhanced"),
+                        I18n.t("clipInspector.enhanceShowOriginal")];
+                    property <int> shown: root.selected.enhance-on ? 0 : 1;
+                    current: self.shown;
+                    changed shown => { self.current = self.shown; }
+                    changed(index) => { root.enhance-set(index == 0); }
+                }
             }
 
-            // Auto or the person's own; the slider under it is the scale
-            // either way, and moving it makes it their own.
-            Row {
-                label: I18n.t("clipInspector.enhanceScale");
-                mode := SegmentedControl {
-                    options: [
-                        I18n.t1("clipInspector.enhanceAuto",
-                            "\{Math.round(root.selected.enhance-auto-scale * 100) / 100}x"),
-                        I18n.t("clipInspector.enhanceCustom"),
-                    ];
-                    current: root.selected.enhance-auto ? 0 : 1;
-                    enabled: root.live && root.can-grow;
-                    changed(index) => {
-                        root.enhance-scale(index == 0 ? 0 : root.scale);
+            HorizontalLayout {
+                padding-left: Theme.pad;
+                padding-right: Theme.pad;
+
+                stage := Rectangle {
+                    height: Math.min(260px, self.width * 9 / 16);
+                    background: Theme.well;
+                    border-radius: Theme.r-sm;
+
+                    if root.selected.enhance-preview: Comparison {
+                        width: parent.width;
+                        height: parent.height;
+                        before: root.selected.enhance-before;
+                        after: root.selected.enhance-after;
+                        before-label: I18n.t("clipInspector.enhanceBefore");
+                        after-label: I18n.t("clipInspector.enhanceAfter");
+                    }
+                    if !root.selected.enhance-preview && (root.selected.enhance-previewing
+                        || root.selected.enhance-ready): Text {
+                        width: parent.width - 24px;
+                        text: root.selected.enhance-preview-fetch >= 0
+                            ? I18n.t1("clipInspector.fetchingTheModel",
+                                "\{Math.round(root.selected.enhance-preview-fetch * 100)}")
+                            : I18n.t("clipInspector.enhancePreviewing");
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    if !root.selected.enhance-preview && !root.selected.enhance-previewing
+                        && !root.selected.enhance-ready: Button {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: self.min-width;
+                        height: 28px;
+                        label: root.selected.enhance-model-mb > 0
+                            ? I18n.t1("clipInspector.enhancePreviewDownload",
+                                "\{root.selected.enhance-model-mb}")
+                            : I18n.t("clipInspector.enhancePreview");
+                        enabled: !root.selected.enhance-busy;
+                        clicked => { root.enhance-preview(); }
                     }
                 }
             }
-            if root.can-grow: Param {
-                label: "";
-                value <=> root.scale;
-                minimum: 1;
-                maximum: root.selected.enhance-max-scale;
-                step: 0.05;
-                default-value: root.selected.enhance-auto-scale;
-                fmt: ParamFormat.rate;
-                enabled: root.live;
-                changed(v) => { root.enhance-scale(v); }
+
+            // The sizes, and, once there is a picture, the way to make it
+            // again: it is of the frame it was made on, not the one under
+            // the playhead now. The row and the estimate under it hold
+            // their places while the picture is being made, so nothing
+            // moves under a hand going for the button.
+            if !root.running: HorizontalLayout {
+                padding-left: Theme.pad;
+                padding-right: Theme.pad;
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.selected.enhance-output-size == "" ? ""
+                        : "\{root.selected.enhance-source-size} → \{root.selected.enhance-output-size}";
+                    color: Theme.fg-muted;
+                    font-family: Theme.font-technical;
+                    font-size: Theme.fs-sm;
+                    vertical-alignment: center;
+                }
+                Button {
+                    ghost: true;
+                    label: I18n.t("clipInspector.enhancePreview");
+                    visible: root.selected.enhance-preview;
+                    enabled: self.visible && !root.selected.enhance-busy;
+                    clicked => { root.enhance-preview(); }
+                }
             }
-            // What the choice comes to, in pixels: the file's size and the
-            // copy's, and that 2K is as far as it goes.
-            if root.selected.enhance-output-size != "": Row {
-                label: "";
-                HorizontalLayout {
-                    spacing: 6px;
-                    Text {
-                        text: root.selected.enhance-source-size;
-                        color: Theme.fg-muted;
-                        font-family: Theme.font-technical;
-                        font-size: Theme.fs-sm;
-                        vertical-alignment: center;
-                    }
-                    Text {
-                        text: "→";
-                        color: Theme.fg-dim;
-                        font-size: Theme.fs-sm;
-                        vertical-alignment: center;
-                    }
-                    Text {
-                        text: root.selected.enhance-output-size;
-                        color: root.live ? Theme.fg : Theme.fg-muted;
-                        font-family: Theme.font-technical;
-                        font-size: Theme.fs-sm;
-                        font-weight: Theme.weight-title;
-                        vertical-alignment: center;
-                    }
-                    Rectangle { horizontal-stretch: 1; }
-                    Text {
-                        text: I18n.t("clipInspector.enhanceUpTo2k");
-                        color: Theme.fg-dim;
-                        font-size: Theme.fs-sm;
-                        vertical-alignment: center;
+
+            if root.can-grow: HorizontalLayout {
+                padding-left: Theme.pad;
+                padding-right: Theme.pad;
+                SegmentedControl {
+                    options: root.has-twice
+                        ? [I18n.t("clipInspector.enhanceUpTo2k"), "2x",
+                            I18n.t("clipInspector.enhanceSameSize")]
+                        : [I18n.t("clipInspector.enhanceUpTo2k"),
+                            I18n.t("clipInspector.enhanceSameSize")];
+                    property <int> shown: root.size-at;
+                    current: self.shown;
+                    changed shown => { self.current = self.shown; }
+                    enabled: !root.running;
+                    changed(index) => {
+                        root.enhance-scale(index == 0 ? 4
+                            : index == 1 && root.has-twice ? 2 : 1);
                     }
                 }
             }
@@ -2702,76 +2738,66 @@ export component EnhancePanel inherits VerticalLayout {
                 text: root.selected.enhance-size-note;
             }
 
-            Param {
-                label: I18n.t("clipInspector.enhanceStrength");
-                value <=> root.strength;
-                minimum: 0;
-                maximum: 1;
-                step: 0.01;
-                default-value: 0.75;
-                fmt: ParamFormat.fraction;
-                unit: "%";
-                unit-scale: 100;
-                enabled: root.live;
-                help: I18n.t("clipInspector.enhanceStrengthExplain");
-                changed(v) => { root.enhance-strength(v); }
-            }
+            HorizontalLayout {
+                padding-left: Theme.pad;
+                padding-right: Theme.pad;
+                spacing: 8px;
+                min-height: Theme.h;
 
-            if root.selected.enhance-preview: Comparison {
-                before: root.selected.enhance-before;
-                after: root.selected.enhance-after;
-                before-label: I18n.t("clipInspector.enhanceBefore");
-                after-label: I18n.t1("clipInspector.enhanceAfter", "\{Math.round(root.strength * 100)}");
-            }
-            if root.selected.enhance-previewing: Note {
-                text: root.selected.enhance-preview-fetch >= 0
-                    ? I18n.t1("clipInspector.fetchingTheModel",
-                        "\{Math.round(root.selected.enhance-preview-fetch * 100)}")
-                    : I18n.t("clipInspector.enhancePreviewing");
-            }
-
-            Row {
-                Button {
-                    label: root.selected.enhance-preview
-                        ? I18n.t("clipInspector.enhancePreviewAgain")
-                        : I18n.t("clipInspector.enhancePreview");
-                    enabled: root.live && !root.selected.enhance-busy;
-                    clicked => { root.enhance-preview(); }
+                Text {
+                    text: I18n.t("clipInspector.enhanceStrength");
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs;
+                    vertical-alignment: center;
                 }
-                Rectangle { horizontal-stretch: 1; }
-                // One button for the run, whatever stage it is at. While
-                // this clip's run goes it is the way to stop it, even though
-                // the model is then busy; otherwise it waits for the model.
+                HelpButton { text: I18n.t("clipInspector.enhanceStrengthExplain"); }
+                Rail {
+                    horizontal-stretch: 1;
+                    value <=> root.strength;
+                    default-value: 0.75;
+                    enabled: !root.running;
+                    changed(v) => { root.enhance-strength(v); }
+                }
+                NumberField {
+                    width: 72px;
+                    horizontal-stretch: 0;
+                    value <=> root.strength;
+                    minimum: 0;
+                    maximum: 1;
+                    step: 0.01;
+                    precision: 2;
+                    unit: "%";
+                    enabled: !root.running;
+                    format(v) => { return Math.round(v * 100); }
+                    parse(t) => { return t.is-float() ? t.to-float() / 100 : root.strength; }
+                    changed(v) => { root.enhance-strength(v); }
+                }
+            }
+
+            if !root.running: StatRow {
+                label: I18n.t("clipInspector.enhanceEstimatedTime");
+                value: root.selected.enhance-preview ? root.selected.enhance-estimate : "–";
+            }
+
+            if root.running: EnhanceRow {
+                progress: root.selected.enhance-progress;
+                fetching: root.selected.enhance-fetching;
+                stop => { root.enhance-run(); }
+            }
+            if !root.running: HorizontalLayout {
+                padding-left: Theme.pad;
+                padding-right: Theme.pad;
                 Button {
-                    primary: !root.running;
-                    danger: root.running;
-                    label: root.running ? I18n.t("clipInspector.enhanceTerminate")
-                        : root.selected.enhance-linked ? I18n.t("clipInspector.enhanceAgain")
+                    block: true;
+                    large: true;
+                    primary: true;
+                    label: root.selected.enhance-linked ? I18n.t("clipInspector.enhanceAgain")
                         : I18n.t("clipInspector.enhanceRun");
-                    enabled: root.running || (root.live && !root.selected.enhance-busy);
+                    enabled: !root.selected.enhance-busy;
                     clicked => { root.enhance-run(); }
                 }
             }
-            // What a run would take, at the speed the preview measured.
-            if root.selected.enhance-preview: VerticalLayout {
-                padding-top: 4px;
-                StatRow {
-                    label: I18n.t("clipInspector.enhanceEstimatedTime");
-                    value: root.selected.enhance-estimate-total;
-                }
-                if root.selected.enhance-estimate-frames != "": StatRow {
-                    label: I18n.t("clipInspector.enhanceFrames");
-                    value: root.selected.enhance-estimate-frames;
-                }
-                if root.selected.enhance-estimate-per-frame != "": StatRow {
-                    label: I18n.t("clipInspector.enhanceTimePerFrame");
-                    value: root.selected.enhance-estimate-per-frame;
-                }
-                if root.selected.enhance-output-size != "": StatRow {
-                    label: I18n.t("clipInspector.enhanceOutputSize");
-                    value: root.selected.enhance-output-size;
-                }
-            }
+            Note { text: I18n.t("clipInspector.enhanceBackground"); }
         }
     }
 }
@@ -3129,11 +3155,75 @@ export component AudioPanel inherits VerticalLayout {
     }
 }
 
+/// The colour panel as a whole, beside its knobs: what of it is off its
+/// default, and the two verbs that are about all of it. A global because
+/// one selection has one grade, and Rust is its owner.
+export global Grade {
+    /// A knob, a wheel or a curve is off its default, or rides keys.
+    in property <bool> changed;
+    in property <bool> wheels-changed;
+    in property <bool> curves-changed;
+    /// A knob rides keys.
+    in property <bool> keyed;
+    /// Shows the clip as it is without its grade, for as long as it is on.
+    callback compare(on: bool);
+    /// Every knob, wheel and curve back to its default.
+    callback reset();
+}
+
+/// A button that does its thing for as long as it is held.
+component HoldButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback held(on: bool);
+    property <bool> down;
+
+    function put(on: bool) {
+        if (root.down != on) {
+            root.down = on;
+            root.held(on);
+        }
+    }
+
+    width: words.preferred-width + 20px;
+    height: 24px;
+    border-radius: Theme.r-sm;
+    border-width: 1px;
+    border-color: root.down ? Theme.accent : Theme.line;
+    background: root.down ? Theme.accent-soft
+        : hold.has-hover && root.enabled ? Theme.field-hover : Theme.field;
+    opacity: root.enabled ? 1.0 : 0.45;
+
+    words := Text {
+        text: root.label;
+        color: root.down ? Theme.accent : Theme.fg;
+        font-size: Theme.fs-sm;
+    }
+
+    hold := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down
+                && event.button == PointerEventButton.left) {
+                root.put(true);
+            } else if (event.kind == PointerEventKind.up
+                || event.kind == PointerEventKind.cancel) {
+                root.put(false);
+            }
+        }
+    }
+}
+
 /// Adjust: the manual colour panel. Every knob is a parameter of the one
 /// built-in `concat.adjust` package, which Rust puts at the head of the
 /// picture's chain the first time a knob moves; until then the rows show the
 /// package's defaults, which are the picture as shot. The rows come from the
 /// manifest, so a knob added there appears here without a line of UI.
+///
+/// A line a knob, each with a slider at rest in the middle: colour is judged
+/// by eye while dragging. The wheels and the curves are drawers under them,
+/// folded until wanted, and say so while they hold something.
 export component AdjustPanel inherits VerticalLayout {
     in property <[AppliedParamData]> params;
     in property <[WheelData]> wheels;
@@ -3149,103 +3239,120 @@ export component AdjustPanel inherits VerticalLayout {
         first: true;
         SectionHeader {
             title: I18n.t("common.adjust");
+            VerticalLayout {
+                alignment: center;
+                HoldButton {
+                    label: I18n.t("clipInspector.adjustCompare");
+                    enabled: Grade.changed;
+                    held(on) => { Grade.compare(on); }
+                }
+            }
+            Rectangle { width: 4px; }
             HelpButton {
                 text: I18n.t("clipInspector.exposureStopsRestSigned");
             }
+            Rectangle { width: 2px; }
+            VerticalLayout {
+                alignment: center;
+                ResetButton {
+                    dirty: Grade.changed;
+                    reset => { Grade.reset(); }
+                }
+            }
         }
 
-        // The knobs first, the wheels and curves after, at the very
-        // bottom: the knobs are what most edits want, and the two big
-        // tools below them would push every knob out of sight. See
-        // PresetStack for why each knob's row re-seeds it; a subhead opens
-        // each run of rows that share a group.
+        // See PresetStack for why each knob's row re-seeds it.
         SectionBody {
-            for p[i] in root.params: VerticalLayout {
-                spacing: Theme.gap;
+            padding-top: 8px;
+            for p[i] in root.params: Rectangle {
+                property <AppliedParamData> data: p;
+                // A little air where one group of knobs ends and the next
+                // begins: colour, then light, then the finish.
+                property <length> air:
+                    i > 0 && root.params[i - 1].group != p.group ? 8px : 0px;
+                height: knob.preferred-height + self.air;
+                changed data => { knob.value = self.data.value; }
 
-                if p.group != "" && (i == 0 || root.params[i - 1].group != p.group): Subhead {
-                    title: p.group;
-                }
-
-                Rectangle {
-                    property <AppliedParamData> data: p;
-                    height: knob.preferred-height;
-                    changed data => { knob.value = self.data.value; }
-
-                    knob := Param {
-                        unit: p.unit;
-                        label: p.label;
-                        value: p.value;
-                        minimum: p.min;
-                        maximum: p.max;
-                        step: p.step;
-                        default-value: p.default-value;
-                        fmt: p.fmt;
-                        keyable: p.keyable;
-                        key-name: p.key;
-                        key-state: {
-                            field: ClipField.scale,
-                            keyed: p.keyed,
-                            here: p.here,
-                            prev: p.prev,
-                            next: p.next,
-                        };
-                        changed(v) => { root.set(p.key, v); root.commit(); }
-                    }
-                }
-            }
-
-            // The wheels, three in a row: a puck is two knobs of the panel,
-            // `<key>.x` and `<key>.y`, and the master a third.
-            if root.wheels.length > 0: VerticalLayout {
-                spacing: Theme.gap;
-
-                Subhead {
-                    title: root.wheels[0].group;
-                }
-
-                HorizontalLayout {
-                    padding-left: Theme.pad;
-                    padding-right: Theme.pad;
-                    spacing: 8px;
-
-                    for w in root.wheels: ColorWheel {
-                        data: w;
-                        moved(x, y) => {
-                            root.set(w.key + ".x", x);
-                            root.set(w.key + ".y", y);
-                            root.commit();
-                        }
-                        master-changed(v) => {
-                            root.set(w.key + ".m", v);
-                            root.commit();
-                        }
-                    }
+                knob := SlideRow {
+                    y: parent.air;
+                    height: self.preferred-height;
+                    unit: p.unit;
+                    label: p.label;
+                    value: p.value;
+                    minimum: p.min;
+                    maximum: p.max;
+                    step: p.step;
+                    default-value: p.default-value;
+                    keyable: p.keyable;
+                    key-name: p.key;
+                    steps: Grade.keyed;
+                    key-state: {
+                        field: ClipField.scale,
+                        keyed: p.keyed,
+                        here: p.here,
+                        prev: p.prev,
+                        next: p.next,
+                    };
+                    changed(v) => { root.set(p.key, v); root.commit(); }
                 }
             }
+        }
+    }
 
-            if root.curves.length > 0: VerticalLayout {
-                spacing: Theme.gap;
-
-                Subhead {
-                    title: root.curves[0].group;
+    if root.curves.length > 0: Section {
+        curves-head := SectionHeader {
+            title: root.curves[0].group;
+            collapsible: true;
+            open: false;
+            summary: Grade.curves-changed ? I18n.t("clipInspector.adjustChanged") : "";
+        }
+        if curves-head.open: SectionBody {
+            padding-top: 8px;
+            CurveEditor {
+                padding-left: Theme.pad;
+                padding-right: Theme.pad;
+                curves: root.curves;
+                point(key, point, x, y) => {
+                    root.curve-point(key, point, x, y);
+                    root.commit();
                 }
+                remove(key, point) => {
+                    root.curve-remove(key, point);
+                    root.commit();
+                }
+            }
+        }
+    }
 
-                CurveEditor {
-                    padding-left: Theme.pad;
-                    padding-right: Theme.pad;
-                    curves: root.curves;
-                    point(key, point, x, y) => {
-                        root.curve-point(key, point, x, y);
+    // The wheels, three in a row: a puck is two knobs of the panel,
+    // `<key>.x` and `<key>.y`, and the master a third.
+    if root.wheels.length > 0: Section {
+        wheels-head := SectionHeader {
+            title: root.wheels[0].group;
+            collapsible: true;
+            open: false;
+            summary: Grade.wheels-changed ? I18n.t("clipInspector.adjustChanged") : "";
+        }
+        if wheels-head.open: SectionBody {
+            padding-top: 8px;
+            HorizontalLayout {
+                padding-left: Theme.pad;
+                padding-right: Theme.pad;
+                spacing: 8px;
+
+                for w in root.wheels: ColorWheel {
+                    data: w;
+                    moved(x, y) => {
+                        root.set(w.key + ".x", x);
+                        root.set(w.key + ".y", y);
                         root.commit();
                     }
-                    remove(key, point) => {
-                        root.curve-remove(key, point);
+                    master-changed(v) => {
+                        root.set(w.key + ".m", v);
                         root.commit();
                     }
                 }
             }
-
         }
     }
 }

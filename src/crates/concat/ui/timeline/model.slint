@@ -543,15 +543,15 @@ export struct SelectedClipData {
     /// Enhance has made a copy for this clip, which it shows when
     /// `enhance-on`; the switch flips between it and the original
     enhance-linked: bool,
-    /// The Enhance tick: the section on - and, with a copy, the copy shown
+    /// The clip shows that copy, rather than its original
     enhance-on: bool,
     /// Enhance at work on some clip, a run or a preview: the model is one
     /// model, so the section's buttons wait for it
     enhance-busy: bool,
-    /// The Scale row: the scale a run makes, once to four times, as this
-    /// file takes it; whether it follows Auto, and what Auto comes to; the
-    /// most it may be enlarged, 2K's limit; the file's size and the copy's,
-    /// "1280 × 720" and "2560 × 1440"; and why it cannot move, or empty
+    /// How many times larger a run makes the picture, once to four times,
+    /// as this file takes it; the most it may be, 2K's limit; the file's
+    /// size and the copy's, "1280 × 720" and "2560 × 1440"; and why there
+    /// is no size to choose, or empty
     enhance-scale: float,
     /// A shape clip's figure and paint, as the Shape section shows them;
     /// see ClipField's shape fields for what each number means. The box's
@@ -583,8 +583,6 @@ export struct SelectedClipData {
     shape-shadow-blur: float,
     shape-shadow-distance: float,
     shape-shadow-angle: float,
-    enhance-auto: bool,
-    enhance-auto-scale: float,
     enhance-max-scale: float,
     enhance-source-size: string,
     enhance-output-size: string,
@@ -598,14 +596,17 @@ export struct SelectedClipData {
     enhance-preview-fetch: float,
     /// The preview made for this clip at these settings: the middle of
     /// the frame enlarged plainly and enhanced, and what a run would take
-    /// at the speed it measured - in all, in frames and per frame, the
-    /// last two empty for a still
+    /// at the speed it measured
     enhance-preview: bool,
     enhance-before: image,
     enhance-after: image,
-    enhance-estimate-total: string,
-    enhance-estimate-frames: string,
-    enhance-estimate-per-frame: string,
+    enhance-estimate: string,
+    /// A preview may make itself: the model is here and free, nothing is
+    /// playing, and this clip at this size has not been tried yet
+    enhance-ready: bool,
+    /// What the model's download is, in whole megabytes; zero once it is
+    /// on this computer
+    enhance-model-mb: int,
     /// Reverse writing this clip's backwards copy: -1 when it is not,
     /// else how far along
     reverse-progress: float,

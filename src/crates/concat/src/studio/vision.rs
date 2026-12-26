@@ -448,16 +448,10 @@ impl Studio {
         );
     }
 
-    /// The Enhance tick in the inspector, for the one selected clip. It
-    /// never starts a run - that is minutes of the machine, and the
-    /// button's to ask for. Ticked, the section's settings and button come
-    /// alive. On a clip with a copy it also switches the clip between the
-    /// copy and its original, one undo step, the copy kept in the bin and
-    /// the cache so ticking again shows it at once.
-    ///
-    /// Unticked means the clip shows its original, so a run still going
-    /// for it is stopped: left alone, it would put the copy on screen when
-    /// it finished, under a tick that says it is off.
+    /// Enhance's switch in the inspector, for the one selected clip: its
+    /// enhanced copy shown, or its original. One undo step; the copy is
+    /// kept in the bin and the cache either way. Nothing on a clip that
+    /// has no copy.
     pub fn clip_enhance_set(&mut self, on: bool) {
         let Some(id) = self.sole_selection() else {
             return;
@@ -468,30 +462,9 @@ impl Studio {
         if self.lane_locked(clip.lane) {
             return;
         }
-        let linked = matches!(&clip.content, Content::Media(cut) if cut.enhanced.is_some());
-        if !on && self.enhance_jobs.contains_key(&id) {
-            self.host.enhancers.cancel();
-        }
-        if on {
-            self.enhance_ticked.insert(id.clone());
-        } else {
-            self.enhance_ticked.remove(&id);
-        }
-        if linked {
+        if matches!(&clip.content, Content::Media(cut) if cut.enhanced.is_some()) {
             self.apply(Command::SetClipEnhanced { item, on });
             self.request_preview();
-        }
-    }
-
-    /// Whether clip `clip`'s Enhance section is ticked: its copy shown, or,
-    /// without a copy, the tick put on in this window.
-    pub(super) fn enhance_ticked(&self, clip: &Item) -> bool {
-        match &clip.content {
-            Content::Media(cut) if cut.enhanced.is_some() => {
-                cut.enhanced.as_ref().is_some_and(|enhanced| enhanced.on)
-            }
-            _ => doc_view::id_of(self.doc(), clip)
-                .is_some_and(|id| self.enhance_ticked.contains(&id.to_string())),
         }
     }
 
@@ -520,13 +493,12 @@ impl Studio {
     /// The section's one button: Enhance, or Enhance again on a clip that
     /// has a copy - a run from the original with the settings as they are
     /// now, a copy those settings already made picked up at once rather
-    /// than redone - and Terminate while this clip's run is going. Only on
-    /// a ticked section, as the button is.
+    /// than redone - and Stop while this clip's run is going.
     pub fn clip_enhance_run(&mut self) {
         let Some(id) = self.sole_selection() else {
             return;
         };
-        // Terminate: the run under way for this clip stops after the frame
+        // Stop: the run under way for this clip stops after the frame
         // in hand, and its partial files go; the clip is re-pointed only on
         // a copy that is whole, so it stays as it was.
         if self.enhance_jobs.contains_key(&id) {
@@ -535,7 +507,7 @@ impl Studio {
         }
         if self
             .clip(&id)
-            .is_some_and(|clip| !self.lane_locked(clip.lane) && self.enhance_ticked(clip))
+            .is_some_and(|clip| !self.lane_locked(clip.lane))
         {
             self.enhance_clip(&id);
         }
@@ -567,6 +539,9 @@ impl Studio {
         let Some(id) = self.sole_selection() else {
             return;
         };
+        if let Some((_, media)) = self.clip(&id).and_then(|clip| self.enhance_source(clip)) {
+            self.enhance_tried = Some((id.clone(), self.enhance_scale_of(&media)));
+        }
         if self.enhance_previewing.is_some()
             || !self.enhance_jobs.is_empty()
             || self.host.enhancers.is_busy()
@@ -762,19 +737,12 @@ impl Studio {
                 studio.enhance_jobs.remove(&clip_id);
                 // A cancelled or failed run leaves the clip as it was: the
                 // job writes under partial names and the clip is only
-                // re-pointed here, on a copy that is whole. Nor is a clip
-                // whose tick went off as the run finished: the copy stays
-                // in the cache, and ticking and Enhance again find it.
-                let ticked = studio
-                    .clip(&clip_id)
-                    .is_some_and(|clip| studio.enhance_ticked(clip));
+                // re-pointed here, on a copy that is whole.
                 match result {
-                    Ok(path) if ticked => {
-                        studio.enhance_ticked.remove(&clip_id);
+                    Ok(path) => {
                         let offset = span.map_or(0.0, |(start, _)| start);
                         studio.adopt_enhanced(&clip_id, &path, scale, percent, offset);
                     }
-                    Ok(_) => {}
                     Err(Halt::Cancelled) => {}
                     Err(Halt::Failed(error)) => {
                         studio.notify(&tf("studio.enhance", &[&error]), true);

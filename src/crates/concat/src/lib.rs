@@ -1521,6 +1521,17 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             state.clear_adjust_keys(key.as_str());
         }));
     }
+    // The colour panel's two verbs about all of it.
+    {
+        let grade = app.global::<Grade>();
+        grade.on_reset(on_lanes!(|state| {
+            state.adjust_reset();
+            state.clip_commit();
+        }));
+        grade.on_compare(on_window!(|state, on: bool| {
+            state.adjust_compare(on);
+        }));
+    }
     // The background behind the main picture, and Fit and Fill: a global
     // of their own, for the Details panel, the Video panel and the phone.
     {

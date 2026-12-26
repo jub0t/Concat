@@ -461,7 +461,7 @@ impl Studio {
         self.enhance_jobs.clear();
         self.enhance_preview = None;
         self.enhance_previewing = None;
-        self.enhance_ticked.clear();
+        self.enhance_tried = None;
         self.reverse_jobs.clear();
         self.let_merge_go();
         self.cutout_jobs.clear();

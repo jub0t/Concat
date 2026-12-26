@@ -198,19 +198,21 @@ struct EnhanceReadout {
     /// The scale a run would make, once to four times: Auto's, or the ask
     /// held to what this file may take.
     scale: f32,
-    /// What Auto comes to for this file, and the most it may be enlarged:
-    /// as far as 2K, never past the model's four times.
-    auto_scale: f32,
+    /// The most this file may be enlarged: as far as 2K, never past the
+    /// model's four times.
     max_scale: f32,
     /// The file's size and the copy's, "1280 × 720" and "2560 × 1440".
     source: String,
     output: String,
     /// Why the scale cannot move, or empty.
     size_note: String,
-    /// Before, after and the estimate for a whole run - its time, its
-    /// frames and each frame's time, the last two empty for a still - when
-    /// a preview of these settings is on hand.
-    preview: Option<(slint::Image, slint::Image, (String, String, String))>,
+    /// Before, after and how long a whole run would take, when a preview
+    /// of these settings is on hand.
+    preview: Option<(slint::Image, slint::Image, String)>,
+    /// A preview may make itself, and what the model's download is in
+    /// whole megabytes while it is not here; see `SelectedClipData`.
+    ready: bool,
+    model_mb: i32,
 }
 
 impl EnhancePreview {
@@ -1275,6 +1277,9 @@ pub struct Studio {
     /// card is double-clicked or its plus pressed, which lays a filter
     /// layer at the playhead.
     audition: Option<String>,
+    /// The clips the Adjust panel's Compare is held on: the monitor draws
+    /// them without their grade. Empty while it is not held.
+    ungraded: Vec<String>,
     /// Counts every change to the document. What the flattened clip list
     /// below is keyed on, so a frame of an unchanged document reuses it.
     revision: u64,
@@ -1475,11 +1480,9 @@ pub struct Studio {
     /// A preview being made, for the clip by this id: whether the model is
     /// still downloading, and how far along.
     enhance_previewing: Option<(String, bool, f32)>,
-    /// Clips whose Enhance section is ticked but that have no copy yet: the
-    /// tick only turns the section on, so it needs somewhere to live until
-    /// a run leaves a copy, whose link then holds it. The window's, not
-    /// the project's: a tick with nothing made is not worth an undo step.
-    enhance_ticked: HashSet<String>,
+    /// The clip and size a preview was last asked for, whatever came of
+    /// it: one that failed is not started over by itself.
+    enhance_tried: Option<(String, f32)>,
     /// Reverse writing a clip's backwards copy, by clip: how far along.
     reverse_jobs: HashMap<String, f32>,
     /// The merge of the selection being rendered, if one is.
@@ -2609,6 +2612,48 @@ fn adjust_rows(chain: &[&Effect], at: Option<Tick>) -> Vec<AppliedParamData> {
         .collect()
 }
 
+/// What of a clip's grade is off its default; see `Grade` in the inspector.
+#[derive(Default, Clone, Copy, PartialEq, Debug)]
+struct Graded {
+    changed: bool,
+    wheels: bool,
+    curves: bool,
+    /// A knob, or a wheel, rides keys.
+    keyed: bool,
+}
+
+fn grade_of(chain: &[&Effect]) -> Graded {
+    let mut graded = Graded::default();
+    let (Some(package), Some(link)) = (
+        Catalogue::builtin().get(ADJUST_ID),
+        chain.iter().find(|entry| entry.package == ADJUST_ID),
+    ) else {
+        return graded;
+    };
+    for (key, held) in &link.params {
+        let Some(param) = package.manifest.owner(key) else {
+            continue;
+        };
+        let keyed = !held.keys.is_empty();
+        // A wheel's puck rests in the middle, which its own key does not
+        // say; a curve has points only where somebody put them.
+        let rest = if key.ends_with(".x") || key.ends_with(".y") {
+            0.0
+        } else {
+            param.default
+        };
+        let curve = param.kind == ParamType::Curve;
+        if !keyed && !curve && held.value.is_none_or(|value| (value - rest).abs() < 1e-6) {
+            continue;
+        }
+        graded.changed = true;
+        graded.keyed |= keyed;
+        graded.wheels |= param.kind == ParamType::Wheel;
+        graded.curves |= curve;
+    }
+    graded
+}
+
 /// A colour knob's value as the document holds it: RGBA packed into one
 /// number, red in the top byte, as the shader unpacks it.
 fn packed(colour: slint::Color) -> f64 {
@@ -3205,6 +3250,7 @@ impl Studio {
             media_jump: 0,
             captions_jump: 0,
             audition: None,
+            ungraded: Vec::new(),
             revision: 0,
             flat: None,
             titles_painting: false,
@@ -3266,7 +3312,7 @@ impl Studio {
             enhance_strength: concat_host::enhance::DEFAULT_STRENGTH,
             enhance_preview: None,
             enhance_previewing: None,
-            enhance_ticked: HashSet::new(),
+            enhance_tried: None,
             reverse_jobs: HashMap::new(),
             merging: None,
             region_job: None,
@@ -3368,6 +3414,29 @@ mod tests {
         write_keyable,
     };
     use crate::doc_view::{self, Kind, bench::Bench, tick};
+
+    /// A grade says what of it is off its default: a knob put back where it
+    /// rests is not a change, whatever is stored for it, and a wheel's puck
+    /// rests in the middle.
+    #[test]
+    fn a_grade_knows_what_was_changed() {
+        let mut link = doc_view::new_effect(super::ADJUST_ID);
+        assert_eq!(super::grade_of(&[]), super::Graded::default());
+        assert_eq!(super::grade_of(&[&link]), super::Graded::default());
+        doc_view::set_param(&mut link, "temperature", 6500.0);
+        doc_view::set_param(&mut link, "tint", 0.0);
+        doc_view::set_param(&mut link, "gamma.x", 0.0);
+        assert_eq!(super::grade_of(&[&link]), super::Graded::default());
+        doc_view::set_param(&mut link, "tint", 12.0);
+        let knob = super::grade_of(&[&link]);
+        assert!(knob.changed && !knob.wheels && !knob.curves && !knob.keyed);
+        doc_view::set_param(&mut link, "gamma.x", 0.2);
+        assert!(super::grade_of(&[&link]).wheels);
+        doc_view::set_param_key(&mut link, "tint", tick(1.0), 0.0, Ease::LINEAR);
+        assert!(super::grade_of(&[&link]).keyed);
+        link.params.clear();
+        assert_eq!(super::grade_of(&[&link]), super::Graded::default());
+    }
 
     /// A plain title starts with the interface's words in the chosen
     /// language, and in the look kept for new titles when there is one,

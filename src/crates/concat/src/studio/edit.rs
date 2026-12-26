@@ -628,6 +628,8 @@ impl Studio {
     /// Starts a gesture's preview: the echo is a copy of the document the
     /// pointer will change, a pointer per table to make.
     pub fn begin_echo(&mut self) {
+        // An edit is to be seen: a Compare still down ends.
+        self.ungraded.clear();
         if self.echo.is_none() {
             self.echo = Some(Doc::clone(self.doc()));
         }

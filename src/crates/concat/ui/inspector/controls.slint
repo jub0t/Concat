@@ -8,6 +8,7 @@ import { Glyph, Icon } from "../icons.slint";
 import { NumberField } from "../primitives/number-field.slint";
 import { ColorPicker } from "../primitives/color-picker.slint";
 import { IconButton } from "../primitives/panel.slint";
+import { Tip } from "../primitives/tooltip.slint";
 import { ClipField, ClipKeyData, Keyframes } from "../timeline/model.slint";
 
 // The clip inspector's controls: a horizontal fader, the Param row that
@@ -155,6 +156,10 @@ export component Rail inherits Rectangle {
     in property <float> step: 0.01;
     /// restored on double-click
     in property <float> default-value: root.minimum;
+    /// Where the fill starts: the bottom, for an amount, or a place along
+    /// the way, for a value that goes up or down from rest. That place is
+    /// marked across the groove, and a drag passing close settles on it.
+    in property <float> origin: root.minimum;
     in property <bool> enabled: true;
 
     callback changed(value: float);
@@ -168,6 +173,10 @@ export component Rail inherits Rectangle {
     property <length> inset: 5.5px;
     property <length> usable: Math.max(1px, root.width - 2 * root.inset);
     property <float> percent: Fmt.clamp((root.value - root.minimum) / root.span, 0, 1);
+    property <float> rest-at: Fmt.clamp((root.origin - root.minimum) / root.span, 0, 1);
+    /// The fill starts part way along.
+    property <bool> centred: root.rest-at > 0.001 && root.rest-at < 0.999;
+    property <length> rest-x: root.inset + root.usable * root.rest-at;
     property <bool> live: (touch.has-hover || touch.pressed) && root.enabled;
 
     function settle(raw: float) {
@@ -178,7 +187,7 @@ export component Rail inherits Rectangle {
     }
 
     function apply-at(at: length) {
-        root.settle(root.minimum
+        root.settle(root.centred && Math.abs((at - root.rest-x) / 1px) < 3 ? root.origin : root.minimum
             + Fmt.clamp((at - root.inset) / root.usable, 0, 1) * root.span);
     }
 
@@ -197,13 +206,23 @@ export component Rail inherits Rectangle {
         // fill and the chip meet instead of leaving a gap that grows with
         // the dragger's width.
         Rectangle {
-            x: 0;
+            property <length> to: root.inset + root.usable * root.percent;
+            x: root.centred ? Math.min(root.rest-x, self.to) : 0px;
             y: 0;
-            width: root.inset + root.usable * root.percent;
+            width: root.centred ? Math.abs((self.to - root.rest-x) / 1px) * 1px : self.to;
             height: parent.height;
             border-radius: parent.border-radius;
             background: Theme.accent;
         }
+    }
+
+    // Rest, marked across the groove: where a double-click returns.
+    if root.centred: Rectangle {
+        x: root.rest-x - 0.5px;
+        y: (parent.height - self.height) / 2;
+        width: 1px;
+        height: 10px;
+        background: Theme.fg-dim;
     }
 
     grip := Rectangle {
@@ -291,6 +310,10 @@ export component KeyCluster inherits HorizontalLayout {
     /// it up. Empty for a field.
     in property <string> name;
     in property <ClipKeyData> state: Keyframes.row(root.field);
+    /// The steps either side of the diamond. Off where nothing in the
+    /// panel is keyed yet, so a list of knobs is not a list of greyed
+    /// arrows.
+    in property <bool> steps: true;
 
     property <bool> live: Keyframes.available;
 
@@ -305,7 +328,7 @@ export component KeyCluster inherits HorizontalLayout {
 
     spacing: 1px;
 
-    prev := KeyButton {
+    if root.steps: KeyButton {
         glyph: Glyph.chevron-left;
         enabled: root.live && root.state.prev;
         clicked => { root.step(-1); }
@@ -323,7 +346,7 @@ export component KeyCluster inherits HorizontalLayout {
         clicked => { root.toggle(); }
     }
 
-    next := KeyButton {
+    if root.steps: KeyButton {
         glyph: Glyph.chevron-right;
         enabled: root.live && root.state.next;
         clicked => { root.step(1); }
@@ -543,6 +566,89 @@ export component Param inherits VerticalLayout {
                 return t.is-float() ? t.to-float() / root.unit-scale : root.value;
             }
             changed(v) => { root.changed(v); }
+        }
+    }
+}
+
+/// One knob on one line: its name, a slider that rests at the default, its
+/// number - dragged or typed, as every number is - and its key. A knob
+/// moved off its default has its name and number bright, so what a look
+/// is made of is read at a glance.
+export component SlideRow inherits HorizontalLayout {
+    in property <string> label;
+    in-out property <float> value;
+    in property <float> minimum;
+    in property <float> maximum;
+    in property <float> step: 1;
+    in property <float> default-value;
+    in property <string> unit;
+    in property <length> label-width: 78px;
+    in property <bool> keyable;
+    in property <string> key-name;
+    in property <ClipKeyData> key-state;
+    /// See KeyCluster.
+    in property <bool> steps: true;
+    callback changed(value: float);
+
+    property <bool> touched: root.key-state.keyed
+        || Math.abs(root.value - root.default-value) > root.step / 2;
+
+    padding-left: Theme.pad;
+    padding-right: Theme.pad;
+    spacing: 8px;
+    min-height: Theme.h;
+
+    Text {
+        width: root.label-width;
+        text: root.label;
+        color: root.touched ? Theme.fg : Theme.fg-muted;
+        font-size: Theme.fs;
+        vertical-alignment: center;
+        overflow: elide;
+
+        name-touch := TouchArea {
+            double-clicked => {
+                root.value = root.default-value;
+                root.changed(root.default-value);
+            }
+        }
+        // A name cut short is read whole under the pointer.
+        Tip {
+            text: root.label;
+            active: name-touch.has-hover && parent.preferred-width > parent.width;
+        }
+    }
+
+    Rail {
+        horizontal-stretch: 1;
+        value <=> root.value;
+        minimum: root.minimum;
+        maximum: root.maximum;
+        step: root.step;
+        default-value: root.default-value;
+        origin: root.default-value;
+        changed(v) => { root.changed(v); }
+    }
+
+    NumberField {
+        width: 78px;
+        horizontal-stretch: 0;
+        value <=> root.value;
+        minimum: root.minimum;
+        maximum: root.maximum;
+        step: root.step;
+        precision: InspectorFmt.precision-of(root.step);
+        unit: root.unit;
+        quiet: !root.touched;
+        changed(v) => { root.changed(v); }
+    }
+
+    if root.keyable: VerticalLayout {
+        alignment: center;
+        KeyCluster {
+            name: root.key-name;
+            state: root.key-state;
+            steps: root.steps;
         }
     }
 }

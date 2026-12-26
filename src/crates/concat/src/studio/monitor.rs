@@ -43,7 +43,10 @@ impl Studio {
         // frames of an unchanged document and handed over by pointer, so
         // playback and scrubbing neither flatten nor plan again. A gesture
         // in flight - the echo - is not the document, and flattens fresh.
+        // Compare, held, is a document of its own for as long as it is.
+        let bare = self.ungraded_doc();
         let cached = self.echo.is_none()
+            && bare.is_none()
             && self
                 .flat
                 .as_ref()
@@ -52,7 +55,8 @@ impl Studio {
         let clips = if cached {
             std::sync::Arc::clone(&self.flat.as_ref().expect("checked").3)
         } else {
-            let mut clips = doc_view::flattened(self.doc(), Some(&project_dir));
+            let mut clips =
+                doc_view::flattened(bare.as_ref().unwrap_or(self.doc()), Some(&project_dir));
             // Titles, painted to pictures and rejoined; see concat-host's
             // titles. Always at the output's own size, whatever the
             // monitor's quality: a title is painted once, the monitor
@@ -64,15 +68,20 @@ impl Studio {
                 // A change in flight: the title being changed is painted
                 // on the spot, the rest are the paintings already held. A
                 // timeline not painted yet is left to the painter below.
-                self.host
-                    .titles
-                    .clips_live_within(self.doc(), width, height, LIVE_AT_ONCE)
+                self.host.titles.clips_live_within(
+                    bare.as_ref().unwrap_or(self.doc()),
+                    width,
+                    height,
+                    LIVE_AT_ONCE,
+                )
             } else {
                 // The titles painted already; the rest are painted on a
                 // thread of their own and the frame asked for again when
                 // they are in. A transcribed interview is hundreds of
                 // captions, and painting them here held the window.
-                self.host.titles.ready_live(self.doc(), width, height)
+                self.host
+                    .titles
+                    .ready_live(bare.as_ref().unwrap_or(self.doc()), width, height)
             };
             for title in titles {
                 self.title_blocks
@@ -88,7 +97,7 @@ impl Studio {
             let clips = std::sync::Arc::new(clips);
             // Kept only once every title is in it, so the frame after the
             // painter is done flattens again and finds them.
-            if self.echo.is_none() && painted_all {
+            if self.echo.is_none() && bare.is_none() && painted_all {
                 self.flat = Some((self.revision, width, height, std::sync::Arc::clone(&clips)));
             }
             clips

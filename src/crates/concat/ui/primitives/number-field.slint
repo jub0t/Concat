@@ -36,6 +36,9 @@ export component NumberField inherits Rectangle {
     in property <bool> keyframe;
     in-out property <bool> keyframed;
     in property <bool> enabled: true;
+    /// The number in the muted ink: a value nobody has touched, among
+    /// siblings where the ones that were should stand out.
+    in property <bool> quiet: false;
     /// The corners, a side at a time; see Field.
     in property <length> radius-left: Theme.r;
     in property <length> radius-right: Theme.r;
@@ -121,7 +124,7 @@ export component NumberField inherits Rectangle {
         ti := TextInput {
             horizontal-stretch: 1;
             text: root.display;
-            color: Theme.fg;
+            color: root.quiet && !self.has-focus ? Theme.fg-dim : Theme.fg;
             // A number, so the technical face — this is the control the rest
             // of the app reaches for whenever it needs a dimension typed.
             font-family: Theme.font-technical;
