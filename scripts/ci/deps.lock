@@ -19,6 +19,11 @@ ffmpeg-linuxarm64   https://github.com/BtbN/FFmpeg-Builds/releases/download/auto
 ffmpeg-win64        https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/ffmpeg-n8.1.3-9-g29e619e767-win64-lgpl-shared-8.1.zip          3e47bda1607740550141e37c0e49d1e5182b34699f15adfd137ee266d346811a
 ffmpeg-winarm64     https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/ffmpeg-n8.1.3-9-g29e619e767-winarm64-lgpl-shared-8.1.zip       7674d11915c95c8f65eeec36b329917c3023f6bae5786549cc47aed52cc1cea7
 
+# FFmpeg 8.1 for Intel Macs, with its codec libraries, made by
+# .github/workflows/ffmpeg-intel-mac.yml from the `source-` rows below.
+# It is used at /opt/concat-ffmpeg, where it was built.
+ffmpeg-macos-x86_64  https://github.com/jub0t/Concat/releases/download/ffmpeg-intel-mac-8.1.4-1/ffmpeg-macos-x86_64-8.1.4.tar.xz   bcd32dda788cdf19d7d09cf9fe0897691bdd8986446c7835bb8716bd0bf5238e
+
 # What the Intel Mac's FFmpeg is made from: FFmpeg's own source and its
 # four codec libraries', at the versions Homebrew gives the Apple silicon
 # build. src/scripts/ffmpeg-macos-prebuilt.sh reads these, and

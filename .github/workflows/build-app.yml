@@ -21,7 +21,8 @@ name: Build app
 # - FFmpeg is LGPL everywhere, with nothing GPL in it: Concat encodes H.264,
 #   HEVC and AAC on the platform's own encoders. On macOS it is built here
 #   from source (src/scripts/ffmpeg-macos.sh) against Homebrew's BSD-licensed
-#   VP9, AV1 and Opus libraries, and travels with the app: the dylibs are
+#   VP9, AV1 and Opus libraries - for Intel Macs once and for all, by
+#   ffmpeg-intel-mac.yml - and travels with the app: the dylibs are
 #   copied into the bundle and the binary's load paths rewritten, so the
 #   .dmg runs on a Mac with nothing installed. Windows and Linux use a BtbN
 #   `lgpl-shared` build - headers, import libraries and runtime libraries in
@@ -315,25 +316,44 @@ jobs:
       # The build is cached by the script and by the versions of the
       # libraries it links, so a Homebrew update rebuilds it rather than
       # leaving it pointing at a library that is gone.
+      #
+      # That is Apple silicon. Homebrew builds no packages for Intel Macs
+      # any more, so there the libraries and FFmpeg come ready made, built
+      # by ffmpeg-intel-mac.yml and pinned in deps.lock like the other
+      # platforms' - unpacked where they were built, since each carries its
+      # full path. dylibbundler still has a package; nothing the runner
+      # already has is upgraded, which would compile it.
+      - name: FFmpeg (Intel macOS)
+        if: matrix.platform == 'macos' && matrix.arch == 'x86_64'
+        env:
+          HOMEBREW_NO_INSTALL_UPGRADE: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+        run: |
+          set -euo pipefail
+          brew install dylibbundler
+          scripts/ci/fetch.sh ffmpeg-macos-x86_64 "$RUNNER_TEMP/ffmpeg.tar.xz"
+          sudo tar -xf "$RUNNER_TEMP/ffmpeg.tar.xz" -C /opt
+          cat /opt/concat-ffmpeg/README.txt
+          echo "FFMPEG_DIR=/opt/concat-ffmpeg" >> "$GITHUB_ENV"
       - name: Codec libraries (macOS)
         id: codecs
-        if: matrix.platform == 'macos'
+        if: matrix.platform == 'macos' && matrix.arch == 'arm64'
         run: |
           set -euo pipefail
           brew install cmake dylibbundler pkgconf nasm libvpx svt-av1 opus dav1d
           echo "versions=$(brew list --versions libvpx svt-av1 opus dav1d | shasum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - name: FFmpeg for macOS (cached)
         id: ffmpeg-macos
-        if: matrix.platform == 'macos'
+        if: matrix.platform == 'macos' && matrix.arch == 'arm64'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: src/vendor/ffmpeg/macos
           key: ffmpeg-macos-${{ matrix.arch }}-${{ hashFiles('src/scripts/ffmpeg-macos.sh') }}-${{ steps.codecs.outputs.versions }}
       - name: FFmpeg for macOS
-        if: matrix.platform == 'macos' && steps.ffmpeg-macos.outputs.cache-hit != 'true'
+        if: matrix.platform == 'macos' && matrix.arch == 'arm64' && steps.ffmpeg-macos.outputs.cache-hit != 'true'
         run: src/scripts/ffmpeg-macos.sh
       - name: FFmpeg for macOS (save)
-        if: matrix.platform == 'macos' && steps.ffmpeg-macos.outputs.cache-hit != 'true'
+        if: matrix.platform == 'macos' && matrix.arch == 'arm64' && steps.ffmpeg-macos.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: src/vendor/ffmpeg/macos
@@ -342,7 +362,9 @@ jobs:
         if: matrix.platform == 'macos'
         run: |
           set -euo pipefail
-          echo "FFMPEG_DIR=$PWD/src/vendor/ffmpeg/macos" >> "$GITHUB_ENV"
+          if [ -z "${FFMPEG_DIR:-}" ]; then
+            echo "FFMPEG_DIR=$PWD/src/vendor/ffmpeg/macos" >> "$GITHUB_ENV"
+          fi
           # ggml's Metal code asks `@available(macOS 15, *)` before using
           # residency sets. Below that deployment target the question is
           # answered at run time by ___isPlatformVersionAtLeast, which lives
@@ -663,7 +685,8 @@ jobs:
 
           # Nothing outside the bundle may remain: a load path into
           # Homebrew would break on a Mac without it.
-          if otool -L "$app/Contents/MacOS/concat" | grep -E '/opt/homebrew|/usr/local' ; then
+          if otool -L "$app/Contents/MacOS/concat" "$app"/Contents/Frameworks/*.dylib |
+              grep -E '^[[:space:]]+(/opt/|/usr/local/|/Users/)' ; then
             echo "the binary still loads libraries from outside the bundle" >&2
             exit 1
           fi
@@ -684,9 +707,9 @@ jobs:
           fi
 
           # Every library in the bundle against the floor it declares. A
-          # warning for now: FFmpeg is built here for the floor, but the
-          # codec libraries it links are Homebrew's, built for the runner's
-          # macOS. ONNX Runtime is listed apart, with the macOS it
+          # warning for now: FFmpeg is built here for the floor, but on Apple
+          # silicon the codec libraries it links are Homebrew's, built for
+          # the runner's macOS. ONNX Runtime is listed apart, with the macOS it
           # needs: the app reads that same field before loading it, and on
           # an older one the AI features say so instead.
           scripts/ci/check-min-os.sh "$app" "$MACOSX_DEPLOYMENT_TARGET" ${lazy[@]+"${lazy[@]}"}

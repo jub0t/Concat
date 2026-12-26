@@ -18,7 +18,9 @@ encoders, MediaCodec). Which build a binary carries:
   with the Alliance for Open Media patent licence,
   https://gitlab.com/AOMediaCodec/SVT-AV1), Opus (BSD-3-Clause,
   https://opus-codec.org) and dav1d (BSD-2-Clause,
-  https://code.videolan.org/videolan/dav1d), as Homebrew builds them.
+  https://code.videolan.org/videolan/dav1d), as Homebrew builds them. For
+  Intel Macs all five are built by `src/scripts/ffmpeg-macos-prebuilt.sh`
+  and published, with their sources, as a release of this repository.
 - Windows and Linux: BtbN's `lgpl-shared` build
   (https://github.com/BtbN/FFmpeg-Builds), LGPL-3.0-or-later, which links
   the same libraries and libaom (BSD-2-Clause), the GPUs' encoder headers,
