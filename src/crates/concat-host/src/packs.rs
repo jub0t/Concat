@@ -508,10 +508,11 @@ fn hex_digest(bytes: &[u8]) -> String {
 fn fetch(address: &str, most: u64) -> Result<Vec<u8>, String> {
     use std::io::Read;
     let agent = crate::account::agent();
-    let response = crate::net::get(address, CONNECT, READ, Trust::System, &|request| {
-        request.set("User-Agent", &agent)
-    })
-    .map_err(|failure| format!("{}: {failure}", failure.cause.describe()))?;
+    let response =
+        crate::net::get_kept(address, CONNECT, READ, Trust::System, AT_ONCE, &|request| {
+            request.set("User-Agent", &agent)
+        })
+        .map_err(|failure| format!("{}: {failure}", failure.cause.describe()))?;
     let mut bytes = Vec::new();
     response
         .into_reader()
@@ -618,6 +619,11 @@ impl Item {
         self.font.as_ref().map(|font| font.file.as_str())
     }
 
+    /// Whether the library has a picture for its card.
+    pub fn has_picture(&self) -> bool {
+        self.card.is_some()
+    }
+
     /// Where the picture its card shows until it is here is kept, once
     /// [`fetch_pictures`] has it.
     pub fn picture(&self, dirs: &AppDirs) -> Option<PathBuf> {
@@ -709,10 +715,10 @@ fn behind_in(root: &Path, items: &[Item], shipped: &dyn Fn(&str) -> Option<u32>)
         .collect()
 }
 
-/// How many files are asked for at once: enough that a hundred small ones
-/// do not each wait for the one before, few enough to leave a slow line to
-/// whatever else is on it.
-const AT_ONCE: usize = 4;
+/// How many files are asked for at once. They are a few kilobytes each, so
+/// nearly all of the time one takes is the way there and back, and side by
+/// side they share it: hundreds of cards are there in seconds.
+const AT_ONCE: usize = 16;
 
 /// Runs `one` for each of `all`, [`AT_ONCE`] at a time, and hands `after`
 /// each answer as it comes. Stops asking once [`AT_ONCE`] in a row have
@@ -777,6 +783,13 @@ fn take(
     each(
         items,
         &|item| {
+            // One pressed while its whole shelf was on its way came alone.
+            if is_kept(root, &item.id) && item.font_wanted(root).is_none() {
+                let _keep = keeping();
+                if Kept::read(root).items.get(&item.id) == Some(&item.item.sha256) {
+                    return Ok(());
+                }
+            }
             if let Some(wanted) = &item.font {
                 let _first = fonts[wanted.file.as_str()]
                     .lock()
@@ -873,15 +886,12 @@ pub fn fetch_pictures(
     listing: &[Item],
     came: &(dyn Fn(&str) + Sync),
 ) {
+    let (staging, cards) = (dirs.packs().join("staging"), pictures(&dirs.packs()));
     let shown: HashSet<PathBuf> = listing
         .iter()
         .filter_map(|item| item.picture(dirs))
         .collect();
-    for old in std::fs::read_dir(pictures(&dirs.packs()))
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
+    for old in std::fs::read_dir(&cards).into_iter().flatten().flatten() {
         if !shown.contains(&old.path()) {
             let _ = std::fs::remove_file(old.path());
         }
@@ -895,7 +905,14 @@ pub fn fetch_pictures(
         &wanted,
         &|(_, card, place)| {
             let bytes = card.held(card.fetch(hub)?)?;
-            write_whole(place, &bytes).map_err(|error| error.to_string())
+            // Beside its place, then moved: another round may be reading.
+            let part = staging.join(format!("{}.{:?}", card.sha256, std::thread::current().id()));
+            write_whole(&part, &bytes)
+                .and_then(|()| {
+                    std::fs::create_dir_all(&cards)?;
+                    std::fs::rename(&part, place)
+                })
+                .map_err(|error| error.to_string())
         },
         &|(item, ..), done| match done {
             Ok(()) => came(&item.id),

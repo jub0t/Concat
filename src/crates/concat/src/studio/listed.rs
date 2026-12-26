@@ -7,6 +7,11 @@
 //! fetched first and used as it lands. A shelf's page can fetch everything
 //! it shows at once.
 //!
+//! The text styles are not marked: one is a few hundred bytes and a font,
+//! less than its own picture. Their pictures come at start, and once a page
+//! shows them the whole shelf follows unasked; a press on one that is not
+//! here yet goes ahead of the rest.
+//!
 //! What the library lists is asked for at start and kept, so the shelves
 //! are the same with no connection; see `concat_host::packs`.
 
@@ -22,6 +27,9 @@ pub(super) const TEXT: usize = 4;
 /// times over a whole library, not for every file.
 const A_READING: usize = 24;
 
+/// The same, for the text styles that come unasked: nobody is waiting.
+const A_STOCKING: usize = 96;
+
 type Pixels = slint::SharedPixelBuffer<slint::Rgb8Pixel>;
 
 /// What to do with a thing once it is here.
@@ -35,6 +43,17 @@ enum Asked {
     Under,
     Heard,
     Unheard,
+}
+
+/// Why something is fetched.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum For {
+    /// A card or its mark was pressed.
+    Press,
+    /// Everything a shelf shows was asked for.
+    Bulk,
+    /// Nobody asked: it says nothing, also when it does not come.
+    Stock,
 }
 
 /// Everything a shelf shows being fetched: how much of it is here.
@@ -59,6 +78,8 @@ pub struct Listed {
     /// The last thing used that was not here, and what was to be done.
     then: Option<(String, Then)>,
     bulk: Option<Bulk>,
+    /// The text styles are on their way, unasked.
+    stocking: bool,
     asked: Asked,
     /// Goes up when any of the above changes what a shelf shows.
     edition: u64,
@@ -90,7 +111,9 @@ impl Listed {
         self.edition
     }
 
-    /// What the shelf shows that is not here, with how each is doing.
+    /// What the shelf shows that is not here, with how each is doing. A
+    /// text style is never said to be away: it is a press like any other,
+    /// and only one that was pressed and has not landed is on its way.
     pub(super) fn away(&self, shelf: usize) -> impl Iterator<Item = (&Item, CardState)> {
         self.items
             .iter()
@@ -98,6 +121,8 @@ impl Listed {
             .map(|item| {
                 let state = if self.coming.contains(&item.id) {
                     CardState::Coming
+                } else if item.shelf == Shelf::Text {
+                    CardState::Here
                 } else {
                     CardState::Away
                 };
@@ -107,6 +132,13 @@ impl Listed {
 
     pub(super) fn picture(&self, id: &str) -> Option<slint::Image> {
         self.pictures.get(id).cloned()
+    }
+
+    /// Whether the library has a picture of `id`'s card.
+    pub(super) fn draws(&self, id: &str) -> bool {
+        self.items
+            .iter()
+            .any(|item| item.id == id && item.has_picture())
     }
 
     fn lists(&self, shelf: usize) -> bool {
@@ -188,9 +220,7 @@ impl Studio {
                 studio.listed.asked = asked;
                 studio.listed.edition += 1;
                 studio.fetch_card_pictures(false);
-                if studio.text_shelf.is_shown() {
-                    studio.fetch_card_pictures(true);
-                }
+                studio.fetch_card_pictures(true);
             },
         );
     }
@@ -212,50 +242,102 @@ impl Studio {
         }
     }
 
-    /// Fetches the pictures of the cards of what is not here, the titles'
-    /// or everything else's, and reads those that came before.
+    /// Fetches the cards' pictures, the text styles' or those of whatever
+    /// else is not here, the first on the shelves first, and reads those
+    /// that came before. The styles' are only fetched until a page shows
+    /// them: hundreds of pictures are not held for a page never opened.
     pub(super) fn fetch_card_pictures(&mut self, text: bool) {
-        let items: Vec<Item> = self
+        let shown = !text || self.text_shelf.is_shown();
+        let mut items: Vec<Item> = self
             .listed
             .items
             .iter()
             .filter(|item| {
                 (item.shelf == Shelf::Text) == text
-                    && self.listed.away.contains(&item.id)
+                    && (text || self.listed.away.contains(&item.id))
                     && !self.listed.pictures.contains_key(&item.id)
             })
             .cloned()
             .collect();
         if items.is_empty() {
+            if text && shown {
+                self.text_pictures_in();
+            }
             return;
         }
+        items.sort_by_key(|item| item.order);
         let all = self.listed.items.clone();
         let asks = self.prefs.syncs_library();
         let dirs = self.host.dirs.clone();
         crate::host::spawn_long(
             move || {
-                show_pictures(&dirs, &items);
-                if asks {
-                    let hub = concat_host::account::Hub::new();
-                    for some in items.chunks(A_READING) {
-                        let came = std::sync::Mutex::new(Vec::new());
-                        packs::fetch_pictures(&hub, &dirs, some, &all, &|id| {
-                            if let Ok(mut came) = came.lock() {
-                                came.push(id.to_owned());
-                            }
-                        });
-                        let came = came.into_inner().unwrap_or_default();
-                        let some: Vec<Item> = some
-                            .iter()
-                            .filter(|item| came.contains(&item.id))
-                            .cloned()
-                            .collect();
-                        show_pictures(&dirs, &some);
+                let show = |some: &[Item]| {
+                    if shown {
+                        show_pictures(&dirs, some);
                     }
+                };
+                let (here, missing): (Vec<Item>, Vec<Item>) = items
+                    .into_iter()
+                    .partition(|item| item.picture(&dirs).is_some_and(|place| place.is_file()));
+                for some in here.chunks(A_READING) {
+                    show(some);
+                }
+                if !asks || missing.is_empty() {
+                    return;
+                }
+                let started = std::time::Instant::now();
+                let hub = concat_host::account::Hub::new();
+                let landed = std::sync::Mutex::new(Vec::new());
+                let landed_now = || landed.lock().unwrap_or_else(|held| held.into_inner());
+                packs::fetch_pictures(&hub, &dirs, &missing, &all, &|id| {
+                    let Some(item) = missing.iter().find(|item| item.id == id) else {
+                        return;
+                    };
+                    let mut landed = landed_now();
+                    landed.push(item.clone());
+                    if landed.len() >= A_READING {
+                        let some = std::mem::take(&mut *landed);
+                        drop(landed);
+                        show(&some);
+                    }
+                });
+                let rest = std::mem::take(&mut *landed_now());
+                show(&rest);
+                log::info!(
+                    "library: {} cards' pictures asked for, done in {:.1} s",
+                    missing.len(),
+                    started.elapsed().as_secs_f32()
+                );
+            },
+            move |studio, _, _, ()| {
+                if text && shown {
+                    studio.text_pictures_in();
                 }
             },
-            |_, _, _, ()| {},
         );
+    }
+
+    /// The styles' pictures are as many as there will be: those left
+    /// without one are painted here, and the styles themselves sent for.
+    fn text_pictures_in(&mut self) {
+        self.text_shelf.pictured = true;
+        self.paint_text_cards();
+        self.stock_styles();
+    }
+
+    /// Sends for every text style that is not here, unasked: together they
+    /// are a few seconds of video, and each is then there at a press, with
+    /// or without a connection.
+    fn stock_styles(&mut self) {
+        if self.listed.stocking || !self.prefs.syncs_library() {
+            return;
+        }
+        let ids: Vec<String> = self
+            .listed
+            .away(TEXT)
+            .map(|(item, _)| item.id.clone())
+            .collect();
+        self.fetch_listed(&ids, For::Stock);
     }
 
     /// Fetches the library's fonts the open project is set in and this
@@ -317,13 +399,13 @@ impl Studio {
             return false;
         }
         self.listed.then = Some((id.to_owned(), Box::new(then)));
-        self.fetch_listed(&[id.to_owned()]);
+        self.fetch_listed(&[id.to_owned()], For::Press);
         true
     }
 
     /// Fetches one thing: a press on its card's mark.
     pub fn library_fetch(&mut self, id: &str) {
-        self.fetch_listed(&[id.to_owned()]);
+        self.fetch_listed(&[id.to_owned()], For::Press);
     }
 
     /// Fetches everything a shelf shows that is not here.
@@ -344,7 +426,7 @@ impl Studio {
             done: 0,
             of: ids.len(),
         });
-        self.fetch_listed(&ids);
+        self.fetch_listed(&ids, For::Bulk);
     }
 
     /// Fetches a dozen of the library's text styles this computer does not
@@ -375,27 +457,36 @@ impl Studio {
             return false;
         };
         self.listed.then = Some((last.clone(), Box::new(then)));
-        self.fetch_listed(&ids);
+        self.fetch_listed(&ids, For::Press);
         true
     }
 
-    fn fetch_listed(&mut self, ids: &[String]) {
+    fn fetch_listed(&mut self, ids: &[String], why: For) {
         let listed = &mut self.listed;
-        let items: Vec<Item> = listed
+        let ids: HashSet<&str> = ids.iter().map(String::as_str).collect();
+        let mut items: Vec<Item> = listed
             .items
             .iter()
-            .filter(|item| ids.contains(&item.id) && listed.away.contains(&item.id))
+            .filter(|item| ids.contains(item.id.as_str()) && listed.away.contains(&item.id))
             .filter(|item| !listed.coming.contains(&item.id))
             .cloned()
             .collect();
         if items.is_empty() {
             return;
         }
-        listed
-            .coming
-            .extend(items.iter().map(|item| item.id.clone()));
+        let round = if why == For::Stock {
+            // Not among those that are coming: a press on one is to fetch
+            // it at once, not to wait for the shelf.
+            listed.stocking = true;
+            items.sort_by_key(|item| item.order);
+            A_STOCKING
+        } else {
+            listed
+                .coming
+                .extend(items.iter().map(|item| item.id.clone()));
+            A_READING
+        };
         listed.edition += 1;
-        let bulk = listed.bulk.is_some() && items.len() > 1;
         let dirs = self.host.dirs.clone();
         // A thread of its own: a press on one card is not to wait for a
         // shelf of others.
@@ -404,9 +495,9 @@ impl Studio {
             .spawn(move || {
                 let hub = concat_host::account::Hub::new();
                 let mut missed = 0;
-                for some in items.chunks(A_READING) {
+                for some in items.chunks(round) {
                     let gone = packs::fetch_items(&hub, &dirs, some, &|_| {
-                        if bulk {
+                        if why == For::Bulk {
                             crate::host::on_ui(|studio, _, _| {
                                 if let Some(bulk) = &mut studio.listed.bulk {
                                     bulk.done += 1;
@@ -424,24 +515,34 @@ impl Studio {
                         break;
                     }
                 }
-                crate::host::on_ui(move |studio, _, _| studio.listed_fetched(&items, missed, bulk));
+                crate::host::on_ui(move |studio, _, _| studio.listed_fetched(&items, missed, why));
             });
         if let Err(error) = spawned {
             log::warn!("library: wanted a thread to fetch on and got none: {error}");
             self.listed.coming.clear();
             self.listed.bulk = None;
+            self.listed.stocking = false;
         }
     }
 
     /// A round of fetching is over, `missed` of `items` not here.
-    fn listed_fetched(&mut self, items: &[Item], missed: usize, bulk: bool) {
+    fn listed_fetched(&mut self, items: &[Item], missed: usize, why: For) {
+        self.listed.edition += 1;
+        if why == For::Stock {
+            self.listed.stocking = false;
+            log::info!(
+                "library: {} of {} text styles came",
+                items.len() - missed,
+                items.len()
+            );
+            return;
+        }
         for item in items {
             self.listed.coming.remove(&item.id);
         }
-        if bulk {
+        if why == For::Bulk {
             self.listed.bulk = None;
         }
-        self.listed.edition += 1;
         if missed > 0 {
             let message = match items {
                 [one] => tf("library.failedOne", &[&one.name]),
@@ -678,21 +779,37 @@ mod tests {
     fn a_shelf_counts_what_it_shows() {
         let dirs = concat_host::AppDirs::under(std::path::Path::new("no such folder"));
         let mut listed = listing(&[
-            ("concat.test-one", "text", "One", "Neon"),
-            ("concat.test-two", "text", "Two", "Neon"),
+            ("concat.test-one", "filter", "One", "Neon"),
+            ("concat.test-two", "filter", "Two", "Neon"),
         ]);
         let shown = |listed: &Listed| {
-            let shown = &listed.shown.borrow()[TEXT];
+            let shown = &listed.shown.borrow()[0];
             (shown.ids.len(), shown.bytes)
         };
         let ids = |some: &[&str]| some.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
-        listed.show(&dirs, TEXT, ids(&["concat.test-one", "concat.test-two"]));
+        listed.show(&dirs, 0, ids(&["concat.test-one", "concat.test-two"]));
         assert_eq!(shown(&listed), (2, 2000));
-        listed.show(&dirs, TEXT, ids(&["concat.test-two"]));
+        listed.show(&dirs, 0, ids(&["concat.test-two"]));
         assert_eq!(shown(&listed), (1, 1000));
         listed.away.clear();
         listed.edition += 1;
-        listed.show(&dirs, TEXT, Vec::new());
+        listed.show(&dirs, 0, Vec::new());
         assert_eq!(shown(&listed), (0, 0));
+    }
+
+    /// A text style that is not here looks like one that is, until it is
+    /// pressed and has yet to land.
+    #[test]
+    fn a_text_style_is_never_marked_for_download() {
+        let mut listed = listing(&[
+            ("concat.test-one", "text", "One", "Neon"),
+            ("concat.test-two", "text", "Two", "Neon"),
+        ]);
+        let states = |listed: &Listed| -> Vec<CardState> {
+            listed.away(TEXT).map(|(_, state)| state).collect()
+        };
+        assert_eq!(states(&listed), [CardState::Here, CardState::Here]);
+        listed.coming.insert("concat.test-two".to_owned());
+        assert_eq!(states(&listed), [CardState::Here, CardState::Coming]);
     }
 }

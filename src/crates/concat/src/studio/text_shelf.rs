@@ -21,6 +21,9 @@ pub struct TextShelf {
     pictures: HashMap<String, slint::Image>,
     /// The page was opened this launch: nothing is painted before it is.
     shown: bool,
+    /// The library's own pictures of its styles are in, as many as came:
+    /// a style of its without one is painted here.
+    pub(super) pictured: bool,
     painting: bool,
     /// The presets changed while they were being painted.
     again: bool,
@@ -46,7 +49,8 @@ impl Studio {
         self.ask_library_again();
     }
 
-    /// Paints every preset's card on a thread of its own, a batch at a
+    /// Paints the card of every preset the library has no picture of - the
+    /// user's own, mostly - on a thread of its own, a batch at a
     /// time. One painted before is read back from the previews folder, so
     /// it is only the first time that takes a moment.
     pub(super) fn paint_text_cards(&mut self) {
@@ -60,6 +64,10 @@ impl Studio {
         let looks: Vec<(String, Title, Option<std::path::PathBuf>)> = self
             .text_presets
             .iter()
+            .filter(|preset| {
+                self.listed.picture(&preset.id).is_none()
+                    && (self.text_shelf.pictured || !self.listed.draws(&preset.id))
+            })
             .map(|preset| {
                 (
                     preset.id.clone(),
@@ -68,6 +76,9 @@ impl Studio {
                 )
             })
             .collect();
+        if looks.is_empty() {
+            return;
+        }
         let dirs = self.host.dirs.clone();
         let spawned = std::thread::Builder::new()
             .name("concat text cards".to_owned())
@@ -159,14 +170,6 @@ impl Studio {
                 }
             })
             .collect();
-        let away = shown
-            .iter()
-            .filter_map(|look| match look {
-                Look::Here(_) => None,
-                Look::Away(item, _) => Some(item.id.clone()),
-            })
-            .collect();
-        self.listed.show(&self.host.dirs, SHELF, away);
         sync(
             &models.text_cards,
             shown.into_iter().map(|look| self.text_card(look)).collect(),
