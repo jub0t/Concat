@@ -44,6 +44,11 @@
 //! gesture; the history joins each to the step before while the name and
 //! its generation are the same, and [`Session::end_gesture`] starts a new
 //! generation, so the next drag of the same knob is a step of its own.
+//!
+//! Each move of a drag takes the place of the one before it. Edits that
+//! build on one another and are still one undo step, as the clips of one
+//! paste are, go through [`Session::apply_part`] instead. [`Fold`] is the
+//! choice between the two.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -74,6 +79,20 @@ pub type Selection = Vec<ItemId>;
 /// What joins a command to the step before it: the gesture's name and its
 /// generation.
 type GestureKey = (String, u64);
+
+/// How a command stands to the undo step before it. The name in a fold is
+/// its gesture's, which [`Session::end_gesture`] ends.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Fold<'a> {
+    /// A step of its own.
+    Own,
+    /// One move of a drag: it takes the place of the move before it, made
+    /// on the document as the gesture found it.
+    Move(&'a str),
+    /// One of several edits that are a step together: it is made on what
+    /// the one before it left.
+    Part(&'a str),
+}
 
 /// The settings a project's manifest holds: what is not the document.
 #[derive(Clone, PartialEq, Debug)]
@@ -303,34 +322,48 @@ impl Session {
     /// `changes: None`. A command the model's rules refuse leaves the
     /// document as it was and answers with why, in plain words.
     pub fn apply(&mut self, command: &Command) -> Result<Change, String> {
-        self.apply_within(None, command)
+        self.apply_as(Fold::Own, command)
     }
 
     /// Applies one command as a move of `gesture`: while the name is the
     /// same and [`Session::end_gesture`] has not been called, each command
-    /// is joined to the step before, so a drag is one undo step. `None` is
-    /// a step of its own.
-    pub fn apply_within(
-        &mut self,
-        gesture: Option<&str>,
-        command: &Command,
-    ) -> Result<Change, String> {
+    /// takes the place of the one before, so a drag is one undo step that
+    /// holds its last move alone.
+    pub fn apply_within(&mut self, gesture: &str, command: &Command) -> Result<Change, String> {
+        self.apply_as(Fold::Move(gesture), command)
+    }
+
+    /// Applies one command as a part of the step `gesture` names: made on
+    /// what the part before it left, and undone with it, until
+    /// [`Session::end_gesture`]. A part that is refused leaves the ones
+    /// before it standing.
+    pub fn apply_part(&mut self, gesture: &str, command: &Command) -> Result<Change, String> {
+        self.apply_as(Fold::Part(gesture), command)
+    }
+
+    /// Applies one command, folded into the step before it as `fold` says.
+    pub fn apply_as(&mut self, fold: Fold<'_>, command: &Command) -> Result<Change, String> {
         // A move of a gesture already under way is made on the document
         // as it was when the gesture began, not on the last move: its
         // commands set values, and made one on another they kept what each
         // did on the way. A speed dragged down pushed the next clip along
         // to make room, and dragged back up left it pushed, the lane
         // emptied behind it (#967). Taken back first, the step is made
-        // again whole; a move the rules refuse puts it back.
-        let rebased = gesture.is_some_and(|name| {
-            !self.history.can_redo()
-                && self.history.next_undo().is_some_and(|step| {
-                    step.origin() == ORIGIN
-                        && step
-                            .key()
-                            .is_some_and(|(key, at)| key == name && *at == self.gesture)
-                })
-        });
+        // again whole; a move the rules refuse puts it back. A part is
+        // made on the parts before it, so nothing is taken back for one:
+        // a paste of two clips would lose the first (#1159).
+        let rebased = match fold {
+            Fold::Own | Fold::Part(_) => false,
+            Fold::Move(name) => {
+                !self.history.can_redo()
+                    && self.history.next_undo().is_some_and(|step| {
+                        step.origin() == ORIGIN
+                            && step
+                                .key()
+                                .is_some_and(|(key, at)| key == name && *at == self.gesture)
+                    })
+            }
+        };
         if rebased {
             self.history.undo();
         }
@@ -357,7 +390,7 @@ impl Session {
             .clone()
             .unwrap_or_else(|| self.selection.clone());
         let mut entry = Entry::new(vec![command.clone()], self.selection.clone(), after.clone());
-        if let Some(name) = gesture {
+        if let Fold::Move(name) | Fold::Part(name) = fold {
             entry = entry.coalescing((name.to_owned(), self.gesture), GESTURE_SPAN);
         }
         self.history
@@ -759,7 +792,7 @@ mod tests {
         for value in [true, false, true] {
             session
                 .apply_within(
-                    Some("mute"),
+                    "mute",
                     &Command::SetTrackFlag {
                         lane,
                         flag: LaneFlag::Muted,
@@ -771,7 +804,7 @@ mod tests {
         session.end_gesture();
         session
             .apply_within(
-                Some("mute"),
+                "mute",
                 &Command::SetTrackFlag {
                     lane,
                     flag: LaneFlag::Muted,
@@ -798,7 +831,7 @@ mod tests {
         let mute = |session: &mut Session, value: bool| {
             session
                 .apply_within(
-                    Some("mute"),
+                    "mute",
                     &Command::SetTrackFlag {
                         lane,
                         flag: LaneFlag::Muted,
@@ -814,10 +847,53 @@ mod tests {
         mute(&mut session, true);
         session.end_gesture();
         session
-            .apply_within(Some("track"), &Command::AddTrack { bottom: true })
+            .apply_within("track", &Command::AddTrack { bottom: true })
             .expect("adds a lane");
         assert!(session.undo().is_some(), "the lane");
         assert!(session.undo().is_some(), "the mute");
+        assert!(session.document().same_content(&before));
+        assert!(session.undo().is_none());
+    }
+
+    /// Parts of a step build on one another: every lane added is there, a
+    /// refused part leaves the ones before it, a later part can change
+    /// what an earlier one made, and one undo takes back the lot (#1159).
+    #[test]
+    fn the_parts_of_a_step_all_stand_and_are_undone_together() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let mut session = Session::open_info(&made(scratch.path())).expect("opens");
+        let before = session.document();
+        let lanes = before.lanes.iter().count();
+        let mut last = None;
+        for _ in 0..3 {
+            last = session
+                .apply_part("paste", &Command::AddTrack { bottom: false })
+                .expect("adds a lane")
+                .applied
+                .created;
+        }
+        assert_eq!(session.document().lanes.iter().count(), lanes + 3);
+        let empty = Command::DuplicateClips { items: Vec::new() };
+        let _ = session.apply_part("paste", &empty);
+        assert_eq!(session.document().lanes.iter().count(), lanes + 3);
+        let lane = last.and_then(|id| id.typed()).expect("the lane's id");
+        session
+            .apply_part(
+                "paste",
+                &Command::SetTrackFlag {
+                    lane,
+                    flag: LaneFlag::Muted,
+                    value: true,
+                },
+            )
+            .expect("the lane an earlier part made is there to mute");
+        session.end_gesture();
+        session
+            .apply_part("paste", &Command::AddTrack { bottom: false })
+            .expect("a second paste");
+        assert!(session.undo().is_some(), "the second paste");
+        assert_eq!(session.document().lanes.iter().count(), lanes + 3);
+        assert!(session.undo().is_some(), "the first, whole");
         assert!(session.document().same_content(&before));
         assert!(session.undo().is_none());
     }

@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah and Concat contributors
 //! Reading the edit back out of the session, and changing it.
 
+use concat_host::session::Fold;
+
 use super::*;
 
 impl Studio {
@@ -451,7 +453,7 @@ impl Studio {
         // Anything but an inspector commit ends the coalescing window; the
         // commit path sets `last_commit` again right after calling here.
         self.last_commit = None;
-        self.apply_as(None, command, words)
+        self.apply_as(Fold::Own, command, words)
     }
 
     /// Whether an edit of `key` now is a move of the gesture the last
@@ -494,26 +496,30 @@ impl Studio {
         // dial turned is many of these.
         let words = command_words(&command);
         log::debug!("edit: {words} (part of one gesture)");
-        self.apply_as(Some(gesture), command, words)
+        self.apply_as(Fold::Move(gesture), command, words)
     }
 
-    /// The command made on the session, as a step of its own or as a move
-    /// of `gesture`. The echo, if any, is dropped either way, because the
+    /// [`Studio::apply`] as one of several edits that are a step together:
+    /// made on what the one before it left, where a move of a gesture
+    /// takes that one's place. Whoever makes the last one ends the gesture.
+    pub(super) fn apply_part(&mut self, gesture: &str, command: Command) -> Option<AnyId> {
+        let words = command_words(&command);
+        Asked::log(format_args!("edit: {words} (part of one step)"));
+        self.apply_as(Fold::Part(gesture), command, words)
+    }
+
+    /// The command made on the session, folded into the step before it as
+    /// `fold` says. The echo, if any, is dropped either way, because the
     /// session's document is the truth again; a refusal becomes a notice.
     /// The selection the edit reports becomes the window's.
-    fn apply_as(
-        &mut self,
-        gesture: Option<&str>,
-        command: Command,
-        words: String,
-    ) -> Option<AnyId> {
+    fn apply_as(&mut self, fold: Fold<'_>, command: Command, words: String) -> Option<AnyId> {
         self.echo = None;
         let selection = self.selected_ids();
         let session = self.session.as_mut()?;
         session.set_selection(selection);
         let chosen = matches!(command, Command::SetTimelineVideo { .. });
         let before = colour_of_showing(&self.document);
-        match session.apply_within(gesture, &command) {
+        match session.apply_as(fold, &command) {
             Ok(change) => {
                 self.refresh_document();
                 let after = colour_of_showing(&self.document);
@@ -531,16 +537,6 @@ impl Studio {
                 self.notify(&error, true);
                 None
             }
-        }
-    }
-
-    /// [`Studio::apply`], or [`Studio::apply_within`] when `gesture` names
-    /// one: for the edits that are a step of their own from one caller and
-    /// part of a larger step from another, as laying a copy is.
-    pub(super) fn apply_in(&mut self, gesture: Option<&str>, command: Command) -> Option<AnyId> {
-        match gesture {
-            Some(gesture) => self.apply_within(gesture, command),
-            None => self.apply(command),
         }
     }
 
