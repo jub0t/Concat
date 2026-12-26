@@ -39,6 +39,28 @@ pub(crate) fn device_name(device: &cpal::Device) -> Option<String> {
         .map(|description| description.name().to_owned())
 }
 
+/// The device a default stands for today, to open a stream on.
+///
+/// On Windows it is taken as the device itself, found by its id among the
+/// listed ones, and not as "whichever is the default": asked for that way,
+/// Windows hands the device over by a route that refuses on some machines
+/// ("cannot change thread mode after it is set", #1012, #1118), and goes on
+/// refusing for as long as it is asked. A stream opened on it does not
+/// follow the default when that changes: playback looks for the change
+/// itself, and a recording stays on the microphone it began on.
+pub(crate) fn todays_device(host: &cpal::Host, default: cpal::Device) -> cpal::Device {
+    use cpal::traits::{DeviceTrait, HostTrait};
+
+    if !cfg!(windows) {
+        return default;
+    }
+    default
+        .id()
+        .ok()
+        .and_then(|id| host.device_by_id(&id))
+        .unwrap_or(default)
+}
+
 /// The microphones the system offers, by the names it gives them, the
 /// default first when it says which that is. Empty when there are none or
 /// the system will not list them.
@@ -296,28 +318,6 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// The default microphone, to record from.
-///
-/// On Windows it is taken as the device it is today, found by its name among
-/// the listed ones, and not as "whichever is the default": asked for that
-/// way, Windows hands the microphone over by a route that refuses on some
-/// machines ("cannot change thread mode after it is set", #1012). Nothing is
-/// lost by it: a recording stays on the microphone it began on.
-fn default_microphone(host: &cpal::Host) -> Option<cpal::Device> {
-    use cpal::traits::HostTrait;
-
-    let default = host.default_input_device()?;
-    if !cfg!(windows) {
-        return Some(default);
-    }
-    let listed = device_name(&default).and_then(|name| {
-        host.input_devices()
-            .ok()?
-            .find(|device| device_name(device).is_some_and(|found| found == name))
-    });
-    Some(listed.unwrap_or(default))
-}
-
 /// The recording thread: opens the device, says so, and writes takes until
 /// told to close; a take still open then is finished, not lost.
 fn run(
@@ -338,9 +338,10 @@ fn run(
         });
         let device = match named {
             Some(device) => device,
-            None => {
-                default_microphone(&host).ok_or_else(|| "no microphone was found".to_owned())?
-            }
+            None => host
+                .default_input_device()
+                .map(|default| todays_device(&host, default))
+                .ok_or_else(|| "no microphone was found".to_owned())?,
         };
         let supported = device
             .default_input_config()

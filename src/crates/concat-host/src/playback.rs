@@ -1538,7 +1538,7 @@ fn supervise_stream(
     events: Arc<dyn PlaybackEvents>,
     last_active: Arc<Mutex<Vec<ActiveClip>>>,
 ) {
-    use cpal::traits::HostTrait;
+    use cpal::traits::{DeviceTrait, HostTrait};
 
     // The callback drains this through a try-lock: uncontended in steady
     // state (the supervisor only takes it between streams), and a missed
@@ -1552,13 +1552,16 @@ fn supervise_stream(
         let built = host
             .default_output_device()
             .ok_or_else(|| "no audio output device".to_owned())
-            .and_then(|device| {
-                let name = crate::record::device_name(&device).unwrap_or_default();
-                build_stream(&device, &rx, &shared, &events, &last_active).map(|s| (s, name))
+            .and_then(|default| {
+                let device = crate::record::todays_device(&host, default);
+                // By its id and not its name: two monitors of one make
+                // share a name, and a switch between them is a switch.
+                let id = device.id().ok();
+                build_stream(&device, &rx, &shared, &events, &last_active).map(|s| (s, id))
             });
 
         match built {
-            Ok((stream, device_name)) => {
+            Ok((stream, built_on)) => {
                 backoff = std::time::Duration::from_secs(1);
                 reported_missing = false;
                 // The stored position is brought up to where the wall has
@@ -1583,15 +1586,14 @@ fn supervise_stream(
                         );
                         break;
                     }
-                    let current = cpal::default_host()
-                        .default_output_device()
-                        .and_then(|d| crate::record::device_name(&d));
-                    if let Some(current) = current
-                        && current != device_name
+                    if let Some(current) = cpal::default_host().default_output_device()
+                        && let Ok(id) = current.id()
+                        && built_on.as_ref() != Some(&id)
                     {
                         // Informational only - switching outputs is a
                         // normal act, not an error toast.
-                        log::info!("audio device changed to {current}; rebuilding");
+                        let name = crate::record::device_name(&current).unwrap_or_default();
+                        log::info!("audio device changed to {name}; rebuilding");
                         break;
                     }
                 }
