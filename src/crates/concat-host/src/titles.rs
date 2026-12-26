@@ -376,9 +376,62 @@ impl Titles {
         }
     }
 
-    /// The titles as image clips, and whether every one is there: `paint`
-    /// paints those that are not, and without it they are left out. None
-    /// once `cancel` is set.
+    /// A text preset's card: its own words in its own look, painted as a
+    /// title is and sized to the card, on a dark ground, or a light one
+    /// for a look too dark to be seen there; as the PNG's path. `font` is
+    /// the file its face is in, for a face the app does not carry. Painted
+    /// once and kept, as a caption style's is.
+    pub fn text_card(&self, look: &Title, font: Option<&Path>) -> Result<PathBuf, String> {
+        let mut style = title_style(look);
+        style.max_width = 0.0;
+        style.max_height = 0.0;
+        let mut bytes = format!("text:{style:?}:{font:?}").into_bytes();
+        bytes.extend_from_slice(&PREVIEW.0.to_le_bytes());
+        bytes.extend_from_slice(&PREVIEW.1.to_le_bytes());
+        // 1: the first of them.
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        let path = self
+            .previews
+            .join(format!("text-{:016x}.png", crate::media::fnv1a(&bytes)));
+        if path.is_file() {
+            return Ok(path);
+        }
+        let card = {
+            let mut fonts = self.fonts.lock().unwrap_or_else(|e| e.into_inner());
+            let fonts = fonts.get_or_insert_with(Fonts::new);
+            if let Some(file) = font {
+                let mut loaded = self.loaded_files.lock().unwrap_or_else(|e| e.into_inner());
+                if loaded.insert(file.to_string_lossy().into_owned()) {
+                    fonts.add_file(file);
+                }
+            }
+            // Measured small, where the words sit on the lines they are
+            // written in, then grown to the card. On a canvas twice as
+            // wide, so words held at an edge have the room centred ones do.
+            let small = PREVIEW_SIZE / style.font_size.max(0.001);
+            grown(&mut style, small);
+            let wide = PREVIEW.0 * 2;
+            let measured = concat_text::render_frame(fonts, &style, wide, PREVIEW.1)
+                .map_err(|error| error.to_string())?;
+            let fill = |share: f64, of: u32, is: u32| share * f64::from(of) / f64::from(is.max(1));
+            grown(
+                &mut style,
+                fill(PREVIEW_FILL.0, PREVIEW.0, measured.block_width).min(fill(
+                    PREVIEW_FILL.1,
+                    PREVIEW.1,
+                    measured.block_height,
+                )),
+            );
+            let painted = concat_text::render_frame(fonts, &style, wide, PREVIEW.1)
+                .map_err(|error| error.to_string())?;
+            card_of(&painted)
+        };
+        let png = crate::media::encode_png(&card)?;
+        std::fs::create_dir_all(&self.previews).map_err(|error| error.to_string())?;
+        std::fs::write(&path, png).map_err(|error| error.to_string())?;
+        Ok(path)
+    }
+
     /// A card showing caption style `package` with `line` on it: the line
     /// as two lines, one word said, on a dark neutral ground, as the PNG's
     /// path. Painted once, then kept under the data directory by
@@ -1284,6 +1337,62 @@ const PREVIEW_SIZE: f64 = 0.05;
 /// How much of the card's width and height the sample fills at most.
 const PREVIEW_FILL: (f64, f64) = (0.8, 0.7);
 const PREVIEW_GROUND: &str = "#1c1c1e";
+/// The grounds a text preset's card is on: the dark one as above, and the
+/// light one for a look that would not be seen there.
+const CARD_GROUNDS: ([u8; 3], [u8; 3]) = ([0x1c, 0x1c, 0x1e], [0xe4, 0xe4, 0xe7]);
+
+/// The middle of a painted title's block as a card, over its ground.
+fn card_of(painted: &concat_text::RenderedFrame) -> Frame {
+    let ground = if reads_dark(&painted.rgba) {
+        CARD_GROUNDS.1
+    } else {
+        CARD_GROUNDS.0
+    };
+    let (wide, tall) = (painted.width as i32, painted.height as i32);
+    let left = wide / 2 + painted.block_dx - PREVIEW.0 as i32 / 2;
+    let top = tall / 2 + painted.block_dy - PREVIEW.1 as i32 / 2;
+    let mut pixels = Vec::with_capacity((PREVIEW.0 * PREVIEW.1 * 4) as usize);
+    for y in 0..PREVIEW.1 as i32 {
+        for x in 0..PREVIEW.0 as i32 {
+            let (x, y) = (left + x, top + y);
+            let px = if (0..wide).contains(&x) && (0..tall).contains(&y) {
+                let at = (y * wide + x) as usize * 4;
+                [
+                    painted.rgba[at],
+                    painted.rgba[at + 1],
+                    painted.rgba[at + 2],
+                    painted.rgba[at + 3],
+                ]
+            } else {
+                [0; 4]
+            };
+            let alpha = u32::from(px[3]);
+            for (ink, under) in px.iter().zip(ground) {
+                let over = u32::from(*ink) * alpha + u32::from(under) * (255 - alpha);
+                pixels.push(((over + 127) / 255) as u8);
+            }
+            pixels.push(255);
+        }
+    }
+    Frame::from_rgba(PREVIEW.0, PREVIEW.1, pixels)
+        .unwrap_or_else(|| Frame::transparent(PREVIEW.0, PREVIEW.1))
+}
+
+/// Whether hardly any of a painting is bright enough to be seen on a dark
+/// ground: black words with nothing round them. A colour is as bright as
+/// its strongest channel: pure red and blue are seen on black, though
+/// neither is light.
+fn reads_dark(rgba: &[u8]) -> bool {
+    let (mut ink, mut bright) = (0u64, 0u64);
+    for px in rgba.chunks_exact(4) {
+        let alpha = u64::from(px[3]);
+        ink += alpha;
+        if px[..3].iter().any(|&channel| channel > 110) {
+            bright += alpha;
+        }
+    }
+    bright * 5 < ink
+}
 
 /// How many painted titles the directory keeps. Each is a frame-sized PNG -
 /// larger for a title whose ink runs past the frame - mostly transparent, so this is tens of megabytes at most; above it the
@@ -1463,6 +1572,7 @@ fn title_style(style: &Title) -> TitleStyle {
         max_width: style.max_width,
         max_height: style.max_height,
         tracking: style.tracking,
+        finish: style.finish.as_deref().map(crate::finish::painted),
         runs: runs
             .into_iter()
             .map(|run| TitleRun {
@@ -1626,6 +1736,9 @@ fn spoken_style(title: &Title, moment: Moment) -> (TitleStyle, Option<usize>) {
     if hidden.is_some() && !style.background.is_empty() {
         // The plate keeps its room, so the word lies where it does on it.
         style.background = "#00000000".to_owned();
+        if let Some(cut) = style.finish.as_mut().and_then(|f| f.plate.as_mut()) {
+            cut.edge = None;
+        }
     }
     (style, spoken)
 }
@@ -2655,6 +2768,7 @@ fn card_grow(fonts: &Fonts, style: &TitleStyle) -> Result<f64, String> {
 /// `style` grown `by`, its air and outline with it.
 fn grown(style: &mut TitleStyle, by: f64) {
     style.font_size *= by;
+    style.tracking *= by;
     style.stroke_width *= by;
     style.background_padding_x *= by;
     style.background_padding_y *= by;

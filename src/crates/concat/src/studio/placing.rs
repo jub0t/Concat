@@ -292,24 +292,17 @@ impl Studio {
         len: TickLen,
         preset: &str,
     ) -> Option<String> {
-        let plain = preset == presets::PLAIN_TITLE;
-        let kept = plain && self.prefs.title_look.is_some();
-        let (title, offset_y, font) = match self.text_presets.iter().find(|held| held.id == preset)
-        {
-            Some(found) if !kept => {
-                let mut style = found.style.clone();
-                if plain {
-                    style.content = t("studio.newTitle");
-                    style.runs.clear();
-                }
-                (
-                    style,
-                    found.offset_y,
-                    presets::install_font(&self.host.dirs, found),
-                )
-            }
-            _ => (new_title_style(&self.prefs), None, None),
+        let found = self.text_presets.iter().find(|held| held.id == preset);
+        let title = match found {
+            Some(found) => self.title_of_preset(found),
+            None => new_title_style(&self.prefs),
         };
+        // The look kept for new titles stands for the plain one whole.
+        let own =
+            found.filter(|_| preset != presets::PLAIN_TITLE || self.prefs.title_look.is_none());
+        let offset_y = own.and_then(|found| found.offset_y);
+        let motion = own.and_then(|found| found.motion.clone());
+        let font = own.and_then(|found| presets::install_font(&self.host.dirs, found));
         // Over the picture, not under it: the first free lane above every
         // occupied one, minted at the top when there is none. A drop onto a
         // lane names its lane and is placed there regardless.
@@ -321,12 +314,52 @@ impl Studio {
             offset_y,
             title: Some(title),
         };
-        match font {
-            Some((family, path)) => self.apply_making(Command::Batch {
+        let add = match font {
+            Some((family, path)) => Command::Batch {
                 commands: vec![Command::AddFont { family, path }, add],
-            }),
-            None => self.apply_making(add),
+            },
+            None => add,
+        };
+        let Some(motion) = motion else {
+            return self.apply_making(add);
+        };
+        // How the look comes and goes is the clip's, so it is given once
+        // there is a clip: one step with the adding of it.
+        self.flush_commit();
+        self.last_commit = None;
+        let made = made_item(self.apply_part("title", add));
+        if let Some(item) = made.as_deref().and_then(doc_view::parse) {
+            self.apply_part(
+                "title",
+                Command::UpdateClip {
+                    item,
+                    patch: ItemPatch {
+                        motion: Some(motion),
+                        ..ItemPatch::default()
+                    },
+                },
+            );
         }
+        if let Some(session) = self.session.as_mut() {
+            session.end_gesture();
+        }
+        made
+    }
+
+    /// The title a preset stands for: the plain one with the interface's
+    /// words, or in the look kept for new titles; any other as its author
+    /// wrote it.
+    pub(super) fn title_of_preset(&self, preset: &TextPreset) -> Title {
+        if preset.id != presets::PLAIN_TITLE {
+            return preset.style.clone();
+        }
+        if self.prefs.title_look.is_some() {
+            return new_title_style(&self.prefs);
+        }
+        let mut style = preset.style.clone();
+        style.content = t("studio.newTitle");
+        style.runs.clear();
+        style
     }
 
     /// A shape from the Stickers page, placed the way a title is: over

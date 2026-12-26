@@ -1,0 +1,738 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Glyph, Icon } from "../icons.slint";
+import { IconButton, Row, Section, SectionBody, SectionHeader } from "../primitives/panel.slint";
+import { SegmentedControl } from "../primitives/segmented-control.slint";
+import { Select } from "../primitives/select.slint";
+import { Button, Progress } from "../primitives/modal.slint";
+import { ThinScrollbar } from "../primitives/scrollbar.slint";
+import { ColorPicker } from "../primitives/color-picker.slint";
+import { Tip } from "../primitives/tooltip.slint";
+import { ColourField, Param, ParamFormat, SearchField, SwitchRow } from "controls.slint";
+
+// How a title looks, taken apart: the styles it can wear, whole or one part
+// of one, and the parts themselves - the fill, the outlines, the shadows,
+// the depth and the background - each a drawer of the Text tab. Any part
+// goes with any other, which is where the variety comes from.
+//
+// Lengths here are shares of the letters' own size, so a look is the same
+// look on a title of any size.
+
+/// A text style as a card. `art` is empty until its picture has been
+/// painted.
+export struct TextCardData {
+    id: string,
+    name: string,
+    art: image,
+    /// Saved by the person, so theirs to delete.
+    own: bool,
+}
+
+export struct LookOutlineData {
+    colour: color,
+    width: float,
+}
+
+export struct LookShadowData {
+    colour: color,
+    angle: float,
+    distance: float,
+    blur: float,
+    spread: float,
+}
+
+/// What the letters are filled with, in the order the control lists them.
+export enum LookFill { colour, blend, turns, open }
+
+/// The numbers and switches a look has; the index beside one is its
+/// layer's, for the outlines and shadows.
+export enum LookField {
+    fill-angle,
+    fill-whole,
+    turn-words,
+    outline-width,
+    shadow-angle,
+    shadow-distance,
+    shadow-blur,
+    shadow-spread,
+    depth-angle,
+    depth-distance,
+    plate-slant,
+    plate-height,
+    plate-edge-width,
+}
+
+/// The colours a look has.
+export enum LookColour { fill, outline, shadow, depth, plate-edge }
+
+/// What can be added to a look and taken from it.
+export enum LookLayer { fill-colour, outline, shadow, glow, depth, plate-edge }
+
+/// How the library's styles stand, which are downloaded once and then kept.
+export enum LookStyles { here, downloading, failed, unasked }
+
+/// The selected title's look, and what is done to it.
+export global Look {
+    /// The styles the search and the part let through.
+    in property <[TextCardData]> cards;
+    in property <string> query;
+    in property <LookStyles> styles: LookStyles.here;
+    /// How much of the download is done, 0 to 1.
+    in property <float> downloaded;
+    /// Which part of a style a press takes: 0 all of it, then the font, the
+    /// fill, the outline, the shadow, the depth and the background.
+    in property <int> part;
+    /// Every colour the look is made of, each once.
+    in property <[color]> palette;
+
+    in property <LookFill> fill;
+    in property <[color]> fill-colours;
+    in property <float> fill-angle;
+    in property <bool> fill-whole;
+    in property <bool> turn-words;
+    in property <[LookOutlineData]> outlines;
+    in property <[LookShadowData]> shadows;
+    in property <bool> deep;
+    in property <color> depth-colour;
+    in property <float> depth-angle;
+    in property <float> depth-distance;
+    /// 0 one block, 1 one a line, 2 a marker's stroke.
+    in property <int> plate-cut;
+    in property <float> plate-slant;
+    in property <float> plate-height;
+    in property <bool> plate-edged;
+    in property <color> plate-edge;
+    in property <float> plate-edge-width;
+
+    /// The panel came up: the cards are wanted.
+    callback shown();
+    /// Downloads the styles that are not here yet.
+    callback download();
+    callback search(text: string);
+    callback take(part: int);
+    callback wear(id: string);
+    callback shuffle();
+    callback save();
+    /// Deletes a style the person saved.
+    callback forget(id: string);
+    callback recolour(index: int, value: color);
+    callback set-fill(kind: LookFill);
+    callback set-cut(cut: int);
+    callback set(field: LookField, index: int, value: float);
+    callback set-colour(which: LookColour, index: int, value: color);
+    callback add(layer: LookLayer);
+    callback remove(layer: LookLayer, index: int);
+    /// One place further from the letters, or nearer.
+    callback move(layer: LookLayer, index: int, by: int);
+}
+
+/// A length measured by the letters' size, as a percent of it.
+component LengthParam inherits Param {
+    minimum: 0;
+    step: 0.005;
+    fmt: ParamFormat.fraction;
+    unit: "%";
+    unit-scale: 100;
+}
+
+component AngleParam inherits Param {
+    label: I18n.t("shapePanel.angle");
+    minimum: 0;
+    maximum: 360;
+    step: 1;
+    default-value: 90;
+    fmt: ParamFormat.degrees;
+    unit: "°";
+    // The eight ways, for a few pixels as a drag passes them.
+    rests: true;
+    rest(v) => {
+        return Math.abs(v - Math.round(v / 45) * 45) < 4 ? Math.round(v / 45) * 45 : v;
+    }
+}
+
+/// One layer's name, with its place among the others and a way out.
+component LayerRow inherits HorizontalLayout {
+    in property <string> name;
+    in property <int> index;
+    in property <int> count;
+
+    callback moved(by: int);
+    callback removed();
+
+    padding-left: Theme.pad;
+    padding-right: Theme.pad;
+    padding-top: root.index > 0 ? 6px : 0px;
+    min-height: Theme.h;
+
+    Text {
+        text: root.count > 1 ? root.name + " \{root.index + 1}" : root.name;
+        color: Theme.fg;
+        font-size: Theme.fs;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+    if root.count > 1: IconButton {
+        glyph: Glyph.chevron-up;
+        label: I18n.t("textPanel.nearer");
+        enabled: root.index > 0;
+        clicked => { root.moved(-1); }
+    }
+    if root.count > 1: IconButton {
+        glyph: Glyph.chevron-down;
+        label: I18n.t("textPanel.further");
+        enabled: root.index < root.count - 1;
+        clicked => { root.moved(1); }
+    }
+    IconButton {
+        glyph: Glyph.trash;
+        label: I18n.t("common.remove");
+        danger: true;
+        clicked => { root.removed(); }
+    }
+}
+
+component Swatch inherits Rectangle {
+    in property <color> value;
+    callback changed(value: color);
+
+    width: 24px;
+    height: 24px;
+    border-radius: Theme.r-sm;
+    background: root.value;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.line-strong : Theme.line;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { popup.show(); }
+    }
+
+    popup := PopupWindow {
+        y: root.height + 4px;
+        width: 236px;
+        close-policy: close-on-click-outside;
+
+        Rectangle {
+            background: Theme.raised;
+            border-width: 1px;
+            border-color: Theme.line-strong;
+            border-radius: Theme.r;
+
+            ColorPicker {
+                value: root.value;
+                alpha: false;
+                changed(next) => { root.changed(next); }
+            }
+        }
+    }
+}
+
+/// While the library's styles are not all here: how far they are, or what
+/// to press. Nothing once they are.
+export component StylesNote inherits Rectangle {
+    height: Look.styles == LookStyles.here ? 0px : note.preferred-height;
+    visible: Look.styles != LookStyles.here;
+    clip: true;
+
+    note := VerticalLayout {
+        width: parent.width;
+        padding-top: 6px;
+        padding-bottom: 10px;
+        spacing: 8px;
+
+        Text {
+            text: Look.styles == LookStyles.downloading
+                ? I18n.t1("textPanel.downloadingStyles", Math.round(Look.downloaded * 100))
+                : Look.styles == LookStyles.failed ? I18n.t("textPanel.stylesFailed")
+                : I18n.t("textPanel.stylesUnasked");
+            color: Theme.fg-muted;
+            font-size: Theme.fs;
+            wrap: word-wrap;
+        }
+        if Look.styles == LookStyles.downloading: Progress {
+            value: Look.downloaded;
+            live: true;
+        }
+        if Look.styles == LookStyles.failed || Look.styles == LookStyles.unasked: HorizontalLayout {
+            alignment: start;
+            Button {
+                label: I18n.t("settings.download");
+                clicked => { Look.download(); }
+            }
+        }
+    }
+}
+
+component StyleCard inherits Rectangle {
+    in property <TextCardData> card;
+
+    border-radius: Theme.r-sm;
+    background: Theme.sample-ground;
+    clip: true;
+    accessible-role: button;
+    accessible-label: root.card.name;
+    accessible-action-default => { Look.wear(root.card.id); }
+
+    if root.card.art.width > 0: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.card.art;
+        image-fit: cover;
+    }
+    if root.card.art.width == 0: Text {
+        x: 4px;
+        width: parent.width - 8px;
+        height: parent.height;
+        text: root.card.name;
+        color: Theme.fg-dim;
+        font-size: Theme.fs-sm;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Rectangle {
+        border-radius: Theme.r-sm;
+        border-width: touch.has-hover ? 2px : 1px;
+        border-color: touch.has-hover ? Theme.accent : Theme.line;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Look.wear(root.card.id); }
+    }
+    Tip {
+        text: root.card.name;
+        active: touch.has-hover;
+    }
+}
+
+/// The styles, in a window of their own height that scrolls. Only the cards
+/// in sight are made: there are hundreds, and the panel comes and goes with
+/// every title selected.
+component StyleGrid inherits Rectangle {
+    property <length> gap: 6px;
+    property <int> cols: Math.max(2, Math.floor((root.width + root.gap) / (84px + root.gap)));
+    property <length> card-w: (root.width - (root.cols - 1) * root.gap) / root.cols;
+    property <length> card-h: root.card-w * 9 / 16;
+    property <length> line: root.card-h + root.gap;
+    property <length> content: Math.ceil(Look.cards.length / root.cols) * root.line - root.gap;
+    property <length> overflow: Math.max(0px, root.content - root.height);
+    property <length> offset;
+    property <length> at: Math.min(root.overflow, Math.max(0px, root.offset));
+
+    height: Math.min(Math.max(root.card-h, root.content), root.line * 3.5);
+    clip: true;
+
+    init => { Look.shown(); }
+
+    TouchArea {
+        scroll-event(event) => {
+            if (root.overflow <= 0px) {
+                return EventResult.reject;
+            }
+            root.offset = Math.min(root.overflow, Math.max(0px, root.at - event.delta-y));
+            return EventResult.accept;
+        }
+
+        for card[index] in Look.cards: Rectangle {
+            property <length> top: Math.floor(index / root.cols) * root.line - root.at;
+            x: Math.mod(index, root.cols) * root.line-x;
+            y: self.top;
+            width: root.card-w;
+            height: root.card-h;
+            if self.top > -root.line && self.top < root.height: StyleCard {
+                width: parent.width;
+                height: parent.height;
+                card: card;
+            }
+        }
+    }
+    property <length> line-x: root.card-w + root.gap;
+
+    if Look.cards.length == 0: Text {
+        text: I18n.t("textPanel.noStylesMatch");
+        color: Theme.fg-dim;
+        font-size: Theme.fs;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    ThinScrollbar {
+        x: parent.width - self.width;
+        y: 0;
+        height: root.height;
+        viewport: root.height;
+        content: root.content;
+        offset: root.at;
+        scrolled(to) => { root.offset = to; }
+    }
+}
+
+/// The styles, the shuffle and the look's colours.
+export component StyleSection inherits Section {
+    header := SectionHeader {
+        title: I18n.t("mediaPane.styles");
+        collapsible: true;
+
+        if header.open: IconButton {
+            glyph: Glyph.plus;
+            label: I18n.t("textPanel.saveStyle");
+            clicked => { Look.save(); }
+        }
+    }
+
+    if header.open: SectionBody {
+        // Which part of a style is taken, for the cards and the shuffle
+        // alike.
+        Row {
+            Select {
+                horizontal-stretch: 1;
+                options: [
+                    I18n.t("textPanel.wholeStyle"), I18n.t("textPanel.font"),
+                    I18n.t("shapePanel.fill"), I18n.t("shapePanel.outline"),
+                    I18n.t("shapePanel.shadow"), I18n.t("textPanel.depth"),
+                    I18n.t("textPanel.background"),
+                ];
+                current: Look.part;
+                changed(index) => { Look.take(index); }
+            }
+            Button {
+                label: I18n.t("textPanel.shuffle");
+                glyph: Glyph.wand;
+                clicked => { Look.shuffle(); }
+            }
+        }
+        Row {
+            SearchField {
+                text: Look.query;
+                placeholder: I18n.t("textPanel.searchStyles");
+                edited(text) => { Look.search(text); }
+            }
+        }
+        if Look.styles != LookStyles.here: Row {
+            StylesNote { horizontal-stretch: 1; }
+        }
+        Row {
+            StyleGrid { horizontal-stretch: 1; }
+        }
+        if Look.palette.length > 0: Row {
+            label: I18n.t("textPanel.colors");
+            Rectangle { horizontal-stretch: 1; }
+            for colour[index] in Look.palette: VerticalLayout {
+                alignment: center;
+                Swatch {
+                    value: colour;
+                    changed(next) => { Look.recolour(index, next); }
+                }
+            }
+        }
+    }
+}
+
+export component FillSection inherits Section {
+    callback changed-colour(value: color);
+    in property <color> colour;
+
+    header := SectionHeader {
+        title: I18n.t("shapePanel.fill");
+        collapsible: true;
+    }
+
+    if header.open: SectionBody {
+        Row {
+            SegmentedControl {
+                options: [
+                    I18n.t("common.color"), I18n.t("shapePanel.gradient"),
+                    I18n.t("textPanel.inTurn"), I18n.t("phoneCommon.none"),
+                ];
+                current: Look.fill == LookFill.blend ? 1 : Look.fill == LookFill.turns ? 2
+                    : Look.fill == LookFill.open ? 3 : 0;
+                changed(index) => {
+                    Look.set-fill(index == 1 ? LookFill.blend : index == 2 ? LookFill.turns
+                        : index == 3 ? LookFill.open : LookFill.colour);
+                }
+            }
+        }
+        // The fill has no alpha of its own: the title's Opacity is the one
+        // dial for how solid the words are.
+        if Look.fill == LookFill.colour: ColourField {
+            label: I18n.t("common.color");
+            value: root.colour;
+            alpha: false;
+            changed(value) => { root.changed-colour(value); }
+        }
+        for colour[index] in Look.fill-colours: HorizontalLayout {
+            ColourField {
+                horizontal-stretch: 1;
+                label: I18n.t("common.color") + " \{index + 1}";
+                value: colour;
+                alpha: false;
+                changed(value) => { Look.set-colour(LookColour.fill, index, value); }
+            }
+            if Look.fill-colours.length > 2: IconButton {
+                glyph: Glyph.close;
+                label: I18n.t("common.remove");
+                clicked => { Look.remove(LookLayer.fill-colour, index); }
+            }
+            if Look.fill-colours.length > 2: Rectangle { width: 6px; }
+        }
+        if Look.fill-colours.length > 0 && Look.fill-colours.length < 6: Row {
+            Button {
+                label: I18n.t("common.color");
+                glyph: Glyph.plus;
+                ghost: true;
+                clicked => { Look.add(LookLayer.fill-colour); }
+            }
+        }
+        if Look.fill == LookFill.blend: angle := AngleParam {
+            property <float> held: Look.fill-angle;
+            changed held => { self.value = self.held; }
+            value: Look.fill-angle;
+            changed(v) => { Look.set(LookField.fill-angle, 0, v); }
+        }
+        if Look.fill == LookFill.blend: SwitchRow {
+            label: I18n.t("textPanel.acrossLines");
+            checked: Look.fill-whole;
+            toggled(on) => { Look.set(LookField.fill-whole, 0, on ? 1 : 0); }
+        }
+        if Look.fill == LookFill.turns: SwitchRow {
+            label: I18n.t("textPanel.wordByWord");
+            checked: Look.turn-words;
+            toggled(on) => { Look.set(LookField.turn-words, 0, on ? 1 : 0); }
+        }
+    }
+}
+
+export component OutlineSection inherits Section {
+    header := SectionHeader {
+        title: I18n.t("shapePanel.outline");
+        collapsible: true;
+        open: false;
+        summary: Look.outlines.length > 0 ? "\{Look.outlines.length}" : "";
+    }
+
+    if header.open: SectionBody {
+        for layer[index] in Look.outlines: VerticalLayout {
+            property <LookOutlineData> data: layer;
+            changed data => { width.value = self.data.width; }
+            spacing: Theme.gap;
+
+            LayerRow {
+                name: I18n.t("shapePanel.outline");
+                index: index;
+                count: Look.outlines.length;
+                moved(by) => { Look.move(LookLayer.outline, index, by); }
+                removed => { Look.remove(LookLayer.outline, index); }
+            }
+            ColourField {
+                label: I18n.t("common.color");
+                value: layer.colour;
+                alpha: true;
+                changed(value) => { Look.set-colour(LookColour.outline, index, value); }
+            }
+            width := LengthParam {
+                label: I18n.t("common.width");
+                value: layer.width;
+                minimum: 0.005;
+                maximum: 0.4;
+                default-value: 0.08;
+                changed(v) => { Look.set(LookField.outline-width, index, v); }
+            }
+        }
+        if Look.outlines.length < 6: Row {
+            Button {
+                label: I18n.t("shapePanel.outline");
+                glyph: Glyph.plus;
+                ghost: true;
+                clicked => { Look.add(LookLayer.outline); }
+            }
+        }
+    }
+}
+
+export component ShadowSection inherits Section {
+    header := SectionHeader {
+        title: I18n.t("shapePanel.shadow");
+        collapsible: true;
+        open: false;
+        summary: Look.shadows.length > 0 ? "\{Look.shadows.length}" : "";
+    }
+
+    if header.open: SectionBody {
+        for layer[index] in Look.shadows: VerticalLayout {
+            property <LookShadowData> data: layer;
+            changed data => {
+                distance.value = self.data.distance;
+                angle.value = self.data.angle;
+                blur.value = self.data.blur;
+                spread.value = self.data.spread;
+            }
+            spacing: Theme.gap;
+
+            LayerRow {
+                // With no distance it is a glow, and is called one.
+                name: layer.distance > 0 ? I18n.t("shapePanel.shadow") : I18n.t("textPanel.glow");
+                index: index;
+                count: Look.shadows.length;
+                moved(by) => { Look.move(LookLayer.shadow, index, by); }
+                removed => { Look.remove(LookLayer.shadow, index); }
+            }
+            ColourField {
+                label: I18n.t("common.color");
+                value: layer.colour;
+                alpha: true;
+                changed(value) => { Look.set-colour(LookColour.shadow, index, value); }
+            }
+            distance := LengthParam {
+                label: I18n.t("shapePanel.distance");
+                value: layer.distance;
+                maximum: 1;
+                default-value: 0.085;
+                changed(v) => { Look.set(LookField.shadow-distance, index, v); }
+            }
+            angle := AngleParam {
+                value: layer.angle;
+                enabled: layer.distance > 0;
+                changed(v) => { Look.set(LookField.shadow-angle, index, v); }
+            }
+            blur := LengthParam {
+                label: I18n.t("shapePanel.blur");
+                value: layer.blur;
+                maximum: 1;
+                default-value: 0.04;
+                changed(v) => { Look.set(LookField.shadow-blur, index, v); }
+            }
+            spread := LengthParam {
+                label: I18n.t("textPanel.spread");
+                value: layer.spread;
+                maximum: 0.3;
+                changed(v) => { Look.set(LookField.shadow-spread, index, v); }
+            }
+        }
+        if Look.shadows.length < 6: Row {
+            Button {
+                label: I18n.t("shapePanel.shadow");
+                glyph: Glyph.plus;
+                ghost: true;
+                clicked => { Look.add(LookLayer.shadow); }
+            }
+            Button {
+                label: I18n.t("textPanel.glow");
+                glyph: Glyph.plus;
+                ghost: true;
+                clicked => { Look.add(LookLayer.glow); }
+            }
+        }
+    }
+}
+
+export component DepthSection inherits Section {
+    header := SectionHeader {
+        title: I18n.t("textPanel.depth");
+        collapsible: true;
+        open: false;
+        switchable: true;
+        on: Look.deep;
+        switched(on) => {
+            if (on) {
+                Look.add(LookLayer.depth);
+                self.open = true;
+            } else {
+                Look.remove(LookLayer.depth, 0);
+            }
+        }
+    }
+
+    if header.open && Look.deep: SectionBody {
+        ColourField {
+            label: I18n.t("common.color");
+            value: Look.depth-colour;
+            alpha: false;
+            changed(value) => { Look.set-colour(LookColour.depth, 0, value); }
+        }
+        LengthParam {
+            property <float> held: Look.depth-distance;
+            changed held => { self.value = self.held; }
+            label: I18n.t("shapePanel.distance");
+            value: Look.depth-distance;
+            minimum: 0.005;
+            maximum: 1;
+            default-value: 0.12;
+            changed(v) => { Look.set(LookField.depth-distance, 0, v); }
+        }
+        AngleParam {
+            property <float> held: Look.depth-angle;
+            changed held => { self.value = self.held; }
+            value: Look.depth-angle;
+            default-value: 45;
+            changed(v) => { Look.set(LookField.depth-angle, 0, v); }
+        }
+    }
+}
+
+/// How the background is cut, under its colour in the background's drawer.
+export component PlateCutRows inherits VerticalLayout {
+    spacing: Theme.gap;
+
+    Row {
+        SegmentedControl {
+            options: [
+                I18n.t("textPanel.block"), I18n.t("textPanel.perLine"),
+                I18n.t("textPanel.marker"),
+            ];
+            current: Look.plate-cut;
+            changed(index) => { Look.set-cut(index); }
+        }
+    }
+    if Look.plate-cut == 2: LengthParam {
+        property <float> held: Look.plate-height;
+        changed held => { self.value = self.held; }
+        label: I18n.t("common.height");
+        value: Look.plate-height;
+        minimum: 0.05;
+        maximum: 1;
+        step: 0.01;
+        default-value: 0.45;
+        changed(v) => { Look.set(LookField.plate-height, 0, v); }
+    }
+    LengthParam {
+        property <float> held: Look.plate-slant;
+        changed held => { self.value = self.held; }
+        label: I18n.t("textPanel.slant");
+        value: Look.plate-slant;
+        minimum: -1;
+        maximum: 1;
+        step: 0.01;
+        default-value: 0;
+        changed(v) => { Look.set(LookField.plate-slant, 0, v); }
+    }
+    SwitchRow {
+        label: I18n.t("shapePanel.outline");
+        checked: Look.plate-edged;
+        toggled(on) => {
+            if (on) {
+                Look.add(LookLayer.plate-edge);
+            } else {
+                Look.remove(LookLayer.plate-edge, 0);
+            }
+        }
+    }
+    if Look.plate-edged: ColourField {
+        label: I18n.t("common.color");
+        value: Look.plate-edge;
+        alpha: true;
+        changed(value) => { Look.set-colour(LookColour.plate-edge, 0, value); }
+    }
+    if Look.plate-edged: LengthParam {
+        property <float> held: Look.plate-edge-width;
+        changed held => { self.value = self.held; }
+        label: I18n.t("common.width");
+        value: Look.plate-edge-width;
+        minimum: 0.005;
+        maximum: 0.3;
+        default-value: 0.04;
+        changed(v) => { Look.set(LookField.plate-edge-width, 0, v); }
+    }
+}

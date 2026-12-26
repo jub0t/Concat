@@ -4,7 +4,7 @@
 
 use concat_core::Halt;
 use concat_doc::commands::MaskNumber;
-use concat_doc::model::{Ease, Key, Title};
+use concat_doc::model::{Ease, Key};
 
 use super::*;
 
@@ -1172,7 +1172,6 @@ impl Studio {
                 .any(|run| (run.start as usize) < *end && *start < run.end as usize)
         });
         let fill = doc_view::to_slint(look.color.unwrap_or(text.color));
-        let stroke = doc_view::to_slint(text.stroke_color);
         let plate = doc_view::to_slint(text.plate.unwrap_or(model::Color {
             r: 0,
             g: 0,
@@ -1319,16 +1318,9 @@ impl Studio {
             words_styled,
             text_case: inspector::case_number(&text.case),
             fill,
-            fill_hex: hex_of(fill).into(),
             align: align_of(&text.align),
             text_opacity: text.opacity as f32,
-            stroke_width: text.stroke_width as f32,
-            stroke,
-            stroke_hex: hex_of(stroke).into(),
-            stroke_opacity: f32::from(stroke.alpha()) / 255.0,
-            shadow: text.shadow,
             plate,
-            plate_hex: hex_of(plate).into(),
             plated: plate.alpha() > 0,
             plate_opacity: f32::from(plate.alpha()) / 255.0,
             plate_radius: text.plate_radius as f32,
@@ -1854,18 +1846,9 @@ impl Studio {
                 .collect(),
         );
 
-        // The Text page's presets: the look each card draws its name in.
-        // Styles has the Latin ones and Languages, under it, the rest.
-        let cards: Vec<TextPresetData> = self.text_presets.iter().map(preset_card).collect();
-        let latin = |card: &TextPresetData| card.language.eq_ignore_ascii_case("latin");
-        sync(
-            &models.style_presets,
-            cards.iter().filter(|card| latin(card)).cloned().collect(),
-        );
-        sync(
-            &models.language_presets,
-            cards.into_iter().filter(|card| !latin(card)).collect(),
-        );
+        self.publish_text_shelf(models);
+        self.publish_styles_note(app);
+        self.publish_look_cards(app, models);
 
         // The bin.
         // The Media shelves count the imports; what the editor made is
@@ -2995,18 +2978,6 @@ impl Studio {
     }
 }
 
-/// A text preset as its card draws it: enough of the look to set its
-/// sample in. The Text page's shelves and the captions' style picker.
-pub(crate) fn preset_card(preset: &TextPreset) -> TextPresetData {
-    look_card(
-        &preset.id,
-        &preset.name,
-        &preset.language,
-        &preset.sample,
-        &preset.style,
-    )
-}
-
 /// A caption style's card: its still, and the frames that play its line
 /// word by word while it is pointed at, painted in `language`.
 fn caption_style_card(
@@ -3069,27 +3040,6 @@ fn caption_style_name(style: &concat_host::caption_styles::CaptionPackage) -> St
     match &style.name_key {
         Some(key) => crate::i18n::t(key),
         None => style.name(&crate::i18n::current()).to_owned(),
-    }
-}
-
-fn look_card(id: &str, name: &str, language: &str, sample: &str, style: &Title) -> TextPresetData {
-    let plate = style
-        .plate
-        .map_or(slint::Color::from_argb_u8(0, 0, 0, 0), doc_view::to_slint);
-    TextPresetData {
-        id: id.into(),
-        name: name.into(),
-        language: language.into(),
-        sample: sample.into(),
-        family: style.font_family.trim_matches('"').into(),
-        weight: style.font_weight.round() as i32,
-        italic: style.italic,
-        fill: doc_view::to_slint(style.color),
-        plate,
-        plated: plate.alpha() > 0,
-        stroke: doc_view::to_slint(style.stroke_color),
-        stroke_width: style.stroke_width as f32,
-        align: align_of(&style.align),
     }
 }
 

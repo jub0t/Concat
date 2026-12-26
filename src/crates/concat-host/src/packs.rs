@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah
 
-//! The library's packs: effect packages beyond the ones that ship with
-//! the app, fetched from the Hub and kept on this computer.
+//! The library's packs: effect packages and text presets beyond the ones
+//! that ship with the app, fetched from the Hub and kept on this computer.
 //!
 //! The Hub hands out a signed index of its packs ([`index`]), and each
 //! pack is one document that carries its packages whole - a manifest and
@@ -14,7 +14,14 @@
 //! where the catalogue reads them beside the user's own
 //! (`Catalogue::install`). What was fetched once is there with no
 //! connection, and a Hub that does not answer leaves it as it is: nothing
-//! here is needed to edit.
+//! here is needed to edit. Nor is it fetched twice: the document is kept
+//! too ([`document`]), and a new build of the app, or a folder that went
+//! missing, reads its packages from there.
+//!
+//! A pack of text presets also names the fonts they are set in, each with
+//! its digest, and so under the pack's own signature. Those are files, not
+//! text, and are fetched one by one after the packs ([`sync_fonts`]), from
+//! the Hub and nowhere else.
 //!
 //! Not every app takes a new version of a pack at once. The index offers
 //! a version to a share of apps, and each app is in one of a hundred
@@ -55,6 +62,8 @@ const MAX_PACKAGE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_FILE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_FILES: usize = 8;
 const MAX_PACKAGES: usize = 2000;
+const MAX_FONTS: usize = 500;
+const MAX_FONT_BYTES: u64 = 8 * 1024 * 1024;
 
 const CONNECT: Duration = Duration::from_secs(15);
 const READ: Duration = Duration::from_secs(60);
@@ -63,6 +72,48 @@ const READ: Duration = Duration::from_secs(60);
 /// folder `Catalogue::install` reads.
 pub fn effects(dirs: &AppDirs) -> PathBuf {
     dirs.packs().join("effects")
+}
+
+/// Where the packs' text presets are kept, a folder each.
+pub fn texts(dirs: &AppDirs) -> PathBuf {
+    dirs.packs().join("texts")
+}
+
+/// Where the fonts the packs' text presets are set in are kept.
+pub fn fonts(dirs: &AppDirs) -> PathBuf {
+    dirs.packs().join("fonts")
+}
+
+/// What a package is, by the file that says what it holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Effect,
+    Text,
+}
+
+impl Kind {
+    const ALL: [Kind; 2] = [Kind::Effect, Kind::Text];
+
+    fn manifest(self) -> &'static str {
+        match self {
+            Kind::Effect => "effect.toml",
+            Kind::Text => "preset.toml",
+        }
+    }
+
+    fn folder(self, root: &Path) -> PathBuf {
+        root.join(match self {
+            Kind::Effect => "effects",
+            Kind::Text => "texts",
+        })
+    }
+}
+
+/// Whether the package `id` is kept under `root`, whole.
+fn is_kept(root: &Path, id: &str) -> bool {
+    Kind::ALL
+        .iter()
+        .any(|kind| kind.folder(root).join(id).join(kind.manifest()).is_file())
 }
 
 /// One pack at the version this app takes, as the index gives it.
@@ -85,6 +136,19 @@ pub struct Listed {
 struct Pack {
     format: u32,
     packages: Vec<Packed>,
+    #[serde(default)]
+    fonts: Vec<PackedFont>,
+}
+
+/// A font a pack's text presets are set in: a file of the Hub's.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct PackedFont {
+    /// Its name, which the presets go by and it is kept under.
+    file: String,
+    sha256: String,
+    bytes: u64,
+    /// Where it is on the Hub, from its root.
+    path: String,
 }
 
 #[derive(Deserialize)]
@@ -161,6 +225,9 @@ struct KeptPack {
     /// The packages of the pack that are in the folder as its own.
     #[serde(default)]
     packages: Vec<String>,
+    /// The fonts its text presets are set in, here yet or not.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    fonts: Vec<PackedFont>,
 }
 
 /// How a sync went.
@@ -257,21 +324,46 @@ fn bring_level(
             })
             .collect()
     };
-    let mut synced = take(root, &listed, &mut |pack| {
-        use sha2::{Digest, Sha256};
-        let bytes = fetch(pack)?;
-        let digest: String = Sha256::digest(&bytes)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        if bytes.len() as u64 != pack.bytes || !digest.eq_ignore_ascii_case(&pack.sha256) {
-            return Err("it is not the document the index names".to_owned());
-        }
-        Ok(bytes)
-    });
+    let mut synced = take(root, &listed, &mut |pack| document(root, pack, fetch));
     synced.listed = found.packs.len();
     synced.changed |= recalls_changed;
     Ok(synced)
+}
+
+/// A pack's document: the one kept from before when it is the one the
+/// index names, else fetched, held to that name, and kept in its place.
+fn document(
+    root: &Path,
+    pack: &Listed,
+    fetch: &mut dyn FnMut(&Listed) -> Result<Vec<u8>, String>,
+) -> Result<Vec<u8>, String> {
+    let named = |bytes: &[u8]| {
+        bytes.len() as u64 == pack.bytes && hex_digest(bytes).eq_ignore_ascii_case(&pack.sha256)
+    };
+    let place = root.join("documents").join(format!("{}.json", pack.slug));
+    if let Some(kept) = std::fs::read(&place).ok().filter(|bytes| named(bytes)) {
+        return Ok(kept);
+    }
+    let bytes = fetch(pack)?;
+    if !named(&bytes) {
+        return Err("it is not the document the index names".to_owned());
+    }
+    if let Err(error) = write_whole(&place, &bytes) {
+        log::warn!(
+            "library: the pack {} could not be kept whole: {error}",
+            pack.slug
+        );
+    }
+    Ok(bytes)
+}
+
+/// The SHA-256 of `bytes`, in hex.
+fn hex_digest(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// The body at `address`, refused past `most` bytes.
@@ -305,7 +397,6 @@ fn take(
     listed: &[Listed],
     fetch: &mut dyn FnMut(&Listed) -> Result<Vec<u8>, String>,
 ) -> Synced {
-    let folder = root.join("effects");
     let staging = root.join("staging");
     let mut kept = Kept::read(root);
     let build = env!("CARGO_PKG_VERSION");
@@ -324,16 +415,13 @@ fn take(
             continue;
         }
         let before = kept.packs.get(&pack.slug).cloned().unwrap_or_default();
-        let whole = before
-            .packages
-            .iter()
-            .all(|id| folder.join(id).join("effect.toml").is_file());
+        let whole = before.packages.iter().all(|id| is_kept(root, id));
         if before.version == pack.version && before.build == build && whole {
             claimed.extend(before.packages);
             continue;
         }
-        let packages = match fetch(pack).and_then(|bytes| read_pack(&bytes)) {
-            Ok(packages) => packages,
+        let (packages, fonts) = match fetch(pack).and_then(|bytes| read_pack(&bytes)) {
+            Ok(read) => read,
             Err(why) => {
                 log::warn!(
                     "library: the pack {} at version {} was not taken: {why}; what is kept stays",
@@ -352,12 +440,12 @@ fn take(
             .flat_map(|(_, other)| other.packages.iter().map(String::as_str))
             .collect();
         let mut own = Vec::new();
-        for (id, files) in &packages {
+        for (id, kind, files) in &packages {
             if claimed.contains(id) || others.contains(id.as_str()) && !before.packages.contains(id)
             {
                 continue;
             }
-            match write_package(&folder, &staging, id, files) {
+            match write_package(&kind.folder(root), &staging, id, files) {
                 Ok(written) => {
                     synced.changed |= written;
                     own.push(id.clone());
@@ -370,7 +458,9 @@ fn take(
         }
         for gone in before.packages.iter().filter(|id| !own.contains(id)) {
             if !others.contains(gone.as_str()) && id_ok(gone) {
-                let _ = std::fs::remove_dir_all(folder.join(gone));
+                for kind in Kind::ALL {
+                    let _ = std::fs::remove_dir_all(kind.folder(root).join(gone));
+                }
                 synced.changed = true;
             }
         }
@@ -388,6 +478,7 @@ fn take(
                 version: pack.version.clone(),
                 build: build.to_owned(),
                 packages: own,
+                fonts,
             },
         );
         synced.taken += 1;
@@ -398,15 +489,16 @@ fn take(
     synced
 }
 
-/// A package out of a pack: its id, and its files by name and text.
-type Unpacked = (String, Vec<(String, String)>);
+/// A package out of a pack: its id, what it is, and its files by name and
+/// text.
+type Unpacked = (String, Kind, Vec<(String, String)>);
 
 /// A pack's document as its packages, each an id and its files, in the
 /// document's order. A package that breaks a rule - a name that is not
 /// one, a file that does not match its digest, a manifest that is not this
 /// package's or that this build cannot read - is left out and logged; the
 /// rest of the pack stands. An error is a document that is no pack.
-fn read_pack(bytes: &[u8]) -> Result<Vec<Unpacked>, String> {
+fn read_pack(bytes: &[u8]) -> Result<(Vec<Unpacked>, Vec<PackedFont>), String> {
     let pack: Pack = serde_json::from_slice(bytes)
         .map_err(|error| format!("its document could not be read: {error}"))?;
     if pack.format != FORMAT {
@@ -423,7 +515,7 @@ fn read_pack(bytes: &[u8]) -> Result<Vec<Unpacked>, String> {
     for packed in pack.packages {
         let id = packed.id.clone();
         match read_package(packed) {
-            Ok(files) if seen.insert(id.clone()) => packages.push((id, files)),
+            Ok((kind, files)) if seen.insert(id.clone()) => packages.push((id, kind, files)),
             Ok(_) => {
                 log::warn!("library: the package {id} is in its pack twice; the first is kept")
             }
@@ -433,11 +525,27 @@ fn read_pack(bytes: &[u8]) -> Result<Vec<Unpacked>, String> {
     if packages.is_empty() {
         return Err("none of its packages could be kept".to_owned());
     }
-    Ok(packages)
+    let mut named = BTreeSet::new();
+    let fonts = pack
+        .fonts
+        .into_iter()
+        .take(MAX_FONTS)
+        .filter(|font| {
+            let fits = font_ok(&font.file)
+                && font_path_ok(&font.path)
+                && (1..=MAX_FONT_BYTES).contains(&font.bytes)
+                && named.insert(font.file.to_ascii_lowercase());
+            if !fits {
+                log::warn!("library: the font {:?} of a pack is left out", font.file);
+            }
+            fits
+        })
+        .collect();
+    Ok((packages, fonts))
 }
 
-fn read_package(packed: Packed) -> Result<Vec<(String, String)>, String> {
-    use sha2::{Digest, Sha256};
+/// A package's kind, and its files by name and text.
+fn read_package(packed: Packed) -> Result<(Kind, Vec<(String, String)>), String> {
     if !id_ok(&packed.id) {
         return Err("not an id a package has".to_owned());
     }
@@ -461,11 +569,7 @@ fn read_package(packed: Packed) -> Result<Vec<(String, String)>, String> {
             return Err(format!("{} is over {MAX_FILE_BYTES} bytes", file.path));
         }
         total += file.text.len();
-        let digest: String = Sha256::digest(file.text.as_bytes())
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
-        if !digest.eq_ignore_ascii_case(&file.sha256) {
+        if !hex_digest(file.text.as_bytes()).eq_ignore_ascii_case(&file.sha256) {
             return Err(format!("{} is not the file its digest names", file.path));
         }
         files.push((file.path, file.text));
@@ -473,18 +577,151 @@ fn read_package(packed: Packed) -> Result<Vec<(String, String)>, String> {
     if total > MAX_PACKAGE_BYTES {
         return Err(format!("it is over {MAX_PACKAGE_BYTES} bytes"));
     }
-    let Some((_, manifest)) = files.iter().find(|(path, _)| path == "effect.toml") else {
-        return Err("it has no effect.toml".to_owned());
+    let Some((kind, manifest)) = Kind::ALL.into_iter().find_map(|kind| {
+        let (_, text) = files.iter().find(|(path, _)| path == kind.manifest())?;
+        Some((kind, text))
+    }) else {
+        return Err("it has no effect.toml and no preset.toml".to_owned());
     };
     // The folder is named by the id the pack gives; the catalogue goes by
     // the manifest's. One that says another, or that this build cannot
     // read, would be a folder that fails at every start.
-    let manifest = concat_effects::Manifest::parse(manifest)
-        .map_err(|error| format!("its manifest does not read: {error}"))?;
-    if manifest.effect.id != packed.id {
-        return Err(format!("its manifest is {}'s", manifest.effect.id));
+    let own = match kind {
+        Kind::Effect => {
+            concat_effects::Manifest::parse(manifest)
+                .map_err(|error| format!("its manifest does not read: {error}"))?
+                .effect
+                .id
+        }
+        Kind::Text => crate::text_presets::check(manifest)
+            .map_err(|error| format!("its preset does not read: {error}"))?,
+    };
+    if own != packed.id {
+        return Err(format!("its manifest is {own}'s"));
     }
-    Ok(files)
+    Ok((kind, files))
+}
+
+/// Fetches the fonts the packs' text presets are set in and that are not
+/// here yet, each held to the digest its pack gives, and hands `came` how
+/// far it is after each few that arrive. A font that will not come is
+/// logged and asked for again at the next start; until it is here its
+/// presets are not offered. Returns how far it got.
+pub fn sync_fonts(hub: &Hub, dirs: &AppDirs, came: &mut dyn FnMut(Fetched)) -> Fetched {
+    take_fonts(
+        &dirs.packs(),
+        &|font| fetch(&format!("{}{}", hub.base(), font.path), font.bytes),
+        came,
+    )
+}
+
+/// Whether `path` is a font's on the Hub: joined to its address, it can
+/// lead nowhere else.
+fn font_path_ok(path: &str) -> bool {
+    path.strip_prefix("/library/fonts/").is_some_and(|name| {
+        !name.is_empty()
+            && !name.contains("..")
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    })
+}
+
+/// How far fetching the fonts is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Fetched {
+    /// The fonts that came.
+    pub came: usize,
+    /// The fonts that were not here when it began.
+    pub wanted: usize,
+}
+
+/// Whether every text preset the packs hold is here with its font: false
+/// before the first pack of them came.
+pub fn texts_are_here(dirs: &AppDirs) -> bool {
+    let root = dirs.packs();
+    let kept = Kept::read(&root);
+    let fonts = kept.packs.values().flat_map(|pack| &pack.fonts);
+    let mut ids = kept.packs.values().flat_map(|pack| &pack.packages);
+    let texts = Kind::Text.folder(&root);
+    ids.any(|id| texts.join(id).is_dir()) && fonts_wanted(&root, fonts).is_empty()
+}
+
+/// Those of `fonts` that are not in the folder, each once.
+fn fonts_wanted<'a>(root: &Path, fonts: impl Iterator<Item = &'a PackedFont>) -> Vec<PackedFont> {
+    let folder = root.join("fonts");
+    let mut asked = HashSet::new();
+    fonts
+        .filter(|font| {
+            font_ok(&font.file)
+                && std::fs::metadata(folder.join(&font.file))
+                    .map_or(true, |there| there.len() != font.bytes)
+                && asked.insert(font.file.as_str())
+        })
+        .cloned()
+        .collect()
+}
+
+/// How many fonts are asked for at once: enough that a hundred small files
+/// do not each wait for the one before, few enough to leave a slow line
+/// to whatever else is on it.
+const FONTS_AT_ONCE: usize = 4;
+
+fn take_fonts(
+    root: &Path,
+    fetch: &(dyn Fn(&PackedFont) -> Result<Vec<u8>, String> + Sync),
+    came: &mut dyn FnMut(Fetched),
+) -> Fetched {
+    let folder = root.join("fonts");
+    let kept = Kept::read(root);
+    let wanted = fonts_wanted(root, kept.packs.values().flat_map(|pack| &pack.fonts));
+    let mut far = Fetched {
+        came: 0,
+        wanted: wanted.len(),
+    };
+    for some in wanted.chunks(FONTS_AT_ONCE) {
+        let took: Vec<bool> = std::thread::scope(|scope| {
+            let folder = &folder;
+            let asked: Vec<_> = some
+                .iter()
+                .map(|font| {
+                    scope.spawn(move || {
+                        let bytes = fetch(font)?;
+                        if !hex_digest(&bytes).eq_ignore_ascii_case(&font.sha256) {
+                            return Err("it is not the file its pack names".to_owned());
+                        }
+                        // Beside its place, then moved: a font half written
+                        // would be read as a broken one.
+                        let part = folder.join(format!("{}.part", font.file));
+                        write_whole(&part, &bytes)
+                            .and_then(|()| std::fs::rename(&part, folder.join(&font.file)))
+                            .map_err(|error| error.to_string())
+                    })
+                })
+                .collect();
+            asked
+                .into_iter()
+                .zip(some)
+                .map(|(asked, font)| {
+                    let done = asked
+                        .join()
+                        .unwrap_or_else(|_| Err("it stopped".to_owned()));
+                    if let Err(why) = &done {
+                        log::warn!("library: the font {} did not come: {why}", font.file);
+                    }
+                    done.is_ok()
+                })
+                .collect()
+        });
+        let here = took.iter().filter(|took| **took).count();
+        far.came += here;
+        // Nothing of a whole round came: the Hub is not there to ask.
+        if here == 0 {
+            break;
+        }
+        came(far);
+    }
+    far
 }
 
 /// Writes a package's files as `folder/<id>`, whole or not at all: into
@@ -588,6 +825,23 @@ fn file_ok(name: &str) -> bool {
         && name.as_bytes()[0].is_ascii_alphanumeric()
         && !name.contains("..")
         && !device(stem)
+}
+
+/// A bare font file's name: letters, digits, hyphens and underscores,
+/// ending in one of the two kinds of font there are.
+fn font_ok(name: &str) -> bool {
+    let Some(stem) = [".ttf", ".otf"]
+        .iter()
+        .find_map(|end| name.strip_suffix(end))
+    else {
+        return false;
+    };
+    !stem.is_empty()
+        && name.len() <= 100
+        && stem
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        && !device(&stem.to_ascii_lowercase())
 }
 
 /// The library packages whose shaders have passed the window's trial, so
@@ -1074,6 +1328,48 @@ mod tests {
         );
     }
 
+    /// A document fetched once is not fetched again: another build of the
+    /// app, or a folder that went missing, reads the one kept, unless it is
+    /// no longer the one the index names.
+    #[test]
+    fn a_document_is_fetched_once() {
+        use index::tests::{envelope, index as indexed, key, public};
+        let root = tempfile::tempdir().expect("a folder");
+        let (master, working) = (key(1), key(2));
+        let roots = [public(&master)];
+        let roots: Vec<&str> = roots.iter().map(String::as_str).collect();
+        let one = pack(&[package("concat.pack-one")]);
+        let list = envelope(
+            &master,
+            &working,
+            1,
+            &indexed(
+                1,
+                serde_json::json!([{ "slug": "concat-library", "versions": [offer("1", 100, &one)] }]),
+            ),
+        );
+        let mut fetched = 0;
+        let mut sync = || {
+            bring_level(root.path(), &list, &roots, 10, &mut |_| {
+                fetched += 1;
+                Ok(one.clone())
+            })
+            .expect("it stands");
+            assert!(there(root.path(), "concat.pack-one"));
+        };
+        sync();
+        let noted = root.path().join("effects.json");
+        let text = std::fs::read_to_string(&noted).expect("the note");
+        std::fs::write(&noted, text.replace(env!("CARGO_PKG_VERSION"), "0.0.1")).expect("written");
+        sync();
+        std::fs::remove_dir_all(root.path().join("effects")).expect("removed");
+        sync();
+        std::fs::write(root.path().join("documents/concat-library.json"), "{}").expect("written");
+        std::fs::remove_dir_all(root.path().join("effects")).expect("removed");
+        sync();
+        assert_eq!(fetched, 2, "once, and once for the one that was damaged");
+    }
+
     #[test]
     fn names_that_could_leave_the_folder_are_not_names() {
         for id in ["concat.neon-edge", "studio.a.b", "a1.b2"] {
@@ -1121,5 +1417,108 @@ mod tests {
         assert!(reopened.passed(&folder));
         std::fs::write(folder.join("effect.wgsl"), "two").expect("written");
         assert!(!reopened.passed(&folder));
+    }
+
+    const PRESET: &str = "id = \"concat.text-one\"\nname = \"One\"\ncategory = \"neon\"\n\
+        font = \"One-Regular.ttf\"\n[style]\ncontent = \"One\"\nfontFamily = \"One\"\n";
+
+    fn text_pack(id: &str, preset: &str, font: &serde_json::Value) -> Vec<u8> {
+        let package = serde_json::json!({
+            "id": id,
+            "files": [{ "path": "preset.toml", "sha256": digest(preset), "text": preset }],
+        });
+        let mut pack: serde_json::Value =
+            serde_json::from_slice(&pack(&[package])).expect("a pack");
+        pack["fonts"] = serde_json::json!([font]);
+        pack.to_string().into_bytes()
+    }
+
+    fn font(file: &str, bytes: &str) -> serde_json::Value {
+        serde_json::json!({
+            "file": file,
+            "sha256": digest(bytes),
+            "bytes": bytes.len(),
+            "path": "/library/fonts/One-Regular.0123456789ab.ttf",
+            "licence": "OFL-1.1",
+        })
+    }
+
+    /// A text preset lands in its own folder, and its font is fetched once,
+    /// only as the file its pack names; until then the preset is held back.
+    #[test]
+    fn a_text_pack_brings_its_presets_and_their_fonts() {
+        let home = tempfile::tempdir().expect("a folder");
+        let dirs = AppDirs::under(home.path());
+        let root = dirs.packs();
+        let list = [listed("concat-text", "1")];
+        let document = text_pack(
+            "concat.text-one",
+            PRESET,
+            &font("One-Regular.ttf", "a font"),
+        );
+        let synced = take(&root, &list, &mut |_| Ok(document.clone()));
+        assert_eq!((synced.changed, synced.taken), (true, 1));
+        assert!(texts(&dirs).join("concat.text-one/preset.toml").is_file());
+        assert!(!there(&root, "concat.text-one"));
+        let offered = || {
+            crate::text_presets::all(&dirs)
+                .iter()
+                .any(|preset| preset.id == "concat.text-one")
+        };
+        assert!(!offered(), "its font is not here yet");
+
+        let other = take_fonts(&root, &|_| Ok(b"b font".to_vec()), &mut |_| {});
+        assert_eq!(
+            other,
+            Fetched { came: 0, wanted: 1 },
+            "another file under its name is refused"
+        );
+        assert!(!texts_are_here(&dirs));
+        assert!(!fonts(&dirs).join("One-Regular.ttf").exists());
+
+        let mut counts = Vec::new();
+        let far = take_fonts(&root, &|_| Ok(b"a font".to_vec()), &mut |n| counts.push(n));
+        let whole = Fetched { came: 1, wanted: 1 };
+        assert_eq!((far, counts), (whole, vec![whole]));
+        assert!(offered() && texts_are_here(&dirs));
+        take_fonts(&root, &|_| panic!("it is here"), &mut |_| {});
+
+        let next = text_pack(
+            "concat.text-new",
+            &PRESET.replace("text-one", "text-new"),
+            &font("One-Regular.ttf", "a font"),
+        );
+        take(&root, &[listed("concat-text", "2")], &mut |_| {
+            Ok(next.clone())
+        });
+        assert!(!offered(), "a version without it takes it away");
+        assert!(texts(&dirs).join("concat.text-new/preset.toml").is_file());
+    }
+
+    /// A preset under another id, one that does not read, and a font whose
+    /// name is a path are each left out.
+    #[test]
+    fn a_text_pack_that_is_not_as_it_should_be_is_refused() {
+        let good = font("One-Regular.ttf", "a font");
+        assert!(read_pack(&text_pack("concat.text-two", PRESET, &good)).is_err());
+        assert!(read_pack(&text_pack("concat.text-one", "id = 3", &good)).is_err());
+        for name in ["../One.ttf", "One.exe", ".ttf", "con.ttf", "a/b.ttf"] {
+            let (_, fonts) =
+                read_pack(&text_pack("concat.text-one", PRESET, &font(name, "a font")))
+                    .expect("the preset itself is fine");
+            assert!(fonts.is_empty(), "{name}");
+        }
+        for path in [
+            "https://elsewhere.test/One.ttf",
+            "/library/fonts/../One.ttf",
+            "@elsewhere.test/One.ttf",
+            "/library/fonts/",
+        ] {
+            let mut led = good.clone();
+            led["path"] = path.into();
+            let (_, fonts) = read_pack(&text_pack("concat.text-one", PRESET, &led))
+                .expect("the preset itself is fine");
+            assert!(fonts.is_empty(), "{path}");
+        }
     }
 }

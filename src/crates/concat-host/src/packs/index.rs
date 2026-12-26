@@ -50,7 +50,9 @@ pub const PACK_FORMAT: u32 = 1;
 /// What this build's engine can give a package beyond a picture, a time
 /// and its knobs. A version of a pack that needs one not named here is
 /// not for this build.
-pub const ABILITIES: &[&str] = &[];
+///
+/// `text`: a package may be a text preset, and the pack name its fonts.
+pub const ABILITIES: &[&str] = &["text"];
 
 #[derive(Deserialize)]
 struct Envelope {

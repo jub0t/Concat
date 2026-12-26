@@ -21,7 +21,7 @@ use super::effect::{Effect, Mask, MaskSource, Param};
 use super::ids::{ItemId, LaneId, MaskId, MediaId, SequenceId, known};
 use super::index::lowest;
 use super::item::{Content, Heard, Item, LinkKind, MediaCut, Take};
-use super::look::{ShapeStyle, Title};
+use super::look::{Finish, ShapeStyle, Title};
 use super::media::{Media, MediaKind};
 use super::sequence::{Background, Cover, Marker};
 use super::timing::{GraphFault, TimeCurve, TimeMap, dur_in_range, len_in_range, tick_in_range};
@@ -1250,6 +1250,9 @@ fn title(cx: &mut Check<'_>, id: AnyId, title: &Title) {
     if let Some(index) = super::look::bad_word(title) {
         cx.fault(id, Rule::BadWord { index });
     }
+    if let Some(worn) = &title.finish {
+        finish(cx, id, worn);
+    }
     if let Some(looks) = &title.word_looks {
         for look in [
             &looks.upcoming,
@@ -1279,6 +1282,58 @@ fn title(cx: &mut Check<'_>, id: AnyId, title: &Title) {
                 domain,
             );
         }
+    }
+}
+
+fn finish(cx: &mut Check<'_>, id: AnyId, finish: &Finish) {
+    let mut number = |name, value, domain| cx.number(id, name, value, domain);
+    if let Some(blend) = &finish.blend {
+        number("title.finish.blend.angle", blend.angle, Domain::Any);
+        for stop in &blend.stops {
+            number("title.finish.blend.at", stop.at, Domain::Unit);
+        }
+    }
+    for line in &finish.outlines {
+        number(
+            "title.finish.outlines.width",
+            line.width,
+            Domain::NonNegative,
+        );
+    }
+    for shadow in &finish.shadows {
+        number("title.finish.shadows.angle", shadow.angle, Domain::Any);
+        for (name, value) in [
+            ("title.finish.shadows.distance", shadow.distance),
+            ("title.finish.shadows.blur", shadow.blur),
+            ("title.finish.shadows.spread", shadow.spread),
+        ] {
+            number(name, value, Domain::NonNegative);
+        }
+    }
+    if let Some(depth) = &finish.depth {
+        number("title.finish.depth.angle", depth.angle, Domain::Any);
+        number(
+            "title.finish.depth.distance",
+            depth.distance,
+            Domain::NonNegative,
+        );
+    }
+    if let Some(plate) = &finish.plate {
+        number(
+            "title.finish.plate.slant",
+            plate.slant,
+            Domain::Between(-2.0, 2.0),
+        );
+        number(
+            "title.finish.plate.top",
+            plate.top,
+            Domain::Between(0.0, 0.95),
+        );
+        number(
+            "title.finish.plate.edge_width",
+            plate.edge_width,
+            Domain::NonNegative,
+        );
     }
 }
 

@@ -53,7 +53,7 @@ pub use start_watch::{window_drew, window_touched};
 mod close_gate_tests;
 mod panes;
 mod prefs;
-mod presets;
+use concat_host::text_presets as presets;
 mod smoke_export;
 mod source;
 mod speed_ramp;
@@ -744,8 +744,15 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         editor.set_seats(ModelRc::from(models.seats.clone()));
         editor.set_dividers(ModelRc::from(models.dividers.clone()));
         app.set_recents(ModelRc::from(models.recents.clone()));
-        editor.set_style_presets(ModelRc::from(models.style_presets.clone()));
-        editor.set_language_presets(ModelRc::from(models.language_presets.clone()));
+        let shelf = app.global::<crate::ui::TextShelf>();
+        shelf.set_cards(ModelRc::from(models.text_cards.clone()));
+        shelf.set_groups(ModelRc::from(models.text_groups.clone()));
+        let look = app.global::<crate::ui::Look>();
+        look.set_cards(ModelRc::from(models.look_cards.clone()));
+        look.set_palette(ModelRc::from(models.look_palette.clone()));
+        look.set_fill_colours(ModelRc::from(models.look_fill.clone()));
+        look.set_outlines(ModelRc::from(models.look_outlines.clone()));
+        look.set_shadows(ModelRc::from(models.look_shadows.clone()));
         editor.set_font_families(ModelRc::from(models.font_families.clone()));
         app.global::<FontSearch>()
             .set_matches(ModelRc::from(models.font_matches.clone()));
@@ -1620,6 +1627,69 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         let library = app.global::<Library>();
         library.on_query_changed(on_window!(|state, shelf: i32, text: SharedString| {
             state.library_query(shelf, &text);
+        }));
+        app.global::<crate::ui::TextShelf>()
+            .on_shown(on_window!(|state| {
+                state.show_text_shelf();
+            }));
+        let look = app.global::<crate::ui::Look>();
+        look.on_shown(on_window!(|state| {
+            state.show_text_shelf();
+        }));
+        look.on_download(on_window!(|state| {
+            state.download_styles();
+        }));
+        look.on_search(on_window!(|state, text: SharedString| {
+            state.look_search(&text);
+        }));
+        look.on_take(on_window!(|state, part: i32| {
+            state.look_part(part);
+        }));
+        look.on_wear(on_window!(|state, id: SharedString| {
+            state.look_wear(&id);
+        }));
+        look.on_shuffle(on_window!(|state| {
+            state.look_shuffle();
+        }));
+        look.on_save(on_window!(|state| {
+            state.look_save();
+        }));
+        look.on_forget(on_window!(|state, id: SharedString| {
+            state.look_forget(&id);
+        }));
+        look.on_recolour(on_lanes!(|state, index: i32, value: slint::Color| {
+            state.look_recolour(index, value);
+        }));
+        look.on_set_fill(on_window!(|state, kind: crate::ui::LookFill| {
+            state.look_fill(kind);
+        }));
+        look.on_set_cut(on_window!(|state, cut: i32| {
+            state.look_cut(cut);
+        }));
+        look.on_set(on_lanes!(|state,
+                               field: crate::ui::LookField,
+                               index: i32,
+                               value: f32| {
+            state.look_set(field, index, value);
+        }));
+        look.on_set_colour(on_lanes!(
+            |state, which: crate::ui::LookColour, index: i32, value: slint::Color| {
+                state.look_colour(which, index, value);
+            }
+        ));
+        look.on_add(on_window!(|state, layer: crate::ui::LookLayer| {
+            state.look_add(layer);
+        }));
+        look.on_remove(on_window!(|state,
+                                   layer: crate::ui::LookLayer,
+                                   index: i32| {
+            state.look_remove(layer, index);
+        }));
+        look.on_move(on_window!(|state,
+                                 layer: crate::ui::LookLayer,
+                                 index: i32,
+                                 by: i32| {
+            state.look_move(layer, index, by);
         }));
         library.on_group_changed(on_window!(|state, shelf: i32, index: i32| {
             state.library_group(shelf, index);

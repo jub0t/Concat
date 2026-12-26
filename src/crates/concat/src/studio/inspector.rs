@@ -186,13 +186,10 @@ fn text_style_field(field: ClipField) -> bool {
             | ClipField::TextCase
             | ClipField::TextOpacity
             | ClipField::Align
-            | ClipField::StrokeWidth
-            | ClipField::Shadow
             | ClipField::LineHeight
             | ClipField::Tracking
             | ClipField::TextWidth
             | ClipField::TextHeight
-            | ClipField::StrokeOpacity
             | ClipField::BackgroundOpacity
             | ClipField::BackgroundRadius
             | ClipField::BackgroundPaddingX
@@ -503,7 +500,7 @@ pub(super) fn case_number(case: &model::TextCase) -> i32 {
 /// One of the Text tab's numbers onto a title's look.
 fn set_title(text: &mut Title, field: ClipField, value: f64) {
     match field {
-        ClipField::FontSize => text.font_size = value.clamp(0.01, 0.5),
+        ClipField::FontSize => concat_host::look_parts::resize(text, value.clamp(0.01, 0.5)),
         ClipField::FontWeight => text.font_weight = value.clamp(100.0, 900.0),
         ClipField::Italic => text.italic = value != 0.0,
         ClipField::Underline => text.underline = value != 0.0,
@@ -517,17 +514,11 @@ fn set_title(text: &mut Title, field: ClipField, value: f64) {
                 _ => TextAlign::Center,
             }
         }
-        ClipField::StrokeWidth => text.stroke_width = value.clamp(0.0, 0.15),
-        ClipField::Shadow => text.shadow = value != 0.0,
         ClipField::LineHeight => text.line_height = value.clamp(0.7, 2.5),
         ClipField::Tracking => text.tracking = value.clamp(-0.05, 0.3),
         ClipField::TextWidth => text.max_width = value.clamp(0.0, 2.0),
         ClipField::TextHeight => text.max_height = value.clamp(0.0, 2.0),
-        // The outline's opacity is its colour's alpha.
-        ClipField::StrokeOpacity => {
-            text.stroke_color.a = (value.clamp(0.0, 1.0) * 255.0).round() as u8;
-        }
-        // The plate's opacity is its colour's alpha the same way, never zero
+        // The plate's opacity is its colour's alpha, never zero
         // from the dial: the switch is what takes the plate away.
         ClipField::BackgroundOpacity => {
             let plate = text.plate.unwrap_or(model::Color {
@@ -785,5 +776,27 @@ mod tests {
         })
         .expect("a crop");
         assert!(tight.left + tight.right <= 0.95 + 1e-9);
+    }
+
+    /// Bigger letters have the outline, the spacing and the plate they
+    /// had, bigger by as much.
+    #[test]
+    fn a_look_keeps_its_shape_in_another_size() {
+        let mut text = Title {
+            font_size: 0.1,
+            stroke_width: 0.01,
+            tracking: 0.004,
+            plate_radius: 0.02,
+            ..Title::default()
+        };
+        set_title(&mut text, ClipField::FontSize, 0.2);
+        for (is, want) in [
+            (text.font_size, 0.2),
+            (text.stroke_width, 0.02),
+            (text.tracking, 0.008),
+            (text.plate_radius, 0.04),
+        ] {
+            assert!((is - want).abs() < 1e-9, "{is} is not {want}");
+        }
     }
 }

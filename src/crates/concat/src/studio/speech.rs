@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah
 //! Speech: voices and the lines read in them.
 
+use super::text_shelf::Fetch;
 use super::*;
 
 impl Studio {
@@ -206,41 +207,93 @@ impl Studio {
     }
 
     /// Brings the library's packs level with what the Hub lists, on the
-    /// long lane, and reads the catalogue again when a pack arrived or
-    /// changed: its effects are then on the shelves beside the built-ins,
-    /// their cards drawn as any package's are. Once a launch, and when the
-    /// switch in Settings is turned on; nothing is asked while it is off
-    /// (`Preferences::library_sync`). Said nowhere
-    /// but the log: a Hub that does not answer costs nothing, and what was
-    /// kept from an earlier launch is already loaded.
+    /// long lane: when a pack arrived or changed, the catalogue and the
+    /// text presets are read again, so its effects and looks are on the
+    /// shelves beside the built-ins. Then the fonts the looks are set in,
+    /// each look showing once its own is here. Once a launch, when the
+    /// switch in Settings is turned on, and when the Text page asks for
+    /// looks that did not come; nothing is asked while the switch is off
+    /// (`Preferences::library_sync`). What is here is never asked for
+    /// again, so a Hub that does not answer costs only what is new, and is
+    /// said on the Text page alone, while looks are missing there.
     pub fn sync_library(&mut self) {
-        if !self.prefs.syncs_library() {
+        /// How many fonts come between one reading of the presets and the
+        /// next: a few times over a whole library, not for every file.
+        const FONTS_A_READING: usize = 24;
+        self.count_styles();
+        if !self.prefs.syncs_library() || matches!(self.text_shelf.fetch, Fetch::Under(_)) {
             return;
         }
+        self.text_shelf.fetch = Fetch::Under(0.0);
         let dirs = self.host.dirs.clone();
         crate::host::spawn_long(
-            move || concat_host::packs::sync(&concat_host::account::Hub::new(), &dirs),
-            |studio, app, models, synced| match synced {
-                Ok(synced) => {
-                    log::info!(
-                        "library: {} packs listed, {} taken{}",
-                        synced.listed,
-                        synced.taken,
+            move || {
+                let hub = concat_host::account::Hub::new();
+                match concat_host::packs::sync(&hub, &dirs) {
+                    Ok(synced) => {
+                        log::info!(
+                            "library: {} packs listed, {} taken{}",
+                            synced.listed,
+                            synced.taken,
+                            if synced.changed {
+                                "; the shelves are read again"
+                            } else {
+                                ""
+                            }
+                        );
                         if synced.changed {
-                            "; the shelves are read again"
-                        } else {
-                            ""
+                            crate::host::on_ui(|studio, _, _| {
+                                studio.reload_packages(false);
+                                studio.refresh_art();
+                            });
+                            Self::reread_text_presets(&dirs);
                         }
-                    );
-                    if synced.changed {
-                        studio.reload_packages(false);
-                        studio.refresh_art();
-                        studio.publish(app, models);
+                    }
+                    Err(why) => {
+                        log::info!("library: not brought level this launch: {why}");
+                        return Fetch::Failed;
                     }
                 }
-                Err(why) => log::info!("library: not brought level this launch: {why}"),
+                let mut read = 0;
+                let fetched = concat_host::packs::sync_fonts(&hub, &dirs, &mut |far| {
+                    if far.came >= read + FONTS_A_READING {
+                        read = far.came;
+                        Self::reread_text_presets(&dirs);
+                    }
+                    let done = far.came as f32 / far.wanted.max(1) as f32;
+                    crate::host::on_ui(move |studio, _, _| {
+                        studio.text_shelf.fetch = Fetch::Under(done);
+                    });
+                });
+                if fetched.came > 0 {
+                    log::info!("library: {} fonts taken", fetched.came);
+                    if fetched.came > read {
+                        Self::reread_text_presets(&dirs);
+                    }
+                }
+                if fetched.came < fetched.wanted {
+                    Fetch::Failed
+                } else {
+                    Fetch::Done
+                }
+            },
+            |studio, _, _, fetch| {
+                studio.count_styles();
+                studio.text_shelf.fetch = fetch;
             },
         );
+    }
+
+    /// Reads the text presets and the fonts again where it is called, and
+    /// hands them to the window.
+    pub(super) fn reread_text_presets(dirs: &concat_host::dirs::AppDirs) {
+        let found = presets::all(dirs);
+        let fonts = presets::installed_fonts(dirs);
+        crate::host::on_ui(move |studio, _, _| {
+            studio.text_presets = found;
+            studio.installed_fonts = fonts;
+            studio.paint_text_cards();
+        });
     }
 
     /// Starts the watch on the effects folder: a poll every two seconds,

@@ -78,6 +78,7 @@ mod gestures;
 mod inspector;
 mod keyboard;
 mod keyframes;
+mod look_panel;
 mod menus;
 #[cfg(test)]
 mod merge_words_tests;
@@ -91,6 +92,7 @@ mod speech;
 mod speed_curve_tests;
 mod stage;
 mod text;
+mod text_shelf;
 mod toast;
 pub use toast::ToastState;
 mod vision;
@@ -101,8 +103,7 @@ use crate::dock::{
     Dock, DockLayout, SEAT_GAP, default_dock, lay_out, nearest_row, row_at, row_top,
 };
 use crate::format::{
-    WAVE_BAR, WAVE_PITCH, frames_timecode, hex_of, running_time, wave_columns, wave_path,
-    when_phrase,
+    WAVE_BAR, WAVE_PITCH, frames_timecode, running_time, wave_columns, wave_path, when_phrase,
 };
 use crate::grading;
 use crate::host::{
@@ -880,10 +881,16 @@ pub struct Models {
     pub seats: Rc<VecModel<SeatBox>>,
     pub dividers: Rc<VecModel<DockDivider>>,
     pub recents: Rc<VecModel<RecentProjectData>>,
-    /// The Latin ones, for the Text page's Styles shelf.
-    pub style_presets: Rc<VecModel<TextPresetData>>,
-    /// The rest, by the writing they are for, for its Languages shelf.
-    pub language_presets: Rc<VecModel<TextPresetData>>,
+    /// The Text page's cards, as its shelf and its search let through.
+    pub text_cards: Rc<VecModel<TextCardData>>,
+    /// Its shelves, by name.
+    pub text_groups: Rc<VecModel<SharedString>>,
+    /// The Text tab's styles, and the shown title's look; see `look_panel`.
+    pub look_cards: Rc<VecModel<TextCardData>>,
+    pub look_palette: Rc<VecModel<slint::Color>>,
+    pub look_fill: Rc<VecModel<slint::Color>>,
+    pub look_outlines: Rc<VecModel<crate::ui::LookOutlineData>>,
+    pub look_shadows: Rc<VecModel<crate::ui::LookShadowData>>,
     /// The families a title can be set in; see `Studio::font_families`.
     pub font_families: Rc<VecModel<SharedString>>,
     /// Those of them the font picker's search lets through.
@@ -970,8 +977,13 @@ impl Models {
             seats: Rc::new(VecModel::default()),
             dividers: Rc::new(VecModel::default()),
             recents: Rc::new(VecModel::default()),
-            style_presets: Rc::new(VecModel::default()),
-            language_presets: Rc::new(VecModel::default()),
+            text_cards: Rc::new(VecModel::default()),
+            text_groups: Rc::new(VecModel::default()),
+            look_cards: Rc::new(VecModel::default()),
+            look_palette: Rc::new(VecModel::default()),
+            look_fill: Rc::new(VecModel::default()),
+            look_outlines: Rc::new(VecModel::default()),
+            look_shadows: Rc::new(VecModel::default()),
             font_families: Rc::new(VecModel::default()),
             font_matches: Rc::new(VecModel::default()),
             caption_cards: Rc::new(VecModel::default()),
@@ -1090,7 +1102,7 @@ pub struct Studio {
     pub prefs: Preferences,
     /// What each effect library is showing, indexed the way `SHELF_KINDS`
     /// is: 0 filters, 1 effects, 2 audio.
-    pub library: [LibraryView; 4],
+    pub library: [LibraryView; 5],
 
     // ── the edit ──
     pub session: Option<Session>,
@@ -1373,6 +1385,10 @@ pub struct Studio {
     /// Every speaker the voice engine offers, in its own order.
     /// The looks the Text page offers; see `presets`.
     pub text_presets: Vec<TextPreset>,
+    /// The pictures on the Text page's cards; see `text_shelf`.
+    text_shelf: text_shelf::TextShelf,
+    /// The Text tab's styles and shuffle.
+    look_panel: look_panel::LookPanel,
     /// The fonts in the app's own folder - imported from the Text
     /// inspector, or brought by a preset - as (family, file), read once at
     /// start and added to as files come in. Offered to every title; a
@@ -3150,6 +3166,8 @@ impl Studio {
             voiceover: crate::panes::voiceover::VoiceoverPane::default(),
             account: crate::panes::account::AccountPane::default(),
             text_presets,
+            text_shelf: text_shelf::TextShelf::default(),
+            look_panel: look_panel::LookPanel::default(),
             installed_fonts: presets::installed_fonts(&host.dirs),
             system_fonts: Vec::new(),
             fonts_published: std::cell::Cell::new(None),

@@ -142,7 +142,6 @@ impl Studio {
                     // The fill is the words' own colour; its strength is
                     // the title's opacity.
                     ClipTextField::Color => text.color = model::Color { a: 255, ..colour },
-                    ClipTextField::StrokeColor => text.stroke_color = colour,
                     // A plate seen through entirely is no plate.
                     ClipTextField::Background => text.plate = (colour.a > 0).then_some(colour),
                     _ => {}
@@ -320,6 +319,7 @@ impl Studio {
         style.runs.clear();
         self.prefs.title_look = Some(crate::prefs::TitleLook::from_title(&style));
         self.prefs.save(&self.host.dirs);
+        self.paint_text_cards();
         self.notify(&t("textPanel.newTitlesUseThisStyle"), false);
     }
 

@@ -1,0 +1,11 @@
+id = "default"
+name = "Title"
+category = "Basic"
+language = "Latin"
+order = 0
+
+[style]
+content = "New title"
+fontFamily = "Hanken Grotesk"
+fontWeight = 600
+fontSize = 0.09

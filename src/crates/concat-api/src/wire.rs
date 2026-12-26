@@ -825,6 +825,10 @@ pub struct TextStyle {
     pub background_padding_y: f64,
     /// The plate's corners.
     pub background_radius: f64,
+    /// What the letters wear beyond the fields above: blends, colours in
+    /// turn, more outlines, shadows and glows, depth, how the plate is cut.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finish: Option<concat_host::finish::FinishForm>,
     /// Words with a look of their own.
     pub runs: Vec<TextRun>,
     /// When each word is said, for a caption heard from speech. Left out
@@ -1097,6 +1101,10 @@ impl TextStyle {
             background_padding_x: title.plate_padding_x,
             background_padding_y: title.plate_padding_y,
             background_radius: title.plate_radius,
+            finish: title
+                .finish
+                .as_deref()
+                .map(concat_host::finish::FinishForm::of),
             runs: title
                 .runs
                 .iter()
@@ -1175,6 +1183,12 @@ impl TextStyle {
             plate_padding_x: self.background_padding_x,
             plate_padding_y: self.background_padding_y,
             plate_radius: self.background_radius,
+            finish: self
+                .finish
+                .as_ref()
+                .map(concat_host::finish::FinishForm::doc)
+                .transpose()?
+                .map(Box::new),
             runs,
             words: self
                 .words

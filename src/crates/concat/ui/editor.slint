@@ -10,7 +10,7 @@ import {
     CurveData, CurveGroupData, WheelData, WheelGroupData,
 } from "inspector/grading.slint";
 import {
-    MediaFilter, MediaItemData, TemplateCardData, TextPresetData,
+    MediaFilter, MediaItemData, TemplateCardData,
 } from "workspace/media-pane.slint";
 import { CaptionsSheetData } from "dialogs/captions.slint";
 import { DockDivider, DockSide, SeatBox } from "dock.slint";
@@ -109,10 +109,6 @@ export global Editor {
     callback media-context(id: int);
 
     // library catalogue pages
-    /// The Latin presets, for the desktop's Styles shelf.
-    in-out property <[TextPresetData]> style-presets;
-    /// The presets for other writing, for its Languages shelf.
-    in-out property <[TextPresetData]> language-presets;
     /// A title placed at the playhead in the look `preset` names;
     /// "default" is the plain title.
     callback library-add-text(preset: string);

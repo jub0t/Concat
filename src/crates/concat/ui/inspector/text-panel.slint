@@ -15,6 +15,9 @@ import {
     ColourField, HelpButton, InspectorFmt, Param, ParamFormat, SwitchRow,
 } from "controls.slint";
 import {
+    DepthSection, FillSection, OutlineSection, PlateCutRows, ShadowSection, StyleSection,
+} from "look-panel.slint";
+import {
     ClipField, ClipTextField, SelectedClipData, TextAlignment,
 } from "../timeline/model.slint";
 
@@ -25,8 +28,9 @@ import {
 // Offering those tabs would be offering panels that can only say "nothing
 // here", which is why the tab strip drops them rather than disabling them.
 //
-// Five drawers, in the order a title is made: the words, their typography,
-// the stroke around them, the box they sit in, and where the box goes.
+// The drawers are in the order a title is made: the words, a style to start
+// from, their typography, the parts of the look - see look-panel.slint -
+// the box they sit in, and where the box goes.
 //
 // The document keeps sizes as fractions of the output frame, never points
 // or pixels, so a title dialled in at 1080p does not move when the project
@@ -69,8 +73,6 @@ export component TextPanel inherits VerticalLayout {
     // AdjustPanel, which has the same problem for the same reason.
     property <float> size;
     property <float> alpha;
-    property <float> stroke-width;
-    property <float> stroke-alpha;
     property <float> plate-alpha;
     property <float> plate-radius;
     /// The background's air, in pixels of the frame like the box's sides.
@@ -104,8 +106,6 @@ export component TextPanel inherits VerticalLayout {
     function seed() {
         root.size = root.selected.font-size;
         root.alpha = root.selected.text-opacity;
-        root.stroke-width = root.selected.stroke-width;
-        root.stroke-alpha = root.selected.stroke-opacity;
         root.plate-alpha = root.selected.plate-opacity;
         root.plate-radius = root.selected.plate-radius;
         root.plate-pad-x = root.selected.plate-padding-x * root.frame-h;
@@ -375,17 +375,17 @@ export component TextPanel inherits VerticalLayout {
         }
     }
 
+    // A style is the whole title's, so there is none to pick for some of
+    // its words.
+    if !root.selected.styling-words: StyleSection { }
+
     // ── typography ───────────────────────────────────────────────────────
-    // The face, its weight and size, and its colour: one drawer, because
-    // they are one decision. A colour drawer apart from the font it colours
-    // was two places to look for how the words look.
+    // The face, its weight, its size and its case.
     Section {
         typography := SectionHeader {
             title: I18n.t("textPanel.typography");
             collapsible: true;
-            summary: root.selected.font-family + " · "
-                + InspectorFmt.format(ParamFormat.height, root.size) + " · "
-                + root.selected.fill-hex;
+            summary: root.selected.font-family;
         }
 
         if typography.open: SectionBody {
@@ -547,9 +547,9 @@ export component TextPanel inherits VerticalLayout {
             }
         }
 
-        // The fill has no alpha of its own: the title's Opacity below is
-        // the one dial for how solid the words are.
-        ColourField {
+        // The selected words' own colour. The whole title's is in the fill's
+        // drawer, which has more than one colour to offer.
+        if root.selected.styling-words: ColourField {
             label: I18n.t("common.color");
             value: root.selected.fill;
             alpha: false;
@@ -568,37 +568,48 @@ export component TextPanel inherits VerticalLayout {
             unit-scale: 100;
             changed(v) => { root.set(ClipField.text-opacity, v); root.commit(); }
         }
-
-        SwitchRow {
-            label: I18n.t("textPanel.dropShadow");
-            checked: root.selected.shadow;
-
-            HelpButton { text: I18n.t("textPanel.softShadowUnderWords"); }
-
-            toggled(on) => { root.set(ClipField.shadow, on ? 1 : 0); root.commit(); }
         }
+    }
 
-        // The background: the plate, to the painter and the document. A
-        // colour, not a flag - turning it off is clearing it, and fully
-        // transparent is what "none" is stored as.
-        SwitchRow {
-            label: I18n.t("textPanel.background");
-            checked: root.selected.plated;
+    if !root.selected.styling-words: FillSection {
+        colour: root.selected.fill;
+        changed-colour(value) => {
+            root.set-colour(ClipTextField.color, value);
+            root.commit();
+        }
+    }
+    OutlineSection { }
+    ShadowSection { }
+    DepthSection { }
 
-            HelpButton { text: I18n.t("textPanel.solidBoxBehindWords"); }
-
-            toggled(on) => {
+    // ── background ───────────────────────────────────────────────────────
+    // The plate, to the painter and the document. A colour, not a flag -
+    // turning it off is clearing it, and fully transparent is what "none"
+    // is stored as.
+    Section {
+        background := SectionHeader {
+            title: I18n.t("textPanel.background");
+            collapsible: true;
+            open: false;
+            switchable: true;
+            on: root.selected.plated;
+            switched(on) => {
                 root.set-colour(ClipTextField.background,
                     on ? Theme.plate-on : Colors.transparent);
                 root.commit();
+                if (on) {
+                    self.open = true;
+                }
             }
+
+            HelpButton { text: I18n.t("textPanel.solidBoxBehindWords"); }
         }
 
-        // The background's opacity is its colour's alpha, as the stroke's
-        // is, and the dial below is the one place it is set: the picker
+        if background.open && root.selected.plated: SectionBody {
+        // The background's opacity is its colour's alpha, and the dial below is the one place it is set: the picker
         // offers no strip of its own, shows the colour solid, and a colour
         // picked keeps the opacity that was dialled.
-        if root.selected.plated: ColourField {
+        ColourField {
             label: I18n.t("textPanel.backgroundColor");
             value: root.selected.plate.with-alpha(1);
             alpha: false;
@@ -608,7 +619,7 @@ export component TextPanel inherits VerticalLayout {
             }
         }
 
-        if root.selected.plated: Param {
+        Param {
             label: I18n.t("textPanel.backgroundOpacity");
             value <=> root.plate-alpha;
             minimum: 0.01;
@@ -621,10 +632,9 @@ export component TextPanel inherits VerticalLayout {
             changed(v) => { root.set(ClipField.background-opacity, v); root.commit(); }
         }
 
-        // A fraction of the frame's height like the stroke's width, shown
-        // the same way, so the corners stay in proportion at any export
+        // A fraction of the frame's height, so the corners stay in proportion at any export
         // size; zero reads "none" and is square.
-        if root.selected.plated: Param {
+        Param {
             label: I18n.t("textPanel.cornerRadius");
             value <=> root.plate-radius;
             minimum: 0;
@@ -642,7 +652,7 @@ export component TextPanel inherits VerticalLayout {
         // themselves - a sized box is exactly its size. The lock at the end
         // makes the two one number: locking takes the Y to the X at once,
         // and from then on an edit to either is an edit to both.
-        if root.selected.plated: Row {
+        Row {
             label: I18n.t("textPanel.padding");
             label-width: root.label-w;
 
@@ -680,62 +690,8 @@ export component TextPanel inherits VerticalLayout {
                 }
             }
         }
-        }
-    }
 
-    // ── stroke ───────────────────────────────────────────────────────────
-    Section {
-        stroke := SectionHeader {
-            title: I18n.t("textPanel.stroke");
-            collapsible: true;
-            open: false;
-            summary: InspectorFmt.format(ParamFormat.outline, root.stroke-width);
-        }
-
-        if stroke.open: SectionBody {
-        Param {
-            label: I18n.t("common.width");
-            value <=> root.stroke-width;
-            minimum: 0;
-            maximum: 0.15;
-            step: 0.005;
-            default-value: 0;
-            fmt: ParamFormat.outline;
-            unit: "%";
-            unit-scale: 100;
-            changed(v) => { root.set(ClipField.stroke-width, v); root.commit(); }
-        }
-
-        // Always there, dulled while the stroke has no width: the rows
-        // stay where they are, so the colour is found before the width is
-        // dragged up. The stroke's opacity is its colour's alpha - the
-        // picker's strip and this dial are one number - kept apart from
-        // the title's own Opacity so an outline can fade while the words
-        // stay solid.
-        ColourField {
-            enabled: root.stroke-width > 0;
-            label: I18n.t("common.color");
-            value: root.selected.stroke;
-            alpha: true;
-            changed(shade) => {
-                root.set-colour(ClipTextField.stroke-color, shade);
-                root.commit();
-            }
-        }
-
-        Param {
-            enabled: root.stroke-width > 0;
-            label: I18n.t("common.opacity");
-            value <=> root.stroke-alpha;
-            minimum: 0;
-            maximum: 1;
-            step: 0.01;
-            default-value: 1;
-            fmt: ParamFormat.fraction;
-            unit: "%";
-            unit-scale: 100;
-            changed(v) => { root.set(ClipField.stroke-opacity, v); root.commit(); }
-        }
+        PlateCutRows { }
         }
     }
 

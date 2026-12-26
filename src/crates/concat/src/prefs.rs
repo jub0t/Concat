@@ -98,6 +98,8 @@ pub struct TitleLook {
     pub plate_padding_x: f64,
     pub plate_padding_y: f64,
     pub plate_radius: f64,
+    /// What the letters wear beyond the fields above.
+    pub finish: Option<concat_host::finish::FinishForm>,
     pub runs: Vec<TitleLookRun>,
 }
 
@@ -160,6 +162,10 @@ impl TitleLook {
             plate_padding_x: title.plate_padding_x,
             plate_padding_y: title.plate_padding_y,
             plate_radius: title.plate_radius,
+            finish: title
+                .finish
+                .as_deref()
+                .map(concat_host::finish::FinishForm::of),
             runs: title
                 .runs
                 .iter()
@@ -245,6 +251,11 @@ impl TitleLook {
             plate_padding_x: finite(self.plate_padding_x, base.plate_padding_x).max(0.0),
             plate_padding_y: finite(self.plate_padding_y, base.plate_padding_y).max(0.0),
             plate_radius: finite(self.plate_radius, base.plate_radius).max(0.0),
+            finish: self
+                .finish
+                .as_ref()
+                .and_then(|finish| finish.doc().ok())
+                .map(Box::new),
             words: Vec::new(),
             word_looks: None,
         }

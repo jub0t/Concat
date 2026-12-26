@@ -245,8 +245,9 @@ pub use item::{
     VoiceKind, VoiceMix,
 };
 pub use look::{
-    CaptionLook, Gradient, LineHead, ShapeKind, ShapeShadow, ShapeStyle, StrokeAlign, StrokeDash,
-    TextAlign, TextCase, TextRun, TimedWord, Title, VarietyOrder, WordLook, WordLooks, WordMotion,
+    BlendStop, CaptionLook, Finish, Gradient, LineHead, PlateCut, ShapeKind, ShapeShadow,
+    ShapeStyle, StrokeAlign, StrokeDash, TextAlign, TextBlend, TextCase, TextDepth, TextOutline,
+    TextRun, TextShadow, TimedWord, Title, VarietyOrder, WordLook, WordLooks, WordMotion,
     WordMotionKind, WordTime, WordVariety, realign_words, tidy_words,
 };
 pub use media::{

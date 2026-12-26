@@ -1063,7 +1063,7 @@ pub fn frame_at(
 
 /// Encodes an 8-bit RGBA frame as a lossless PNG, dropping the alpha channel
 /// when every pixel is opaque.
-fn encode_png(frame: &Frame) -> Result<Vec<u8>, String> {
+pub(crate) fn encode_png(frame: &Frame) -> Result<Vec<u8>, String> {
     let opaque = frame.pixels().chunks_exact(4).all(|pixel| pixel[3] == 255);
     let (colour, data) = if opaque {
         let mut rgb = Vec::with_capacity(frame.width() as usize * frame.height() as usize * 3);

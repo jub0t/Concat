@@ -29,14 +29,15 @@ use std::num::NonZeroU32;
 
 use crate::id::TypedId;
 use crate::model::{
-    Animated, Background, BeatMarks, Blend, BrushTool, CaptionLook, Color, ColorRange, ColorSpace,
-    Content, Cover, Crop, CutIn, Cutout, CutoutMode, Derived, Ease, Effect, EffectId, Enhanced,
-    Entry, Font, Frame, Gradient, GraphFault, Heard, HeldId, Item, ItemId, Key, Lane, LaneId,
-    LineHead, Link, LinkKind, Loop, Marker, MarkerId, Mask, MaskId, MaskMode, MaskShape,
-    MaskSource, Media, MediaCut, MediaId, MediaKind, MediaOrigin, Motion, Move, Nest, OrderKey,
-    Param, Picture, Raw, Residual, Sequence, SequenceId, ShapeKind, ShapeShadow, ShapeStyle, Size,
-    Sound, SoundStream, Speed, SpeedGraph, SpeedPoint, Stabilize, Stroke, StrokeAlign, StrokeDash,
-    Subject, Take, TextAlign, TextCase, TextRun, TimeCurve, TimeMap, TimePoint, TimedWord, Title,
+    Animated, Background, BeatMarks, Blend, BlendStop, BrushTool, CaptionLook, Color, ColorRange,
+    ColorSpace, Content, Cover, Crop, CutIn, Cutout, CutoutMode, Derived, Ease, Effect, EffectId,
+    Enhanced, Entry, Finish, Font, Frame, Gradient, GraphFault, Heard, HeldId, Item, ItemId, Key,
+    Lane, LaneId, LineHead, Link, LinkKind, Loop, Marker, MarkerId, Mask, MaskId, MaskMode,
+    MaskShape, MaskSource, Media, MediaCut, MediaId, MediaKind, MediaOrigin, Motion, Move, Nest,
+    OrderKey, Param, Picture, PlateCut, Raw, Residual, Sequence, SequenceId, ShapeKind,
+    ShapeShadow, ShapeStyle, Size, Sound, SoundStream, Speed, SpeedGraph, SpeedPoint, Stabilize,
+    Stroke, StrokeAlign, StrokeDash, Subject, Take, TextAlign, TextBlend, TextCase, TextDepth,
+    TextOutline, TextRun, TextShadow, TimeCurve, TimeMap, TimePoint, TimedWord, Title,
     VarietyOrder, VoiceKind, VoiceMix, WordLook, WordLooks, WordMotion, WordMotionKind,
     WordVariety,
 };
@@ -1154,6 +1155,22 @@ part!(WordLooks {
     variety = None,
 });
 part!(WordMotion { kind, seconds });
+part!(Finish {
+    blend = None,
+    turns = Vec::new(),
+    turn_words = false,
+    hollow = false,
+    outlines = Vec::new(),
+    shadows = Vec::new(),
+    depth = None,
+    plate = None,
+});
+part!(TextBlend { stops, angle = 90.0, whole = false });
+part!(BlendStop { at, color });
+part!(TextOutline { color, width });
+part!(TextShadow { color, angle = 90.0, distance = 0.0, blur = 0.0, spread = 0.0 });
+part!(TextDepth { color, angle = 90.0, distance });
+part!(PlateCut { by_line = false, slant = 0.0, top = 0.0, edge = None, edge_width = 0.0 });
 part!(WordVariety {
     colors,
     order = VarietyOrder::Sequence,
@@ -1175,7 +1192,7 @@ over!(Picture = Picture::default();
 over!(Title = Title::default();
     content, font_family, font_size, font_weight, italic, underline, strikethrough, color,
     opacity, align, case, line_height, tracking, max_width, max_height, stroke_color,
-    stroke_width, shadow, plate, plate_padding_x, plate_padding_y, plate_radius, runs, words,
+    stroke_width, shadow, plate, plate_padding_x, plate_padding_y, plate_radius, finish, runs, words,
     word_looks);
 over!(ShapeStyle = ShapeStyle::default();
     kind, width, height, corner_radius, sides, points, inner_radius, fill, gradient, stroke,

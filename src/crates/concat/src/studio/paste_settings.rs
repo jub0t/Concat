@@ -93,10 +93,11 @@ pub(super) fn settings_commands(
     }
     if let (Some(style), Some(own)) = (doc_view::title(source), doc_view::title(target)) {
         // The look of the words, never the words: each keeps its own
-        // text and the styles of its own words.
+        // text, the styles of its own words, and when each is said.
         patch.title = Some(Title {
             content: own.content.clone(),
             runs: own.runs.clone(),
+            words: own.words.clone(),
             ..style.clone()
         });
     }
@@ -170,7 +171,7 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use concat_doc::commands::{Command, ItemPatch, speed_from_decimal};
-    use concat_doc::model::{Item, ItemId, MediaKind};
+    use concat_doc::model::{Item, ItemId, MediaKind, TimedWord, Title};
 
     use super::settings_commands;
     use crate::doc_view::{self, bench::Bench};
@@ -280,5 +281,44 @@ mod tests {
         paste(&mut bench, source, picture);
         let still_after = clip(&bench, picture);
         assert_eq!(still_after.picture.scale.value, 2.0);
+    }
+
+    /// A caption takes another's look and keeps what it says and when each
+    /// word of it is said.
+    #[test]
+    fn a_caption_keeps_its_own_words_and_their_times() {
+        let mut bench = Bench::new();
+        let mut caption = |at: f64, words: &str, from: f64, size: f64| {
+            let length = words.chars().count() as u32;
+            let made = bench.apply(&Command::AddTextClip {
+                start: doc_view::tick(at),
+                len: None,
+                lane: None,
+                above: true,
+                offset_y: None,
+                title: Some(Title {
+                    content: words.to_owned(),
+                    font_size: size,
+                    words: vec![TimedWord {
+                        start: from,
+                        end: from + 0.5,
+                        from: 0,
+                        to: length,
+                        keyword: false,
+                    }],
+                    ..Title::default()
+                }),
+            });
+            made.created
+                .and_then(|id| id.typed())
+                .expect("the caption is placed")
+        };
+        let source: ItemId = caption(0.0, "hello", 0.0, 0.2);
+        let target = caption(10.0, "world", 1.0, 0.1);
+        paste(&mut bench, source, target);
+        let after = clip(&bench, target);
+        let title = doc_view::title(&after).expect("a title");
+        assert_eq!((title.content.as_str(), title.font_size), ("world", 0.2));
+        assert_eq!(title.words[0].start, 1.0);
     }
 }

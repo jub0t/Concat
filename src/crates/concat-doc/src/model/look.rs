@@ -62,6 +62,10 @@ pub struct Title {
     pub plate_padding_y: f64,
     /// The plate's corner radius; not below zero.
     pub plate_radius: f64,
+    /// What the letters wear beyond the fields above, or none. Boxed: few
+    /// titles have one, and every item is as large as the largest thing
+    /// it can show.
+    pub finish: Option<Box<Finish>>,
     /// Stretches of the words with a look of their own, in order, apart
     /// and inside the words.
     pub runs: Vec<TextRun>,
@@ -101,11 +105,109 @@ impl Default for Title {
             plate_padding_x: 0.0315,
             plate_padding_y: 0.018,
             plate_radius: 0.0135,
+            finish: None,
             runs: Vec::new(),
             words: Vec::new(),
             word_looks: None,
         }
     }
+}
+
+/// What a title's letters wear beyond one colour, one outline and the
+/// plain shadow. Every length is a multiple of the title's `font_size`, so
+/// a look keeps its proportions at any size. From the back: the plate, the
+/// `shadows` in order, the title's plain shadow, the `depth`, the outlines
+/// from the widest in, the fill.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Finish {
+    /// The fill as a blend, for letters whose run gives no colour.
+    pub blend: Option<TextBlend>,
+    /// Colours the letters take in turn, instead of the fill or the blend.
+    pub turns: Vec<Color>,
+    /// The turns go word by word rather than letter by letter.
+    pub turn_words: bool,
+    /// The letters are open: outlines, and what lies behind; no fill.
+    pub hollow: bool,
+    /// Outlines past the title's own, from the inside out, each beyond the
+    /// one before it.
+    pub outlines: Vec<TextOutline>,
+    /// Shadows and glows, the furthest back first.
+    pub shadows: Vec<TextShadow>,
+    /// Sides, as if the letters were cut from something thick.
+    pub depth: Option<TextDepth>,
+    /// How the plate is cut, where the title has one.
+    pub plate: Option<PlateCut>,
+}
+
+/// A fill that runs through colours.
+#[derive(Clone, PartialEq, Debug)]
+pub struct TextBlend {
+    /// The colours in order of where they stand; two at one place are a
+    /// hard edge.
+    pub stops: Vec<BlendStop>,
+    /// Which way it runs, in degrees: 0 left to right, 90 down.
+    pub angle: f64,
+    /// Over the whole block rather than each line by itself.
+    pub whole: bool,
+}
+
+/// One colour of a blend.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct BlendStop {
+    /// Where it stands, 0 to 1.
+    pub at: f64,
+    /// The colour.
+    pub color: Color,
+}
+
+/// One outline of a [`Finish`].
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct TextOutline {
+    /// Its colour.
+    pub color: Color,
+    /// How far it reaches past what is inside it; not below zero.
+    pub width: f64,
+}
+
+/// One shadow under a title's letters, or a glow when it has no distance.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct TextShadow {
+    /// Its colour; the alpha is its strength.
+    pub color: Color,
+    /// Which way it falls, in degrees: 90 straight down.
+    pub angle: f64,
+    /// How far it falls; not below zero.
+    pub distance: f64,
+    /// How soft it is; not below zero.
+    pub blur: f64,
+    /// How much fatter than the letters it is; not below zero.
+    pub spread: f64,
+}
+
+/// The sides of a title's letters.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct TextDepth {
+    /// Their colour.
+    pub color: Color,
+    /// Which way they run back, in degrees: 90 straight down.
+    pub angle: f64,
+    /// How far back; not below zero.
+    pub distance: f64,
+}
+
+/// How a title's plate is cut.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct PlateCut {
+    /// One for each line, as wide as its words, rather than one block.
+    pub by_line: bool,
+    /// How far its sides lean, as a share of its height, -2 to 2.
+    pub slant: f64,
+    /// How far down its line it starts, 0 to 0.95: a marker's stroke.
+    pub top: f64,
+    /// An edge round it.
+    pub edge: Option<Color>,
+    /// The edge's thickness; not below zero.
+    pub edge_width: f64,
 }
 
 /// How the captions on a caption lane look and where they sit: the one
