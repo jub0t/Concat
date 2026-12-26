@@ -598,6 +598,8 @@ pub enum Gesture {
     /// the box's own axis, as the box is drawn about the centre.
     TextWidth {
         clip: String,
+        /// The inspector's editable selection at the press, including titles out of view.
+        selected: Vec<String>,
         centre: (f64, f64),
         /// The title's turn, to project the pointer onto its axis.
         rotation: f64,
@@ -609,6 +611,8 @@ pub enum Gesture {
     /// https://github.com/jub0t/Concat/issues/119
     TextHeight {
         clip: String,
+        /// The inspector's editable selection at the press, including titles out of view.
+        selected: Vec<String>,
         centre: (f64, f64),
         rotation: f64,
     },
