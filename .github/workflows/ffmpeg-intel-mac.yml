@@ -1,0 +1,112 @@
+name: FFmpeg for Intel Macs
+
+# Builds FFmpeg and its codec libraries for x86_64 macOS and publishes them
+# as a release of their own, for build-app.yml to download: Homebrew no
+# longer builds packages for Intel Macs, and compiling FFmpeg alone took
+# ten to twenty minutes of every release.
+#
+# Run it when a `source-` row in scripts/ci/deps.lock changes, with a new
+# tag, and then put the row its summary prints in deps.lock. A published
+# archive is never replaced: a build of an older commit has to find the
+# bytes it was pinned to.
+#
+# The sources go up beside the archive. FFmpeg is LGPL, and whoever hands
+# out its libraries hands out their source.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The new release's tag, e.g. ffmpeg-intel-mac-8.1.4-1
+        required: true
+      publish:
+        description: Publish the release, rather than only building it
+        type: boolean
+        default: true
+
+concurrency:
+  group: ffmpeg-intel-mac
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  build:
+    name: Build
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - name: The tag is one of this workflow's
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! [[ "$TAG" =~ ^ffmpeg-intel-mac-[0-9]+(\.[0-9]+)*-[0-9]+$ ]]; then
+            echo "::error::'$TAG' is not a tag like ffmpeg-intel-mac-8.1.4-1"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # nasm still has a package for Intel; cmake and pkgconf are on the
+      # runner, and Homebrew is told not to upgrade them, since that would
+      # compile them.
+      - name: Tools
+        env:
+          HOMEBREW_NO_INSTALL_UPGRADE: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+        run: |
+          set -euo pipefail
+          brew install nasm
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/pip" install --quiet meson==1.13.1 ninja==1.13.2
+          echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
+          cmake --version
+          pkg-config --version
+          nasm --version
+      - name: Build
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /opt/concat-ffmpeg
+          sudo chown "$(id -u)" /opt/concat-ffmpeg
+          src/scripts/ffmpeg-macos-prebuilt.sh out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ffmpeg-macos-x86_64
+          path: out
+          if-no-files-found: error
+
+  # Apart from the build, so nothing that compiles holds the right to write.
+  publish:
+    name: Publish
+    needs: build
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ffmpeg-macos-x86_64
+          path: out
+      # Creating a release fails when its tag has one, which is what is
+      # wanted here.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" out/*.tar.xz out/sources/* \
+            --target "$GITHUB_SHA" \
+            --title "FFmpeg for Intel Macs ($TAG)" \
+            --notes "FFmpeg (LGPL-2.1-or-later) with libvpx, SVT-AV1, Opus and dav1d for x86_64 macOS 12 and later, which Concat's Intel Mac build links, and the sources it was made from. Not an app release: see the tags beginning with v for those." \
+            --latest=false
+          archive=$(basename out/*.tar.xz)
+          {
+            echo "The row for scripts/ci/deps.lock:"
+            echo
+            echo '```'
+            echo "ffmpeg-macos-x86_64   https://github.com/$GH_REPO/releases/download/$TAG/$archive   $(sha256sum "out/$archive" | cut -d' ' -f1)"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"

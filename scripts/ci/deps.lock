@@ -19,6 +19,16 @@ ffmpeg-linuxarm64   https://github.com/BtbN/FFmpeg-Builds/releases/download/auto
 ffmpeg-win64        https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/ffmpeg-n8.1.3-9-g29e619e767-win64-lgpl-shared-8.1.zip          3e47bda1607740550141e37c0e49d1e5182b34699f15adfd137ee266d346811a
 ffmpeg-winarm64     https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/ffmpeg-n8.1.3-9-g29e619e767-winarm64-lgpl-shared-8.1.zip       7674d11915c95c8f65eeec36b329917c3023f6bae5786549cc47aed52cc1cea7
 
+# What the Intel Mac's FFmpeg is made from: FFmpeg's own source and its
+# four codec libraries', at the versions Homebrew gives the Apple silicon
+# build. src/scripts/ffmpeg-macos-prebuilt.sh reads these, and
+# .github/workflows/ffmpeg-intel-mac.yml publishes what it makes.
+source-libvpx       https://github.com/webmproject/libvpx/archive/refs/tags/v1.17.0.tar.gz   1020f184046187baa2985dbde38e0691f49c44088bca7a1842b0236c6081dc0a
+source-svt-av1      https://gitlab.com/AOMediaCodec/SVT-AV1/-/archive/v4.3.0/SVT-AV1-v4.3.0.tar.bz2   9223ce06e6172ad41357ed23b3b00f036e03794b86b0e20ea9ccb3f648b8955d
+source-opus         https://ftp.osuosl.org/pub/xiph/releases/opus/opus-1.6.1.tar.gz   6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
+source-dav1d        https://code.videolan.org/videolan/dav1d/-/archive/1.5.5/dav1d-1.5.5.tar.bz2   afc5378daba30eafd11d7b4f0ec863270d7b175f38393a2e1e0ff76f3a45c8b9
+source-ffmpeg       https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz   8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac
+
 # ONNX Runtime, Microsoft's own builds, from its NuGet package: one file
 # with every desktop platform's libraries, which scripts/ci/onnxruntime.sh
 # lays out as the GitHub release archives were (microsoft/onnxruntime has
