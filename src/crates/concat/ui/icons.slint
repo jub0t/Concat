@@ -157,6 +157,8 @@ export enum Glyph {
     link,
     /// a head and shoulders: who is signed in, or nobody yet
     user,
+    /// out through a door: signing out
+    log-out,
     /// the preview axis: a hairline with the pointer beside it
     axis,
     /// trim follow: the playhead between two arrows pulling an edge
@@ -596,6 +598,12 @@ export component Icon inherits Rectangle {
     if root.glyph == Glyph.user: Stroked {
         size: root.size; tint: root.tint; weight: root.weight;
         commands: "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2 M8 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0Z";
+    }
+
+    // lucide/log-out
+    if root.glyph == Glyph.log-out: Stroked {
+        size: root.size; tint: root.tint; weight: root.weight;
+        commands: "M9 21H5a2 2 0 0 1 -2 -2V5a2 2 0 0 1 2 -2h4 M16 17l5 -5l-5 -5 M21 12H9";
     }
 
     // lucide/copy

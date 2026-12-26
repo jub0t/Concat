@@ -42,7 +42,8 @@ export struct MenuItemData {
     /// right-set hint, e.g. "Ctrl+C". Display only — bind the key yourself.
     shortcut: string,
     enabled: bool,
-    /// paints the row red, for the one row that destroys something
+    /// paints the row red, for the one row that destroys something or
+    /// shows the way out
     danger: bool,
     /// turns the row into a checkbox row: the slot carries a tick, not a glyph
     checkable: bool,
@@ -117,6 +118,10 @@ export component ContextMenu inherits Rectangle {
     in property <int> token;
     in property <length> request-x;
     in property <length> request-y;
+    /// `request-x` is where the menu's far edge goes, not its near one: for
+    /// a menu that hangs from a button at the window's end, whose edge it
+    /// keeps to.
+    in property <bool> from-end;
 
     changed token => {
         // Nothing to show is not a menu. Whoever bumps the token may find it
@@ -127,7 +132,9 @@ export component ContextMenu inherits Rectangle {
         if (root.token > 0 && root.items.length > 0) {
             // Flipped back over the pointer near an edge, so the menu is
             // always fully on screen and always touching the click.
-            root.at-x = root.request-x + root.menu-width > root.width
+            root.at-x = root.from-end
+                ? Math.max(0px, Math.min(root.request-x, root.width) - root.menu-width)
+                : root.request-x + root.menu-width > root.width
                 ? Math.max(0px, root.request-x - root.menu-width)
                 : root.request-x;
             root.at-y = root.request-y + root.menu-height > root.height
@@ -296,7 +303,7 @@ export component ContextMenu inherits Rectangle {
                             : Theme.field;
 
                         property <brush> ink: !item.enabled ? Theme.fg-dim
-                            : (item.danger && row.lit) ? Theme.danger
+                            : item.danger ? Theme.danger
                             : Theme.fg;
 
                         HorizontalLayout {
@@ -326,7 +333,8 @@ export component ContextMenu inherits Rectangle {
                                         y: 0;
                                         glyph: item.glyph;
                                         size: 13px;
-                                        tint: item.enabled ? Theme.fg-muted : Theme.fg-dim;
+                                        tint: !item.enabled ? Theme.fg-dim
+                                            : item.danger ? Theme.danger : Theme.fg-muted;
                                     }
                                 }
                             }

@@ -2800,7 +2800,8 @@ impl Studio {
                     true,
                 ),
             ],
-            // The account button's: who it is, their page, and the way out.
+            // The account button's: who it is, their pages on the Hub, and
+            // the way out.
             3 => {
                 let Some((name, username)) = self.account.names() else {
                     return Vec::new();
@@ -2818,19 +2819,36 @@ impl Studio {
                     },
                     row(
                         "account-profile",
-                        t("account.hubPage"),
-                        Glyph::Link,
+                        t("account.profile"),
+                        Glyph::User,
+                        "",
+                        true,
+                    ),
+                    row(
+                        "account-studio",
+                        t("account.studio"),
+                        Glyph::Sparkle,
+                        "",
+                        true,
+                    ),
+                    row(
+                        "account-settings",
+                        t("account.settings"),
+                        Glyph::Settings,
                         "",
                         true,
                     ),
                     rule(),
-                    row(
-                        "account-sign-out",
-                        t("account.signOut"),
-                        Glyph::None,
-                        "",
-                        true,
-                    ),
+                    MenuItemData {
+                        danger: true,
+                        ..row(
+                            "account-sign-out",
+                            t("account.signOut"),
+                            Glyph::LogOut,
+                            "",
+                            true,
+                        )
+                    },
                 ]
             }
             _ => Vec::new(),

@@ -787,6 +787,7 @@ export component App inherits Window {
                     // from the window's corner, past the system's bars.
                     appmenu.request-x = at-x + root.safe-area-insets.left;
                     appmenu.request-y = 32px + root.safe-area-insets.top;
+                    appmenu.from-end = false;
                     root.menu-by-keyboard = keyboard;
                     root.menu-opened(index);
                 }
@@ -806,11 +807,13 @@ export component App inherits Window {
                 open-settings => { root.open-settings(); }
                 signed-in: root.signed-in;
                 account-avatar: root.account-avatar;
-                account-clicked(at-x) => {
+                account-clicked(end-x) => {
                     if (root.signed-in) {
                         // The account's menu hangs from its button as File
-                        // hangs from its label, and is the strip's fourth.
-                        appmenu.request-x = at-x + root.safe-area-insets.left;
+                        // hangs from its label, by its far edge, and is the
+                        // strip's fourth.
+                        appmenu.request-x = end-x + root.safe-area-insets.left;
+                        appmenu.from-end = true;
                         appmenu.request-y = 32px + root.safe-area-insets.top;
                         root.menu-by-keyboard = false;
                         root.menu-opened(3);

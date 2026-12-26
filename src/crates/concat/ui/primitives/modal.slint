@@ -27,6 +27,9 @@ export component Modal inherits Rectangle {
     in property <bool> open;
     in property <string> title;
     in property <Glyph> glyph;
+    /// The heading's mark's colour: the danger tone on a sheet that asks
+    /// before something is lost.
+    in property <color> glyph-tint: Theme.accent;
     /// A fact about what the sheet is acting on, set against the trailing edge
     /// of its header.
     in property <string> note;
@@ -222,7 +225,7 @@ export component Modal inherits Rectangle {
                         Icon {
                             glyph: root.glyph;
                             size: 16px;
-                            tint: Theme.accent;
+                            tint: root.glyph-tint;
                         }
                     }
 
@@ -383,6 +386,8 @@ export component Button inherits Rectangle {
     in property <Glyph> glyph;
     /// the one action the dialog exists for
     in property <bool> primary;
+    /// Destroys something: the red shows under the pointer. With `primary`,
+    /// in a sheet that asks first, the button is red as it stands.
     in property <bool> danger;
     /// bare until hovered, for a secondary action beside a real one
     in property <bool> ghost;
@@ -418,11 +423,13 @@ export component Button inherits Rectangle {
     border-radius: Theme.r;
     opacity: root.enabled ? 1.0 : 0.45;
     border-width: root.ghost ? 0px : 1px;
-    border-color: root.primary ? (root.lit ? Theme.accent-hover : Theme.accent)
+    border-color: root.primary && root.danger ? Theme.danger
+        : root.primary ? (root.lit ? Theme.accent-hover : Theme.accent)
         : (root.danger && root.lit) ? root.danger-edge
         : root.lit ? Theme.line-strong
         : Theme.line;
-    background: root.primary ? (root.lit ? Theme.accent-hover : Theme.accent)
+    background: root.primary && root.danger ? (root.lit ? Theme.danger.brighter(12%) : Theme.danger)
+        : root.primary ? (root.lit ? Theme.accent-hover : Theme.accent)
         : root.ghost ? (root.lit ? Theme.field : Colors.transparent)
         : (root.danger && root.lit) ? root.danger-wash
         : root.lit ? Theme.field-hover
@@ -430,7 +437,8 @@ export component Button inherits Rectangle {
 
     animate background, border-color { duration: 100ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
 
-    property <brush> ink: root.primary ? Theme.on-accent
+    property <brush> ink: root.primary && root.danger ? Theme.on-scrim
+        : root.primary ? Theme.on-accent
         : root.ghost ? (root.lit ? Theme.fg : Theme.fg-muted)
         : Theme.fg;
 
@@ -489,7 +497,7 @@ export component ActionPair inherits HorizontalLayout {
     spacing: 8px;
 
     if Theme.ok-first: Button {
-        primary: !root.danger;
+        primary: true;
         danger: root.danger;
         glyph: root.action-glyph;
         label: root.action-label;
@@ -504,7 +512,7 @@ export component ActionPair inherits HorizontalLayout {
     }
 
     if !Theme.ok-first: Button {
-        primary: !root.danger;
+        primary: true;
         danger: root.danger;
         glyph: root.action-glyph;
         label: root.action-label;

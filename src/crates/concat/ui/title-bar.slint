@@ -305,13 +305,14 @@ export component TitleBar inherits Rectangle {
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
                     data: root.account-avatar;
-                    size: 18px;
+                    size: 20px;
                 }
 
                 account-touch := TouchArea {
                     mouse-cursor: pointer;
                     clicked => {
-                        root.account-clicked(account.absolute-position.x - root.absolute-position.x);
+                        root.account-clicked(account.absolute-position.x - root.absolute-position.x
+                            + account.width);
                     }
                 }
 

@@ -3030,6 +3030,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                         "clear-cache" => state.clear_project_cache(),
                         "settings" => state.handle(Msg::Settings(SettingsMsg::Open)),
                         "account-profile" => state.handle(Msg::Account(AccountMsg::OpenProfile)),
+                        "account-studio" => state.handle(Msg::Account(AccountMsg::OpenStudio)),
+                        "account-settings" => state.handle(Msg::Account(AccountMsg::OpenSettings)),
                         "account-sign-out" => state.handle(Msg::Account(AccountMsg::SignOut)),
                         "undo" => state.undo(),
                         "redo" => state.redo(),

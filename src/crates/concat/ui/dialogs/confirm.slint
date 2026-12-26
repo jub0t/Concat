@@ -37,6 +37,7 @@ export component ConfirmDialog inherits Modal {
     open: root.data.open;
     title: root.data.title;
     glyph: root.data.glyph == Glyph.none ? Glyph.trash : root.data.glyph;
+    glyph-tint: root.data.calm ? Theme.accent : Theme.danger;
     surface-width: 400px;
 
     closed => { root.dismissed(); }

@@ -449,6 +449,7 @@ pub struct Preferences {
     pub hub_name: Option<String>,
     pub hub_username: Option<String>,
     pub hub_profile: Option<String>,
+    pub hub_picture: Option<String>,
     /// The magnetic timeline: a delete and a trim close the gap they would
     /// leave, on the lane they happen on. Off by default on a desk, because
     /// a gap is sometimes the point; ⇧⌫ ripples either way.
@@ -777,7 +778,7 @@ impl Preferences {
         Some(concat_host::account::Person {
             name,
             username: self.hub_username.clone().unwrap_or_default(),
-            picture: None,
+            picture: self.hub_picture.clone(),
             profile: self.hub_profile.clone().unwrap_or_default(),
             publishes: false,
         })
@@ -790,16 +791,23 @@ impl Preferences {
             person.map(|person| person.name.clone()),
             person.map(|person| person.username.clone()),
             person.map(|person| person.profile.clone()),
+            person.and_then(|person| person.picture.clone()),
         );
         let had = (
             self.hub_name.clone(),
             self.hub_username.clone(),
             self.hub_profile.clone(),
+            self.hub_picture.clone(),
         );
         if kept == had {
             return false;
         }
-        (self.hub_name, self.hub_username, self.hub_profile) = kept;
+        (
+            self.hub_name,
+            self.hub_username,
+            self.hub_profile,
+            self.hub_picture,
+        ) = kept;
         true
     }
 

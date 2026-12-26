@@ -37,10 +37,34 @@ pub enum AccountMsg {
     OpenBrowser,
     /// How a sign-in is going, and which one: see [`AccountPane::attempt`].
     Progress(u32, Progress),
-    /// The menu's My Hub page.
+    /// The signed-in person's picture, and the address it came from.
+    Picture(String, Picture),
+    /// The menu's My profile.
     OpenProfile,
-    /// The menu's Sign out.
+    /// The menu's Creator Studio.
+    OpenStudio,
+    /// The menu's Account settings.
+    OpenSettings,
+    /// The menu's Sign out, which asks first.
     SignOut,
+    /// The sheet's yes to that.
+    SignOutConfirmed,
+}
+
+/// A picture read, on its way to the window: what the window makes its own
+/// image of cannot leave its thread.
+pub enum Picture {
+    Pixels(slint::SharedPixelBuffer<slint::Rgba8Pixel>),
+    Drawing(Vec<u8>),
+}
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(match self {
+            Picture::Pixels(_) => "Pixels",
+            Picture::Drawing(_) => "Drawing",
+        })
+    }
 }
 
 /// Who is signed in, and the sign-in under way if there is one.
@@ -54,6 +78,8 @@ pub struct AccountPane {
     link: String,
     message: String,
     person: Option<Person>,
+    /// Their picture, by its address: what the Hub shows for them.
+    picture: Option<(String, slint::Image)>,
     running: Option<SignIn>,
     /// Counts sign-ins begun. A sign-in closed here goes on for as long as
     /// its last question to the Hub takes, and what it says after that -
@@ -78,6 +104,7 @@ impl AccountPane {
                 // answers, so the button does not blink signed out first -
                 // and with no network it is all there is to show.
                 self.person = studio.prefs.hub_person();
+                self.send_for_picture(studio);
                 let store = Store::system(&studio.host.dirs);
                 apart("recall", move || {
                     let result = account::signed_in(&Hub::new(), &store);
@@ -144,12 +171,32 @@ impl AccountPane {
                     Ending::Failed(_) => t("account.failed"),
                 };
             }
+            AccountMsg::Picture(address, picture) => {
+                let wanted = self
+                    .person
+                    .as_ref()
+                    .is_some_and(|person| person.picture.as_ref() == Some(&address));
+                let image = match picture {
+                    Picture::Pixels(pixels) => Ok(slint::Image::from_rgba8(pixels)),
+                    Picture::Drawing(svg) => slint::Image::load_from_svg_data(&svg),
+                };
+                match image {
+                    Ok(image) if wanted => self.picture = Some((address, image)),
+                    Ok(_) => {}
+                    Err(_) => log::info!("account: the picture could not be drawn"),
+                }
+            }
+            AccountMsg::OpenStudio => open(&Hub::new().studio_page(), studio),
+            AccountMsg::OpenSettings => open(&Hub::new().settings_page(), studio),
             AccountMsg::OpenProfile => {
                 if let Some(person) = &self.person {
                     open(&person.profile, studio);
                 }
             }
             AccountMsg::SignOut => {
+                studio.confirm = Some(crate::studio::Confirm::SignOut);
+            }
+            AccountMsg::SignOutConfirmed => {
                 self.settle(None, studio);
                 studio.notify(&t("account.signedOut"), false);
                 let store = Store::system(&studio.host.dirs);
@@ -189,6 +236,39 @@ impl AccountPane {
             studio.prefs.save(&studio.host.dirs);
         }
         self.person = person;
+        if self.person.is_none() {
+            account::forget_picture(&studio.host.dirs);
+        }
+        self.send_for_picture(studio);
+    }
+
+    /// Sees that the picture shown is the signed-in person's: read or
+    /// fetched apart, and the letter stands until it is here.
+    fn send_for_picture(&mut self, studio: &Studio) {
+        let address = self
+            .person
+            .as_ref()
+            .and_then(|person| person.picture.clone());
+        if self.picture.as_ref().map(|(held, _)| held) == address.as_ref() {
+            return;
+        }
+        self.picture = None;
+        let Some(address) = address else {
+            return;
+        };
+        let dirs = studio.host.dirs.clone();
+        apart("picture", move || {
+            let hub = Hub::new();
+            let read = hub
+                .picture(&dirs, &address)
+                .and_then(|bytes| read_picture(bytes, hub.draws(&address)));
+            match read {
+                Ok(picture) => on_ui(move |studio, _, _| {
+                    studio.handle(Msg::Account(AccountMsg::Picture(address, picture)));
+                }),
+                Err(why) => log::info!("account: the picture did not come: {why}"),
+            }
+        });
     }
 
     pub fn signed_in(&self) -> bool {
@@ -214,7 +294,12 @@ impl AccountPane {
         AvatarData {
             letter: crate::panes::speech::avatar_letter(name).into(),
             hue: crate::panes::speech::avatar_hue(name),
-            ..Default::default()
+            pictured: self.picture.is_some(),
+            picture: self
+                .picture
+                .as_ref()
+                .map(|(_, image)| image.clone())
+                .unwrap_or_default(),
         }
     }
 
@@ -231,6 +316,30 @@ impl AccountPane {
             message: self.message.as_str().into(),
         }
     }
+}
+
+/// A picture out of its file: a photograph cut square and made small, or
+/// one the Hub drew. A drawing is only taken from the Hub, since one can
+/// ask for other files to be drawn into it.
+fn read_picture(bytes: Vec<u8>, from_hub: bool) -> Result<Picture, String> {
+    /// Its side, in pixels: several times the button's, for any screen.
+    const SIDE: u32 = 128;
+    if bytes.trim_ascii_start().starts_with(b"<svg") {
+        return if from_hub {
+            Ok(Picture::Drawing(bytes))
+        } else {
+            Err("it is a drawing from somewhere else".to_owned())
+        };
+    }
+    let picture = image::load_from_memory(&bytes).map_err(|error| error.to_string())?;
+    let small = picture
+        .resize_to_fill(SIDE, SIDE, image::imageops::FilterType::Lanczos3)
+        .into_rgba8();
+    Ok(Picture::Pixels(slint::SharedPixelBuffer::clone_from_slice(
+        small.as_raw(),
+        small.width(),
+        small.height(),
+    )))
 }
 
 /// Runs `work` on a thread of its own, for a question to the Hub. A thread
@@ -263,7 +372,30 @@ fn shown(url: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::shown;
+    use super::{Picture, read_picture, shown};
+
+    /// A photograph of any shape comes out square, and a drawing is taken
+    /// from the Hub alone.
+    #[test]
+    fn a_picture_is_read_square_and_a_drawing_only_from_the_hub() {
+        let mut file = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(300, 90, image::Rgb([200, 40, 40]))
+            .write_to(&mut file, image::ImageFormat::Png)
+            .expect("a picture");
+        match read_picture(file.into_inner(), false) {
+            Ok(Picture::Pixels(pixels)) => {
+                assert_eq!((pixels.width(), pixels.height()), (128, 128))
+            }
+            other => panic!("{other:?}"),
+        }
+        let drawing = b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>".to_vec();
+        assert!(matches!(
+            read_picture(drawing.clone(), true),
+            Ok(Picture::Drawing(_))
+        ));
+        assert!(read_picture(drawing, false).is_err());
+        assert!(read_picture(b"<html>".to_vec(), true).is_err());
+    }
 
     #[test]
     fn an_address_is_shown_without_its_scheme() {

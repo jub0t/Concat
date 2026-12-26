@@ -42,6 +42,23 @@ const PLATFORM: &str = if cfg!(target_os = "android") {
     "linux"
 };
 
+/// The most a person's picture may weigh.
+const MAX_PICTURE_BYTES: u64 = 4 * 1024 * 1024;
+
+fn picture_folder(dirs: &crate::AppDirs) -> PathBuf {
+    dirs.data.join("account")
+}
+
+/// Lets go of the picture kept of whoever was signed in.
+pub fn forget_picture(dirs: &crate::AppDirs) {
+    match std::fs::remove_dir_all(picture_folder(dirs)) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            log::info!("account: the picture kept could not be removed: {error}");
+        }
+        _ => {}
+    }
+}
+
 const CONNECT: Duration = Duration::from_secs(15);
 const READ: Duration = Duration::from_secs(20);
 
@@ -79,6 +96,73 @@ impl Hub {
     /// Where this Hub is, with no slash at its end.
     pub(crate) fn base(&self) -> &str {
         &self.base
+    }
+
+    /// The Studio, where things to edit with are made.
+    pub fn studio_page(&self) -> String {
+        format!("{}/studio", self.base)
+    }
+
+    /// The account's own settings: name, picture, password, devices.
+    pub fn settings_page(&self) -> String {
+        format!("{}/account", self.base)
+    }
+
+    /// The picture at `address`, a [`Person::picture`]: from the folder it
+    /// is kept in, or fetched and kept there in place of the one before.
+    /// Asked for with nothing that says who is asking. An address is one
+    /// picture for good, so one that is here is not asked for again.
+    pub fn picture(&self, dirs: &crate::AppDirs, address: &str) -> Result<Vec<u8>, String> {
+        use sha2::{Digest, Sha256};
+        use std::io::Read;
+
+        let own = self.draws(address);
+        if !own && !address.starts_with("https://") {
+            return Err("its address is not one a picture is fetched from".to_owned());
+        }
+        let folder = picture_folder(dirs);
+        let name: String = Sha256::digest(address.as_bytes())
+            .iter()
+            .take(16)
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        let place = folder.join(name);
+        if let Ok(bytes) = std::fs::read(&place)
+            && !bytes.is_empty()
+        {
+            return Ok(bytes);
+        }
+        let agent = agent();
+        let response = crate::net::get(address, CONNECT, READ, Trust::System, &|request| {
+            request.set("User-Agent", &agent)
+        })
+        .map_err(|failure| failure.cause.describe().to_string())?;
+        let mut bytes = Vec::new();
+        response
+            .into_reader()
+            .take(MAX_PICTURE_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|error| format!("it stopped part way: {error}"))?;
+        if bytes.len() as u64 > MAX_PICTURE_BYTES {
+            return Err(format!("it is over {MAX_PICTURE_BYTES} bytes"));
+        }
+        forget_picture(dirs);
+        let part = folder.join("part");
+        let kept = std::fs::create_dir_all(&folder)
+            .and_then(|()| std::fs::write(&part, &bytes))
+            .and_then(|()| std::fs::rename(&part, &place));
+        if let Err(error) = kept {
+            log::info!("account: the picture could not be kept: {error}");
+        }
+        Ok(bytes)
+    }
+
+    /// Whether `address` is on this Hub, which draws a picture for whoever
+    /// has none of their own.
+    pub fn draws(&self, address: &str) -> bool {
+        address
+            .strip_prefix(&self.base)
+            .is_some_and(|rest| rest.starts_with('/'))
     }
 
     /// Asks for a code to show the person.
@@ -1056,5 +1140,24 @@ mod tests {
             .mode();
         assert_eq!(mode & 0o777, 0o600);
         assert_eq!(store.load().as_deref(), Some("second"));
+    }
+
+    /// A picture kept is the one its address names, and an address that is
+    /// not a picture's is never asked.
+    #[test]
+    fn a_picture_is_kept_by_its_address() {
+        let root = std::env::temp_dir().join(format!("concat-picture-{}", std::process::id()));
+        let dirs = crate::AppDirs::under(&root);
+        let hub = Hub::at("http://127.0.0.1:9");
+        for odd in ["file:///etc/passwd", "http://example.com/a.png", ""] {
+            assert!(hub.picture(&dirs, odd).is_err(), "{odd}");
+        }
+        assert!(hub.draws("http://127.0.0.1:9/avatar/a.svg"));
+        assert!(!hub.draws("http://127.0.0.1:99/avatar/a.svg"));
+        // Nothing listens there, so only what is kept can answer.
+        let address = "http://127.0.0.1:9/avatar/a.svg";
+        assert!(hub.picture(&dirs, address).is_err());
+        forget_picture(&dirs);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

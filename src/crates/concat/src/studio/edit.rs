@@ -129,6 +129,11 @@ impl Studio {
                     crate::panes::settings::SettingsMsg::ServerApply { stop_jobs: true },
                 ));
             }
+            Some(Confirm::SignOut) => {
+                self.handle(crate::panes::Msg::Account(
+                    crate::panes::account::AccountMsg::SignOutConfirmed,
+                ));
+            }
             Some(Confirm::QuitWithoutSaving { .. }) => {
                 crate::closing("by Quit without saving");
                 log::warn!(
@@ -188,6 +193,14 @@ impl Studio {
                 cancel: t("settings.restartLater").into(),
                 calm: true,
                 glyph: crate::ui::Glyph::Reset,
+            },
+            Confirm::SignOut => crate::ui::ConfirmData {
+                open: true,
+                title: t("account.signOutTitle").into(),
+                message: t("account.signOutMessage").into(),
+                action: t("account.signOut").into(),
+                glyph: crate::ui::Glyph::LogOut,
+                ..Default::default()
             },
             Confirm::StopServerJobs { jobs } => crate::ui::ConfirmData {
                 open: true,

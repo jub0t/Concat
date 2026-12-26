@@ -3057,6 +3057,8 @@ pub enum Confirm {
     /// Applying a new address for the server, which restarts it and so
     /// stops the `jobs` scripts and apps have running.
     StopServerJobs { jobs: usize },
+    /// Signing out of the Hub.
+    SignOut,
 }
 
 /// One clip on the clipboard: the clip as it was when copied, the place
