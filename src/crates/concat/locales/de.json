@@ -414,6 +414,7 @@
   "mediaBin.newFolder": "Neuer Ordner",
   "mediaBin.nothingInFolder": "In diesem Ordner sind keine Medien.",
   "mediaBin.openFolder": "Öffnen",
+  "mediaPane.added": "Hinzugefügt",
   "mediaPane.adjustment": "Anpassung",
   "mediaPane.adjustmentLayer": "Einstellungsebene",
   "mediaPane.adjustmentLayerHint": "Korrigiert alles darunter, solange sie läuft. Platziere sie, stell ihre Farbe ein, füge Filter oder LUTs hinzu und kürze sie auf den Bereich, den sie abdecken soll.",

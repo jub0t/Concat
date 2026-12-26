@@ -414,6 +414,7 @@
   "mediaBin.newFolder": "תיקייה חדשה",
   "mediaBin.nothingInFolder": "אין מדיה בתיקייה הזו.",
   "mediaBin.openFolder": "פתיחה",
+  "mediaPane.added": "נוסף",
   "mediaPane.adjustment": "התאמה",
   "mediaPane.adjustmentLayer": "שכבת התאמה",
   "mediaPane.adjustmentLayerHint": "מתקנת את הצבע של כל מה שמתחתיה כל עוד היא פועלת. אפשר למקם אותה, לכוונן את הצבע, להוסיף לה פילטרים או טבלאות LUT ולקצץ אותה לטווח שהיא צריכה לכסות.",

@@ -414,6 +414,7 @@
   "mediaBin.newFolder": "Nueva carpeta",
   "mediaBin.nothingInFolder": "No hay medios en esa carpeta.",
   "mediaBin.openFolder": "Abrir",
+  "mediaPane.added": "Añadido",
   "mediaPane.adjustment": "Ajuste",
   "mediaPane.adjustmentLayer": "Capa de ajuste",
   "mediaPane.adjustmentLayerHint": "Corrige el color de todo lo que hay debajo mientras dura. Colócala, ajusta su color, añádele filtros o LUT y recórtala al tramo que debe cubrir.",

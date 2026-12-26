@@ -414,6 +414,7 @@
   "mediaBin.newFolder": "Новая папка",
   "mediaBin.nothingInFolder": "В этой папке нет медиафайлов.",
   "mediaBin.openFolder": "Открыть",
+  "mediaPane.added": "Добавлено",
   "mediaPane.adjustment": "Коррекция",
   "mediaPane.adjustmentLayer": "Корректирующий слой",
   "mediaPane.adjustmentLayerHint": "Корректирует цвет всего, что под ним, пока длится. Поставьте его, настройте цвет, добавьте фильтры или таблицы LUT и подрежьте до участка, который он должен охватывать.",

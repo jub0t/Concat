@@ -414,6 +414,7 @@
   "mediaBin.newFolder": "新規フォルダ",
   "mediaBin.nothingInFolder": "そのフォルダにはメディアがありません。",
   "mediaBin.openFolder": "開く",
+  "mediaPane.added": "追加済み",
   "mediaPane.adjustment": "調整",
   "mediaPane.adjustmentLayer": "調整レイヤー",
   "mediaPane.adjustmentLayerHint": "続いている間、その下にあるすべての色を補正します。配置して色を調整し、フィルターや LUT を加え、効かせたい範囲にトリミングしてください。",

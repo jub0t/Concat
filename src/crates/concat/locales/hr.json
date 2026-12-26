@@ -414,6 +414,7 @@
   "mediaBin.newFolder": "Nova mapa",
   "mediaBin.nothingInFolder": "U toj mapi nema medija.",
   "mediaBin.openFolder": "Otvori",
+  "mediaPane.added": "Dodano",
   "mediaPane.adjustment": "Prilagodba",
   "mediaPane.adjustmentLayer": "Sloj prilagodbe",
   "mediaPane.adjustmentLayerHint": "Korigira boju svega ispod sebe dok traje. Postavi ga, podesi mu boju, dodaj mu filtre ili LUT-ove i skrati ga na dio koji treba pokriti.",
