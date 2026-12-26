@@ -118,6 +118,9 @@ env:
   # row in the matrix; see the job's `env`.
   GGML_NATIVE: "OFF"
 
+permissions:
+  contents: read
+
 jobs:
   app:
     name: ${{ matrix.platform }}-${{ matrix.arch }}

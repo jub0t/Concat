@@ -776,7 +776,7 @@ mod tests {
     /// the picture and the export mix would have it.
     #[test]
     fn a_window_into_a_late_stream_lands_on_source_time() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/tone-at-1s.ts");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/tone-at-1s.mpegts");
         let options = AudioOptions {
             start: Some(0.5),
             duration: Some(1.0),
@@ -1068,8 +1068,8 @@ mod tests {
         for (name, cut) in [
             ("sound-behind-the-picture.mpg", 1.0),
             ("sound-behind-the-picture.mpg", 3.5),
-            ("keyframes-3s-apart.ts", 1.0),
-            ("keyframes-3s-apart.ts", 4.0),
+            ("keyframes-3s-apart.mpegts", 1.0),
+            ("keyframes-3s-apart.mpegts", 4.0),
             ("keyframes-3s-apart.mkv", 1.0),
             ("keyframes-3s-apart.mkv", 3.0),
             ("keyframes-3s-apart.mkv", 4.0),
