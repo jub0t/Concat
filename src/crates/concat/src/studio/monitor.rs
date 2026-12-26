@@ -184,6 +184,34 @@ impl Studio {
 
     // ── playback ──
 
+    /// The insertion point, including the exact cut when playback has
+    /// run out. The single-precision ruler can land a few ticks either side.
+    pub(crate) fn cursor_seconds(&self) -> f64 {
+        self.playback_end
+            .filter(|end| doc_view::secs(end.cut) as f32 == self.playhead)
+            .map_or_else(
+                || f64::from(self.playhead.max(0.0)),
+                |end| doc_view::secs(end.cut),
+            )
+    }
+
+    /// Keep the last picture through a rename, but let a new clip at the
+    /// cursor take its place.
+    pub(super) fn refresh_playback_end(&mut self) {
+        if let Some(end) = self.playback_end {
+            self.playback_end = (doc_view::duration(self.doc()) == end.cut)
+                .then(|| PlaybackEnd::new(self.doc(), end.cut));
+        }
+    }
+
+    pub(super) fn held_picture(&self) -> Option<(Tick, f64)> {
+        let end = self.playback_end?;
+        if self.echo.is_some() || doc_view::secs(end.cut) as f32 != self.playhead {
+            return None;
+        }
+        end.picture
+    }
+
     pub fn play_toggle(&mut self) {
         // A voiceover take owns the transport while it runs: Space, the
         // monitor's button and the keymap's play pause or resume the take
@@ -209,6 +237,7 @@ impl Studio {
         if self.playhead >= self.duration() {
             self.playhead = 0.0;
         }
+        self.playback_end = None;
         // The transport owns the monitor from here; a frame from under a
         // pointer that happens to be over the lanes must not stay on it.
         self.end_hover();
@@ -229,15 +258,16 @@ impl Studio {
                 crate::host::Shell::with(|shell, app| {
                     {
                         let mut studio = shell.studio.borrow_mut();
-                        let end = studio.duration();
-                        let position = studio.host.playback.position_now() as f32;
+                        let cut = doc_view::duration(studio.doc());
+                        let end = doc_view::secs(cut);
+                        let position = studio.host.playback.position_now();
                         let fps = doc_view::rate(studio.doc());
-                        let frame = (f64::from(position) * fps + 1e-6).floor() as i64;
+                        let frame = (position * fps + 1e-6).floor() as i64;
                         if position < end && shown == Some(frame) {
                             return;
                         }
                         shown = Some(frame);
-                        studio.playhead = position.min(end);
+                        studio.playhead = position.min(end) as f32;
                         // The view follows: a playhead that runs off the
                         // right edge, or sits off the left, pages the lanes
                         // to it, the way every editor keeps the cut in view.
@@ -254,9 +284,10 @@ impl Studio {
                         }
                         if position >= end {
                             studio.pause();
-                        } else {
-                            studio.request_preview();
+                            studio.playback_end = Some(PlaybackEnd::new(studio.doc(), cut));
                         }
+                        // A late clock tick may have skipped the last picture.
+                        studio.request_preview();
                     }
                     shell.studio.borrow().publish_lanes(&app, &shell.models);
                 });
@@ -302,6 +333,7 @@ impl Studio {
         }
         // The timeline was clicked: it has the monitor back.
         self.close_source();
+        self.playback_end = None;
         self.playhead = seconds.max(0.0);
         if self.prefs.playhead_stops_at_end {
             self.playhead = self.playhead.min(self.duration().max(0.0));
@@ -320,11 +352,15 @@ impl Studio {
 
     /// The instant the monitor shows: the pointer's while it crosses the
     /// lanes with the preview axis on, else the playhead's.
-    pub fn preview_time(&self) -> f32 {
+    pub fn preview_time(&self) -> f64 {
         if let Some(source) = self.source.as_ref() {
-            return source.time as f32;
+            return source.time;
         }
-        self.hover.unwrap_or(self.playhead)
+        if let Some(hover) = self.hover {
+            return f64::from(hover);
+        }
+        self.held_picture()
+            .map_or(f64::from(self.playhead), |(_, time)| time)
     }
 
     /// The pointer is over the lanes at `seconds`. Nothing while playing -
@@ -367,5 +403,116 @@ impl Studio {
         if self.hover.take().is_some() {
             self.request_preview();
         }
+    }
+}
+
+/// The cut is exclusive. The last picture has both a place inside its
+/// clip for the lanes and a frame time for the renderer. On a one-frame
+/// clip starting between frames, no single f32 need be right for both.
+#[derive(Clone, Copy)]
+pub(super) struct PlaybackEnd {
+    cut: Tick,
+    picture: Option<(Tick, f64)>,
+}
+
+impl PlaybackEnd {
+    pub(super) fn new(doc: &Doc, cut: Tick) -> Self {
+        let rate = doc_view::frame_rate(doc);
+        let frame = |seconds: f64| (seconds * rate.display_per_second()).round() as i64;
+        // Match resolve::clip_end even on a half-frame tie. This applies
+        // to the audio at the cut as well as the pictures leading up to it.
+        let end_frame = |clip: &Item| frame(doc_view::start_s(clip) + doc_view::len_s(clip));
+        let clips = doc_view::items(doc);
+        let past = clips
+            .iter()
+            .filter(|(_, clip)| doc_view::end(clip) == cut)
+            .map(|(_, clip)| end_frame(clip))
+            .max()
+            .unwrap_or(0);
+        let picture = clips
+            .into_iter()
+            .filter(|(_, clip)| doc_view::kind(doc, clip).is_visual())
+            .filter_map(|(_, clip)| {
+                let end = end_frame(clip);
+                if end <= frame(doc_view::start_s(clip))
+                    || (doc_view::end(clip) != cut && end != past)
+                {
+                    return None;
+                }
+                let at = rate.frame_start(end - 1)?;
+                Some((at.max(clip.start), doc_view::secs(at)))
+            })
+            .max_by_key(|&(at, _)| at);
+        Self { cut, picture }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PlaybackEnd;
+    use crate::doc_view::{self, bench::Bench, tick};
+    use concat_doc::commands::Command;
+    use concat_doc::model::MediaKind;
+
+    #[test]
+    fn the_monitor_asks_for_the_last_rendered_frame_inside_the_final_clip() {
+        for (start, length, last) in [
+            (0.0, 1.0, 29),
+            (0.0, 1.01, 29),
+            (0.0, 1.02, 30),
+            // 2.05 rounds to frame 61 in f64, but to 62 as an upward-rounded f32.
+            (2.05, 1.0 / 30.0, 61),
+            // (0.1 + 0.35) * 30 is just below 13.5 in the renderer.
+            (0.1, 0.35, 12),
+        ] {
+            let mut bench = Bench::new();
+            let media = bench.add_media("take", MediaKind::Video, length);
+            let id = bench.add_clip(media, bench.main_lane(), start);
+            let doc = bench.doc();
+            let clip = doc_view::item(doc, id).unwrap();
+            let stop = PlaybackEnd::new(doc, doc_view::duration(doc));
+            let (inside, time) = stop.picture.unwrap();
+            assert!(clip.start <= inside && inside < doc_view::end(clip));
+            assert_eq!((time * doc_view::rate(doc)).round() as i64, last);
+        }
+    }
+
+    #[test]
+    fn only_an_audio_tail_that_reaches_a_new_frame_leaves_the_monitor_empty() {
+        assert!(
+            PlaybackEnd::new(Bench::new().doc(), tick(0.0))
+                .picture
+                .is_none()
+        );
+        for (video_len, start, length, picture) in [
+            (1.0, 0.0, 1.01, true),
+            (1.0, 0.0, 1.02, false),
+            (0.44, 0.1, 0.35, true),
+        ] {
+            let mut bench = Bench::new();
+            let video = bench.add_media("picture", MediaKind::Video, video_len);
+            let audio = bench.add_media("sound", MediaKind::Audio, length);
+            bench.add_clip(video, bench.main_lane(), 0.0);
+            bench.add_clip(audio, bench.lane(0), start);
+            let stop = PlaybackEnd::new(bench.doc(), doc_view::duration(bench.doc()));
+            assert_eq!(stop.picture.is_some(), picture);
+            assert_eq!(stop.cut, tick(start + length));
+        }
+    }
+
+    #[test]
+    fn the_next_clip_still_goes_after_a_one_frame_clip_on_its_lane() {
+        let mut bench = Bench::new();
+        let media = bench.add_media("take", MediaKind::Video, 1.0 / 30.0);
+        let lane = bench.main_lane();
+        bench.add_clip(media, lane, 0.0);
+        let stop = PlaybackEnd::new(bench.doc(), doc_view::duration(bench.doc()));
+        assert_eq!(stop.picture.unwrap().1, 0.0);
+        let added = bench.apply(&Command::AddClipAtFirstFree {
+            media,
+            start: stop.cut,
+        });
+        let clip = doc_view::item(bench.doc(), added.created.unwrap().typed().unwrap()).unwrap();
+        assert_eq!((clip.start, clip.lane), (tick(1.0 / 30.0), lane));
     }
 }

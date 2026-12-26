@@ -1167,6 +1167,8 @@ pub struct Studio {
     pub media_focused: bool,
     pub playhead: f32,
     pub playing: bool,
+    /// A natural stop holds a picture while edits still go at the cut.
+    playback_end: Option<monitor::PlaybackEnd>,
     transport: slint::Timer,
     /// The preview axis: the instant under the pointer while it crosses the
     /// lanes, which the monitor shows instead of the playhead's. None when
@@ -3213,6 +3215,7 @@ impl Studio {
             playhead: 0.0,
             // ~20px a second: a ten-second cut fits a pane at its default width.
             playing: false,
+            playback_end: None,
             transport: slint::Timer::default(),
             hover: None,
             hover_hush: slint::Timer::default(),

@@ -510,7 +510,8 @@ impl Studio {
         // What is under the playhead. The topmost picture wins, the way the
         // compositor stacks them: the lanes come bottom first, so the last
         // one found.
-        let playhead = doc_view::tick(f64::from(self.playhead));
+        let held = self.held_picture();
+        let playhead = held.map_or_else(|| doc_view::tick(f64::from(self.playhead)), |(at, _)| at);
         let showing = doc_view::items(doc)
             .into_iter()
             .filter(|(_, clip)| {
@@ -648,7 +649,7 @@ impl Studio {
             .position(|id| Some(*id) == doc_view::showing(doc))
             .unwrap_or(0);
         editor.set_timeline_current_tab(active as i32);
-        editor.set_playhead(self.playhead);
+        editor.set_playhead(held.map_or(self.playhead, |(at, _)| edit::playhead_seconds(at)));
         self.publish_spoken(app);
         sync(&models.key_marks, self.key_marks());
         editor.set_scroll_left(self.lanes.scroll_left);
