@@ -1963,10 +1963,14 @@ impl Studio {
         );
         app.set_project_sheet(self.project_sheet.data(self));
 
-        let rows = self.menu();
-        editor.set_menu_height(Self::menu_height(&rows));
-        sync(&models.menu, rows);
-        editor.set_menu_token(self.menu_token);
+        // A gap menu describes one click. After an outside dismissal there
+        // is no callback, so leave its rows alone until the next request.
+        if self.menu_gap.is_none() || editor.get_menu_token() != self.menu_token {
+            let rows = self.menu();
+            editor.set_menu_height(Self::menu_height(&rows));
+            sync(&models.menu, rows);
+            editor.set_menu_token(self.menu_token);
+        }
 
         set_changed(
             app.get_export(),
@@ -2159,11 +2163,52 @@ impl Studio {
         }
     }
 
-    /// The right-click menu: the bin card's when it was opened on one,
-    /// else the clip's.
+    /// The right-click menu for a bin card, an empty space or a clip.
     pub(super) fn menu(&self) -> Vec<MenuItemData> {
         if let Some(id) = self.menu_media.as_deref() {
             return self.media_menu(id);
+        }
+        if let Some((target, _, _)) = self.menu_gap {
+            let unlocked = !self.lane_locked(target.lane);
+            let row = |id: &str, label: String, glyph: Glyph, enabled: bool| MenuItemData {
+                id: id.into(),
+                label: label.into(),
+                kind: MenuRow::Action,
+                glyph,
+                enabled: unlocked && enabled,
+                ..Default::default()
+            };
+            return vec![
+                row(
+                    "close-gap",
+                    t("timeline.closeGap"),
+                    Glyph::SkipBack,
+                    target.after,
+                ),
+                row(
+                    "close-gaps",
+                    t("timeline.closeGaps"),
+                    Glyph::Magnet,
+                    target.has_gap,
+                ),
+                MenuItemData {
+                    kind: MenuRow::Separator,
+                    ..Default::default()
+                },
+                row(
+                    "select-before",
+                    t("timeline.selectBefore"),
+                    Glyph::None,
+                    target.before,
+                ),
+                row(
+                    "select-after",
+                    t("timeline.selectAfter"),
+                    Glyph::None,
+                    target.after,
+                ),
+                row("select-track", t("timeline.selectTrack"), Glyph::None, true),
+            ];
         }
         let Some(id) = self.menu_target.as_deref() else {
             return Vec::new();

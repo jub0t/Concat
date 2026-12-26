@@ -74,6 +74,7 @@ mod consolidate;
 #[cfg(test)]
 mod copy_tests;
 mod edit;
+mod gaps;
 mod gestures;
 mod inspector;
 mod keyboard;
@@ -1215,6 +1216,8 @@ pub struct Studio {
     pub open_menu: i32,
     pub menu_bar_token: i32,
     pub menu_target: Option<String>,
+    // Lane and time, scoped to the revision and project that opened the menu.
+    menu_gap: Option<(gaps::Target, u64, u64)>,
     /// The media the bin's menu was opened on, when it was the bin's menu
     /// and not a clip's: the two share one set of rows and one token.
     pub menu_media: Option<String>,
@@ -3232,6 +3235,7 @@ impl Studio {
             open_menu: -1,
             menu_bar_token: 0,
             menu_target: None,
+            menu_gap: None,
             menu_media: None,
             menu_token: 0,
             activity_burst: None,
