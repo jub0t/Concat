@@ -78,6 +78,7 @@ mod gestures;
 mod inspector;
 mod keyboard;
 mod keyframes;
+mod listed;
 mod look_panel;
 mod menus;
 #[cfg(test)]
@@ -792,6 +793,7 @@ pub struct Models {
     pub audio_effects: Rc<VecModel<EffectData>>,
     /// The catalogue's shelves, one list per kind, and the shelf labels.
     pub catalogue_effects: Rc<VecModel<CatalogueEntryData>>,
+    pub library_away: Rc<VecModel<crate::ui::ShelfAwayData>>,
     pub catalogue_filters: Rc<VecModel<CatalogueEntryData>>,
     /// The looks made from tables, for the Adjustments page's LUTs shelf.
     pub catalogue_luts: Rc<VecModel<CatalogueEntryData>>,
@@ -919,6 +921,7 @@ impl Models {
             video_effects: Rc::new(VecModel::default()),
             audio_effects: Rc::new(VecModel::default()),
             catalogue_effects: Rc::new(VecModel::default()),
+            library_away: Rc::new(VecModel::default()),
             catalogue_filters: Rc::new(VecModel::default()),
             catalogue_luts: Rc::new(VecModel::default()),
             catalogue_audio: Rc::new(VecModel::default()),
@@ -1387,6 +1390,8 @@ pub struct Studio {
     pub text_presets: Vec<TextPreset>,
     /// The pictures on the Text page's cards; see `text_shelf`.
     text_shelf: text_shelf::TextShelf,
+    /// What the library lists; see `listed`.
+    listed: listed::Listed,
     /// The Text tab's styles and shuffle.
     look_panel: look_panel::LookPanel,
     /// The fonts in the app's own folder - imported from the Text
@@ -1646,11 +1651,12 @@ fn bundled_card(id: &str) -> Option<slint::Image> {
 
 /// The card a package shows on a shelf: an author's own still from the
 /// package's folder, else the card drawn for it by its own shader, else the
-/// one it shipped with; read once and kept.
+/// one it shipped with, else the library's; read once and kept.
 fn package_art(
     package: &concat_effects::catalogue::Package,
     look_art: &std::cell::RefCell<HashMap<String, slint::Image>>,
     card_paths: &HashMap<String, std::path::PathBuf>,
+    listed: &listed::Listed,
 ) -> slint::Image {
     let id = package.id();
     look_art
@@ -1663,6 +1669,7 @@ fn package_art(
                 .and_then(|folder| image_at(&folder.join("preview.png")))
                 .or_else(|| image_at(card_paths.get(id)?))
                 .or_else(|| bundled_card(id))
+                .or_else(|| listed.picture(id))
                 .unwrap_or_default()
         })
         .clone()
@@ -1688,25 +1695,78 @@ fn is_lut(package: &concat_effects::catalogue::Package) -> bool {
 
 /// One kind's shelves for the inspector: the shelf labels, in catalogue
 /// order, and every package on them with the index of its shelf. Only the
-/// packages `keep` takes are shelved at all.
+/// packages `keep` takes are shelved at all. With them stands what the
+/// library lists for the shelf `at` and is not here, each in the place it
+/// has once it is.
 fn shelves(
+    at: Option<usize>,
     kind: PackageKind,
     view: &LibraryView,
     favourites: &[String],
     look_art: &std::cell::RefCell<HashMap<String, slint::Image>>,
     card_paths: &HashMap<String, std::path::PathBuf>,
+    listed: &listed::Listed,
     keep: impl Fn(&concat_effects::catalogue::Package) -> bool,
 ) -> (Vec<SharedString>, Vec<CatalogueEntryData>) {
     let mut groups: Vec<String> = Vec::new();
     let mut entries = Vec::new();
     let query = view.query.trim().to_lowercase();
-    for package in Catalogue::builtin().of_kind(kind) {
-        let meta = &package.manifest.effect;
+    let mut away: Vec<_> = at.into_iter().flat_map(|at| listed.away(at)).collect();
+    // As the catalogue sorts its own. A manifest that gives no order is of
+    // order 0.
+    let order = |item: &concat_host::packs::Item| {
+        if item.order == i64::MAX {
+            0
+        } else {
+            item.order
+        }
+    };
+    away.sort_by(|(a, _), (b, _)| (order(a), &a.name).cmp(&(order(b), &b.name)));
+    let mut away = away.into_iter().peekable();
+    let mut packages = Catalogue::builtin()
+        .of_kind(kind)
         // The colour panel's own package: every picture clip can carry it,
         // and it has a tab, not a shelf.
-        if meta.id == ADJUST_ID || !keep(package) {
+        .filter(|package| package.id() != ADJUST_ID && keep(package))
+        .peekable();
+    loop {
+        let next = away.next_if(|(item, _)| {
+            packages.peek().is_none_or(|package| {
+                let meta = &package.manifest.effect;
+                (order(item), &item.name) < (i64::from(meta.order), &meta.name)
+            })
+        });
+        if let Some((item, state)) = next {
+            let group = shelf_of(&mut groups, &item.category);
+            let starred = favourites.contains(&item.id);
+            let shown = if view.favourites {
+                starred
+            } else if !query.is_empty() {
+                listed::finds(item, &query)
+            } else if !view.category.is_empty() {
+                item.category.eq_ignore_ascii_case(&view.category)
+                    || view.category.eq_ignore_ascii_case("All")
+            } else {
+                view.group < 0 || group as i32 == view.group
+            };
+            if shown {
+                entries.push(CatalogueEntryData {
+                    id: item.id.as_str().into(),
+                    name: item.name.as_str().into(),
+                    category: item.category.as_str().into(),
+                    group: group as i32,
+                    favourite: starred,
+                    art: listed.picture(&item.id).unwrap_or_default(),
+                    state,
+                    ..Default::default()
+                });
+            }
             continue;
         }
+        let Some(package) = packages.next() else {
+            break;
+        };
+        let meta = &package.manifest.effect;
         let category = if meta.category.is_empty() {
             "Other".to_owned()
         } else {
@@ -1714,13 +1774,7 @@ fn shelves(
         };
         // Shelf and package names come from the manifests in English and
         // are looked up like any other string, so a locale can carry them.
-        let group = match groups.iter().position(|held| *held == category) {
-            Some(index) => index,
-            None => {
-                groups.push(category.clone());
-                groups.len() - 1
-            }
-        };
+        let group = shelf_of(&mut groups, &category);
         // The shelves are built from every package and only the entries are
         // narrowed: a strip that lost a segment because a search matched
         // nothing on it would move under the pointer as you typed.
@@ -1744,7 +1798,7 @@ fn shelves(
         if !shown {
             continue;
         }
-        let art = package_art(package, look_art, card_paths);
+        let art = package_art(package, look_art, card_paths, listed);
         entries.push(CatalogueEntryData {
             id: meta.id.as_str().into(),
             name: name.into(),
@@ -1753,12 +1807,29 @@ fn shelves(
             description: description.into(),
             favourite: starred,
             art,
+            state: crate::ui::CardState::Here,
         });
     }
     (
         groups.into_iter().map(SharedString::from).collect(),
         entries,
     )
+}
+
+/// The index of the shelf `category` among `groups`, added when it is new.
+fn shelf_of(groups: &mut Vec<String>, category: &str) -> usize {
+    let category = if category.is_empty() {
+        "Other"
+    } else {
+        category
+    };
+    groups
+        .iter()
+        .position(|held| held == category)
+        .unwrap_or_else(|| {
+            groups.push(category.to_owned());
+            groups.len() - 1
+        })
 }
 
 /// How a manifest's unit is read out. Anything the inspector has no words
@@ -1846,6 +1917,7 @@ fn key_field_of(property: KeyProperty) -> ClipField {
 struct ShelfStamp {
     catalogue: usize,
     cards: u64,
+    listed: u64,
     lang: String,
     views: Vec<(String, i32, bool, String)>,
     favourites: Vec<String>,
@@ -3167,6 +3239,7 @@ impl Studio {
             account: crate::panes::account::AccountPane::default(),
             text_presets,
             text_shelf: text_shelf::TextShelf::default(),
+            listed: listed::Listed::default(),
             look_panel: look_panel::LookPanel::default(),
             installed_fonts: presets::installed_fonts(&host.dirs),
             system_fonts: Vec::new(),
@@ -3474,11 +3547,13 @@ mod tests {
         }
         let view = Default::default();
         let (_, shelf) = super::shelves(
+            None,
             super::SHELF_KINDS[2],
             &view,
             &[],
             &std::cell::RefCell::new(std::collections::HashMap::new()),
             &std::collections::HashMap::new(),
+            &super::listed::Listed::default(),
             |package| !super::TREATMENTS.contains(&package.manifest.effect.id.as_str()),
         );
         let ids: Vec<String> = shelf.iter().map(|entry| entry.id.to_string()).collect();

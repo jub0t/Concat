@@ -1183,6 +1183,20 @@ impl Catalogue {
         }
     }
 
+    /// The version the package `id` ships with the app at; None for one that
+    /// does not ship with it.
+    pub fn shipped_version(id: &str) -> Option<u32> {
+        static VERSIONS: std::sync::LazyLock<HashMap<String, u32>> =
+            std::sync::LazyLock::new(|| {
+                Catalogue::compiled_in()
+                    .packages
+                    .iter()
+                    .map(|package| (package.id().to_owned(), package.manifest.effect.version))
+                    .collect()
+            });
+        VERSIONS.get(id).copied()
+    }
+
     /// The built-in package `id`, read afresh from what is compiled in.
     fn compiled_one(id: &str) -> Option<Package> {
         let (_, manifest, fixtures, shader) = crate::builtins::BUILTIN_SOURCES

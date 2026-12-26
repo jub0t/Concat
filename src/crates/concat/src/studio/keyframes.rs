@@ -1704,6 +1704,7 @@ impl Studio {
         let stamp = ShelfStamp {
             catalogue: std::ptr::from_ref(Catalogue::builtin()) as usize,
             cards: self.cards_drawn,
+            listed: self.listed.edition(),
             lang: i18n::current(),
             views: self
                 .library
@@ -1723,14 +1724,17 @@ impl Studio {
             // The looks made from tables are the Adjustments page's, not
             // the Filters page's.
             let (groups, entries) = shelves(
+                Some(0),
                 SHELF_KINDS[0],
                 &self.library[0],
                 starred,
                 &self.look_art,
                 &self.card_paths,
+                &self.listed,
                 |package| !is_lut(package),
             );
             sync(&models.filter_groups, groups);
+            self.listed.show(&self.host.dirs, 0, away_among(&entries));
             sync(&models.catalogue_filters, entries);
             // Every one of them, on every shelf: the user's own tables
             // are one short list, browsed whole.
@@ -1739,58 +1743,73 @@ impl Studio {
                 ..LibraryView::default()
             };
             let (_, entries) = shelves(
+                None,
                 SHELF_KINDS[0],
                 &every,
                 starred,
                 &self.look_art,
                 &self.card_paths,
+                &self.listed,
                 is_lut,
             );
             sync(&models.catalogue_luts, entries);
             app.global::<Editor>().set_adjustment_art(
                 Catalogue::builtin()
                     .get(ADJUST_ID)
-                    .map(|package| package_art(package, &self.look_art, &self.card_paths))
+                    .map(|package| {
+                        package_art(package, &self.look_art, &self.card_paths, &self.listed)
+                    })
                     .unwrap_or_default(),
             );
             let (groups, entries) = shelves(
+                Some(1),
                 SHELF_KINDS[1],
                 &self.library[1],
                 starred,
                 &self.look_art,
                 &self.card_paths,
+                &self.listed,
                 |_| true,
             );
             sync(&models.effect_groups, groups);
+            self.listed.show(&self.host.dirs, 1, away_among(&entries));
             sync(&models.catalogue_effects, entries);
             let (groups, entries) = shelves(
+                Some(2),
                 SHELF_KINDS[2],
                 &self.library[2],
                 starred,
                 &self.look_art,
                 &self.card_paths,
+                &self.listed,
                 |_| true,
             );
             sync(&models.audio_groups, groups);
+            self.listed.show(&self.host.dirs, 2, away_among(&entries));
             sync(&models.catalogue_audio, entries);
             let (_, entries) = shelves(
+                None,
                 SHELF_KINDS[2],
                 &self.library[2],
                 starred,
                 &self.look_art,
                 &self.card_paths,
+                &self.listed,
                 |package| !TREATMENTS.contains(&package.manifest.effect.id.as_str()),
             );
             sync(&models.catalogue_audio_library, entries);
             let (groups, entries) = shelves(
+                Some(3),
                 SHELF_KINDS[3],
                 &self.library[3],
                 starred,
                 &self.look_art,
                 &self.card_paths,
+                &self.listed,
                 |_| true,
             );
             sync(&models.transition_groups, groups);
+            self.listed.show(&self.host.dirs, 3, away_among(&entries));
             sync(&models.catalogue_transitions, entries);
             *self.shelf_stamp.borrow_mut() = Some(stamp);
         }
@@ -1847,7 +1866,7 @@ impl Studio {
         );
 
         self.publish_text_shelf(models);
-        self.publish_styles_note(app);
+        self.publish_listed(app, models);
         self.publish_look_cards(app, models);
 
         // The bin.
@@ -3061,4 +3080,13 @@ fn motion_place(kind: Option<&str>, looping: bool) -> i32 {
         })
     };
     place.map_or(-1, |place| place as i32)
+}
+
+/// The ids of the cards of what is not here.
+fn away_among(entries: &[CatalogueEntryData]) -> Vec<String> {
+    entries
+        .iter()
+        .filter(|entry| entry.state != crate::ui::CardState::Here)
+        .map(|entry| entry.id.to_string())
+        .collect()
 }

@@ -1,27 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah
 
-//! The library's packs: effect packages and text presets beyond the ones
-//! that ship with the app, fetched from the Hub and kept on this computer.
+//! The library: effect packages and text presets beyond the ones that
+//! ship with the app, listed by the Hub and taken from it one at a time.
 //!
-//! The Hub hands out a signed index of its packs ([`index`]), and each
-//! pack is one document that carries its packages whole - a manifest and
-//! a shader are small text, so there is nothing to fetch per effect.
-//! [`sync`] asks for the index, takes from it only what its signatures
-//! cover, fetches every pack whose version is not the one kept, holds the
-//! document to the digest the index gives and each file to the digest
-//! beside it, and writes the packages into [`effects`], a folder each,
-//! where the catalogue reads them beside the user's own
-//! (`Catalogue::install`). What was fetched once is there with no
-//! connection, and a Hub that does not answer leaves it as it is: nothing
-//! here is needed to edit. Nor is it fetched twice: the document is kept
-//! too ([`document`]), and a new build of the app, or a folder that went
-//! missing, reads its packages from there.
+//! The Hub hands out a signed index of its packs ([`index`]), and each pack
+//! is a catalogue: what is in it, by name, with the digest of each thing's
+//! own document and of the picture its card shows. [`sync`] asks for the
+//! index, takes from it only what its signatures cover, and keeps the
+//! catalogues whose digests it gives. That is all that is fetched unasked,
+//! but for the pictures ([`fetch_pictures`]) and for a later version of
+//! something that is here already.
 //!
-//! A pack of text presets also names the fonts they are set in, each with
-//! its digest, and so under the pack's own signature. Those are files, not
-//! text, and are fetched one by one after the packs ([`sync_fonts`]), from
-//! the Hub and nowhere else.
+//! A thing itself comes when a person asks for it ([`fetch_items`]): its
+//! document, held to the digest the catalogue gives, each file in it to the
+//! digest beside it, and for a text preset the font it is set in. It is
+//! written into [`effects`] or [`texts`], a folder each, where it is read
+//! beside the user's own (`Catalogue::install`), and is not fetched again:
+//! what came once is there with no connection, for later builds of the app
+//! too, and a library that no longer lists it does not take it away.
 //!
 //! Not every app takes a new version of a pack at once. The index offers
 //! a version to a share of apps, and each app is in one of a hundred
@@ -32,13 +29,15 @@
 //! process, whether its copy came from a pack, with the app or in a
 //! project.
 //!
-//! A pack is not trusted for being signed. Its packages are read by the
-//! same loader a package dropped in by hand is, and the window runs each
+//! A package is not trusted for being signed. It is read by the same
+//! loader a package dropped in by hand is, and the window runs each
 //! shader's trial before it offers it; [`Trials`] remembers the ones that
 //! passed, so a library of hundreds is not tried again at every start.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -53,11 +52,14 @@ pub use concat_effects::Recall;
 
 /// The pack format this build reads; a pack of a later one is passed over.
 const FORMAT: u32 = index::PACK_FORMAT;
-/// The most a list, a pack, a package and a file may be, and how many
-/// packages and files: the Hub's own limits, held to here as well, so an
-/// answer that is not the Hub's cannot fill the disk.
+/// The most an index, a catalogue, a package's document, a package, a file
+/// and a picture may be, and how many packages and files: the Hub's own
+/// limits, held to here as well, so an answer that is not the Hub's cannot
+/// fill the disk.
 const MAX_LIST_BYTES: u64 = 4 * 1024 * 1024;
-const MAX_PACK_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_PACK_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_ITEM_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_PICTURE_BYTES: u64 = 256 * 1024;
 const MAX_PACKAGE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_FILE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_FILES: usize = 8;
@@ -131,7 +133,7 @@ pub struct Listed {
     pub bytes: u64,
 }
 
-/// A pack's document: what of it this build reads.
+/// A pack's catalogue: what of it this build reads.
 #[derive(Deserialize)]
 struct Pack {
     format: u32,
@@ -141,7 +143,7 @@ struct Pack {
 }
 
 /// A font a pack's text presets are set in: a file of the Hub's.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 struct PackedFont {
     /// Its name, which the presets go by and it is kept under.
     file: String,
@@ -151,8 +153,107 @@ struct PackedFont {
     path: String,
 }
 
+/// A package, as its pack's catalogue has it.
 #[derive(Deserialize)]
 struct Packed {
+    id: String,
+    kind: String,
+    name: String,
+    #[serde(default)]
+    category: String,
+    version: u32,
+    #[serde(default)]
+    order: Option<i64>,
+    #[serde(default)]
+    tags: Vec<String>,
+    #[serde(default)]
+    font: Option<String>,
+    item: Remote,
+    #[serde(default)]
+    card: Option<Remote>,
+}
+
+/// A file on the Hub, named by what is in it.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+struct Remote {
+    /// Where it is, from the Hub's root.
+    path: String,
+    sha256: String,
+    bytes: u64,
+}
+
+impl Remote {
+    /// Whether it is where files named `<sha256><end>` are, under the
+    /// library's `shelf`: joined to the Hub's address, it can lead nowhere
+    /// else.
+    fn fits(&self, shelf: &str, end: &str, most: u64) -> bool {
+        self.sha256.len() == 64
+            && self
+                .sha256
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
+            && (1..=most).contains(&self.bytes)
+            && self.path
+                == format!(
+                    "/api/app/v1/library/doc/library/{shelf}/{}{end}",
+                    self.sha256
+                )
+    }
+
+    fn fetch(&self, hub: &Hub) -> Result<Vec<u8>, String> {
+        fetch(&format!("{}{}", hub.base(), self.path), self.bytes)
+    }
+
+    /// `bytes`, when they are the file this names.
+    fn held(&self, bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+        if hex_digest(&bytes) != self.sha256 {
+            return Err("it is not the file its pack names".to_owned());
+        }
+        Ok(bytes)
+    }
+}
+
+/// What a thing in the library is: the shelf it goes on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Shelf {
+    /// A colour look.
+    Filter,
+    /// A picture effect.
+    Effect,
+    /// A sound effect.
+    Audio,
+    /// A transition.
+    Transition,
+    /// A look for a title.
+    Text,
+}
+
+/// A thing the library lists.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Item {
+    /// Its package's id.
+    pub id: String,
+    /// The shelf it goes on.
+    pub shelf: Shelf,
+    /// What its card is called.
+    pub name: String,
+    /// Its place on its shelf, as its own manifest will name it.
+    pub category: String,
+    /// Goes up when it changes.
+    pub version: u32,
+    /// Where it stands among the others, lowest first; `i64::MAX` when its
+    /// manifest does not say.
+    pub order: i64,
+    /// More words a search finds it by.
+    pub tags: Vec<String>,
+    item: Remote,
+    card: Option<Remote>,
+    font: Option<PackedFont>,
+}
+
+/// A package's own document.
+#[derive(Deserialize)]
+struct Document {
     id: String,
     files: Vec<PackedFile>,
 }
@@ -167,8 +268,9 @@ struct PackedFile {
 /// What is kept: `effects.json` beside the folder.
 #[derive(Default, Serialize, Deserialize)]
 struct Kept {
+    /// The packs whose catalogues are here, in the order the index has them.
     #[serde(default)]
-    packs: BTreeMap<String, KeptPack>,
+    listed: Vec<String>,
     /// The highest serial of an index taken, and of its keys: an envelope
     /// below either is an old one handed out again, and is refused.
     #[serde(default)]
@@ -182,6 +284,9 @@ struct Kept {
     /// whether a version offered to a share of apps is offered to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     bucket: Option<u8>,
+    /// The packages taken, each with the digest of the document it came as.
+    #[serde(default)]
+    items: BTreeMap<String, String>,
 }
 
 impl Kept {
@@ -215,29 +320,23 @@ impl Kept {
     }
 }
 
-#[derive(Clone, Default, Serialize, Deserialize)]
-struct KeptPack {
-    version: String,
-    /// The build that took it. A later build takes the pack again: it may
-    /// read a package this one could not.
-    #[serde(default)]
-    build: String,
-    /// The packages of the pack that are in the folder as its own.
-    #[serde(default)]
-    packages: Vec<String>,
-    /// The fonts its text presets are set in, here yet or not.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    fonts: Vec<PackedFont>,
+/// Held while what is kept is read, changed and written back: two things
+/// asked for at once land one after the other.
+static KEEPING: Mutex<()> = Mutex::new(());
+
+fn keeping() -> std::sync::MutexGuard<'static, ()> {
+    KEEPING.lock().unwrap_or_else(|held| held.into_inner())
 }
 
 /// How a sync went.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Synced {
-    /// Whether the folder changed, so the catalogue is worth reading again.
+    /// Whether what is recalled changed, so the packages are worth reading
+    /// again.
     pub changed: bool,
     /// The packs the Hub lists.
     pub listed: usize,
-    /// The packs taken this time.
+    /// The catalogues taken this time.
     pub taken: usize,
 }
 
@@ -248,7 +347,7 @@ pub fn recalled(dirs: &AppDirs) -> Vec<Recall> {
     Kept::read(&dirs.packs()).recalled
 }
 
-/// Brings [`effects`] level with the index `hub` hands out. An error is
+/// Brings the catalogues level with the index `hub` hands out. An error is
 /// the index not arriving, not standing, or being older than one already
 /// taken; a pack that will not arrive, or will not read, is logged and
 /// waits for the next sync with the version kept still in place.
@@ -279,6 +378,7 @@ fn bring_level(
     fetch: &mut dyn FnMut(&Listed) -> Result<Vec<u8>, String>,
 ) -> Result<Synced, String> {
     let verified = index::verify(envelope, roots)?;
+    let keep = keeping();
     let mut kept = Kept::read(root);
     if verified.keys_serial < kept.keys_serial {
         return Err(format!(
@@ -301,6 +401,7 @@ fn bring_level(
     kept.index_serial = found.serial;
     kept.recalled = found.recalled.clone();
     kept.write(root);
+    drop(keep);
 
     let listed: Vec<Listed> = if now > found.expires {
         log::warn!(
@@ -324,37 +425,74 @@ fn bring_level(
             })
             .collect()
     };
-    let mut synced = take(root, &listed, &mut |pack| document(root, pack, fetch));
-    synced.listed = found.packs.len();
-    synced.changed |= recalls_changed;
+    let mut synced = Synced {
+        changed: recalls_changed,
+        listed: found.packs.len(),
+        taken: 0,
+    };
+    let mut here: Vec<String> = Vec::new();
+    for pack in &listed {
+        match document(root, pack, fetch) {
+            Ok(came) => synced.taken += usize::from(came),
+            Err(why) => {
+                log::warn!(
+                    "library: the pack {} at version {} was not taken: {why}; what is kept stays",
+                    pack.slug,
+                    pack.version
+                );
+                if !place(root, &pack.slug).is_file() {
+                    continue;
+                }
+            }
+        }
+        here.push(pack.slug.clone());
+    }
+    // An index that offers nothing, from a Hub that is unwell or past its
+    // date, leaves the catalogues there are.
+    if !here.is_empty() {
+        let _keep = keeping();
+        let mut kept = Kept::read(root);
+        kept.listed = here;
+        kept.write(root);
+    }
     Ok(synced)
 }
 
-/// A pack's document: the one kept from before when it is the one the
-/// index names, else fetched, held to that name, and kept in its place.
+/// Where the catalogue of the pack `slug` is kept.
+fn place(root: &Path, slug: &str) -> PathBuf {
+    root.join("documents").join(format!("{slug}.json"))
+}
+
+/// Sees that the catalogue kept of a pack is the one the index names: when
+/// it is not, it is fetched, held to that name, read once to know it can
+/// be, and kept in its place. Returns whether it came now.
 fn document(
     root: &Path,
     pack: &Listed,
     fetch: &mut dyn FnMut(&Listed) -> Result<Vec<u8>, String>,
-) -> Result<Vec<u8>, String> {
+) -> Result<bool, String> {
+    if !slug_ok(&pack.slug) {
+        return Err("its name is not one a pack has".to_owned());
+    }
     let named = |bytes: &[u8]| {
         bytes.len() as u64 == pack.bytes && hex_digest(bytes).eq_ignore_ascii_case(&pack.sha256)
     };
-    let place = root.join("documents").join(format!("{}.json", pack.slug));
-    if let Some(kept) = std::fs::read(&place).ok().filter(|bytes| named(bytes)) {
-        return Ok(kept);
+    let place = place(root, &pack.slug);
+    if std::fs::read(&place).is_ok_and(|bytes| named(&bytes)) {
+        return Ok(false);
     }
     let bytes = fetch(pack)?;
     if !named(&bytes) {
         return Err("it is not the document the index names".to_owned());
     }
-    if let Err(error) = write_whole(&place, &bytes) {
-        log::warn!(
-            "library: the pack {} could not be kept whole: {error}",
-            pack.slug
-        );
-    }
-    Ok(bytes)
+    let things = read(&bytes)?.len();
+    write_whole(&place, &bytes).map_err(|error| format!("it could not be kept: {error}"))?;
+    log::info!(
+        "library: the pack {} is at version {}, with {things} things in it",
+        pack.slug,
+        pack.version
+    );
+    Ok(true)
 }
 
 /// The SHA-256 of `bytes`, in hex.
@@ -386,119 +524,11 @@ fn fetch(address: &str, most: u64) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// Takes the `listed` packs into the folder `root` (`AppDirs::packs`),
-/// fetching a pack's document with `fetch` only when its version is not
-/// the one kept. When two packs hold a package of one id, the pack listed
-/// first has it. A pack no longer listed keeps its packages: only a newer
-/// version of a pack takes any away, so an empty answer from a Hub that is
-/// unwell removes nothing.
-fn take(
-    root: &Path,
-    listed: &[Listed],
-    fetch: &mut dyn FnMut(&Listed) -> Result<Vec<u8>, String>,
-) -> Synced {
-    let staging = root.join("staging");
-    let mut kept = Kept::read(root);
-    let build = env!("CARGO_PKG_VERSION");
-    let mut synced = Synced {
-        listed: listed.len(),
-        ..Synced::default()
-    };
-    // The ids the packs listed before the one in hand have.
-    let mut claimed: HashSet<String> = HashSet::new();
-    for pack in listed {
-        if !slug_ok(&pack.slug) {
-            log::warn!(
-                "library: a pack named {:?} is passed over: not a name a pack has",
-                pack.slug
-            );
-            continue;
-        }
-        let before = kept.packs.get(&pack.slug).cloned().unwrap_or_default();
-        let whole = before.packages.iter().all(|id| is_kept(root, id));
-        if before.version == pack.version && before.build == build && whole {
-            claimed.extend(before.packages);
-            continue;
-        }
-        let (packages, fonts) = match fetch(pack).and_then(|bytes| read_pack(&bytes)) {
-            Ok(read) => read,
-            Err(why) => {
-                log::warn!(
-                    "library: the pack {} at version {} was not taken: {why}; what is kept stays",
-                    pack.slug,
-                    pack.version
-                );
-                claimed.extend(before.packages);
-                continue;
-            }
-        };
-        // Whose the ids in the folder are, this pack's own aside.
-        let others: HashSet<&str> = kept
-            .packs
-            .iter()
-            .filter(|(slug, _)| *slug != &pack.slug)
-            .flat_map(|(_, other)| other.packages.iter().map(String::as_str))
-            .collect();
-        let mut own = Vec::new();
-        for (id, kind, files) in &packages {
-            if claimed.contains(id) || others.contains(id.as_str()) && !before.packages.contains(id)
-            {
-                continue;
-            }
-            match write_package(&kind.folder(root), &staging, id, files) {
-                Ok(written) => {
-                    synced.changed |= written;
-                    own.push(id.clone());
-                }
-                Err(why) => log::warn!(
-                    "library: the package {id} of the pack {} was not written: {why}",
-                    pack.slug
-                ),
-            }
-        }
-        for gone in before.packages.iter().filter(|id| !own.contains(id)) {
-            if !others.contains(gone.as_str()) && id_ok(gone) {
-                for kind in Kind::ALL {
-                    let _ = std::fs::remove_dir_all(kind.folder(root).join(gone));
-                }
-                synced.changed = true;
-            }
-        }
-        log::info!(
-            "library: the pack {} is at version {}: {} of its {} packages kept here",
-            pack.slug,
-            pack.version,
-            own.len(),
-            packages.len()
-        );
-        claimed.extend(own.iter().cloned());
-        kept.packs.insert(
-            pack.slug.clone(),
-            KeptPack {
-                version: pack.version.clone(),
-                build: build.to_owned(),
-                packages: own,
-                fonts,
-            },
-        );
-        synced.taken += 1;
-        // After each pack, so a sync cut short keeps what it finished.
-        kept.write(root);
-    }
-    let _ = std::fs::remove_dir_all(&staging);
-    synced
-}
-
-/// A package out of a pack: its id, what it is, and its files by name and
-/// text.
-type Unpacked = (String, Kind, Vec<(String, String)>);
-
-/// A pack's document as its packages, each an id and its files, in the
-/// document's order. A package that breaks a rule - a name that is not
-/// one, a file that does not match its digest, a manifest that is not this
-/// package's or that this build cannot read - is left out and logged; the
-/// rest of the pack stands. An error is a document that is no pack.
-fn read_pack(bytes: &[u8]) -> Result<(Vec<Unpacked>, Vec<PackedFont>), String> {
+/// A catalogue's things, in its order. One that breaks a rule - a name that
+/// is not one, a file that is not where the library's are, a font its pack
+/// does not have - is left out and logged; the rest stand. An error is a
+/// document that is no catalogue.
+pub fn read(bytes: &[u8]) -> Result<Vec<Item>, String> {
     let pack: Pack = serde_json::from_slice(bytes)
         .map_err(|error| format!("its document could not be read: {error}"))?;
     if pack.format != FORMAT {
@@ -510,44 +540,379 @@ fn read_pack(bytes: &[u8]) -> Result<(Vec<Unpacked>, Vec<PackedFont>), String> {
     if pack.packages.len() > MAX_PACKAGES {
         return Err(format!("it holds over {MAX_PACKAGES} packages"));
     }
-    let mut seen = BTreeSet::new();
-    let mut packages = Vec::new();
-    for packed in pack.packages {
-        let id = packed.id.clone();
-        match read_package(packed) {
-            Ok((kind, files)) if seen.insert(id.clone()) => packages.push((id, kind, files)),
-            Ok(_) => {
-                log::warn!("library: the package {id} is in its pack twice; the first is kept")
-            }
-            Err(why) => log::warn!("library: the package {id:?} is left out: {why}"),
-        }
-    }
-    if packages.is_empty() {
-        return Err("none of its packages could be kept".to_owned());
-    }
-    let mut named = BTreeSet::new();
-    let fonts = pack
+    let fonts: BTreeMap<&str, &PackedFont> = pack
         .fonts
-        .into_iter()
+        .iter()
         .take(MAX_FONTS)
         .filter(|font| {
-            let fits = font_ok(&font.file)
+            font_ok(&font.file)
                 && font_path_ok(&font.path)
                 && (1..=MAX_FONT_BYTES).contains(&font.bytes)
-                && named.insert(font.file.to_ascii_lowercase());
-            if !fits {
-                log::warn!("library: the font {:?} of a pack is left out", font.file);
-            }
-            fits
         })
+        .map(|font| (font.file.as_str(), font))
         .collect();
-    Ok((packages, fonts))
+    let mut things = Vec::new();
+    for packed in pack.packages {
+        let id = packed.id.clone();
+        match listed_as(packed, &fonts) {
+            Ok(item) => things.push(item),
+            Err(why) => log::warn!("library: {id:?} is left out: {why}"),
+        }
+    }
+    if things.is_empty() {
+        return Err("it lists nothing this build can take".to_owned());
+    }
+    Ok(things)
 }
 
-/// A package's kind, and its files by name and text.
-fn read_package(packed: Packed) -> Result<(Kind, Vec<(String, String)>), String> {
+/// A catalogue's entry as the thing it lists.
+fn listed_as(packed: Packed, fonts: &BTreeMap<&str, &PackedFont>) -> Result<Item, String> {
     if !id_ok(&packed.id) {
         return Err("not an id a package has".to_owned());
+    }
+    let shelf = match packed.kind.as_str() {
+        "filter" => Shelf::Filter,
+        "effect" => Shelf::Effect,
+        "audio" => Shelf::Audio,
+        "transition" => Shelf::Transition,
+        "text" => Shelf::Text,
+        other => return Err(format!("this build has no shelf for {other:?}")),
+    };
+    if !packed.item.fits("item", ".json", MAX_ITEM_BYTES) {
+        return Err("its document is not where the library's are".to_owned());
+    }
+    let font = match packed.font {
+        Some(file) => Some(
+            fonts
+                .get(file.as_str())
+                .map(|font| PackedFont::clone(font))
+                .ok_or_else(|| format!("its font {file:?} is not in its pack"))?,
+        ),
+        None => None,
+    };
+    Ok(Item {
+        id: packed.id,
+        shelf,
+        name: packed.name,
+        category: packed.category,
+        version: packed.version,
+        order: packed.order.unwrap_or(i64::MAX),
+        tags: packed.tags,
+        item: packed.item,
+        card: packed
+            .card
+            .filter(|card| card.fits("card", ".jpg", MAX_PICTURE_BYTES)),
+        font,
+    })
+}
+
+impl Item {
+    /// The font it is set in, when that is not here.
+    fn font_wanted(&self, root: &Path) -> Option<&PackedFont> {
+        self.font.as_ref().filter(|font| !font_is_here(root, font))
+    }
+
+    /// The file its font has once it is here: two things with one font are
+    /// one download.
+    fn font_file(&self) -> Option<&str> {
+        self.font.as_ref().map(|font| font.file.as_str())
+    }
+
+    /// Where the picture its card shows until it is here is kept, once
+    /// [`fetch_pictures`] has it.
+    pub fn picture(&self, dirs: &AppDirs) -> Option<PathBuf> {
+        Some(pictures(&dirs.packs()).join(format!("{}.jpg", self.card.as_ref()?.sha256)))
+    }
+}
+
+/// How much there is to fetch for `items`, in bytes: their documents, and
+/// each font they are set in that is not here, once.
+pub fn bytes<'a>(dirs: &AppDirs, items: impl Iterator<Item = &'a Item>) -> u64 {
+    let root = dirs.packs();
+    let mut fonts = HashSet::new();
+    items
+        .map(|item| {
+            let font = item
+                .font
+                .as_ref()
+                .filter(|font| fonts.insert(font.file.as_str()) && !font_is_here(&root, font));
+            item.item.bytes + font.map_or(0, |font| font.bytes)
+        })
+        .sum()
+}
+
+fn pictures(root: &Path) -> PathBuf {
+    root.join("cards")
+}
+
+fn font_is_here(root: &Path, font: &PackedFont) -> bool {
+    std::fs::metadata(root.join("fonts").join(&font.file))
+        .is_ok_and(|there| there.len() == font.bytes)
+}
+
+/// What the library lists, whether it is here or not: each id once, from
+/// the pack the index has first. Nothing of what is recalled.
+pub fn listing(dirs: &AppDirs) -> Vec<Item> {
+    listed_in(&dirs.packs())
+}
+
+fn listed_in(root: &Path) -> Vec<Item> {
+    let kept = Kept::read(root);
+    let mut seen = HashSet::new();
+    kept.listed
+        .iter()
+        .filter(|slug| slug_ok(slug))
+        .filter_map(|slug| std::fs::read(place(root, slug)).ok())
+        .filter_map(|bytes| read(&bytes).ok())
+        .flatten()
+        .filter(|item| {
+            !kept
+                .recalled
+                .iter()
+                .any(|recall| recall.names(&item.id, item.version))
+                && seen.insert(item.id.clone())
+        })
+        .collect()
+}
+
+/// Which of `items` are on this computer whole, font and all.
+pub fn here(dirs: &AppDirs, items: &[Item]) -> HashSet<String> {
+    let root = dirs.packs();
+    items
+        .iter()
+        .filter(|item| is_kept(&root, &item.id) && item.font_wanted(&root).is_none())
+        .map(|item| item.id.clone())
+        .collect()
+}
+
+/// Those of `items` to fetch unasked: a thing that is here, taken as
+/// another document than the one listed now, and one that ships with the
+/// app and is listed at a later version, which is how it is put right.
+pub fn behind(dirs: &AppDirs, items: &[Item]) -> Vec<Item> {
+    behind_in(&dirs.packs(), items, &|id| {
+        concat_effects::Catalogue::shipped_version(id)
+    })
+}
+
+fn behind_in(root: &Path, items: &[Item], shipped: &dyn Fn(&str) -> Option<u32>) -> Vec<Item> {
+    let kept = Kept::read(root);
+    items
+        .iter()
+        .filter(|item| {
+            if is_kept(root, &item.id) {
+                kept.items.get(&item.id) != Some(&item.item.sha256)
+            } else {
+                shipped(&item.id).is_some_and(|shipped| shipped < item.version)
+            }
+        })
+        .cloned()
+        .collect()
+}
+
+/// How many files are asked for at once: enough that a hundred small ones
+/// do not each wait for the one before, few enough to leave a slow line to
+/// whatever else is on it.
+const AT_ONCE: usize = 4;
+
+/// Runs `one` for each of `all`, [`AT_ONCE`] at a time, and hands `after`
+/// each answer as it comes. Stops asking once [`AT_ONCE`] in a row have
+/// failed: the Hub is not there.
+fn each<T: Sync>(
+    all: &[T],
+    one: &(dyn Fn(&T) -> Result<(), String> + Sync),
+    after: &(dyn Fn(&T, Result<(), String>) + Sync),
+) {
+    let (next, failed) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    std::thread::scope(|scope| {
+        for _ in 0..AT_ONCE.min(all.len()) {
+            scope.spawn(|| {
+                while failed.load(Ordering::Relaxed) < AT_ONCE
+                    && let Some(this) = all.get(next.fetch_add(1, Ordering::Relaxed))
+                {
+                    let done = one(this);
+                    if done.is_ok() {
+                        failed.store(0, Ordering::Relaxed);
+                    } else {
+                        failed.fetch_add(1, Ordering::Relaxed);
+                    }
+                    after(this, done);
+                }
+            });
+        }
+    });
+}
+
+/// Fetches `items` and keeps them, calling `came` with the id of each as it
+/// lands, from whichever thread it landed on. Returns how many did not
+/// come; why is in the log, and each can be asked for again.
+pub fn fetch_items(
+    hub: &Hub,
+    dirs: &AppDirs,
+    items: &[Item],
+    came: &(dyn Fn(&str) + Sync),
+) -> usize {
+    take(
+        &dirs.packs(),
+        items,
+        &|item| item.item.fetch(hub),
+        &|font| fetch(&format!("{}{}", hub.base(), font.path), font.bytes),
+        came,
+    )
+}
+
+fn take(
+    root: &Path,
+    items: &[Item],
+    document: &(dyn Fn(&Item) -> Result<Vec<u8>, String> + Sync),
+    font: &(dyn Fn(&PackedFont) -> Result<Vec<u8>, String> + Sync),
+    came: &(dyn Fn(&str) + Sync),
+) -> usize {
+    let kept = AtomicUsize::new(0);
+    // A font several of them are set in is fetched by the first; the others
+    // wait for it.
+    let fonts: BTreeMap<&str, Mutex<()>> = items
+        .iter()
+        .filter_map(|item| Some((item.font_file()?, Mutex::new(()))))
+        .collect();
+    each(
+        items,
+        &|item| {
+            if let Some(wanted) = &item.font {
+                let _first = fonts[wanted.file.as_str()]
+                    .lock()
+                    .unwrap_or_else(|held| held.into_inner());
+                if !font_is_here(root, wanted) {
+                    keep_font(root, wanted, &font(wanted)?)?;
+                }
+            }
+            let bytes = item.item.held(document(item)?)?;
+            let (kind, files) = read_document(&item.id, &bytes)?;
+            let _keep = keeping();
+            write_package(&kind.folder(root), &root.join("staging"), &item.id, &files)?;
+            let mut kept = Kept::read(root);
+            kept.items.insert(item.id.clone(), item.item.sha256.clone());
+            kept.write(root);
+            Ok(())
+        },
+        &|item, done| match done {
+            Ok(()) => {
+                kept.fetch_add(1, Ordering::Relaxed);
+                came(&item.id);
+            }
+            Err(why) => log::warn!("library: {} did not come: {why}", item.id),
+        },
+    );
+    items.len() - kept.into_inner()
+}
+
+/// Keeps `bytes` as `font`, when they are the file its pack names.
+fn keep_font(root: &Path, font: &PackedFont, bytes: &[u8]) -> Result<(), String> {
+    if !hex_digest(bytes).eq_ignore_ascii_case(&font.sha256) {
+        return Err(format!(
+            "its font {} is not the file its pack names",
+            font.file
+        ));
+    }
+    // One at a time: two things set in it may be fetched side by side.
+    let _keep = keeping();
+    if font_is_here(root, font) {
+        return Ok(());
+    }
+    // Beside its place, then moved: a font half written would be read as a
+    // broken one.
+    let folder = root.join("fonts");
+    let part = folder.join(format!("{}.part", font.file));
+    write_whole(&part, bytes)
+        .and_then(|()| std::fs::rename(&part, folder.join(&font.file)))
+        .map_err(|error| error.to_string())
+}
+
+/// Fetches those of the library's fonts that `paths` name, by their file's
+/// name alone, and that are not here: what a project made on another
+/// computer is set in. Returns how many came.
+pub fn fetch_fonts(hub: &Hub, dirs: &AppDirs, items: &[Item], paths: &[String]) -> usize {
+    let root = dirs.packs();
+    let came = AtomicUsize::new(0);
+    each(
+        &fonts_named(&root, items, paths),
+        &|font| {
+            let bytes = fetch(&format!("{}{}", hub.base(), font.path), font.bytes)?;
+            keep_font(&root, font, &bytes)
+        },
+        &|font, done| match done {
+            Ok(()) => {
+                came.fetch_add(1, Ordering::Relaxed);
+            }
+            Err(why) => log::warn!("library: the font {} did not come: {why}", font.file),
+        },
+    );
+    came.into_inner()
+}
+
+/// The fonts of `items` that `paths` name and that are not here, once each.
+fn fonts_named<'a>(root: &Path, items: &'a [Item], paths: &[String]) -> Vec<&'a PackedFont> {
+    let names: HashSet<&str> = paths
+        .iter()
+        .filter_map(|path| path.rsplit(['/', '\\']).next())
+        .collect();
+    let mut seen = HashSet::new();
+    items
+        .iter()
+        .filter_map(|item| item.font_wanted(root))
+        .filter(|font| names.contains(font.file.as_str()) && seen.insert(font.file.as_str()))
+        .collect()
+}
+
+/// Fetches the pictures of `items` that are not here yet, calling `came`
+/// with the id of each as it lands, and lets go of the ones nothing in
+/// `listing` shows any longer.
+pub fn fetch_pictures(
+    hub: &Hub,
+    dirs: &AppDirs,
+    items: &[Item],
+    listing: &[Item],
+    came: &(dyn Fn(&str) + Sync),
+) {
+    let shown: HashSet<PathBuf> = listing
+        .iter()
+        .filter_map(|item| item.picture(dirs))
+        .collect();
+    for old in std::fs::read_dir(pictures(&dirs.packs()))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        if !shown.contains(&old.path()) {
+            let _ = std::fs::remove_file(old.path());
+        }
+    }
+    let wanted: Vec<(&Item, &Remote, PathBuf)> = items
+        .iter()
+        .filter_map(|item| Some((item, item.card.as_ref()?, item.picture(dirs)?)))
+        .filter(|(_, _, place)| !place.is_file())
+        .collect();
+    each(
+        &wanted,
+        &|(_, card, place)| {
+            let bytes = card.held(card.fetch(hub)?)?;
+            write_whole(place, &bytes).map_err(|error| error.to_string())
+        },
+        &|(item, ..), done| match done {
+            Ok(()) => came(&item.id),
+            Err(why) => log::debug!("library: the picture of {} did not come: {why}", item.id),
+        },
+    );
+}
+
+/// The package `id` out of its own document: its kind, and its files by
+/// name and text. An error is a file name that is not one, a file that does
+/// not match its digest, or a manifest that is not this package's or that
+/// this build cannot read.
+fn read_document(id: &str, bytes: &[u8]) -> Result<(Kind, Vec<(String, String)>), String> {
+    let packed: Document = serde_json::from_slice(bytes)
+        .map_err(|error| format!("its document could not be read: {error}"))?;
+    if packed.id != id {
+        return Err(format!("its document is {:?}'s", packed.id));
     }
     if packed.files.is_empty() || packed.files.len() > MAX_FILES {
         return Err(format!("it has {} files", packed.files.len()));
@@ -602,19 +967,6 @@ fn read_package(packed: Packed) -> Result<(Kind, Vec<(String, String)>), String>
     Ok((kind, files))
 }
 
-/// Fetches the fonts the packs' text presets are set in and that are not
-/// here yet, each held to the digest its pack gives, and hands `came` how
-/// far it is after each few that arrive. A font that will not come is
-/// logged and asked for again at the next start; until it is here its
-/// presets are not offered. Returns how far it got.
-pub fn sync_fonts(hub: &Hub, dirs: &AppDirs, came: &mut dyn FnMut(Fetched)) -> Fetched {
-    take_fonts(
-        &dirs.packs(),
-        &|font| fetch(&format!("{}{}", hub.base(), font.path), font.bytes),
-        came,
-    )
-}
-
 /// Whether `path` is a font's on the Hub: joined to its address, it can
 /// lead nowhere else.
 fn font_path_ok(path: &str) -> bool {
@@ -625,103 +977,6 @@ fn font_path_ok(path: &str) -> bool {
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
     })
-}
-
-/// How far fetching the fonts is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Fetched {
-    /// The fonts that came.
-    pub came: usize,
-    /// The fonts that were not here when it began.
-    pub wanted: usize,
-}
-
-/// Whether every text preset the packs hold is here with its font: false
-/// before the first pack of them came.
-pub fn texts_are_here(dirs: &AppDirs) -> bool {
-    let root = dirs.packs();
-    let kept = Kept::read(&root);
-    let fonts = kept.packs.values().flat_map(|pack| &pack.fonts);
-    let mut ids = kept.packs.values().flat_map(|pack| &pack.packages);
-    let texts = Kind::Text.folder(&root);
-    ids.any(|id| texts.join(id).is_dir()) && fonts_wanted(&root, fonts).is_empty()
-}
-
-/// Those of `fonts` that are not in the folder, each once.
-fn fonts_wanted<'a>(root: &Path, fonts: impl Iterator<Item = &'a PackedFont>) -> Vec<PackedFont> {
-    let folder = root.join("fonts");
-    let mut asked = HashSet::new();
-    fonts
-        .filter(|font| {
-            font_ok(&font.file)
-                && std::fs::metadata(folder.join(&font.file))
-                    .map_or(true, |there| there.len() != font.bytes)
-                && asked.insert(font.file.as_str())
-        })
-        .cloned()
-        .collect()
-}
-
-/// How many fonts are asked for at once: enough that a hundred small files
-/// do not each wait for the one before, few enough to leave a slow line
-/// to whatever else is on it.
-const FONTS_AT_ONCE: usize = 4;
-
-fn take_fonts(
-    root: &Path,
-    fetch: &(dyn Fn(&PackedFont) -> Result<Vec<u8>, String> + Sync),
-    came: &mut dyn FnMut(Fetched),
-) -> Fetched {
-    let folder = root.join("fonts");
-    let kept = Kept::read(root);
-    let wanted = fonts_wanted(root, kept.packs.values().flat_map(|pack| &pack.fonts));
-    let mut far = Fetched {
-        came: 0,
-        wanted: wanted.len(),
-    };
-    for some in wanted.chunks(FONTS_AT_ONCE) {
-        let took: Vec<bool> = std::thread::scope(|scope| {
-            let folder = &folder;
-            let asked: Vec<_> = some
-                .iter()
-                .map(|font| {
-                    scope.spawn(move || {
-                        let bytes = fetch(font)?;
-                        if !hex_digest(&bytes).eq_ignore_ascii_case(&font.sha256) {
-                            return Err("it is not the file its pack names".to_owned());
-                        }
-                        // Beside its place, then moved: a font half written
-                        // would be read as a broken one.
-                        let part = folder.join(format!("{}.part", font.file));
-                        write_whole(&part, &bytes)
-                            .and_then(|()| std::fs::rename(&part, folder.join(&font.file)))
-                            .map_err(|error| error.to_string())
-                    })
-                })
-                .collect();
-            asked
-                .into_iter()
-                .zip(some)
-                .map(|(asked, font)| {
-                    let done = asked
-                        .join()
-                        .unwrap_or_else(|_| Err("it stopped".to_owned()));
-                    if let Err(why) = &done {
-                        log::warn!("library: the font {} did not come: {why}", font.file);
-                    }
-                    done.is_ok()
-                })
-                .collect()
-        });
-        let here = took.iter().filter(|took| **took).count();
-        far.came += here;
-        // Nothing of a whole round came: the Hub is not there to ask.
-        if here == 0 {
-            break;
-        }
-        came(far);
-    }
-    far
 }
 
 /// Writes a package's files as `folder/<id>`, whole or not at all: into
@@ -947,42 +1202,76 @@ mod tests {
             .join("\n")
     }
 
-    fn package(id: &str) -> serde_json::Value {
-        let manifest = manifest(id);
+    /// The document a package of these files comes as.
+    fn document_of(id: &str, files: &[(&str, &str)]) -> String {
+        let files: Vec<_> = files
+            .iter()
+            .map(|(path, text)| {
+                serde_json::json!({ "path": path, "sha256": digest(text), "text": text })
+            })
+            .collect();
+        serde_json::json!({ "id": id, "files": files }).to_string()
+    }
+
+    fn package(id: &str) -> String {
+        document_of(
+            id,
+            &[("effect.toml", &manifest(id)), ("effect.wgsl", SHADER)],
+        )
+    }
+
+    fn remote(shelf: &str, end: &str, text: &str) -> serde_json::Value {
+        let sha256 = digest(text);
         serde_json::json!({
-            "id": id,
-            "kind": "filter",
-            "name": "Mono",
-            "category": "Mono",
-            "files": [
-                { "path": "effect.toml", "sha256": digest(&manifest), "text": manifest },
-                { "path": "effect.wgsl", "sha256": digest(SHADER), "text": SHADER },
-            ],
+            "path": format!("/api/app/v1/library/doc/library/{shelf}/{sha256}{end}"),
+            "sha256": sha256,
+            "bytes": text.len(),
         })
     }
 
-    fn pack(packages: &[serde_json::Value]) -> Vec<u8> {
+    fn entry(id: &str, kind: &str, document: &str) -> serde_json::Value {
         serde_json::json!({
-            "format": 1,
+            "id": id,
+            "kind": kind,
+            "name": "Mono",
+            "category": "Mono",
+            "version": 1,
+            "order": 7,
+            "tags": ["grey"],
+            "something-newer": true,
+            "item": remote("item", ".json", document),
+            "card": remote("card", ".jpg", id),
+        })
+    }
+
+    fn pack_with(packages: &[serde_json::Value], fonts: &[serde_json::Value]) -> Vec<u8> {
+        serde_json::json!({
+            "format": 2,
             "slug": "concat-library",
             "name": "Concat Library",
             "version": "1",
-            "licence": "LicenseRef-Concat-Library",
-            "credit": "",
-            "something-newer": true,
             "packages": packages,
+            "fonts": fonts,
         })
         .to_string()
         .into_bytes()
     }
 
-    fn listed(slug: &str, version: &str) -> Listed {
+    fn pack(ids: &[&str]) -> Vec<u8> {
+        let packages: Vec<_> = ids
+            .iter()
+            .map(|id| entry(id, "filter", &package(id)))
+            .collect();
+        pack_with(&packages, &[])
+    }
+
+    fn listed(slug: &str, version: &str, document: &[u8]) -> Listed {
         Listed {
             slug: slug.to_owned(),
             version: version.to_owned(),
-            manifest: format!("https://example.test/{slug}/{version}/pack.json"),
-            sha256: String::new(),
-            bytes: 0,
+            manifest: format!("https://example.test/{slug}/{version}/catalogue.json"),
+            sha256: hex_digest(document),
+            bytes: document.len() as u64,
         }
     }
 
@@ -990,34 +1279,28 @@ mod tests {
         root.join("effects").join(id).join("effect.toml").is_file()
     }
 
-    /// A pack's packages land in the folder, the catalogue reads them from
-    /// there under the built-ins' author, and a second sync of the same
-    /// list fetches nothing and changes nothing.
-    #[test]
-    fn a_pack_is_taken_once_and_its_packages_load() {
-        let root = tempfile::tempdir().expect("a folder");
-        let document = pack(&[package("concat.pack-one"), package("concat.pack-two")]);
-        let list = [listed("concat-library", "1")];
-        let mut fetched = 0;
-        let synced = take(root.path(), &list, &mut |_| {
-            fetched += 1;
-            Ok(document.clone())
-        });
-        assert_eq!((synced.changed, synced.taken, fetched), (true, 1, 1));
-        assert!(there(root.path(), "concat.pack-one") && there(root.path(), "concat.pack-two"));
-        assert!(
-            !root.path().join("staging").exists(),
-            "nothing left half way"
-        );
+    fn ids(items: &[Item]) -> Vec<&str> {
+        items.iter().map(|item| item.id.as_str()).collect()
+    }
 
-        let mut catalogue = concat_effects::Catalogue::default();
-        let errors = catalogue.load_library(&root.path().join("effects"), &[], &mut Vec::new());
-        assert!(errors.is_empty(), "{errors:?}");
-        let loaded = catalogue.get("concat.pack-one").expect("loaded");
-        assert!(loaded.library && loaded.folder.is_some());
+    fn no_font(_: &PackedFont) -> Result<Vec<u8>, String> {
+        panic!("no font is asked for")
+    }
 
-        let again = take(root.path(), &list, &mut |_| panic!("nothing to fetch"));
-        assert_eq!((again.changed, again.taken), (false, 0));
+    /// Takes the thing `id` off the listing, as its own document.
+    fn fetch_one(root: &Path, id: &str) -> usize {
+        let items: Vec<Item> = listed_in(root)
+            .into_iter()
+            .filter(|item| item.id == id)
+            .collect();
+        assert_eq!(items.len(), 1, "{id} is listed");
+        take(
+            root,
+            &items,
+            &|item| Ok(package(&item.id).into_bytes()),
+            &no_font,
+            &|_| {},
+        )
     }
 
     /// An index entry for `document` as version `version`, offered to
@@ -1026,40 +1309,132 @@ mod tests {
         serde_json::json!({
             "version": version,
             "share": share,
-            "needs": { "pack": 1, "package": concat_effects::FORMAT, "abilities": [] },
-            "manifest": format!("https://example.test/{version}/pack.json"),
-            "sha256": digest(std::str::from_utf8(document).expect("text")),
+            "needs": { "pack": 2, "package": concat_effects::FORMAT, "abilities": [] },
+            "manifest": format!("https://example.test/{version}/catalogue.json"),
+            "sha256": hex_digest(document),
             "bytes": document.len(),
         })
     }
 
-    /// A signed index arrives, its pack is taken and what it recalls is
-    /// kept; the index before it, handed out again, is refused and takes
-    /// nothing away; and an index that has run out still says what is
-    /// recalled, and offers nothing.
+    /// A folder whose index offers one pack, `document`.
+    fn shelved(document: &[u8]) -> tempfile::TempDir {
+        let root = tempfile::tempdir().expect("a folder");
+        let pack = listed("concat-library", "1", document);
+        document_in(root.path(), &pack, document);
+        root
+    }
+
+    fn document_in(root: &Path, pack: &Listed, bytes: &[u8]) {
+        assert!(document(root, pack, &mut |_| Ok(bytes.to_vec())).expect("it is a catalogue"));
+        let mut kept = Kept::read(root);
+        if !kept.listed.contains(&pack.slug) {
+            kept.listed.push(pack.slug.clone());
+        }
+        kept.write(root);
+    }
+
+    /// What a catalogue lists is not here until it is asked for; the one
+    /// asked for lands whole, alone, and the effects read it from there.
     #[test]
-    fn a_signed_index_brings_the_folder_level() {
+    fn a_thing_comes_when_it_is_asked_for_and_alone() {
+        let root = shelved(&pack(&["concat.pack-one", "concat.pack-two"]));
+        let items = listed_in(root.path());
+        assert_eq!(ids(&items), ["concat.pack-one", "concat.pack-two"]);
+        assert_eq!((items[0].shelf, items[0].order), (Shelf::Filter, 7));
+        assert!(!there(root.path(), "concat.pack-one"), "nothing is unasked");
+
+        assert_eq!(fetch_one(root.path(), "concat.pack-one"), 0);
+        assert!(there(root.path(), "concat.pack-one") && !there(root.path(), "concat.pack-two"));
+        assert!(
+            behind_in(root.path(), &items, &|_| None).is_empty(),
+            "it is not fetched again"
+        );
+
+        let mut catalogue = concat_effects::Catalogue::default();
+        let errors = catalogue.load_library(&root.path().join("effects"), &[], &mut Vec::new());
+        assert!(errors.is_empty(), "{errors:?}");
+        let loaded = catalogue.get("concat.pack-one").expect("loaded");
+        assert!(loaded.library && loaded.folder.is_some());
+    }
+
+    /// Everything at once: each is told of as it lands, one that fails is
+    /// counted and the rest are not held up, and a Hub that is not there is
+    /// given up on.
+    #[test]
+    fn a_shelf_of_things_comes_at_once() {
+        let names: Vec<String> = (0..30).map(|n| format!("concat.pack-{n}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let root = shelved(&pack(&names));
+        let items = listed_in(root.path());
+        let landed = Mutex::new(Vec::new());
+        let missed = take(
+            root.path(),
+            &items,
+            &|item| match item.id.as_str() {
+                "concat.pack-3" => Err("no answer".to_owned()),
+                "concat.pack-4" => Ok(b"{}".to_vec()),
+                id => Ok(package(id).into_bytes()),
+            },
+            &no_font,
+            &|id| landed.lock().expect("held").push(id.to_owned()),
+        );
+        assert_eq!((missed, landed.into_inner().expect("held").len()), (2, 28));
+        assert!(there(root.path(), "concat.pack-29"));
+        assert!(!there(root.path(), "concat.pack-3") && !there(root.path(), "concat.pack-4"));
+        assert_eq!(Kept::read(root.path()).items.len(), 28, "each noted down");
+
+        let asked = AtomicUsize::new(0);
+        let nothing = shelved(&pack(&names));
+        let missed = take(
+            nothing.path(),
+            &items,
+            &|_| {
+                asked.fetch_add(1, Ordering::Relaxed);
+                Err("no answer".to_owned())
+            },
+            &no_font,
+            &|_| {},
+        );
+        assert_eq!(missed, 30);
+        assert!(
+            asked.into_inner() < 2 * AT_ONCE,
+            "it is not asked thirty times"
+        );
+    }
+
+    /// A signed index arrives, its catalogue is kept and what it recalls is
+    /// noted; the index before it, handed out again, is refused; and an
+    /// index that has run out still says what is recalled, and offers
+    /// nothing.
+    #[test]
+    fn a_signed_index_brings_the_catalogues_level() {
         use index::tests::{envelope, index as indexed, key, public};
         let root = tempfile::tempdir().expect("a folder");
         let (master, working) = (key(1), key(2));
         let roots = [public(&master)];
         let roots: Vec<&str> = roots.iter().map(String::as_str).collect();
-        let one = pack(&[package("concat.pack-one")]);
-        let two = pack(&[package("concat.pack-one"), package("concat.pack-two")]);
+        let one = pack(&["concat.pack-one"]);
+        let two = pack(&["concat.pack-one", "concat.pack-two"]);
+        let index_of = |serial, version, document: &[u8]| {
+            envelope(
+                &master,
+                &working,
+                1,
+                &indexed(
+                    serial,
+                    serde_json::json!([{
+                        "slug": "concat-library",
+                        "versions": [offer(version, 100, document)],
+                    }]),
+                ),
+            )
+        };
 
-        let first = envelope(
-            &master,
-            &working,
-            1,
-            &indexed(
-                4,
-                serde_json::json!([{ "slug": "concat-library", "versions": [offer("1", 100, &one)] }]),
-            ),
-        );
+        let first = index_of(4, "1", &one);
         let synced = bring_level(root.path(), &first, &roots, 10, &mut |_| Ok(one.clone()))
             .expect("it stands");
         assert_eq!((synced.listed, synced.taken, synced.changed), (1, 1, true));
-        assert!(there(root.path(), "concat.pack-one"));
+        assert_eq!(ids(&listed_in(root.path())), ["concat.pack-one"]);
         let kept = Kept::read(root.path());
         assert_eq!((kept.index_serial, kept.keys_serial), (4, 1));
         assert!(
@@ -1068,32 +1443,27 @@ mod tests {
                 .any(|recall| recall.names("concat.gone", 1))
         );
         assert!(kept.bucket.is_some_and(|bucket| bucket < 100));
+        let again = bring_level(root.path(), &first, &roots, 10, &mut |_| {
+            panic!("the catalogue is here")
+        })
+        .expect("it stands");
+        assert_eq!((again.taken, again.changed), (0, false));
 
-        // A document that is not the one the index names is not a pack.
-        let second = envelope(
-            &master,
-            &working,
-            1,
-            &indexed(
-                5,
-                serde_json::json!([{ "slug": "concat-library", "versions": [offer("2", 100, &two)] }]),
-            ),
-        );
+        // A document that is not the one the index names is not taken.
+        let second = index_of(5, "2", &two);
         let wrong = bring_level(root.path(), &second, &roots, 10, &mut |_| Ok(one.clone()))
             .expect("the index stands");
         assert_eq!(wrong.taken, 0);
-        assert!(!there(root.path(), "concat.pack-two"));
+        assert_eq!(ids(&listed_in(root.path())), ["concat.pack-one"]);
         let right = bring_level(root.path(), &second, &roots, 10, &mut |_| Ok(two.clone()))
             .expect("the index stands");
-        assert_eq!(right.taken, 1);
-        assert!(there(root.path(), "concat.pack-two"));
+        assert_eq!((right.taken, listed_in(root.path()).len()), (1, 2));
 
         // The earlier index, handed out again.
         let old = bring_level(root.path(), &first, &roots, 10, &mut |_| {
             panic!("nothing asked")
         });
         assert!(old.is_err_and(|why| why.contains("taken before")));
-        assert!(there(root.path(), "concat.pack-two"));
 
         // Keys by anyone else.
         let forged = envelope(&key(7), &working, 9, &indexed(9, serde_json::json!([])));
@@ -1105,11 +1475,11 @@ mod tests {
         );
         assert_eq!(Kept::read(root.path()).index_serial, 5);
 
-        // Past its date: nothing new, nothing lost.
-        let three = pack(&[package("concat.pack-three")]);
+        // Past its date: nothing new, nothing lost, and what it recalls is
+        // no longer offered.
         let mut late = indexed(
             6,
-            serde_json::json!([{ "slug": "concat-library", "versions": [offer("3", 100, &three)] }]),
+            serde_json::json!([{ "slug": "concat-library", "versions": [offer("3", 100, &one)] }]),
         );
         late["expires"] = 5.into();
         late["recalled"] = serde_json::json!([{ "id": "concat.pack-one" }]);
@@ -1119,46 +1489,45 @@ mod tests {
         })
         .expect("the index stands");
         assert_eq!((ran_out.taken, ran_out.changed), (0, true));
-        assert!(there(root.path(), "concat.pack-two"));
-        let kept = Kept::read(root.path());
-        assert_eq!(kept.index_serial, 6);
-        assert!(
-            kept.recalled
-                .iter()
-                .any(|recall| recall.names("concat.pack-one", 1))
-        );
+        assert_eq!(Kept::read(root.path()).index_serial, 6);
+        assert_eq!(ids(&listed_in(root.path())), ["concat.pack-two"]);
     }
 
-    /// A version offered to a share of apps reaches an app inside the
-    /// share and not one outside it, and an app that took it goes back to
-    /// the version before when it is withdrawn.
+    /// A version offered to a share of apps reaches an app inside the share
+    /// and not one outside it, and an app that took it goes back to the
+    /// version before when it is withdrawn, with what it fetched from it.
     #[test]
     fn a_version_for_a_share_of_apps_is_taken_by_that_share_and_given_back() {
         use index::tests::{envelope, index as indexed, key, public};
         let (master, working) = (key(1), key(2));
         let roots = [public(&master)];
         let roots: Vec<&str> = roots.iter().map(String::as_str).collect();
-        let old = pack(&[package("concat.pack-one")]);
-        let new = pack(&[package("concat.pack-one"), package("concat.pack-two")]);
-        let staged = envelope(
-            &master,
-            &working,
-            1,
-            &indexed(
-                2,
-                serde_json::json!([{ "slug": "concat-library", "versions": [offer("2", 10, &new), offer("1", 100, &old)] }]),
-            ),
+        let old = pack(&["concat.pack-one"]);
+        let changed = document_of(
+            "concat.pack-one",
+            &[
+                ("effect.toml", &manifest("concat.pack-one")),
+                ("effect.wgsl", &format!("{SHADER}\n// changed\n")),
+            ],
         );
-        let withdrawn = envelope(
-            &master,
-            &working,
-            1,
-            &indexed(
-                3,
-                serde_json::json!([{ "slug": "concat-library", "versions": [offer("1", 100, &old)] }]),
-            ),
+        let new = pack_with(&[entry("concat.pack-one", "filter", &changed)], &[]);
+        let index_of = |serial, versions: serde_json::Value| {
+            envelope(
+                &master,
+                &working,
+                1,
+                &indexed(
+                    serial,
+                    serde_json::json!([{ "slug": "concat-library", "versions": versions }]),
+                ),
+            )
+        };
+        let staged = index_of(
+            2,
+            serde_json::json!([offer("2", 10, &new), offer("1", 100, &old)]),
         );
-        let mut document = |pack: &Listed| {
+        let withdrawn = index_of(3, serde_json::json!([offer("1", 100, &old)]));
+        let mut catalogue = |pack: &Listed| {
             Ok(if pack.version == "2" {
                 new.clone()
             } else {
@@ -1167,207 +1536,168 @@ mod tests {
         };
         for (bucket, early) in [(3_u8, true), (40, false)] {
             let root = tempfile::tempdir().expect("a folder");
+            let root = root.path();
             let kept = Kept {
                 bucket: Some(bucket),
                 ..Kept::default()
             };
-            kept.write(root.path());
-            bring_level(root.path(), &staged, &roots, 10, &mut document).expect("it stands");
-            assert_eq!(
-                there(root.path(), "concat.pack-two"),
-                early,
-                "bucket {bucket}"
+            kept.write(root);
+            bring_level(root, &staged, &roots, 10, &mut catalogue).expect("it stands");
+            let items = listed_in(root);
+            let missed = take(
+                root,
+                &items,
+                &|_| {
+                    Ok(if early {
+                        changed.clone().into_bytes()
+                    } else {
+                        package("concat.pack-one").into_bytes()
+                    })
+                },
+                &no_font,
+                &|_| {},
             );
-            assert!(there(root.path(), "concat.pack-one"));
-            bring_level(root.path(), &withdrawn, &roots, 10, &mut document).expect("it stands");
-            assert!(!there(root.path(), "concat.pack-two"), "bucket {bucket}");
-            assert!(there(root.path(), "concat.pack-one"));
+            assert_eq!(missed, 0, "bucket {bucket} is given its own");
+            bring_level(root, &withdrawn, &roots, 10, &mut catalogue).expect("it stands");
+            let back = behind_in(root, &listed_in(root), &|_| None);
+            assert_eq!(back.len(), usize::from(early), "bucket {bucket}");
         }
     }
 
-    /// A newer version replaces the pack: what it leaves out goes, what it
-    /// keeps stays, what it adds arrives.
+    /// What is fetched unasked: a later version of what is here, and one of
+    /// what ships with the app. Nothing else that is listed.
     #[test]
-    fn a_newer_version_takes_away_what_it_leaves_out() {
-        let root = tempfile::tempdir().expect("a folder");
-        let first = pack(&[package("concat.stays"), package("concat.goes")]);
-        take(root.path(), &[listed("concat-library", "1")], &mut |_| {
-            Ok(first.clone())
+    fn only_a_later_version_of_what_is_here_is_behind() {
+        let root = shelved(&pack(&["concat.pack-one", "concat.pack-two"]));
+        let items = listed_in(root.path());
+        fetch_one(root.path(), "concat.pack-one");
+        assert!(behind_in(root.path(), &items, &|_| None).is_empty());
+        assert!(behind_in(root.path(), &items, &|_| Some(1)).is_empty());
+        let shipped = behind_in(root.path(), &items, &|id| {
+            (id == "concat.pack-two").then_some(0)
         });
-        let second = pack(&[package("concat.stays"), package("concat.comes")]);
-        let synced = take(root.path(), &[listed("concat-library", "2")], &mut |_| {
-            Ok(second.clone())
-        });
-        assert!(synced.changed);
-        assert!(there(root.path(), "concat.stays") && there(root.path(), "concat.comes"));
-        assert!(!there(root.path(), "concat.goes"));
+        assert_eq!(ids(&shipped), ["concat.pack-two"]);
+
+        // Taken before as something else.
+        let mut kept = Kept::read(root.path());
+        kept.items
+            .insert("concat.pack-one".to_owned(), "older".to_owned());
+        kept.write(root.path());
+        let behind = behind_in(root.path(), &items, &|_| None);
+        assert_eq!(ids(&behind), ["concat.pack-one"]);
     }
 
-    /// A Hub that is unwell removes nothing: a pack that is no longer
-    /// listed keeps its packages, and one whose document does not arrive
-    /// or does not read stays at the version kept.
+    /// What was fetched stays whatever becomes of the library: a list that
+    /// is empty, a catalogue that does not arrive or read, and one that no
+    /// longer has it.
     #[test]
-    fn nothing_is_lost_to_a_list_that_is_empty_or_a_pack_that_fails() {
-        let root = tempfile::tempdir().expect("a folder");
-        let document = pack(&[package("concat.kept")]);
-        take(root.path(), &[listed("concat-library", "1")], &mut |_| {
-            Ok(document.clone())
-        });
+    fn nothing_that_was_fetched_is_lost() {
+        let root = shelved(&pack(&["concat.kept"]));
+        fetch_one(root.path(), "concat.kept");
+        let next = pack(&["concat.comes"]);
+        let list = listed("concat-library", "2", &next);
+        assert!(document(root.path(), &list, &mut |_| Err("no answer".to_owned())).is_err());
+        assert_eq!(ids(&listed_in(root.path())), ["concat.kept"]);
+        for not_one in [&b"<html>"[..], br#"{"format":1,"packages":[]}"#] {
+            let list = listed("concat-library", "2", not_one);
+            assert!(document(root.path(), &list, &mut |_| Ok(not_one.to_vec())).is_err());
+        }
+        assert_eq!(ids(&listed_in(root.path())), ["concat.kept"]);
 
-        let emptied = take(root.path(), &[], &mut |_| panic!("nothing to fetch"));
-        assert!(!emptied.changed && there(root.path(), "concat.kept"));
-
-        let list = [listed("concat-library", "2")];
-        let failed = take(root.path(), &list, &mut |_| Err("no answer".to_owned()));
-        assert!(!failed.changed && there(root.path(), "concat.kept"));
-        let garbled = take(root.path(), &list, &mut |_| Ok(b"<html>".to_vec()));
-        assert!(!garbled.changed && there(root.path(), "concat.kept"));
-        let later = take(root.path(), &list, &mut |_| {
-            Ok(br#"{"format":2,"packages":[]}"#.to_vec())
-        });
-        assert!(!later.changed && there(root.path(), "concat.kept"));
+        document_in(root.path(), &list, &next);
+        assert_eq!(ids(&listed_in(root.path())), ["concat.comes"]);
+        assert!(there(root.path(), "concat.kept"), "it was asked for once");
     }
 
-    /// A package that breaks a rule is left out and the rest of its pack
-    /// is kept: a file that is not the one its digest names, an id or a
-    /// file name that would leave the folder, a manifest that is another
-    /// package's.
+    /// A listing that breaks a rule is left out and the rest stand: an id
+    /// that would leave the folder, a shelf there is not, a file anywhere
+    /// but where the library's are.
     #[test]
-    fn a_package_that_breaks_a_rule_is_left_out_alone() {
-        let root = tempfile::tempdir().expect("a folder");
-        let mut swapped = package("concat.swapped");
-        swapped["files"][1]["text"] = "fn main() {}".into();
-        let mut escaping = package("concat.escaping");
-        escaping["id"] = "../concat.escaping".into();
-        let mut nested = package("concat.nested");
-        nested["files"][1]["path"] = "../effect.wgsl".into();
-        let mut borrowed = package("concat.borrowed");
-        borrowed["id"] = "concat.not-its-own".into();
-        let mut bare = package("concat.bare");
-        bare["files"].as_array_mut().expect("files").remove(0);
-        let document = pack(&[
-            swapped,
-            escaping,
-            nested,
-            borrowed,
-            bare,
-            package("concat.good"),
-        ]);
-        let synced = take(root.path(), &[listed("concat-library", "1")], &mut |_| {
-            Ok(document.clone())
-        });
-        assert!(synced.changed);
-        let kept: Vec<String> = std::fs::read_dir(root.path().join("effects"))
-            .expect("the folder")
-            .map(|entry| {
-                entry
-                    .expect("an entry")
-                    .file_name()
-                    .into_string()
-                    .expect("a name")
-            })
-            .collect();
-        assert_eq!(kept, ["concat.good"]);
-        assert!(!root.path().join("concat.escaping").exists());
+    fn a_listing_that_breaks_a_rule_is_left_out_alone() {
+        let good = |id: &str| entry(id, "filter", &package(id));
+        let mut elsewhere = good("concat.elsewhere");
+        elsewhere["item"]["path"] = "@elsewhere.test/a.json".into();
+        let mut climbing = good("concat.climbing");
+        climbing["item"]["path"] = "/api/app/v1/library/doc/library/item/../a.json".into();
+        let mut huge = good("concat.huge");
+        huge["item"]["bytes"] = (MAX_ITEM_BYTES + 1).into();
+        let mut pictured = good("concat.pictured");
+        pictured["card"]["path"] = "https://elsewhere.test/a.jpg".into();
+        let items = read(&pack_with(
+            &[
+                good("../concat.escaping"),
+                entry("concat.shelf", "sandwich", &package("concat.shelf")),
+                elsewhere,
+                climbing,
+                huge,
+                pictured,
+                good("concat.good"),
+            ],
+            &[],
+        ))
+        .expect("a catalogue");
+        assert_eq!(ids(&items), ["concat.pictured", "concat.good"]);
+        assert!(items[0].card.is_none() && items[1].card.is_some());
     }
 
-    /// When two packs hold one id, the pack listed first has it, and the
-    /// other pack's later version does not take it away.
+    /// A document that is not as it should be is not kept: another's bytes,
+    /// a file its digest does not name, a file name that would leave the
+    /// folder, a manifest that is another package's, or none.
+    #[test]
+    fn a_document_that_breaks_a_rule_is_not_kept() {
+        let files = [
+            ("effect.toml", manifest("concat.x")),
+            ("effect.wgsl", SHADER.to_owned()),
+        ];
+        let whole = package("concat.x");
+        assert!(read_document("concat.x", whole.as_bytes()).is_ok());
+        let nested = document_of(
+            "concat.x",
+            &[("effect.toml", &files[0].1), ("../a.wgsl", SHADER)],
+        );
+        let bare = document_of("concat.x", &[("effect.wgsl", SHADER)]);
+        let borrowed = document_of("concat.y", &[("effect.toml", &files[0].1)]);
+        let swapped = whole.replace(&digest(SHADER), &digest("another"));
+        for (id, document) in [
+            ("concat.y", &whole),
+            ("concat.x", &nested),
+            ("concat.x", &bare),
+            ("concat.y", &borrowed),
+            ("concat.x", &swapped),
+        ] {
+            assert!(
+                read_document(id, document.as_bytes()).is_err(),
+                "{document}"
+            );
+        }
+        let root = shelved(&pack(&["concat.x"]));
+        let items = listed_in(root.path());
+        let other = |_: &Item| Ok(package("concat.y").into_bytes());
+        assert_eq!(take(root.path(), &items, &other, &no_font, &|_| {}), 1);
+        assert!(!there(root.path(), "concat.x") && !there(root.path(), "concat.y"));
+    }
+
+    /// When two packs hold one id, the pack the index has first has it.
     #[test]
     fn the_pack_listed_first_has_an_id_two_packs_hold() {
-        let root = tempfile::tempdir().expect("a folder");
-        let first = pack(&[package("concat.shared"), package("concat.first")]);
-        let second = pack(&[package("concat.shared"), package("concat.second")]);
-        let list = [listed("first", "1"), listed("second", "1")];
-        take(root.path(), &list, &mut |address| {
-            Ok(if address.manifest.contains("/first/") {
-                first.clone()
-            } else {
-                second.clone()
-            })
-        });
-        assert!(there(root.path(), "concat.shared"));
-        // The second pack moves on without the shared package.
-        let moved = pack(&[package("concat.second")]);
-        let list = [listed("first", "1"), listed("second", "2")];
-        take(root.path(), &list, &mut |_| Ok(moved.clone()));
-        assert!(
-            there(root.path(), "concat.shared"),
-            "the first pack's still"
+        let first = pack(&["concat.shared", "concat.first"]);
+        let changed = document_of("concat.shared", &[("effect.toml", "another")]);
+        let second = pack_with(
+            &[
+                entry("concat.shared", "effect", &changed),
+                entry("concat.second", "effect", &package("concat.second")),
+            ],
+            &[],
         );
-        assert!(there(root.path(), "concat.first") && there(root.path(), "concat.second"));
-    }
-
-    /// A package folder that went missing is put back, and a pack taken by
-    /// another build is taken again.
-    #[test]
-    fn a_missing_folder_or_another_build_takes_the_pack_again() {
         let root = tempfile::tempdir().expect("a folder");
-        let document = pack(&[package("concat.kept")]);
-        let list = [listed("concat-library", "1")];
-        take(root.path(), &list, &mut |_| Ok(document.clone()));
-
-        std::fs::remove_dir_all(root.path().join("effects/concat.kept")).expect("removed");
-        let restored = take(root.path(), &list, &mut |_| Ok(document.clone()));
-        assert!(restored.changed && there(root.path(), "concat.kept"));
-
-        let noted = root.path().join("effects.json");
-        let text = std::fs::read_to_string(&noted).expect("the note");
-        let older = text.replace(env!("CARGO_PKG_VERSION"), "0.0.1");
-        assert_ne!(text, older);
-        std::fs::write(&noted, older).expect("written");
-        let mut fetched = 0;
-        let again = take(root.path(), &list, &mut |_| {
-            fetched += 1;
-            Ok(document.clone())
-        });
+        document_in(root.path(), &listed("first", "1", &first), &first);
+        document_in(root.path(), &listed("second", "1", &second), &second);
+        let items = listed_in(root.path());
         assert_eq!(
-            (fetched, again.changed),
-            (1, false),
-            "fetched, and the same files"
+            ids(&items),
+            ["concat.shared", "concat.first", "concat.second"]
         );
-    }
-
-    /// A document fetched once is not fetched again: another build of the
-    /// app, or a folder that went missing, reads the one kept, unless it is
-    /// no longer the one the index names.
-    #[test]
-    fn a_document_is_fetched_once() {
-        use index::tests::{envelope, index as indexed, key, public};
-        let root = tempfile::tempdir().expect("a folder");
-        let (master, working) = (key(1), key(2));
-        let roots = [public(&master)];
-        let roots: Vec<&str> = roots.iter().map(String::as_str).collect();
-        let one = pack(&[package("concat.pack-one")]);
-        let list = envelope(
-            &master,
-            &working,
-            1,
-            &indexed(
-                1,
-                serde_json::json!([{ "slug": "concat-library", "versions": [offer("1", 100, &one)] }]),
-            ),
-        );
-        let mut fetched = 0;
-        let mut sync = || {
-            bring_level(root.path(), &list, &roots, 10, &mut |_| {
-                fetched += 1;
-                Ok(one.clone())
-            })
-            .expect("it stands");
-            assert!(there(root.path(), "concat.pack-one"));
-        };
-        sync();
-        let noted = root.path().join("effects.json");
-        let text = std::fs::read_to_string(&noted).expect("the note");
-        std::fs::write(&noted, text.replace(env!("CARGO_PKG_VERSION"), "0.0.1")).expect("written");
-        sync();
-        std::fs::remove_dir_all(root.path().join("effects")).expect("removed");
-        sync();
-        std::fs::write(root.path().join("documents/concat-library.json"), "{}").expect("written");
-        std::fs::remove_dir_all(root.path().join("effects")).expect("removed");
-        sync();
-        assert_eq!(fetched, 2, "once, and once for the one that was damaged");
+        assert_eq!(items[0].shelf, Shelf::Filter, "the first pack's");
     }
 
     #[test]
@@ -1419,18 +1749,21 @@ mod tests {
         assert!(!reopened.passed(&folder));
     }
 
-    const PRESET: &str = "id = \"concat.text-one\"\nname = \"One\"\ncategory = \"neon\"\n\
-        font = \"One-Regular.ttf\"\n[style]\ncontent = \"One\"\nfontFamily = \"One\"\n";
+    fn preset(id: &str) -> String {
+        format!(
+            "id = \"{id}\"\nname = \"One\"\ncategory = \"neon\"\nfont = \"One-Regular.ttf\"\n\
+             [style]\ncontent = \"One\"\nfontFamily = \"One\"\n"
+        )
+    }
 
-    fn text_pack(id: &str, preset: &str, font: &serde_json::Value) -> Vec<u8> {
-        let package = serde_json::json!({
-            "id": id,
-            "files": [{ "path": "preset.toml", "sha256": digest(preset), "text": preset }],
-        });
-        let mut pack: serde_json::Value =
-            serde_json::from_slice(&pack(&[package])).expect("a pack");
-        pack["fonts"] = serde_json::json!([font]);
-        pack.to_string().into_bytes()
+    fn text_entry(id: &str) -> serde_json::Value {
+        let mut entry = entry(
+            id,
+            "text",
+            &document_of(id, &[("preset.toml", &preset(id))]),
+        );
+        entry["font"] = "One-Regular.ttf".into();
+        entry
     }
 
     fn font(file: &str, bytes: &str) -> serde_json::Value {
@@ -1443,70 +1776,93 @@ mod tests {
         })
     }
 
-    /// A text preset lands in its own folder, and its font is fetched once,
-    /// only as the file its pack names; until then the preset is held back.
+    /// A text preset lands in its own folder with its font, which is
+    /// fetched once however many are set in it, and only as the file its
+    /// pack names.
     #[test]
-    fn a_text_pack_brings_its_presets_and_their_fonts() {
+    fn a_text_preset_comes_with_its_font() {
         let home = tempfile::tempdir().expect("a folder");
         let dirs = AppDirs::under(home.path());
         let root = dirs.packs();
-        let list = [listed("concat-text", "1")];
-        let document = text_pack(
-            "concat.text-one",
-            PRESET,
-            &font("One-Regular.ttf", "a font"),
-        );
-        let synced = take(&root, &list, &mut |_| Ok(document.clone()));
-        assert_eq!((synced.changed, synced.taken), (true, 1));
-        assert!(texts(&dirs).join("concat.text-one/preset.toml").is_file());
-        assert!(!there(&root, "concat.text-one"));
+        let names: Vec<String> = (0..6).map(|n| format!("concat.text-{n}")).collect();
+        let entries: Vec<_> = names.iter().map(|id| text_entry(id)).collect();
+        let list = pack_with(&entries, &[font("One-Regular.ttf", "a font")]);
+        document_in(&root, &listed("concat-text", "1", &list), &list);
+        let items = listing(&dirs);
+        assert_eq!(items.len(), 6);
+        // What a project made on another computer names, once, and not
+        // what the library has no font for.
+        let named = [
+            r"D:\packs\fonts\One-Regular.ttf".to_owned(),
+            "/else/fonts/One-Regular.ttf".to_owned(),
+            "/else/fonts/Own.ttf".to_owned(),
+        ];
+        assert_eq!(fonts_named(&root, &items, &named).len(), 1);
+        assert!(fonts_named(&root, &items, &named[2..]).is_empty());
+        let document = |item: &Item| {
+            Ok(document_of(&item.id, &[("preset.toml", &preset(&item.id))]).into_bytes())
+        };
         let offered = || {
             crate::text_presets::all(&dirs)
                 .iter()
-                .any(|preset| preset.id == "concat.text-one")
+                .filter(|preset| preset.id.starts_with("concat.text-"))
+                .count()
         };
-        assert!(!offered(), "its font is not here yet");
 
-        let other = take_fonts(&root, &|_| Ok(b"b font".to_vec()), &mut |_| {});
-        assert_eq!(
-            other,
-            Fetched { came: 0, wanted: 1 },
-            "another file under its name is refused"
+        let wrong = take(
+            &root,
+            &items[..1],
+            &document,
+            &|_| Ok(b"b font".to_vec()),
+            &|_| {},
         );
-        assert!(!texts_are_here(&dirs));
+        assert_eq!((wrong, offered()), (1, 0), "another file is refused");
         assert!(!fonts(&dirs).join("One-Regular.ttf").exists());
+        assert!(here(&dirs, &items).is_empty());
+        let with_font = bytes(&dirs, items.iter());
 
-        let mut counts = Vec::new();
-        let far = take_fonts(&root, &|_| Ok(b"a font".to_vec()), &mut |n| counts.push(n));
-        let whole = Fetched { came: 1, wanted: 1 };
-        assert_eq!((far, counts), (whole, vec![whole]));
-        assert!(offered() && texts_are_here(&dirs));
-        take_fonts(&root, &|_| panic!("it is here"), &mut |_| {});
-
-        let next = text_pack(
-            "concat.text-new",
-            &PRESET.replace("text-one", "text-new"),
-            &font("One-Regular.ttf", "a font"),
+        let asked = AtomicUsize::new(0);
+        let missed = take(
+            &root,
+            &items,
+            &document,
+            &|_| {
+                asked.fetch_add(1, Ordering::Relaxed);
+                Ok(b"a font".to_vec())
+            },
+            &|_| {},
         );
-        take(&root, &[listed("concat-text", "2")], &mut |_| {
-            Ok(next.clone())
-        });
-        assert!(!offered(), "a version without it takes it away");
-        assert!(texts(&dirs).join("concat.text-new/preset.toml").is_file());
+        assert_eq!((missed, asked.into_inner(), offered()), (0, 1, 6));
+        assert!(fonts_named(&root, &items, &named).is_empty(), "it is here");
+        assert_eq!(here(&dirs, &items).len(), 6);
+        assert_eq!(
+            bytes(&dirs, items.iter()),
+            with_font - 6,
+            "one font, and it is here"
+        );
+        assert!(texts(&dirs).join("concat.text-0/preset.toml").is_file());
+        assert!(!there(&root, "concat.text-0"));
     }
 
-    /// A preset under another id, one that does not read, and a font whose
-    /// name is a path are each left out.
+    /// A font whose name is a path, or that is anywhere but on the Hub, is
+    /// not one, and what is set in it is not listed.
     #[test]
-    fn a_text_pack_that_is_not_as_it_should_be_is_refused() {
-        let good = font("One-Regular.ttf", "a font");
-        assert!(read_pack(&text_pack("concat.text-two", PRESET, &good)).is_err());
-        assert!(read_pack(&text_pack("concat.text-one", "id = 3", &good)).is_err());
+    fn a_font_that_is_not_where_it_should_be_is_refused() {
+        let listed = |file: &str, path: Option<&str>| {
+            let mut font = font(file, "a font");
+            if let Some(path) = path {
+                font["path"] = path.into();
+            }
+            let mut entry = text_entry("concat.text-one");
+            entry["font"] = file.into();
+            let plain = super::tests::entry("concat.plain", "filter", &package("concat.plain"));
+            read(&pack_with(&[entry, plain], &[font]))
+                .expect("a catalogue")
+                .len()
+        };
+        assert_eq!(listed("One-Regular.ttf", None), 2);
         for name in ["../One.ttf", "One.exe", ".ttf", "con.ttf", "a/b.ttf"] {
-            let (_, fonts) =
-                read_pack(&text_pack("concat.text-one", PRESET, &font(name, "a font")))
-                    .expect("the preset itself is fine");
-            assert!(fonts.is_empty(), "{name}");
+            assert_eq!(listed(name, None), 1, "{name}");
         }
         for path in [
             "https://elsewhere.test/One.ttf",
@@ -1514,11 +1870,7 @@ mod tests {
             "@elsewhere.test/One.ttf",
             "/library/fonts/",
         ] {
-            let mut led = good.clone();
-            led["path"] = path.into();
-            let (_, fonts) = read_pack(&text_pack("concat.text-one", PRESET, &led))
-                .expect("the preset itself is fine");
-            assert!(fonts.is_empty(), "{path}");
+            assert_eq!(listed("One-Regular.ttf", Some(path)), 1, "{path}");
         }
     }
 }

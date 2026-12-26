@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Button, Progress } from "../primitives/modal.slint";
+import { Library, LibraryAsk, ShelfAwayData } from "library.slint";
+
+/// While nothing is known of what the library has: why, and what to press.
+/// Nothing once it has answered, ever.
+export component LibraryNote inherits VerticalLayout {
+    if Library.asked == LibraryAsk.unheard || Library.asked == LibraryAsk.off: VerticalLayout {
+        padding-bottom: 10px;
+        spacing: 8px;
+
+        Text {
+            text: Library.asked == LibraryAsk.off
+                ? I18n.t("library.off") : I18n.t("library.unreachable");
+            color: Theme.fg-muted;
+            font-size: Theme.fs;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                label: Library.asked == LibraryAsk.off
+                    ? I18n.t("library.turnOn") : I18n.t("account.tryAgain");
+                clicked => { Library.ask(); }
+            }
+        }
+    }
+}
+
+/// How much of what a shelf shows is not here, and a way to have all of it
+/// at once: for a slow line, or a computer about to have none. Nothing when
+/// it is all here.
+export component FetchAll inherits VerticalLayout {
+    in property <int> shelf;
+
+    property <ShelfAwayData> away: root.shelf < Library.away.length
+        ? Library.away[root.shelf] : { count: 0, size: "", done: 0, of: 0 };
+
+    if root.away.of > 0: VerticalLayout {
+        padding-bottom: 10px;
+        spacing: 6px;
+
+        Text {
+            text: I18n.t2("library.downloading", root.away.done, root.away.of);
+            color: Theme.fg-muted;
+            font-size: Theme.fs;
+        }
+        Progress {
+            value: root.away.done / root.away.of;
+            live: true;
+        }
+    }
+    if root.away.of == 0 && root.away.count > 0: HorizontalLayout {
+        padding-bottom: 8px;
+        spacing: 8px;
+
+        Text {
+            horizontal-stretch: 1;
+            text: I18n.t1("library.notHere", root.away.count);
+            color: Theme.fg-muted;
+            font-size: Theme.fs;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Button {
+            label: I18n.t1("library.downloadAll", root.away.size);
+            clicked => { Library.fetch-all(root.shelf); }
+        }
+    }
+}

@@ -215,6 +215,7 @@ impl Studio {
                 self.sync_audio();
                 self.request_media_art();
                 self.request_preview();
+                self.fetch_project_fonts();
                 self.ensure_cutouts();
                 self.ensure_stabilizers();
                 self.ensure_voices();

@@ -6,11 +6,9 @@
 //! on the timeline. Narrowed here by shelf and by search, as the effect
 //! libraries are.
 
+use super::listed::TEXT as SHELF;
 use super::*;
-use crate::ui::{Look, LookStyles};
-
-/// The Text page's place in `Studio::library`, after `SHELF_KINDS`'.
-const SHELF: usize = 4;
+use crate::ui::CardState;
 
 /// How many cards are handed to the window at a time while they are
 /// painted: each is a redraw of the page.
@@ -26,33 +24,12 @@ pub struct TextShelf {
     painting: bool,
     /// The presets changed while they were being painted.
     again: bool,
-    /// Every look of the library is on this computer.
-    here: bool,
-    pub(super) fetch: Fetch,
-}
-
-/// How asking the library for what is not here yet went, this launch.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum Fetch {
-    #[default]
-    Unasked,
-    /// How much is done, 0 to 1.
-    Under(f32),
-    Done,
-    Failed,
 }
 
 impl TextShelf {
-    /// What the page says of the library's looks: nothing once they are
-    /// here, whatever is being fetched or could not be.
-    fn note(&self) -> LookStyles {
-        match self.fetch {
-            _ if self.here => LookStyles::Here,
-            Fetch::Under(_) => LookStyles::Downloading,
-            Fetch::Done => LookStyles::Here,
-            Fetch::Failed => LookStyles::Failed,
-            Fetch::Unasked => LookStyles::Unasked,
-        }
+    /// Whether the page was opened this launch.
+    pub(super) fn is_shown(&self) -> bool {
+        self.shown
     }
 }
 
@@ -64,34 +41,9 @@ impl Studio {
         if !self.text_shelf.shown {
             self.text_shelf.shown = true;
             self.paint_text_cards();
+            self.fetch_card_pictures(true);
         }
-        // The connection may be back since.
-        if self.text_shelf.note() == LookStyles::Failed {
-            self.sync_library();
-        }
-    }
-
-    /// Asks for the library's looks, from the page's own button: pressing
-    /// it turns the library on where it was off.
-    pub fn download_styles(&mut self) {
-        if !self.prefs.syncs_library() {
-            self.prefs.library_sync = Some(true);
-            self.prefs.save(&self.host.dirs);
-        }
-        self.sync_library();
-    }
-
-    /// Looks again at whether the library's looks are all here.
-    pub(super) fn count_styles(&mut self) {
-        self.text_shelf.here = concat_host::packs::texts_are_here(&self.host.dirs);
-    }
-
-    pub(super) fn publish_styles_note(&self, app: &App) {
-        let look = app.global::<Look>();
-        look.set_styles(self.text_shelf.note());
-        if let Fetch::Under(done) = self.text_shelf.fetch {
-            look.set_downloaded(done);
-        }
+        self.ask_library_again();
     }
 
     /// Paints every preset's card on a thread of its own, a batch at a
@@ -157,12 +109,38 @@ impl Studio {
         }
     }
 
+    /// The looks there are, here and not, as they stand on the shelves.
+    pub(super) fn looks(&self) -> Vec<Look<'_>> {
+        let held: HashSet<&str> = self
+            .text_presets
+            .iter()
+            .map(|preset| preset.id.as_str())
+            .collect();
+        let mut looks: Vec<Look<'_>> = self
+            .text_presets
+            .iter()
+            .map(Look::Here)
+            .chain(
+                self.listed
+                    .away(SHELF)
+                    .filter(|(item, _)| !held.contains(item.id.as_str()))
+                    .map(|(item, state)| Look::Away(item, state)),
+            )
+            .collect();
+        looks.sort_by_key(|look| match look {
+            Look::Here(preset) => preset.order,
+            Look::Away(item, _) => item.order,
+        });
+        looks
+    }
+
     /// The shelves, and the cards the search and the shelf let through.
     pub(super) fn publish_text_shelf(&self, models: &Models) {
+        let looks = self.looks();
         let mut groups: Vec<&str> = Vec::new();
-        for preset in &self.text_presets {
-            if !groups.contains(&preset.category.as_str()) {
-                groups.push(&preset.category);
+        for look in &looks {
+            if !groups.contains(&look.category()) {
+                groups.push(look.category());
             }
         }
         let view = &self.library[SHELF];
@@ -170,20 +148,29 @@ impl Studio {
         let group = usize::try_from(view.group)
             .ok()
             .and_then(|index| groups.get(index).copied());
-        let cards = self
-            .text_presets
+        let shown: Vec<&Look<'_>> = looks
             .iter()
-            .filter(|preset| {
+            .filter(|look| {
                 if query.is_empty() {
-                    group.is_none_or(|group| preset.category == group)
+                    group.is_none_or(|group| look.category() == group)
                 } else {
                     // Across every shelf, as the effect libraries search.
-                    finds(preset, &query)
+                    look.found_by(&query)
                 }
             })
-            .map(|preset| self.text_card(preset))
             .collect();
-        sync(&models.text_cards, cards);
+        let away = shown
+            .iter()
+            .filter_map(|look| match look {
+                Look::Here(_) => None,
+                Look::Away(item, _) => Some(item.id.clone()),
+            })
+            .collect();
+        self.listed.show(&self.host.dirs, SHELF, away);
+        sync(
+            &models.text_cards,
+            shown.into_iter().map(|look| self.text_card(look)).collect(),
+        );
         sync(
             &models.text_groups,
             groups
@@ -196,18 +183,46 @@ impl Studio {
         );
     }
 
-    /// A preset's card.
-    pub(super) fn text_card(&self, preset: &TextPreset) -> TextCardData {
+    /// A look's card.
+    pub(super) fn text_card(&self, look: &Look<'_>) -> TextCardData {
+        let (id, name, state) = match look {
+            Look::Here(preset) => (&preset.id, &preset.name, CardState::Here),
+            Look::Away(item, state) => (&item.id, &item.name, *state),
+        };
         TextCardData {
-            id: preset.id.as_str().into(),
-            name: preset.name.as_str().into(),
+            id: id.as_str().into(),
+            name: name.as_str().into(),
             art: self
                 .text_shelf
                 .pictures
-                .get(&preset.id)
+                .get(id)
                 .cloned()
+                .or_else(|| self.listed.picture(id))
                 .unwrap_or_default(),
-            own: preset.category == presets::OWN_SHELF,
+            own: look.category() == presets::OWN_SHELF,
+            state,
+        }
+    }
+}
+
+/// A look on the shelves: one that can be worn, or one the library lists.
+pub(super) enum Look<'a> {
+    Here(&'a TextPreset),
+    Away(&'a concat_host::packs::Item, CardState),
+}
+
+impl Look<'_> {
+    fn category(&self) -> &str {
+        match self {
+            Look::Here(preset) => &preset.category,
+            Look::Away(item, _) => &item.category,
+        }
+    }
+
+    pub(super) fn found_by(&self, query: &str) -> bool {
+        match self {
+            Look::Here(preset) => finds(preset, query),
+            Look::Away(item, _) => listed::finds(item, query),
         }
     }
 }
@@ -232,7 +247,7 @@ pub(super) fn finds(preset: &TextPreset, query: &str) -> bool {
 }
 
 /// A card's picture, read into what the window draws.
-fn pixels_at(path: &std::path::Path) -> Result<Pixels, String> {
+pub(super) fn pixels_at(path: &std::path::Path) -> Result<Pixels, String> {
     let picture = image::open(path).map_err(|error| error.to_string())?;
     let picture = picture.into_rgb8();
     Ok(Pixels::clone_from_slice(
@@ -268,25 +283,5 @@ mod tests {
         }
         assert!(finds(&plain, "japanese plain"));
         assert!(!finds(&plain, "japanese neon"), "every word counts");
-    }
-
-    /// The page says how the download is going only while looks are missing.
-    #[test]
-    fn the_note_is_there_while_looks_are_missing() {
-        let note = |here, fetch| {
-            TextShelf {
-                here,
-                fetch,
-                ..TextShelf::default()
-            }
-            .note()
-        };
-        assert_eq!(note(false, Fetch::Unasked), LookStyles::Unasked);
-        assert_eq!(note(false, Fetch::Under(0.5)), LookStyles::Downloading);
-        assert_eq!(note(false, Fetch::Failed), LookStyles::Failed);
-        assert_eq!(note(false, Fetch::Done), LookStyles::Here);
-        for fetch in [Fetch::Unasked, Fetch::Under(0.5), Fetch::Failed] {
-            assert_eq!(note(true, fetch), LookStyles::Here);
-        }
     }
 }

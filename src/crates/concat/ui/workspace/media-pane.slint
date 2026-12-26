@@ -2,14 +2,15 @@
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah and Concat contributors
 
 import { I18n } from "../i18n.slint";
-import { Theme, Fmt, Glyph, Icon, Payload, Tip } from "../primitives/primitives.slint";
+import { CardState, FetchMark, Theme, Fmt, Glyph, Icon, Payload, Tip } from "../primitives/primitives.slint";
 import { Pane, PaneScroll } from "pane.slint";
 import { HairlineSplitter } from "splitter.slint";
 import { PaneKind, PaneSwitcher } from "pane-switcher.slint";
 import { TextAlignment } from "../timeline/model.slint";
 import { CatalogueEntryData, Library } from "../inspector/clip-inspector.slint";
 import { SearchField } from "../inspector/controls.slint";
-import { Look, StylesNote, TextCardData } from "../inspector/look-panel.slint";
+import { FetchAll, LibraryNote } from "../inspector/library-note.slint";
+import { Look, TextCardData } from "../inspector/look-panel.slint";
 import { Select } from "../primitives/select.slint";
 import { Wave } from "../primitives/wave.slint";
 import { ContextMenu, MenuItemData } from "../primitives/context-menu.slint";
@@ -872,6 +873,8 @@ struct CatalogueItemData {
     /// than fixed by the card, because a transition and an audio filter are
     /// both artless and are not the same thing.
     glyph: Glyph,
+    /// Whether it is on this computer.
+    state: CardState,
 }
 
 // A catalogue card: preview tile, label under it, and the apply affordance —
@@ -889,6 +892,10 @@ component CatalogueCard inherits Rectangle {
     /// placed — a DragArea with no data never starts a drag, so one property
     /// is the whole difference between a draggable page and a clickable one.
     in property <string> payload;
+
+    /// When it was last pressed: a double-click is the one press it was
+    /// meant as, not a second of the same thing on the timeline.
+    property <duration> pressed: -1s;
 
     callback applied();
     callback auditioned();
@@ -924,7 +931,12 @@ component CatalogueCard inherits Rectangle {
             // here first and takes the showing off; the add that follows
             // is what the gesture meant, and Rust drops the showing anyway.
             clicked => {
-                if (root.auditions) { root.auditioned(); } else { root.applied(); }
+                if (root.auditions) {
+                    root.auditioned();
+                } else if (animation-tick() - root.pressed > 400ms) {
+                    root.applied();
+                }
+                root.pressed = animation-tick();
             }
             double-clicked => {
                 if (root.auditions) { root.applied(); }
@@ -1033,7 +1045,8 @@ component CatalogueCard inherits Rectangle {
                     height: 20px;
                     border-radius: Theme.r-xs;
                     background: plus.has-hover ? Theme.accent : Theme.scrim;
-                    visible: root.item.enabled && (card.has-hover || plus.has-hover);
+                    visible: root.item.enabled && root.item.state == CardState.here
+                        && (card.has-hover || plus.has-hover);
 
                     plus := TouchArea {
                         mouse-cursor: pointer;
@@ -1047,6 +1060,11 @@ component CatalogueCard inherits Rectangle {
                         size: 11px;
                         tint: plus.has-hover ? Theme.on-accent : Theme.on-scrim;
                     }
+                }
+
+                FetchMark {
+                    state: root.item.state;
+                    fetch => { Library.fetch(root.item.id); }
                 }
             }
 
@@ -1080,6 +1098,10 @@ export global TextShelf {
 component TextCard inherits Rectangle {
     in property <TextCardData> look;
 
+    /// When it was last pressed: a double-click is the one press it was
+    /// meant as, not a second of the same thing on the timeline.
+    property <duration> pressed: -1s;
+
     callback applied();
 
     opacity: drag.dragging ? 0.45 : 1.0;
@@ -1096,8 +1118,10 @@ component TextCard inherits Rectangle {
 
         touch := TouchArea {
             mouse-cursor: pointer;
-            clicked => { root.applied(); }
-            double-clicked => { root.applied(); }
+            clicked => {
+                if (animation-tick() - root.pressed > 400ms) { root.applied(); }
+                root.pressed = animation-tick();
+            }
 
             Rectangle {
                 border-radius: Theme.r;
@@ -1127,6 +1151,10 @@ component TextCard inherits Rectangle {
                 border-radius: Theme.r;
                 border-width: touch.has-hover ? 2px : 1px;
                 border-color: touch.has-hover ? Theme.accent : Theme.line;
+            }
+            FetchMark {
+                state: root.look.state;
+                fetch => { Library.fetch(root.look.id); }
             }
             if root.look.own: Rectangle {
                 opacity: touch.has-hover || bin.has-hover ? 1.0 : 0.0;
@@ -1202,6 +1230,7 @@ export component ShelfGrid inherits Rectangle {
             enabled: true,
             art: entry.art,
             glyph: root.glyph,
+            state: entry.state,
         };
         compact: root.compact;
         payload: root.payload-kind == "" ? ""
@@ -1355,6 +1384,10 @@ struct ShapeCardData {
 component ShapeCard inherits Rectangle {
     in property <ShapeCardData> shape;
 
+    /// When it was last pressed: a double-click is the one press it was
+    /// meant as, not a second of the same thing on the timeline.
+    property <duration> pressed: -1s;
+
     callback placed();
 
     opacity: drag.dragging ? 0.45 : 1.0;
@@ -1370,8 +1403,10 @@ component ShapeCard inherits Rectangle {
 
         touch := TouchArea {
             mouse-cursor: pointer;
-            clicked => { root.placed(); }
-            double-clicked => { root.placed(); }
+            clicked => {
+                if (animation-tick() - root.pressed > 400ms) { root.placed(); }
+                root.pressed = animation-tick();
+            }
 
             tile := Rectangle {
                 y: 0;
@@ -2515,7 +2550,8 @@ export component MediaPane inherits Rectangle {
                         shelf: 4;
                         placeholder: I18n.t("captions.searchStyles");
                     }
-                    StylesNote { }
+                    LibraryNote { }
+                    FetchAll { shelf: 4; }
                     if TextShelf.cards.length == 0: Text {
                         text: I18n.t("captions.noStylesMatch");
                         color: Theme.fg-dim;
@@ -2545,6 +2581,7 @@ export component MediaPane inherits Rectangle {
                         shelf: 3;
                         placeholder: I18n.t1("common.searchKind", I18n.t("mediaPane.transition"));
                     }
+                    FetchAll { shelf: 3; }
                     ShelfGrid {
                         entries: root.catalogue-transitions;
                         glyph: Glyph.transition;
@@ -2573,6 +2610,7 @@ export component MediaPane inherits Rectangle {
                         reloads: true;
                         reload => { root.reload-packages(); }
                     }
+                    FetchAll { shelf: root.effects-shelf; }
                     ShelfGrid {
                         entries: root.audio-shelf ? root.catalogue-audio : root.catalogue-effects;
                         glyph: root.audio-shelf ? Glyph.waveform : Glyph.sparkle;
@@ -2622,6 +2660,7 @@ export component MediaPane inherits Rectangle {
                         reloads: true;
                         reload => { root.reload-packages(); }
                     }
+                    FetchAll { shelf: 0; }
                     ShelfGrid {
                         entries: root.catalogue-filters;
                         payload-kind: "filter";

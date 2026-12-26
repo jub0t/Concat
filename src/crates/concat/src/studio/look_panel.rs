@@ -34,6 +34,8 @@ pub struct LookPanel {
     part: usize,
     /// How many looks have been dealt.
     dealt: u64,
+    /// Styles to deal from were asked for, this launch.
+    stocked: bool,
     /// A colour of the look being changed; see `look_recolour`.
     recolour: Option<Recolour>,
 }
@@ -112,6 +114,10 @@ impl Studio {
 
     /// The selected titles in a style, or in the part of it asked for.
     pub fn look_wear(&mut self, id: &str) {
+        let wanted = id.to_owned();
+        if self.fetch_first(id, move |studio| studio.look_wear(&wanted)) {
+            return;
+        }
         let Some(preset) = self.text_presets.iter().find(|held| held.id == id) else {
             return;
         };
@@ -137,6 +143,17 @@ impl Studio {
         let Some(shown) = self.look_shown().cloned() else {
             return;
         };
+        // A deal wants more than a style or two to deal from: the first one
+        // on a new computer brings some.
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_nanos() as u64);
+        if self.text_presets.len() < ENOUGH
+            && !std::mem::replace(&mut self.look_panel.stocked, true)
+            && self.fetch_some_styles(seed, Studio::look_shuffle)
+        {
+            return;
+        }
         let part = self.look_panel.part();
         let looks: Vec<&Title> = self
             .text_presets
@@ -145,10 +162,7 @@ impl Studio {
             .map(|preset| &preset.style)
             .collect();
         self.look_panel.dealt += 1;
-        let seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |since| since.as_nanos() as u64)
-            .wrapping_add(self.look_panel.dealt);
+        let seed = seed.wrapping_add(self.look_panel.dealt);
         let dealt = parts::shuffle(&shown, &looks, part, seed);
         if part == Some(Part::Letters) {
             self.flush_commit();
@@ -402,15 +416,25 @@ impl Studio {
         let query = self.look_panel.query.trim().to_lowercase();
         let part = self.look_panel.part();
         let cards = self
-            .text_presets
+            .looks()
             .iter()
-            .filter(|preset| part.is_none_or(|part| has(&preset.style, part)))
-            .filter(|preset| query.is_empty() || text_shelf::finds(preset, &query))
-            .map(|preset| self.text_card(preset))
+            .filter(|look| match look {
+                text_shelf::Look::Here(preset) => part.is_none_or(|part| has(&preset.style, part)),
+                // What one that is not here is made of is not known, but
+                // that it has letters and a fill.
+                text_shelf::Look::Away(..) => {
+                    matches!(part, None | Some(Part::Letters | Part::Fill))
+                }
+            })
+            .filter(|look| query.is_empty() || look.found_by(&query))
+            .map(|look| self.text_card(look))
             .collect();
         sync(&models.look_cards, cards);
     }
 }
+
+/// How many styles make a deal worth having.
+const ENOUGH: usize = 12;
 
 /// What the colour `from` of `was` has become in `now`, two states of one
 /// title that differ in it alone.

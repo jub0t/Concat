@@ -3,6 +3,9 @@
 
 import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
+import { FetchMark } from "../primitives/fetch-mark.slint";
+import { CatalogueEntryData, Library, LibraryViewData } from "library.slint";
+export { CatalogueEntryData, Library, LibraryViewData }
 import { Glyph, Icon } from "../icons.slint";
 import {
     IconButton,
@@ -57,68 +60,6 @@ import {
 /// One parameter a preset exposes. `value` doubles as the default in the
 /// catalogue: applying a preset copies the row, and double-click restores
 /// `default-value`.
-/// One package on a library shelf. Published by Rust from the effect
-/// catalogue; the id is what Rust is handed back when the row is clicked, and
-/// ids are stable forever because project files store them.
-export struct CatalogueEntryData {
-    id: string,
-    name: string,
-    /// Starred, so it shows under the star chip whatever shelf it is on.
-    favourite: bool,
-    /// The shelf's label, and its index into the kind's group list.
-    category: string,
-    group: int,
-    description: string,
-    /// The card's still: an author's own, else the one drawn by the
-    /// package's shader. Empty while that is still being drawn, and for a
-    /// sound.
-    art: image,
-}
-
-/// What one effect library is currently showing.
-export struct LibraryViewData {
-    /// The words in its search box.
-    query: string,
-    /// Which shelf is selected, as an index into the kind's group list.
-    group: int,
-    /// The star is down: only favourites show, whatever shelf they are on.
-    favourites: bool,
-    /// Active category filter (e.g. "All", "Featured", "Retro & Film", etc.).
-    category: string,
-}
-
-/// The three effect libraries' view state and the verbs that change it.
-///
-/// A global for the same reason `Keyframes` is one: the state belongs to
-/// Rust - which does the searching, shelving and starring before the model
-/// is published - and threading nine properties and four callbacks down
-/// through the workspace to reach three sibling panels would be a lot of
-/// plumbing for a fact that has one owner.
-export global Library {
-    /// One view per shelf, indexed by the numbers `PresetStack.shelf` uses:
-    /// 0 filters, 1 effects, 2 audio, 3 transitions, 4 the Text page's looks.
-    in property <[LibraryViewData]> views;
-
-    /// The search box was typed in.
-    callback query-changed(shelf: int, text: string);
-    /// A shelf was picked from the strip.
-    callback group-changed(shelf: int, index: int);
-    /// The star chip was pressed.
-    callback favourites-changed(shelf: int, on: bool);
-    /// A category pill was selected.
-    callback category-changed(shelf: int, category: string);
-    /// A package was starred or unstarred. Not per shelf: a star is a fact
-    /// about the package, and it is remembered across sessions.
-    callback favourite(id: string, on: bool);
-
-    pure public function view(shelf: int) -> LibraryViewData {
-        if (Library.views.length < 5) {
-            return { query: "", group: 0, favourites: false, category: "" };
-        }
-        return Library.views[shelf];
-    }
-}
-
 /// One link of the selected clip's chain, in chain order.
 export struct AppliedEntryData {
     id: string,
@@ -825,6 +766,11 @@ export component PresetStack inherits VerticalLayout {
                     enabled: !tile.in-chain;
                     mouse-cursor: pointer;
                     clicked => { root.add(entry.id); }
+                }
+
+                FetchMark {
+                    state: entry.state;
+                    fetch => { Library.fetch(entry.id); }
                 }
             }
         }

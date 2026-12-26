@@ -6,6 +6,24 @@ use concat_doc::model::{CutIn, MediaKind};
 
 use super::*;
 
+/// The library package or style a plan lays down, where it lays one: a
+/// file's id, a shape's and a sound's are none of the library's.
+fn package_in(plan: &DropPlan) -> &str {
+    plan.media
+        .strip_prefix("transition:")
+        .unwrap_or(&plan.media)
+}
+
+/// The kind of a plan made before its package was here to say.
+fn kind_now(plan: &DropPlan) -> ClipKind {
+    match plan.kind {
+        ClipKind::Filter | ClipKind::Effect | ClipKind::Adjustment => {
+            super::layer_kind(Some(&plan.media))
+        }
+        kind => kind,
+    }
+}
+
 impl Studio {
     // ── placing things ──
 
@@ -157,6 +175,14 @@ impl Studio {
 
     /// Commits a plan that has a lane, and selects what it made.
     pub fn place(&mut self, plan: &DropPlan) {
+        let id = package_in(plan);
+        let mut later = plan.clone();
+        if self.fetch_first(id, move |studio| {
+            later.kind = kind_now(&later);
+            studio.place(&later);
+        }) {
+            return;
+        }
         let Some(lane) = self.row_track(plan.row) else {
             return;
         };
@@ -229,6 +255,12 @@ impl Studio {
         let Some(plan) = self.incoming(payload) else {
             return;
         };
+        let again = payload.to_owned();
+        if self.fetch_first(package_in(&plan), move |studio| {
+            studio.place_at_playhead(&again);
+        }) {
+            return;
+        }
         let seconds = f64::from(self.playhead.max(0.0));
         if let Some(card) = plan.media.strip_prefix("sound:") {
             self.place_card(card, None, seconds);
@@ -465,6 +497,10 @@ impl Studio {
         if self.session.is_none() {
             return;
         }
+        let wanted = id.to_owned();
+        if self.fetch_first(id, move |studio| studio.audition_catalogue(&wanted)) {
+            return;
+        }
         let same = self.audition.as_deref() == Some(id);
         if !same && self.audition.is_none() {
             self.notify(&t("studio.showingLookOverPicture"), false);
@@ -529,6 +565,10 @@ impl Studio {
         }
         if !video && first == Kind::Image {
             self.notify(&t("studio.stillHasNoSound"), true);
+            return;
+        }
+        let wanted = id.to_owned();
+        if self.fetch_first(id, move |studio| studio.apply_catalogue(&wanted, video)) {
             return;
         }
         let mut commands: Vec<Command> = ids
@@ -649,6 +689,10 @@ impl Studio {
     /// playhead - on the cut there if one is near, over the shot under it
     /// if not.
     pub fn apply_transition(&mut self, id: &str) {
+        let wanted = id.to_owned();
+        if self.fetch_first(id, move |studio| studio.apply_transition(&wanted)) {
+            return;
+        }
         let label = Catalogue::builtin()
             .get(id)
             .map(|package| package.manifest.effect.name.clone())

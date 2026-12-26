@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Glyph, Icon } from "../icons.slint";
+import { Tip } from "tooltip.slint";
+
+/// Whether what a card stands for is on this computer, is not, or is on its
+/// way.
+export enum CardState { here, away, coming }
+
+// The mark in the corner of a card whose thing is not on this computer: a
+// press fetches it, and it is gone once the thing is here. It turns while
+// it is on its way. Always shown, not only under the pointer: which cards
+// need a download is to be seen at a glance. It lies over the whole card
+// and takes only the presses on its own corner.
+export component FetchMark inherits Rectangle {
+    in property <CardState> state;
+    callback fetch();
+
+    // A small card, as in the inspector, has a smaller mark, so that it
+    // leaves what the card shows to be seen.
+    property <bool> small: root.width < 100px;
+    property <length> inset: root.small ? 2px : 4px;
+
+    if root.state != CardState.here: Rectangle {
+        width: root.small ? 16px : 20px;
+        height: self.width;
+        x: parent.width - self.width - root.inset;
+        y: parent.height - self.height - root.inset;
+        border-radius: Theme.r-xs;
+        background: touch.has-hover && root.state == CardState.away ? Theme.accent : Theme.scrim;
+
+        if root.state == CardState.away: Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            glyph: Glyph.import;
+            size: root.small ? 10px : 12px;
+            tint: touch.has-hover ? Theme.on-accent : Theme.on-scrim;
+        }
+        if root.state == CardState.coming: Path {
+            // Three quarters of a ring, turning once a second.
+            property <angle> at: Math.mod(animation-tick() / 1ms, 1000) * 0.36deg;
+            property <float> r: 5;
+
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: root.small ? 10px : 12px;
+            height: self.width;
+            viewbox-width: 12;
+            viewbox-height: 12;
+            stroke: Theme.on-scrim;
+            stroke-width: 1.5px;
+            MoveTo { x: 6 + parent.r * Math.cos(parent.at); y: 6 + parent.r * Math.sin(parent.at); }
+            ArcTo {
+                x: 6 + parent.r * Math.cos(parent.at + 270deg);
+                y: 6 + parent.r * Math.sin(parent.at + 270deg);
+                radius-x: parent.r;
+                radius-y: parent.r;
+                large-arc: true;
+                sweep: true;
+            }
+        }
+
+        touch := TouchArea {
+            mouse-cursor: root.state == CardState.away ? pointer : default;
+            clicked => {
+                if (root.state == CardState.away) { root.fetch(); }
+            }
+        }
+        Tip {
+            text: I18n.t("settings.download");
+            active: touch.has-hover && root.state == CardState.away;
+        }
+    }
+}

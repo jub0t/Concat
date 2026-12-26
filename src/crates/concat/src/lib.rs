@@ -702,6 +702,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         editor.set_key_marks(ModelRc::from(models.key_marks.clone()));
         app.global::<Library>()
             .set_views(ModelRc::from(models.library_views.clone()));
+        app.global::<Library>()
+            .set_away(ModelRc::from(models.library_away.clone()));
         editor.set_menu_items(ModelRc::from(models.menu.clone()));
         app.set_caption_models(ModelRc::from(models.caption_models.clone()));
         app.set_caption_languages(ModelRc::from(models.caption_languages.clone()));
@@ -1625,6 +1627,15 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // filtering, so the panel only reports what was pressed.
     {
         let library = app.global::<Library>();
+        library.on_ask(on_window!(|state| {
+            state.ask_library();
+        }));
+        library.on_fetch(on_window!(|state, id: SharedString| {
+            state.library_fetch(&id);
+        }));
+        library.on_fetch_all(on_window!(|state, shelf: i32| {
+            state.library_fetch_all(shelf);
+        }));
         library.on_query_changed(on_window!(|state, shelf: i32, text: SharedString| {
             state.library_query(shelf, &text);
         }));
@@ -1635,9 +1646,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         let look = app.global::<crate::ui::Look>();
         look.on_shown(on_window!(|state| {
             state.show_text_shelf();
-        }));
-        look.on_download(on_window!(|state| {
-            state.download_styles();
         }));
         look.on_search(on_window!(|state, text: SharedString| {
             state.look_search(&text);

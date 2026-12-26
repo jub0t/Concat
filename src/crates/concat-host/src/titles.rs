@@ -123,6 +123,8 @@ pub struct Titles {
     previews: PathBuf,
     /// The system's faces plus the project's files, loaded once each.
     fonts: Mutex<Option<Fonts>>,
+    /// Where Concat keeps fonts on this computer; see [`Titles::font_at`].
+    font_folders: [PathBuf; 2],
     loaded_files: Mutex<HashSet<String>>,
     /// What is known to be on disk, by key.
     memo: Mutex<HashMap<u64, Art>>,
@@ -267,6 +269,10 @@ impl Titles {
             dir,
             previews: dirs.data.join("caption-previews"),
             fonts: Mutex::new(None),
+            font_folders: [
+                crate::text_presets::fonts_dir(dirs),
+                crate::packs::fonts(dirs),
+            ],
             loaded_files: Mutex::new(HashSet::new()),
             memo: Mutex::new(HashMap::new()),
             live: Mutex::new(LivePaintings::new(
@@ -346,7 +352,7 @@ impl Titles {
         let missing = {
             let live = self.live.lock().unwrap_or_else(|e| e.into_inner());
             let mut seen = HashSet::new();
-            keys_of(project, width, height)
+            self.keys_of(project, width, height)
                 .into_iter()
                 .flatten()
                 .filter(|(key, _)| seen.insert(*key) && !live.has(*key))
@@ -362,7 +368,7 @@ impl Titles {
     /// Paints in memory every title on the timeline not painted there yet,
     /// on every core: the work [`Titles::ready_live`] leaves.
     pub fn paint_live_all(&self, project: &Model, width: u32, height: u32) {
-        let keys = keys_of(project, width, height);
+        let keys = self.keys_of(project, width, height);
         self.paint_ahead(project, width, height, true, &keys, &|| false);
         // One alone is left to the pass by paint_ahead; paint it here.
         for (key, painting) in keys.into_iter().flatten() {
@@ -609,7 +615,7 @@ impl Titles {
         if live {
             self.live.lock().unwrap_or_else(|e| e.into_inner()).begin();
         }
-        let keys = keys_of(project, width, height);
+        let keys = self.keys_of(project, width, height);
         if paint {
             self.paint_ahead(project, width, height, live, &keys, &stopped);
         }
@@ -1059,11 +1065,60 @@ impl Titles {
         let fonts = held.get_or_insert_with(Fonts::new);
         let mut loaded = self.loaded_files.lock().unwrap_or_else(|e| e.into_inner());
         for font in &project.fonts {
-            if !font.path.is_empty() && loaded.insert(font.path.clone()) {
-                fonts.add_file(Path::new(&font.path));
+            // One that is nowhere yet is looked for again next time: the
+            // library may be fetching it.
+            if let Some(file) = self.font_at(&font.path)
+                && loaded.insert(file.to_string_lossy().into_owned())
+            {
+                fonts.add_file(&file);
             }
         }
         fonts
+    }
+
+    /// Where a project's font is on this computer: where the project says,
+    /// or, for a project made on another one, the file of that name among
+    /// the fonts Concat keeps. None when it is in neither.
+    fn font_at(&self, path: &str) -> Option<PathBuf> {
+        if path.is_empty() {
+            return None;
+        }
+        let said = Path::new(path);
+        if said.is_file() {
+            return Some(said.to_owned());
+        }
+        // Either system's separators: the other computer may run the other.
+        let name = path.rsplit(['/', '\\']).next()?;
+        self.font_folders
+            .iter()
+            .map(|folder| folder.join(name))
+            .find(|file| file.is_file())
+    }
+
+    /// Each clip's key and painting, in the timeline's order - `None` for a
+    /// clip that is neither a title nor a shape - so a pass names each once.
+    /// A clip with no style of its own is painted in `plain`.
+    fn keys_of<'a>(
+        &self,
+        project: &'a Model,
+        width: u32,
+        height: u32,
+    ) -> Vec<Option<(u64, Painting<'a>)>> {
+        let mut faces = Vec::new();
+        for font in &project.fonts {
+            faces.extend_from_slice(font.family.as_bytes());
+            faces.push(0);
+            faces.extend_from_slice(font.path.as_bytes());
+            faces.push(0);
+            // A title painted before its font was here is painted again.
+            if let Some(file) = self.font_at(&font.path)
+                && file != Path::new(&font.path)
+            {
+                faces.extend_from_slice(file.to_string_lossy().as_bytes());
+                faces.push(0);
+            }
+        }
+        keys_of(project, &faces, width, height)
     }
 
     fn remember(&self, key: u64, art: Art) {
@@ -1080,10 +1135,13 @@ impl Titles {
 /// FNV-1a over the bytes, as the other caches on disk are keyed, because a
 /// file's name has to mean the same thing after a toolchain upgrade and the
 /// standard hasher makes no such promise.
-/// Each clip's key and painting, in the timeline's order - `None` for a
-/// clip that is neither a title nor a shape - so a pass names each once.
-/// A clip with no style of its own is painted in `plain`.
-fn keys_of(project: &Model, width: u32, height: u32) -> Vec<Option<(u64, Painting<'_>)>> {
+/// See [`Titles::keys_of`]; `faces` says which fonts the project's are.
+fn keys_of<'a>(
+    project: &'a Model,
+    faces: &[u8],
+    width: u32,
+    height: u32,
+) -> Vec<Option<(u64, Painting<'a>)>> {
     placed(project)
         .into_iter()
         .map(|placed| {
@@ -1100,7 +1158,7 @@ fn keys_of(project: &Model, width: u32, height: u32) -> Vec<Option<(u64, Paintin
                 (Content::Shape(shape), _) => Painting::Shape(shape),
                 _ => return None,
             };
-            Some((key_of(project, painting, width, height), painting))
+            Some((key_of(faces, painting, width, height), painting))
         })
         .collect()
 }
@@ -1273,7 +1331,7 @@ fn picture_base(item: &Item, index: usize) -> ExportClip {
     }
 }
 
-fn key_of(project: &Model, painting: Painting<'_>, width: u32, height: u32) -> u64 {
+fn key_of(faces: &[u8], painting: Painting<'_>, width: u32, height: u32) -> u64 {
     let mut bytes = Vec::new();
     // The style as written out field by field, in a stable order, with no
     // need to keep a serialiser in step with the struct. A shape's is prefixed, so
@@ -1306,12 +1364,7 @@ fn key_of(project: &Model, painting: Painting<'_>, width: u32, height: u32) -> u
     bytes.push(0);
     bytes.extend_from_slice(&width.to_le_bytes());
     bytes.extend_from_slice(&height.to_le_bytes());
-    for font in &project.fonts {
-        bytes.extend_from_slice(font.family.as_bytes());
-        bytes.push(0);
-        bytes.extend_from_slice(font.path.as_bytes());
-        bytes.push(0);
-    }
+    bytes.extend_from_slice(faces);
     // Bumped when the painter's output changes for the same input, so stale
     // files are not mistaken for current ones. 3: left- and right-aligned
     // blocks moved to their anchors. 4: the sidecar gained each word's box,
@@ -2053,6 +2106,42 @@ mod tests {
             .map(|key| key.property.as_str())
             .collect();
         assert_eq!(names, ["scale"]);
+        let _ = std::fs::remove_dir_all(dirs.data.parent().expect("a scratch root"));
+    }
+
+    /// A project says where its font was on the computer it was made on.
+    /// Here the file is found by its name, and a title painted before it
+    /// had come is painted again; a font that is where the project says
+    /// changes nothing.
+    #[test]
+    fn a_font_from_another_computer_is_found_by_its_name() {
+        let dirs = scratch("moved-font");
+        let mut doc = Doc::new();
+        title(&mut doc, 0.0, 2.0, None);
+        doc.apply(Command::AddFont {
+            family: "Sample Face".to_owned(),
+            path: r"D:\Someone\packs\fonts\Sample-Face.ttf".to_owned(),
+        });
+        let titles = Titles::new(&dirs);
+        let key = |titles: &Titles| {
+            titles.keys_of(doc.model(), 640, 360)[0]
+                .as_ref()
+                .expect("the title")
+                .0
+        };
+        let path = &doc.model().fonts[0].path;
+        let before = key(&titles);
+        assert_eq!(titles.font_at(path), None);
+
+        let fonts = crate::packs::fonts(&dirs);
+        std::fs::create_dir_all(&fonts).expect("the fonts' folder");
+        std::fs::write(fonts.join("Sample-Face.ttf"), b"a font").expect("a file");
+        assert_eq!(titles.font_at(path), Some(fonts.join("Sample-Face.ttf")));
+        assert_ne!(key(&titles), before);
+
+        let own = fonts.join("Sample-Face.ttf");
+        assert_eq!(titles.font_at(&own.to_string_lossy()), Some(own));
+        assert_eq!(titles.font_at(""), None);
         let _ = std::fs::remove_dir_all(dirs.data.parent().expect("a scratch root"));
     }
 

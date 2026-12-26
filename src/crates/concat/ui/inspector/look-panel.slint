@@ -7,7 +7,10 @@ import { Glyph, Icon } from "../icons.slint";
 import { IconButton, Row, Section, SectionBody, SectionHeader } from "../primitives/panel.slint";
 import { SegmentedControl } from "../primitives/segmented-control.slint";
 import { Select } from "../primitives/select.slint";
-import { Button, Progress } from "../primitives/modal.slint";
+import { Button } from "../primitives/modal.slint";
+import { CardState, FetchMark } from "../primitives/fetch-mark.slint";
+import { Library, LibraryAsk } from "library.slint";
+import { LibraryNote } from "library-note.slint";
 import { ThinScrollbar } from "../primitives/scrollbar.slint";
 import { ColorPicker } from "../primitives/color-picker.slint";
 import { Tip } from "../primitives/tooltip.slint";
@@ -29,6 +32,8 @@ export struct TextCardData {
     art: image,
     /// Saved by the person, so theirs to delete.
     own: bool,
+    /// Whether it is on this computer; see `FetchMark`.
+    state: CardState,
 }
 
 export struct LookOutlineData {
@@ -71,17 +76,11 @@ export enum LookColour { fill, outline, shadow, depth, plate-edge }
 /// What can be added to a look and taken from it.
 export enum LookLayer { fill-colour, outline, shadow, glow, depth, plate-edge }
 
-/// How the library's styles stand, which are downloaded once and then kept.
-export enum LookStyles { here, downloading, failed, unasked }
-
 /// The selected title's look, and what is done to it.
 export global Look {
     /// The styles the search and the part let through.
     in property <[TextCardData]> cards;
     in property <string> query;
-    in property <LookStyles> styles: LookStyles.here;
-    /// How much of the download is done, 0 to 1.
-    in property <float> downloaded;
     /// Which part of a style a press takes: 0 all of it, then the font, the
     /// fill, the outline, the shadow, the depth and the background.
     in property <int> part;
@@ -109,8 +108,6 @@ export global Look {
 
     /// The panel came up: the cards are wanted.
     callback shown();
-    /// Downloads the styles that are not here yet.
-    callback download();
     callback search(text: string);
     callback take(part: int);
     callback wear(id: string);
@@ -230,42 +227,6 @@ component Swatch inherits Rectangle {
     }
 }
 
-/// While the library's styles are not all here: how far they are, or what
-/// to press. Nothing once they are.
-export component StylesNote inherits Rectangle {
-    height: Look.styles == LookStyles.here ? 0px : note.preferred-height;
-    visible: Look.styles != LookStyles.here;
-    clip: true;
-
-    note := VerticalLayout {
-        width: parent.width;
-        padding-top: 6px;
-        padding-bottom: 10px;
-        spacing: 8px;
-
-        Text {
-            text: Look.styles == LookStyles.downloading
-                ? I18n.t1("textPanel.downloadingStyles", Math.round(Look.downloaded * 100))
-                : Look.styles == LookStyles.failed ? I18n.t("textPanel.stylesFailed")
-                : I18n.t("textPanel.stylesUnasked");
-            color: Theme.fg-muted;
-            font-size: Theme.fs;
-            wrap: word-wrap;
-        }
-        if Look.styles == LookStyles.downloading: Progress {
-            value: Look.downloaded;
-            live: true;
-        }
-        if Look.styles == LookStyles.failed || Look.styles == LookStyles.unasked: HorizontalLayout {
-            alignment: start;
-            Button {
-                label: I18n.t("settings.download");
-                clicked => { Look.download(); }
-            }
-        }
-    }
-}
-
 component StyleCard inherits Rectangle {
     in property <TextCardData> card;
 
@@ -305,6 +266,10 @@ component StyleCard inherits Rectangle {
     Tip {
         text: root.card.name;
         active: touch.has-hover;
+    }
+    FetchMark {
+        state: root.card.state;
+        fetch => { Library.fetch(root.card.id); }
     }
 }
 
@@ -411,8 +376,8 @@ export component StyleSection inherits Section {
                 edited(text) => { Look.search(text); }
             }
         }
-        if Look.styles != LookStyles.here: Row {
-            StylesNote { horizontal-stretch: 1; }
+        if Library.asked != LibraryAsk.heard: Row {
+            LibraryNote { horizontal-stretch: 1; }
         }
         Row {
             StyleGrid { horizontal-stretch: 1; }
