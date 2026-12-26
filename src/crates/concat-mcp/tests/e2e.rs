@@ -14,6 +14,32 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+/// Writes a 1-second 48 kHz mono 16-bit PCM WAV containing a 440 Hz tone.
+fn write_sine_wav(path: &Path) {
+    let sample_rate: u32 = 48_000;
+    let samples = sample_rate as usize;
+    let data_bytes = (samples * 2) as u32;
+    let mut wav = Vec::with_capacity(44 + data_bytes as usize);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16_u32.to_le_bytes());
+    wav.extend_from_slice(&1_u16.to_le_bytes()); // PCM
+    wav.extend_from_slice(&1_u16.to_le_bytes()); // mono
+    wav.extend_from_slice(&sample_rate.to_le_bytes());
+    wav.extend_from_slice(&(sample_rate * 2).to_le_bytes()); // byte rate
+    wav.extend_from_slice(&2_u16.to_le_bytes()); // block align
+    wav.extend_from_slice(&16_u16.to_le_bytes()); // bits per sample
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&data_bytes.to_le_bytes());
+    for i in 0..samples {
+        let t = i as f32 / sample_rate as f32;
+        let sample = ((t * 440.0 * std::f32::consts::TAU).sin() * 0.5 * i16::MAX as f32) as i16;
+        wav.extend_from_slice(&sample.to_le_bytes());
+    }
+    std::fs::write(path, wav).expect("writes sine wav");
+}
+
 /// The server process and its two pipes.
 struct Agent {
     child: Child,
@@ -152,6 +178,8 @@ fn an_agent_edits_previews_and_exports_a_project_headless() {
     let tools = listed["result"]["tools"].as_array().expect("tools");
     for name in [
         "project_create",
+        "media_filmstrip",
+        "media_peaks",
         "edit_apply",
         "title_add",
         "preview_frame",
@@ -320,7 +348,69 @@ fn an_agent_edits_previews_and_exports_a_project_headless() {
     }
     if status["state"] == "done" {
         assert!(Path::new(&output).exists());
+        let strip = agent.tool(
+            "media_filmstrip",
+            json!({ "file": output, "count": 3, "height": 64 }),
+        );
+        let strip_image = &strip["content"][0];
+        assert_eq!(strip_image["type"], "image");
+        assert_eq!(strip_image["mimeType"], "image/png");
+        assert!(
+            strip_image["data"]
+                .as_str()
+                .is_some_and(|data| data.starts_with("iVBORw0KGgo")),
+            "a PNG filmstrip"
+        );
+        let strip_meta = &strip["structuredContent"];
+        assert_eq!(strip_meta["height"], 64);
+        assert_eq!(strip_meta["count"], 3);
+        assert!(strip_meta["width"].as_u64().is_some_and(|w| w > 64));
+        assert!(strip_meta.get("png").is_none());
     }
+
+    let wav = home.join("tone.wav");
+    write_sine_wav(&wav);
+    let wav_str = wav.to_string_lossy().into_owned();
+    let peaks = agent.tool("media_peaks", json!({ "file": wav_str, "perSecond": 10.0 }));
+    let peaks_meta = &peaks["structuredContent"];
+    let min = peaks_meta["min"].as_array().expect("min");
+    let max = peaks_meta["max"].as_array().expect("max");
+    assert!(!min.is_empty() && min.len() == max.len(), "{peaks}");
+    assert!(
+        max.iter().any(|v| v.as_f64().is_some_and(|x| x > 0.2)),
+        "{peaks}"
+    );
+    assert!(
+        min.iter().any(|v| v.as_f64().is_some_and(|x| x < -0.2)),
+        "{peaks}"
+    );
+    assert!(
+        peaks_meta["perSecond"]
+            .as_f64()
+            .is_some_and(|rate| rate > 0.0)
+    );
+
+    let cached_peaks = agent.tool(
+        "media_peaks",
+        json!({ "path": path, "file": wav_str, "perSecond": 5.0 }),
+    );
+    let cached_min = cached_peaks["structuredContent"]["min"]
+        .as_array()
+        .expect("min");
+    let cached_max = cached_peaks["structuredContent"]["max"]
+        .as_array()
+        .expect("max");
+    assert!(!cached_min.is_empty() && cached_min.len() == cached_max.len());
+
+    let missing_file = home
+        .join("does-not-exist.mp4")
+        .to_string_lossy()
+        .into_owned();
+    let (_, missing_strip) = agent.ask(
+        "tools/call",
+        json!({ "name": "media_filmstrip", "arguments": { "file": missing_file, "count": 2, "height": 64 } }),
+    );
+    assert_eq!(missing_strip["result"]["isError"], true, "{missing_strip}");
 
     // Writes stay under the home this server was given.
     let (_, outside) = agent.ask(
