@@ -666,6 +666,7 @@
   "previewPane.fullScreen": "Aperçu en plein écran",
   "previewPane.half": "Moitié",
   "previewPane.lookPreview": "Aperçu · double-cliquez sur la carte pour l’ajouter",
+  "previewPane.loopPlayback": "Lire la timeline en boucle",
   "previewPane.nextFrame": "Image suivante",
   "previewPane.nothingUnderThePlayhead": "Rien sous la tête de lecture",
   "previewPane.pause": "Pause",

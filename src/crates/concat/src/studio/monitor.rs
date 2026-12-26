@@ -2,7 +2,10 @@
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah and Concat contributors
 //! The monitor, playback and the preview axis.
 
+use slint::ComponentHandle;
+
 use super::*;
+use crate::ui::Editor;
 
 /// How many titles a change in flight paints on the window's thread: the
 /// one being changed, or the few a batch edit touches. More than that are
@@ -175,7 +178,7 @@ impl Studio {
 
     // ── playback ──
 
-    pub fn play_toggle(&mut self) {
+    pub fn play_toggle(&mut self, looping: bool) {
         // A voiceover take owns the transport while it runs: Space, the
         // monitor's button and the keymap's play pause or resume the take
         // and the picture together, never the picture alone.
@@ -197,7 +200,8 @@ impl Studio {
         }
         // Playing from the tail would sit there doing nothing, so the
         // button rewinds first - what every editor does.
-        if self.playhead >= self.duration() {
+        let end = doc_view::secs(doc_view::duration(self.doc()));
+        if self.playhead >= end as f32 {
             self.playhead = 0.0;
         }
         // The transport owns the monitor from here; a frame from under a
@@ -205,6 +209,7 @@ impl Studio {
         self.end_hover();
         self.playing = true;
         log::debug!("playback: playing from {:.3}s", self.playhead);
+        self.host.playback.set_loop_end(looping.then_some(end));
         self.host.playback.play(f64::from(self.playhead));
         self.wake_meters();
         // The clock is the audio device's. This looks at it far more often
@@ -220,15 +225,20 @@ impl Studio {
                 crate::host::Shell::with(|shell, app| {
                     {
                         let mut studio = shell.studio.borrow_mut();
-                        let end = studio.duration();
-                        let position = studio.host.playback.position_now() as f32;
+                        let end = doc_view::secs(doc_view::duration(studio.doc()));
+                        // The switch and the cut can change while rolling.
+                        // A take always records through the end just once.
+                        let looping = app.global::<Editor>().get_loop_playback()
+                            && !studio.voiceover.recording();
+                        studio.host.playback.set_loop_end(looping.then_some(end));
+                        let position = studio.host.playback.position_now();
                         let fps = doc_view::rate(studio.doc());
-                        let frame = (f64::from(position) * fps + 1e-6).floor() as i64;
+                        let frame = (position * fps + 1e-6).floor() as i64;
                         if position < end && shown == Some(frame) {
                             return;
                         }
                         shown = Some(frame);
-                        studio.playhead = position.min(end);
+                        studio.playhead = position.min(end) as f32;
                         // The view follows: a playhead that runs off the
                         // right edge, or sits off the left, pages the lanes
                         // to it, the way every editor keeps the cut in view.

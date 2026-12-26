@@ -666,6 +666,7 @@
   "previewPane.fullScreen": "전체 화면 미리보기",
   "previewPane.half": "1/2",
   "previewPane.lookPreview": "미리보기 · 카드를 더블클릭하면 추가됩니다",
+  "previewPane.loopPlayback": "타임라인 반복 재생",
   "previewPane.nextFrame": "다음 프레임",
   "previewPane.nothingUnderThePlayhead": "재생 헤드 아래에 아무것도 없습니다",
   "previewPane.pause": "일시 정지",

@@ -514,6 +514,8 @@ impl VoiceoverPane {
         if self.phase != Phase::Ready || self.mic.is_none() || studio.session.is_none() {
             return;
         }
+        // The picture may already be rolling when Record is pressed.
+        studio.host.playback.set_loop_end(None);
         if studio.prefs.voiceover.countdown {
             self.phase = Phase::Counting(COUNT_IN);
             let timer = slint::Timer::default();
@@ -565,7 +567,7 @@ impl VoiceoverPane {
         // roll, and the take just records.
         studio.host.playback.set_muted(studio.prefs.voiceover.mute);
         if !studio.playing && studio.playhead < studio.duration() {
-            studio.play_toggle();
+            studio.play_toggle(false);
         }
         self.take = Some(Running {
             path,
@@ -606,7 +608,7 @@ impl VoiceoverPane {
         }
         mic.resume();
         if !studio.playing && studio.playhead < studio.duration() {
-            studio.play_toggle();
+            studio.play_toggle(false);
         }
         self.phase = Phase::Recording;
     }

@@ -666,6 +666,7 @@
   "previewPane.fullScreen": "Перегляд на весь екран",
   "previewPane.half": "Половина",
   "previewPane.lookPreview": "Попередній перегляд · двічі клацніть картку, щоб додати",
+  "previewPane.loopPlayback": "Циклічно відтворювати часову шкалу",
   "previewPane.nextFrame": "Наступний кадр",
   "previewPane.nothingUnderThePlayhead": "Під курсором відтворення нічого немає",
   "previewPane.pause": "Пауза",

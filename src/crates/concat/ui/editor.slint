@@ -279,6 +279,7 @@ export global Editor {
     in-out property <int> ratio-index;
     in-out property <int> quality-index;
     in-out property <bool> playing;
+    in-out property <bool> loop-playback;
     in-out property <bool> has-picture;
     in-out property <string> preview-clip-name;
     in-out property <float> preview-duration;
@@ -292,7 +293,7 @@ export global Editor {
     /// clear rather than as the stage's black.
     in-out property <bool> see-through;
 
-    callback play-toggled();
+    callback play-toggled(looping: bool);
     callback seek(seconds: float);
     callback step-frames(frames: float);
     callback ratio-changed(index: int);

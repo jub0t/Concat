@@ -881,6 +881,10 @@ export component PreviewPane inherits Rectangle {
     /// live out there and the timecode field takes any frame.
     in property <bool> playhead-free;
     in property <bool> playing;
+    in-out property <bool> loop-playback;
+    in property <bool> can-loop;
+    property <bool> show-loop: root.can-loop && root.width >= 280px;
+    property <length> transport-width: root.width - (root.show-loop ? 28px : 0px);
     /// Whether anything is under the playhead, and what. "Nothing under the
     /// playhead" is a real state a monitor has to render, not a placeholder
     /// for one.
@@ -1423,7 +1427,7 @@ export component PreviewPane inherits Rectangle {
                         }
                     }
 
-                    if root.width >= 484px: Text {
+                    if root.transport-width >= 484px: Text {
                         text: "/ " + Fmt.frames-timecode(root.duration, root.frame-rate);
                         color: Theme.fg-dim;
                         font-family: Theme.font-technical;
@@ -1438,13 +1442,13 @@ export component PreviewPane inherits Rectangle {
                     spacing: 2px;
                     alignment: center;
 
-                    if root.width >= 370px: IconButton {
+                    if root.transport-width >= 370px: IconButton {
                         glyph: Glyph.skip-back;
                         label: I18n.t("common.goToStart");
                         enabled: !root.at-start;
                         clicked => { root.seek(0); }
                     }
-                    if root.width >= 370px: IconButton {
+                    if root.transport-width >= 370px: IconButton {
                         glyph: Glyph.step-back;
                         label: I18n.t("previewPane.previousFrame");
                         enabled: !root.at-start;
@@ -1461,17 +1465,23 @@ export component PreviewPane inherits Rectangle {
                         clicked => { root.play-toggled(); }
                     }
 
-                    if root.width >= 370px: IconButton {
+                    if root.transport-width >= 370px: IconButton {
                         glyph: Glyph.step-forward;
                         label: I18n.t("previewPane.nextFrame");
                         enabled: !root.at-end;
                         clicked => { root.step(1); }
                     }
-                    if root.width >= 370px: IconButton {
+                    if root.transport-width >= 370px: IconButton {
                         glyph: Glyph.skip-forward;
                         label: I18n.t("common.goToEnd");
                         enabled: !root.at-end;
                         clicked => { root.seek(root.duration); }
+                    }
+                    if root.show-loop: IconButton {
+                        glyph: Glyph.repeat;
+                        label: I18n.t("previewPane.loopPlayback");
+                        checked: root.loop-playback;
+                        clicked => { root.loop-playback = !root.loop-playback; }
                     }
                 }
 
@@ -1481,7 +1491,7 @@ export component PreviewPane inherits Rectangle {
                     spacing: 6px;
                     alignment: end;
 
-                    if root.width >= 536px: VerticalLayout {
+                    if root.transport-width >= 536px: VerticalLayout {
                         alignment: center;
                         RatioPicker {
                             widths: root.ratios-w;
@@ -1495,7 +1505,7 @@ export component PreviewPane inherits Rectangle {
                     // What fraction of the frame the engine composites for the
                     // monitor, and the reason a 4K timeline stays scrubbable
                     // on a laptop.
-                    if root.width >= 612px: VerticalLayout {
+                    if root.transport-width >= 612px: VerticalLayout {
                         alignment: center;
                         Select {
                             snug: true;
