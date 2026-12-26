@@ -19,6 +19,65 @@ pub enum PlayheadSide {
     Right,
 }
 
+/// A quick grab never replaces a still, even if two encodes finish at once.
+/// Build the relative folder one component at a time, refusing links before
+/// making the next directory so a project cannot redirect a silent write.
+fn new_frame_file(
+    project: &std::path::Path,
+    folder: &str,
+    stem: &str,
+) -> std::io::Result<(std::path::PathBuf, std::fs::File)> {
+    use std::io::{Error, ErrorKind};
+    use std::path::{Component, Path};
+
+    let invalid = || {
+        Error::new(
+            ErrorKind::InvalidInput,
+            "expected a folder inside the project",
+        )
+    };
+    let mut dir = project.to_owned();
+    if folder.is_empty() || folder.contains(':') {
+        return Err(invalid());
+    }
+    let folder = Path::new(folder);
+    if folder
+        .components()
+        .any(|part| !matches!(part, Component::Normal(_)))
+    {
+        return Err(invalid());
+    }
+    for part in folder {
+        dir.push(part);
+        if let Err(error) = std::fs::create_dir(&dir) {
+            if error.kind() != ErrorKind::AlreadyExists {
+                return Err(error);
+            }
+            let entry = dir.symlink_metadata()?;
+            if !entry.is_dir() || entry.is_symlink() {
+                return Err(invalid());
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                // Junctions are reparse points too.
+                if entry.file_attributes() & 0x400 != 0 {
+                    return Err(invalid());
+                }
+            }
+        }
+    }
+    for n in 1.. {
+        let path = dir.join(format!("{stem}-{n}.png"));
+        match std::fs::File::create_new(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    unreachable!()
+}
+
 /// Whether `at` is inside an item, at least the shortest clip from either
 /// end: where a cut can be made.
 fn cuts(item: &Item, at: Tick) -> bool {
@@ -475,8 +534,13 @@ impl Studio {
     /// and put in the bin, selected, so it can go straight onto a lane as
     /// a freeze frame. The dialog opens on the next turn of the loop, as
     /// every dialog reached from a right-click menu must.
-    /// https://github.com/jub0t/Concat/issues/238
-    pub fn save_frame_as(&mut self) {
+    /// Quick Save uses the same render and bin import, without a dialog.
+    /// https://github.com/jub0t/Concat/issues/1139
+    pub(super) fn save_frame(&mut self, quick: bool) {
+        // A source preview shows a bin item instead of the playhead.
+        if self.source.is_some() {
+            return;
+        }
         if self.playing {
             self.pause();
         }
@@ -510,10 +574,74 @@ impl Studio {
         };
         let monitor = self.host.monitor.clone();
         let out_dir = project_dir.join("frames");
-        let suggested = format!(
-            "frame-{}.png",
+        let stem = format!(
+            "frame-{}",
             frames_timecode(self.playhead, self.frame_rate()).replace(':', ".")
         );
+        let suggested = format!("{stem}.png");
+        let folder = self.prefs.quick_frame_folder.clone();
+        let save = move |studio: &mut Studio, chosen: Option<std::path::PathBuf>| {
+            studio.notify(&t("studio.savingFrame"), false);
+            spawn_in_project(
+                move || -> Result<_, String> {
+                    let pixels = monitor.frame(clips, &settings, spec)?;
+                    let image = image::RgbaImage::from_raw(width, height, pixels)
+                        .ok_or_else(|| "the frame came back the wrong size".to_owned())?;
+                    let file = match chosen {
+                        Some(file) => {
+                            if let Some(parent) = file.parent() {
+                                std::fs::create_dir_all(parent).map_err(|error| {
+                                    format!("could not create {}: {error}", parent.display())
+                                })?;
+                            }
+                            image.save(&file).map_err(|error| error.to_string())?;
+                            file
+                        }
+                        None => {
+                            let (path, mut output) = new_frame_file(
+                                &project_dir,
+                                folder.as_deref().unwrap_or("frames"),
+                                &stem,
+                            )
+                            .map_err(|error| error.to_string())?;
+                            if let Err(error) = image.write_to(&mut output, image::ImageFormat::Png)
+                            {
+                                drop(output);
+                                let _ = std::fs::remove_file(&path);
+                                return Err(error.to_string());
+                            }
+                            path
+                        }
+                    };
+                    let written = file.to_string_lossy().into_owned();
+                    concat_host::media::probe(&written).map(|summary| (summary, written))
+                },
+                move |studio, _, _, result| match result {
+                    Ok((summary, written)) => {
+                        let media = summary.to_new_media();
+                        let path = media.path.clone();
+                        let minted = studio
+                            .apply(Command::AddMedia { media })
+                            .and_then(|id| id.typed::<MediaId>())
+                            .or_else(|| studio.media_at_path(&path))
+                            .map(|id| id.to_string());
+                        studio.media.show_new(minted);
+                        studio.media_jump += 1;
+                        studio.notify(&tf("studio.frameSaved", &[&written]), false);
+                    }
+                    Err(error) => {
+                        log::warn!(
+                            "export: saving the frame failed: {error}; it is not in the bin"
+                        );
+                        studio.notify(&tf("studio.couldNotSaveFrame", &[&error]), true);
+                    }
+                },
+            );
+        };
+        if quick {
+            save(self, None);
+            return;
+        }
         let title = t("lib.saveFrame");
         let family = t("lib.pngImage");
         // With the studio unborrowed too; see `host::after_dialog`.
@@ -536,44 +664,7 @@ impl Studio {
                     },
                 )
             },
-            move |studio, _, _, file| {
-                let written = file.to_string_lossy().into_owned();
-                studio.notify(&t("studio.savingFrame"), false);
-                spawn_in_project(
-                    move || -> Result<concat_host::media::MediaSummary, String> {
-                        let pixels = monitor.frame(clips, &settings, spec)?;
-                        let image = image::RgbaImage::from_raw(width, height, pixels)
-                            .ok_or_else(|| "the frame came back the wrong size".to_owned())?;
-                        if let Some(parent) = file.parent() {
-                            std::fs::create_dir_all(parent).map_err(|error| {
-                                format!("could not create {}: {error}", parent.display())
-                            })?;
-                        }
-                        image.save(&file).map_err(|error| error.to_string())?;
-                        concat_host::media::probe(&file.to_string_lossy())
-                    },
-                    move |studio, _, _, result| match result {
-                        Ok(summary) => {
-                            let media = summary.to_new_media();
-                            let path = media.path.clone();
-                            let minted = studio
-                                .apply(Command::AddMedia { media })
-                                .and_then(|id| id.typed::<MediaId>())
-                                .or_else(|| studio.media_at_path(&path))
-                                .map(|id| id.to_string());
-                            studio.media.show_new(minted);
-                            studio.media_jump += 1;
-                            studio.notify(&tf("studio.frameSaved", &[&written]), false);
-                        }
-                        Err(error) => {
-                            log::warn!(
-                                "export: saving the frame failed: {error}; it is not in the bin"
-                            );
-                            studio.notify(&tf("studio.couldNotSaveFrame", &[&error]), true);
-                        }
-                    },
-                );
-            },
+            move |studio, _, _, file| save(studio, Some(file)),
         );
     }
 
@@ -1109,6 +1200,40 @@ mod tests {
     use super::*;
     use crate::doc_view::bench::Bench;
     use concat_doc::model::MediaKind;
+
+    #[test]
+    fn quick_frames_stay_in_the_project_and_never_replace_a_grab() {
+        use std::io::Write;
+        let project = std::env::temp_dir().join(format!("concat-grabs-{}", std::process::id()));
+        std::fs::create_dir(&project).unwrap();
+        let stem = "frame-00.00.01.00";
+        let folder = "frames/stills";
+        let (first, mut file) = new_frame_file(&project, folder, stem).unwrap();
+        file.write_all(b"keep").unwrap();
+        drop(file);
+        let (second, file) = new_frame_file(&project, folder, stem).unwrap();
+        drop(file);
+        assert_eq!(first, project.join(folder).join(format!("{stem}-1.png")));
+        assert_eq!(second, project.join(folder).join(format!("{stem}-2.png")));
+        assert_eq!(std::fs::read(first).unwrap(), b"keep");
+        for bad in [
+            "",
+            ".",
+            "../outside",
+            "frames/../other",
+            "/tmp",
+            "C:/temp",
+            "frames/C:other",
+        ] {
+            assert!(new_frame_file(&project, bad, stem).is_err());
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&project, project.join("link")).unwrap();
+            assert!(new_frame_file(&project, "link", stem).is_err());
+        }
+        std::fs::remove_dir_all(project).unwrap();
+    }
 
     #[test]
     fn delete_left_trims_each_head_up_to_the_playhead_latest_first() {

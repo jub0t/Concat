@@ -549,9 +549,6 @@ export global Editor {
     /// not in the workspace (#490).
     callback key-mark-opened();
     callback clip-pressed(id: string, additive: bool, edge: int);
-    /// Save Video Frame As, from the picture's right-click menu: the
-    /// frame at the playhead, at the output's size, as a PNG.
-    callback save-frame();
     /// The split tool pressed a clip: cut it at `seconds`.
     callback clip-split(id: string, seconds: float);
     /// A clip's volume line on the lanes dragged to `gain`, linear, 1
@@ -639,4 +636,6 @@ export global Editor {
     in-out property <string> keys-delete-right;
     in-out property <string> keys-pan;
     in-out property <string> keys-preview-axis;
+    in-out property <string> keys-save-frame;
+    in-out property <string> keys-grab-frame;
 }

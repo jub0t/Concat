@@ -680,6 +680,7 @@
   "previewPane.exitFullScreen": "Esci da schermo intero",
   "previewPane.fitFramePane": "Adatta il fotogramma al pannello",
   "previewPane.fullScreen": "Anteprima a schermo intero",
+  "previewPane.grabFrame": "Salva rapidamente il fotogramma",
   "previewPane.half": "Metà",
   "previewPane.lookPreview": "Anteprima · fai doppio clic sulla scheda per aggiungerla",
   "previewPane.nextFrame": "Fotogramma successivo",

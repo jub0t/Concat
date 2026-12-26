@@ -1466,9 +1466,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                                    seconds: f32| {
         state.clip_fade(&id, out, seconds);
     }));
-    editor.on_save_frame(on_window!(|state| {
-        state.save_frame_as();
-    }));
     editor.on_clip_dragged(on_lanes!(|state, seconds: f32, pixels: f32| {
         state.clip_dragged(seconds, pixels);
     }));

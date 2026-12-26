@@ -60,6 +60,14 @@ pub const ACTIONS: &[Action] = &[
         defaults: &["ctrl+e"],
     },
     Action {
+        id: "save-frame",
+        defaults: &["ctrl+shift+s"],
+    },
+    Action {
+        id: "grab-frame",
+        defaults: &["ctrl+alt+s"],
+    },
+    Action {
         id: "settings",
         defaults: &["ctrl+,"],
     },
@@ -220,6 +228,8 @@ pub fn name(id: &str) -> String {
         "save" => i18n::t("studio.save"),
         "import" => i18n::t("studio.importMedia"),
         "export" => i18n::t("studio.export"),
+        "save-frame" => i18n::t("lib.saveFrame"),
+        "grab-frame" => i18n::t("previewPane.grabFrame"),
         "settings" => i18n::t("common.settings"),
         "undo" => i18n::t("studio.undo"),
         "redo" => i18n::t("studio.redo"),
@@ -263,7 +273,11 @@ pub fn bound<'a>(prefs: &'a Preferences, id: &str) -> Option<&'a str> {
     match prefs.keybinds.get(id) {
         Some(custom) if custom.is_empty() => None,
         Some(custom) => Some(custom.as_str()),
-        None => action.defaults.first().copied(),
+        None => action
+            .defaults
+            .iter()
+            .copied()
+            .find(|key| answers(prefs, action, key)),
     }
 }
 
@@ -278,7 +292,15 @@ pub fn label(prefs: &Preferences, id: &str) -> String {
 fn answers(prefs: &Preferences, action: &Action, chord: &str) -> bool {
     match prefs.keybinds.get(action.id) {
         Some(custom) => !custom.is_empty() && custom == chord,
-        None => action.defaults.contains(&chord),
+        // A newly shipped default might already belong to a binding
+        // saved by an earlier version. Keep the user's choice and hint.
+        None => {
+            action.defaults.contains(&chord)
+                && !prefs
+                    .keybinds
+                    .iter()
+                    .any(|(id, key)| key == chord && self::action(id).is_some())
+        }
     }
 }
 
@@ -730,11 +752,23 @@ mod tests {
     }
 
     #[test]
+    fn frame_capture_shortcuts_follow_rebindings_and_respect_older_choices() {
+        let mut prefs = Preferences::default();
+        assert_eq!(resolve(&prefs, "ctrl+shift+s"), Some("save-frame"));
+        assert_eq!(resolve(&prefs, "ctrl+alt+s"), Some("grab-frame"));
+        assert_eq!(resolve(&prefs, "ctrl+s"), Some("save"));
+        prefs.keybinds.insert("split".into(), "ctrl+alt+s".into());
+        assert_eq!(resolve(&prefs, "ctrl+alt+s"), Some("split"));
+        assert_eq!(bound(&prefs, "grab-frame"), None);
+        bind(&mut prefs, "grab-frame", "ctrl+shift+s");
+        assert_eq!(resolve(&prefs, "ctrl+shift+s"), Some("grab-frame"));
+        assert_eq!(label(&prefs, "save-frame"), "");
+    }
+
+    #[test]
     fn binding_an_action_back_to_its_default_clears_the_override() {
         let mut prefs = Preferences::default();
-        // `bind` hands back whoever lost the chord, and nobody held
-        // Ctrl+Shift+S: None here is "no one to take it from".
-        bind(&mut prefs, "save", "ctrl+shift+s");
+        bind(&mut prefs, "save", "ctrl+shift+k");
         assert!(prefs.keybinds.contains_key("save"));
         bind(&mut prefs, "save", "ctrl+s");
         assert!(!prefs.keybinds.contains_key("save"));
