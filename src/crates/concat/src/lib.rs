@@ -31,6 +31,7 @@ mod ui {
     slint::include_modules!();
 }
 
+mod audio_graphs;
 mod batch_volume;
 mod chips;
 mod doc_view;
@@ -1613,6 +1614,12 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             state.clear_all_keys();
         }));
     }
+
+    let audio = app.global::<AudioControls>();
+    audio.on_for_entry(audio_graphs::for_entry);
+    audio.on_compressor(audio_graphs::compressor);
+    audio.on_equalizer(audio_graphs::equalizer);
+    audio.on_choice(studio::audio_choice);
 
     // The effect libraries' search, shelves and stars. Rust does the
     // filtering, so the panel only reports what was pressed.

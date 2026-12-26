@@ -45,6 +45,7 @@ export enum ParamFormat {
     // For a package parameter whose unit the manifest did not name, or
     // named in a unit nothing above spells.
     plain,       // "1.25", or "12" when it is whole
+    choice,      // A package enum, picked from a list.
     kelvin,      // "4600 K"
     stops,       // "+0.50 EV", "0.00 EV"
 }
@@ -150,6 +151,8 @@ export global InspectorFmt {
 // stops being a dragger.
 export component Rail inherits Rectangle {
     in-out property <float> value;
+    /// For frequency controls with a positive lower bound.
+    in property <bool> logarithmic;
     in property <float> minimum: 0;
     in property <float> maximum: 1;
     in property <float> step: 0.01;
@@ -167,7 +170,9 @@ export component Rail inherits Rectangle {
     /// value under the pointer is the value under the dragger's middle.
     property <length> inset: 5.5px;
     property <length> usable: Math.max(1px, root.width - 2 * root.inset);
-    property <float> percent: Fmt.clamp((root.value - root.minimum) / root.span, 0, 1);
+    property <float> percent: Fmt.clamp(root.logarithmic
+        ? Math.log(Math.max(root.minimum, root.value) / root.minimum, root.maximum / root.minimum)
+        : (root.value - root.minimum) / root.span, 0, 1);
     property <bool> live: (touch.has-hover || touch.pressed) && root.enabled;
 
     function settle(raw: float) {
@@ -178,8 +183,10 @@ export component Rail inherits Rectangle {
     }
 
     function apply-at(at: length) {
-        root.settle(root.minimum
-            + Fmt.clamp((at - root.inset) / root.usable, 0, 1) * root.span);
+        let fraction = Fmt.clamp((at - root.inset) / root.usable, 0, 1);
+        root.settle(root.logarithmic
+            ? root.minimum * Math.pow(root.maximum / root.minimum, fraction)
+            : root.minimum + fraction * root.span);
     }
 
     // The track. Four pixels and a hairline: enough to read as a groove, not
@@ -406,6 +413,7 @@ export component Param inherits VerticalLayout {
     /// Ride the Rail — for the one setting a section is named after, not
     /// for a list of knobs.
     in property <bool> rail: false;
+    in property <bool> logarithmic;
     /// The value's unit, worn by the number field's trailing segment in
     /// place of the formatted readout: the number is then said once.
     in property <string> unit;
@@ -514,6 +522,7 @@ export component Param inherits VerticalLayout {
 
         Rail {
             horizontal-stretch: 1;
+            logarithmic: root.logarithmic;
             value <=> root.value;
             minimum: root.minimum;
             maximum: root.maximum;

@@ -31,7 +31,7 @@ import {
     Switch,
     SwitchRow,
 } from "controls.slint";
-import { FadeEnds, GainFader, StemRow } from "audio-controls.slint";
+import { AudioGraph, CompressorSettings, FadeEnds, GainFader, StemRow } from "audio-controls.slint";
 import {
     ColorWheel,
     CurveData,
@@ -160,6 +160,8 @@ export struct AppliedParamData {
     next: bool,
 }
 
+export { CompressorSettings }
+
 /// One knob of a transition that is a choice among a few - Push's
 /// direction - drawn as segments: a direction is picked, not dialled.
 export struct TransitionChoiceData {
@@ -201,6 +203,13 @@ export struct ChainChoiceData {
     /// The value each option stores, in the same order.
     values: [float],
     current: int,
+}
+
+export global AudioControls {
+    pure callback for-entry(params: [AppliedParamData], entry: int) -> [AppliedParamData];
+    pure callback compressor(params: [AppliedParamData]) -> CompressorSettings;
+    pure callback equalizer(params: [AppliedParamData], on: bool) -> string;
+    pure callback choice(id: string, row: AppliedParamData) -> ChainChoiceData;
 }
 
 /// The favourites chip: a star that filters the shelf down to what is on it.
@@ -383,6 +392,10 @@ export component PresetStack inherits VerticalLayout {
 
             for item[index] in root.applied: link := VerticalLayout {
                 property <bool> hidden: root.is-hidden(item.id);
+                property <[AppliedParamData]> controls: root.shelf == 2
+                    ? AudioControls.for-entry(root.params, index) : root.params;
+                property <bool> equalizer: item.known && item.id == "concat.equalizer";
+                property <bool> compressor: item.known && item.id == "concat.compressor";
                 /// Folded to its header: a long chain stays scannable, and
                 /// what is dialled in stays put.
                 property <bool> open: true;
@@ -398,7 +411,7 @@ export component PresetStack inherits VerticalLayout {
 
                     VerticalLayout {
                         padding-bottom: link.open ? 10px : 0px;
-                        spacing: 6px;
+                        spacing: link.open ? 6px : 0px;
 
                         // The header: the link's switch, its name - which
                         // folds the card - and its place in the order.
@@ -413,7 +426,7 @@ export component PresetStack inherits VerticalLayout {
                             HorizontalLayout {
                                 padding-left: 10px;
                                 padding-right: 4px;
-                                spacing: 8px;
+                                spacing: self.width < 280px ? 4px : 8px;
 
                                 VerticalLayout {
                                     alignment: center;
@@ -484,23 +497,68 @@ export component PresetStack inherits VerticalLayout {
                             background: Theme.line;
                         }
 
-                        // One control per parameter the package declares. The
-                    // knob writes to its own `value`, which drops a binding,
-                    // so the row re-seeds it whenever Rust republishes the
-                    // parameter — a new clip, an undo — and the control
-                    // never shows a number that is not the document's.
-                    for p in root.params: Rectangle {
+                        if link.open && (link.compressor || link.equalizer): AudioGraph {
+                            compressor: link.compressor;
+                            settings: AudioControls.compressor(link.controls);
+                            response: AudioControls.equalizer(link.controls, item.on);
+                            enabled: item.on;
+                        }
+
+                        // A control writes its own value, dropping the binding.
+                        // Re-seed it on undo and when the selection changes.
+                        for p in link.controls: Rectangle {
                             property <AppliedParamData> data: p;
                             visible: link.open && p.entry == index;
-                            height: link.open && p.entry == index ? knob.preferred-height : 0;
+                            height: link.open && p.entry == index
+                                ? (p.fmt == ParamFormat.choice ? Theme.h : knob.preferred-height) : 0;
                             opacity: item.on ? 1.0 : 0.5;
                             changed data => { knob.value = self.data.value; }
 
+                            if p.fmt == ParamFormat.choice: HorizontalLayout {
+                                padding-left: Theme.pad;
+                                padding-right: Theme.pad;
+                                spacing: 8px;
+                                Text {
+                                    text: p.label;
+                                    font-size: Theme.fs;
+                                    color: Theme.fg-muted;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    TouchArea {
+                                        enabled: item.on;
+                                        double-clicked => {
+                                            root.set-param(index, p.key, p.default-value);
+                                            root.commit();
+                                        }
+                                    }
+                                }
+                                Select {
+                                    property <ChainChoiceData> choice: AudioControls.choice(item.id, p);
+                                    width: max(84px, self.natural-width);
+                                    enabled: item.on;
+                                    options: self.choice.options;
+                                    property <int> selected: self.choice.current;
+                                    current: self.selected;
+                                    changed selected => { self.current = self.selected; }
+                                    changed(i) => {
+                                        root.set-param(index, p.key, self.choice.values[i]);
+                                        root.commit();
+                                    }
+                                }
+                            }
+
                             knob := Param {
+                                visible: p.fmt != ParamFormat.choice;
                                 // A slider and the number, rather than the
                                 // number alone: an effect is dialled by eye.
                                 rail: true;
-                                label: p.label;
+                                help: link.equalizer && p.key == "q" ? I18n.t("clipInspector.midQHelp")
+                                    : link.compressor && p.key == "threshold"
+                                        ? I18n.t("clipInspector.compressorHelp") : "";
+                                logarithmic: link.equalizer && (p.fmt == ParamFormat.hertz || p.key == "q");
+                                label: link.equalizer && (p.key == "highpass" || p.key == "lowpass")
+                                    && p.value == p.default-value
+                                    ? p.label + " · " + I18n.t("common.off") : p.label;
                                 value: p.value;
                                 minimum: p.min;
                                 maximum: p.max;

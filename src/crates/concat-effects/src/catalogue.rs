@@ -751,7 +751,12 @@ impl Package {
     pub fn resolve(&self, set: &BTreeMap<String, f64>) -> BTreeMap<String, f64> {
         let mut values = BTreeMap::new();
         for param in &self.manifest.params {
-            let value = set.get(&param.key).copied().unwrap_or(param.default);
+            let stored = set.get(&param.key).copied();
+            let value = if self.kind() == Kind::Audio {
+                param.value_or_default(stored)
+            } else {
+                stored.unwrap_or(param.default)
+            };
             values.insert(param.key.clone(), value);
             if param.kind.is_compound() {
                 let prefix = format!("{}.", param.key);
@@ -764,6 +769,20 @@ impl Package {
             }
         }
         values
+    }
+
+    /// Leave a neutral link out entirely so it cannot resample the clip
+    /// or change the index of the next filter.
+    fn neutral(&self, set: &BTreeMap<String, f64>) -> bool {
+        let Some(backend) = &self.manifest.ffmpeg else {
+            return false;
+        };
+        let keys = &backend.bypass_at_default;
+        !keys.is_empty()
+            && keys.iter().all(|key| {
+                let param = self.manifest.param(key).expect("validated bypass key");
+                param.value_or_default(set.get(key).copied()) == param.default
+            })
     }
 
     /// The FFmpeg fragment for these parameters, or `None` when the package
@@ -1548,7 +1567,7 @@ impl Catalogue {
             let Some(package) = self.get(&applied.id) else {
                 continue;
             };
-            if !kinds.contains(&package.kind()) {
+            if !kinds.contains(&package.kind()) || package.neutral(&applied.params) {
                 continue;
             }
             match package.ffmpeg_fragment(&applied.params, fragments.len()) {

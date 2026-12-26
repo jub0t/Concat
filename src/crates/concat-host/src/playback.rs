@@ -2212,6 +2212,149 @@ mod tests {
         source
     }
 
+    /// Check the same audio in the preview decoder and export mixer, then
+    /// return the dry and processed samples for the effect's level checks.
+    fn check_audio_effect(
+        dir: &std::path::Path,
+        data: &[u8],
+        mut effect: concat_effects::AppliedFilter,
+    ) -> (super::Pcm, super::Pcm) {
+        use concat_effects::AppliedFilter;
+        use concat_export::{ClipKind, ExportClip, audio_pieces, chains::audio_filter_chain};
+
+        let source = dir.join("tones.wav");
+        let mut file = std::fs::File::create(&source).unwrap();
+        let mut writer = super::WavWriter::start(&mut file).unwrap();
+        writer.write(&mut file, data).unwrap();
+        writer.finish(&mut file).unwrap();
+        drop(file);
+
+        let dry = super::Pcm::open(&source).unwrap();
+        let duration = dry.frames as f64 / f64::from(super::PCM_RATE);
+        let chain = |link: &AppliedFilter| audio_filter_chain(std::slice::from_ref(link));
+        let clip = ExportClip {
+            path: source.to_string_lossy().into_owned(),
+            filter_chain: chain(&effect),
+            ..ExportClip::blank(ClipKind::Audio, 0.0, duration, 0)
+        };
+        let spec = super::audible(std::slice::from_ref(&clip)).remove(0);
+        let preview = super::decode(&spec, dir, &super::decode_key(&spec), None).unwrap();
+        let out = dir.join("export.wav");
+        concat_media::audio::mix_to_file(&audio_pieces(&clip), duration, &out).unwrap();
+        let export = super::Pcm::open(&out).unwrap();
+        assert_eq!(preview.frames, dry.frames);
+        assert_eq!(preview.frames, export.frames);
+        assert!(preview.frames_bytes(0, preview.frames) == export.frames_bytes(0, export.frames));
+
+        effect.enabled = false;
+        assert!(chain(&effect).is_empty());
+        effect.enabled = true;
+        assert_eq!(chain(&effect), spec.chain);
+        (dry, preview)
+    }
+
+    /// Use quiet tones so the bell's boost cannot clip.
+    #[test]
+    fn the_equalizer_sounds_the_same_in_preview_and_export() {
+        use concat_effects::AppliedFilter;
+        use concat_export::chains::audio_filter_chain;
+
+        let dir = tempfile::tempdir().unwrap();
+        let rate = super::PCM_RATE;
+        let mut data = Vec::new();
+        for hz in [200.0, 2000.0, 16000.0] {
+            for i in 0..rate {
+                let phase = std::f64::consts::TAU * hz * f64::from(i) / f64::from(rate);
+                let sample = (6000.0 * phase.sin()) as i16;
+                data.extend_from_slice(&sample.to_le_bytes());
+                data.extend_from_slice(&sample.to_le_bytes());
+            }
+        }
+        let mut eq = AppliedFilter::new("concat.equalizer");
+        let chain = |eq: &AppliedFilter| audio_filter_chain(std::slice::from_ref(eq));
+        assert!(chain(&eq).is_empty());
+        eq.params.insert("mid".into(), 2000.0);
+        assert!(chain(&eq).is_empty(), "a zero-gain bell is neutral");
+        eq.params.insert("highpass".into(), 200.0);
+        eq.params.insert("lowpass".into(), 8000.0);
+        eq.params.insert("gain".into(), 6.0);
+        let check = |eq, levels: [f64; 3]| {
+            let (dry, preview) = check_audio_effect(dir.path(), &data, eq);
+            for (second, expected) in levels.into_iter().enumerate() {
+                let power = |pcm: &super::Pcm| {
+                    (rate / 2..rate)
+                        .map(|i| {
+                            f64::from(pcm.sample(i64::from(rate * second as u32 + i), 0)).powi(2)
+                        })
+                        .sum::<f64>()
+                };
+                let db = 10.0 * (power(&preview) / power(&dry)).log10();
+                assert!((db - expected).abs() < 0.02, "second {second}: {db} dB");
+            }
+        };
+        let default = chain(&eq);
+        eq.params.insert("high_slope".into(), 30.0);
+        assert_eq!(
+            chain(&eq),
+            default,
+            "an unknown slope falls back to 12 dB/oct"
+        );
+        check(eq.clone(), [-2.946, 5.988, -19.101]);
+
+        // Keep steep cuts near the test tones, above the PCM noise floor.
+        eq.params.insert("highpass".into(), 250.0);
+        eq.params.insert("q".into(), 3.25);
+        for (high, low, cutoff, gain, levels) in [
+            (48.0, 6.0, 8000.0, 6.0, [-15.624, 5.780, -9.996]),
+            (18.0, 24.0, 14000.0, 0.0, [-6.826, 0.0, -10.308]),
+            (24.0, 18.0, 14000.0, 0.0, [-8.427, 0.0, -8.137]),
+            (6.0, 48.0, 14000.0, 0.0, [-4.087, -0.067, -19.813]),
+        ] {
+            eq.params.insert("high_slope".into(), high);
+            eq.params.insert("low_slope".into(), low);
+            eq.params.insert("lowpass".into(), cutoff);
+            eq.params.insert("gain".into(), gain);
+            check(eq.clone(), levels);
+        }
+        eq.params.remove("highpass");
+        eq.params.remove("lowpass");
+        assert!(chain(&eq).is_empty(), "slopes and Q alone are dry");
+    }
+
+    /// A square wave holds its level between steps. The quieter channel
+    /// must follow the same gain envelope as the louder one.
+    #[test]
+    fn the_compressor_reduces_loud_passages_and_recovers_in_preview_and_export() {
+        let dir = tempfile::tempdir().unwrap();
+        let rate = super::PCM_RATE;
+        let mut data = Vec::new();
+        for level in [1024_i16, 16384, 1024, 4096] {
+            for i in 0..rate {
+                let sample = if i % 48 < 24 { level } else { -level };
+                data.extend_from_slice(&sample.to_le_bytes());
+                data.extend_from_slice(&(sample / 2).to_le_bytes());
+            }
+        }
+        let mut compressor = concat_effects::AppliedFilter::new("concat.compressor");
+        compressor.params.insert("makeup".into(), 3.0);
+        let (dry, preview) = check_audio_effect(dir.path(), &data, compressor);
+        // At -6.02 dBFS, a 3:1 ratio above -18 dB removes 7.986 dB
+        // before makeup. Below the knee only makeup remains after release.
+        for channel in 0..2 {
+            let gain = |ms| {
+                let frame = i64::from(rate) * ms / 1000;
+                20.0 * (preview.sample(frame, channel) / dry.sample(frame, channel)).log10()
+            };
+            assert!((gain(800) - 3.0).abs() < 0.02);
+            assert!(gain(1001) > gain(1800));
+            assert!((gain(1800) + 4.986).abs() < 0.02);
+            assert!(gain(2010) < gain(2800));
+            assert!((gain(2800) - 3.0).abs() < 0.02);
+            // At -18.062 dB the soft knee takes 0.481 dB off the makeup.
+            assert!((gain(3800) - 2.519).abs() < 0.02);
+        }
+    }
+
     /// Both halves of a split clip play the moment the cut is made, from
     /// the span the whole clip had decoded, at the instant each half
     /// begins - and what each half's own decode then writes, a copy of that
