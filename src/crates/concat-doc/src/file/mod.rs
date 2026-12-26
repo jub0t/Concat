@@ -138,8 +138,8 @@ use std::str::FromStr;
 use crate::document::{Document, Rejected, Revision};
 use crate::id::{AnyId, IdError, MAX_COUNTER, Mint, RawId, TypedId, Writer};
 use crate::model::{
-    Content, Cover, Derived, Entry, Font, Held, HeldId, Item, ItemId, Lane, LaneId, Media, MediaId,
-    Model, Raw, Rule, Sequence, SequenceId, Violation,
+    Content, Cover, Derived, Entry, Folder, FolderId, Font, Held, HeldId, Item, ItemId, Lane,
+    LaneId, Media, MediaId, Model, Raw, Rule, Sequence, SequenceId, Violation,
 };
 use crate::table::Table;
 
@@ -270,6 +270,10 @@ fn write_sealed(model: &Model, mint: &Mint) -> (String, u64) {
     }
     put_fonts(&mut out, obj, &model.fonts, &held);
     put_table(&mut out, obj, "media", &model.media, &held);
+    // Only when there are any: most projects have none.
+    if !model.folders.is_empty() || held.has("folders") {
+        put_table(&mut out, obj, "folders", &model.folders, &held);
+    }
     put_table(&mut out, obj, "sequences", model.sequences.rows(), &held);
     put_table(&mut out, obj, "lanes", model.lanes.rows(), &held);
     put_table(&mut out, obj, "items", model.items.rows(), &held);
@@ -322,6 +326,11 @@ impl<'d> Placed<'d> {
         placed
     }
 
+    /// Whether anything of a table was set aside.
+    fn has(&self, table: &str) -> bool {
+        self.whole.contains_key(table) || self.rows.contains_key(table)
+    }
+
     fn whole(&self, place: &str) -> Option<&'d str> {
         self.whole.get(place).map(|raw| raw.as_str())
     }
@@ -331,7 +340,7 @@ impl<'d> Placed<'d> {
     }
 }
 
-const TABLES: [&str; 4] = ["media", "sequences", "lanes", "items"];
+const TABLES: [&str; 5] = ["media", "folders", "sequences", "lanes", "items"];
 
 fn put_view<'d>(out: &mut Out<'d>, model: &'d Model, held: &Placed<'d>) {
     if let Some(raw) = held.whole("view") {
@@ -490,7 +499,7 @@ struct Parts<'n, 'a> {
     view: Option<&'n Node<'a>>,
     cover: Option<&'n Node<'a>>,
     fonts: Option<&'n Node<'a>>,
-    tables: [Option<&'n Node<'a>>; 4],
+    tables: [Option<&'n Node<'a>>; TABLES.len()],
 }
 
 impl<'n, 'a> Reading<'n, 'a> {
@@ -528,10 +537,14 @@ impl<'n, 'a> Reading<'n, 'a> {
         self.model.residual.fields = residual;
         // The count first: what is set aside from here on is named from it.
         self.read_mint(parts.mint);
-        let [media, sequences, lanes, items] = parts.tables;
+        let [media, folders, sequences, lanes, items] = parts.tables;
         self.model.media = self
             .table::<MediaId, Media>(media, "media", "file")
             .collect();
+        self.model.folders = self
+            .table::<FolderId, Folder>(folders, "folders", "folder")
+            .collect();
+        self.untangle_folders();
         self.model.sequences = self
             .table::<SequenceId, Sequence>(sequences, "sequences", "sequence")
             .collect();
@@ -559,6 +572,50 @@ impl<'n, 'a> Reading<'n, 'a> {
         let mut notes = self.cx.notes;
         notes.dedup();
         Ok(Opened { document, notes })
+    }
+
+    /// Puts on the bin's floor what the file has in a folder that is not
+    /// there, and a folder that is inside itself. Which folder a file is in
+    /// is not worth setting the file aside for, with every clip cut from it.
+    fn untangle_folders(&mut self) {
+        let mut moved = false;
+        let folders: Vec<FolderId> = self.model.folders.ids().collect();
+        for id in folders {
+            let Some(parent) = self.model.folders.get(id).and_then(|f| f.parent) else {
+                continue;
+            };
+            let way = self.model.way_to(parent);
+            let floored = way
+                .first()
+                .and_then(|top| self.model.folders.get(*top))
+                .is_some_and(|top| top.parent.is_none());
+            if !floored {
+                moved |= self.model.folders.update(id, |f| f.parent = None).is_ok();
+            }
+        }
+        let lost: Vec<MediaId> = self
+            .model
+            .media
+            .iter()
+            .filter(|(_, file)| {
+                file.folder
+                    .is_some_and(|folder| !self.model.folders.contains(folder))
+            })
+            .map(|(id, _)| id)
+            .collect();
+        for id in lost {
+            moved |= self
+                .model
+                .media
+                .update(id, |file| file.folder = None)
+                .is_ok();
+        }
+        if moved {
+            self.cx.notes.push(Note {
+                place: "the folders".into(),
+                what: "what was in a folder that is not there is out of it".into(),
+            });
+        }
     }
 
     /// Sets a value aside, as its text, to be written back at `place`.
@@ -1137,6 +1194,12 @@ impl<'n, 'a> Reading<'n, 'a> {
             MediaId::TAG => id
                 .typed()
                 .is_some_and(|m: MediaId| self.model.media.remove(m).is_ok()),
+            // What is in it comes out of it first; see `untangle_folders`.
+            FolderId::TAG => id.typed().is_some_and(|f: FolderId| {
+                let removed = self.model.folders.remove(f).is_ok();
+                self.untangle_folders();
+                removed
+            }),
             SequenceId::TAG => id
                 .typed()
                 .is_some_and(|s: SequenceId| self.model.sequences.remove(s).is_ok()),
@@ -1153,6 +1216,7 @@ impl<'n, 'a> Reading<'n, 'a> {
         };
         let table = match id.tag() {
             MediaId::TAG => "media",
+            FolderId::TAG => "folders",
             SequenceId::TAG => "sequences",
             LaneId::TAG => "lanes",
             _ => "items",
@@ -1204,13 +1268,21 @@ fn set<T>(entries: &mut [Entry<T>], at: usize, raw: Raw) {
 
 /// Whether an id is a row of a table.
 fn is_row(id: AnyId) -> bool {
-    [MediaId::TAG, SequenceId::TAG, LaneId::TAG, ItemId::TAG].contains(&id.tag())
+    [
+        MediaId::TAG,
+        FolderId::TAG,
+        SequenceId::TAG,
+        LaneId::TAG,
+        ItemId::TAG,
+    ]
+    .contains(&id.tag())
 }
 
 /// A row, as a person reads it: "item c12".
 fn row_words(id: AnyId) -> String {
     let kind = match id.tag() {
         MediaId::TAG => "file",
+        FolderId::TAG => "folder",
         SequenceId::TAG => "sequence",
         LaneId::TAG => "lane",
         ItemId::TAG => "item",
@@ -1259,6 +1331,7 @@ fn rule_words(rule: &Rule) -> String {
         Rule::LaneMoved => "it moved to another sequence".into(),
         Rule::LaneOrderTaken { with } => format!("it is at the same place in the stack as {with}"),
         Rule::StreamTwice { index } => format!("it lists sound stream {index} twice"),
+        Rule::FolderInItself => "it is a folder inside itself".into(),
         Rule::StreamsWithoutSound => "it lists sound streams and has no sound".into(),
         Rule::NoSuchStream { index } => {
             format!("it plays sound stream {index}, which its file does not list")

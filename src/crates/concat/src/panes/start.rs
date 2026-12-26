@@ -440,7 +440,7 @@ impl StartPane {
             Self::open_chosen(folder, &self.location, studio);
             return;
         }
-        let media: Vec<PathBuf> = paths.into_iter().filter(|path| path.is_file()).collect();
+        let media: Vec<PathBuf> = paths.into_iter().filter(|path| path.exists()).collect();
         if media.is_empty() {
             studio.notify(&t("start.dropNothingToOpen"), true);
             return;

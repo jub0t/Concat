@@ -430,11 +430,7 @@ impl Studio {
                         .map(|id| id.to_string());
                     // In view and in hand: the bin on all its media, with
                     // the new file the one thing selected.
-                    studio.media.filter = MediaFilter::All;
-                    studio.media.selected.clear();
-                    if let Some(id) = minted {
-                        studio.media.selected.insert(id);
-                    }
+                    studio.media.show_new(minted);
                     studio.media_jump += 1;
                     studio.notify(&tf("studio.audioExported", &[&written]), false);
                 }

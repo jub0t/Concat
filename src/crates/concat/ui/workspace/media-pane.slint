@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah and Concat contributors
 
 import { I18n } from "../i18n.slint";
-import { CardState, FetchMark, Theme, Fmt, Glyph, Icon, Payload, Tip } from "../primitives/primitives.slint";
+import { CardState, FetchMark, Focus, Theme, Fmt, Glyph, Icon, Payload, Tip } from "../primitives/primitives.slint";
 import { Pane, PaneHeader, PaneScroll } from "pane.slint";
 import { PaneKind, PaneSwitcher } from "pane-switcher.slint";
 import { TextAlignment } from "../timeline/model.slint";
@@ -10,6 +10,7 @@ import { CatalogueEntryData, Library } from "../inspector/clip-inspector.slint";
 import { SearchField } from "../inspector/controls.slint";
 import { FetchAll, LibraryNote } from "../inspector/library-note.slint";
 import { Look, TextCardData } from "../inspector/look-panel.slint";
+import { IconButton } from "../primitives/panel.slint";
 import { SegmentedControl } from "../primitives/segmented-control.slint";
 import { Select } from "../primitives/select.slint";
 import { Wave } from "../primitives/wave.slint";
@@ -56,6 +57,18 @@ export struct MediaItemData {
     /// a file should look like itself wherever it is drawn.
     wave: string,
     selected: bool,
+    /// A folder, not a file: its name, how many files are in it however far
+    /// down, and the picture of the first that has one.
+    folder: bool,
+    count: int,
+    /// Its name is being typed.
+    renaming: bool,
+}
+
+/// A part of the way to the folder that is open.
+export struct MediaCrumb {
+    id: int,
+    name: string,
 }
 
 export struct TemplateCardData {
@@ -619,6 +632,236 @@ export component MediaCard inherits Rectangle {
     }
 }
 
+/// A folder of the bin, the size of the files beside it: a tab over a flat
+/// tile, with the first picture in it for a face. It is dragged as a file
+/// is, and takes what is dropped on it.
+component FolderCard inherits Rectangle {
+    in property <MediaItemData> item;
+
+    callback clicked(toggle: bool, range: bool);
+    /// double click: open it
+    callback activated();
+    callback context(x: length, y: length);
+    callback renamed(name: string);
+    /// The card at a row was dropped here.
+    callback taken(row: int);
+
+    property <bool> toggle;
+    property <bool> range;
+    property <bool> lit: landing.has-drag || root.item.selected;
+
+    opacity: drag.dragging ? 0.45 : 1.0;
+
+    drag := DragArea {
+        data: Payload.of("media:\{root.item.id}");
+        drag-image: Payload.preview("media:\{root.item.id}");
+        drag-image-offset-x: -8;
+        drag-image-offset-y: -4;
+        allow-copy: true;
+
+        card := TouchArea {
+            mouse-cursor: pointer;
+            pointer-event(event) => {
+                if (event.button == PointerEventButton.right) {
+                    if (event.kind == PointerEventKind.up) {
+                        root.context(self.mouse-x, self.mouse-y);
+                    }
+                    return;
+                }
+                if (event.kind == PointerEventKind.down) {
+                    root.range = event.modifiers.shift;
+                    root.toggle = !root.range
+                        && (event.modifiers.control || event.modifiers.meta);
+                }
+            }
+            clicked => { root.clicked(root.toggle, root.range); }
+            double-clicked => { root.activated(); }
+
+            // The tab, behind the tile and standing out over it.
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width * 0.42;
+                height: 16px;
+                border-radius: Theme.r-sm;
+                background: root.lit ? Theme.accent
+                    : card.has-hover ? Theme.fg-dim : Theme.line-strong;
+            }
+
+            tile := Rectangle {
+                y: 7px;
+                height: root.width * 9 / 16 - 7px;
+                border-radius: Theme.r;
+                background: landing.has-drag ? Theme.accent-soft : Theme.field;
+                border-width: root.lit ? 2px : 1px;
+                border-color: root.lit ? Theme.accent
+                    : card.has-hover ? Theme.fg-dim : Theme.line-strong;
+                clip: true;
+
+                if root.item.thumbnail.width > 0 && !landing.has-drag: Image {
+                    x: tile.border-width;
+                    y: tile.border-width;
+                    width: parent.width - 2 * tile.border-width;
+                    height: parent.height - 2 * tile.border-width;
+                    source: root.item.thumbnail;
+                    image-fit: cover;
+                }
+
+                if root.item.thumbnail.width == 0 || landing.has-drag: Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    glyph: Glyph.folder;
+                    size: 22px;
+                    tint: landing.has-drag ? Theme.accent : Theme.fg-dim;
+                }
+
+                // How many files, where a file says how long it is.
+                Rectangle {
+                    x: parent.width - self.width - 4px;
+                    y: parent.height - self.height - 4px;
+                    width: many.width + 20px;
+                    height: many.height + 2px;
+                    border-radius: Theme.r-xs;
+                    background: Theme.scrim;
+
+                    Icon {
+                        x: 4px;
+                        y: (parent.height - self.height) / 2;
+                        glyph: Glyph.folder;
+                        size: 9px;
+                        tint: Theme.on-scrim;
+                    }
+                    many := Text {
+                        x: 16px;
+                        y: (parent.height - self.height) / 2;
+                        text: root.item.count;
+                        color: Theme.on-scrim;
+                        font-family: Theme.font-technical;
+                        font-size: Theme.fs-xs;
+                    }
+                }
+            }
+
+            if !root.item.renaming: Text {
+                y: root.width * 9 / 16 + 4px;
+                width: root.width;
+                height: 14px;
+                text: root.item.name;
+                color: root.item.selected ? Theme.fg : Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            if card.pressed && !drag.dragging: Image {
+                x: card.mouse-x + 8px;
+                y: card.mouse-y + 4px;
+                source: Payload.preview("media:\{root.item.id}");
+            }
+        }
+    }
+
+    landing := DropArea {
+        can-drop(event) => {
+            return Payload.media-row(Payload.text(event.data)) > 0
+                && Payload.media-row(Payload.text(event.data)) != root.item.id
+                ? DragAction.copy : DragAction.none;
+        }
+        dropped(event) => {
+            root.taken(Payload.media-row(Payload.text(event.data)));
+            return DragAction.copy;
+        }
+    }
+
+    if root.item.renaming: Rectangle {
+        y: root.width * 9 / 16 + 1px;
+        height: 18px;
+        border-radius: Theme.r-xs;
+        background: Theme.well;
+        border-width: 1px;
+        border-color: Theme.accent;
+        clip: true;
+
+        TextInput {
+            x: 4px;
+            y: (parent.height - self.height) / 2;
+            width: parent.width - 8px;
+            height: self.preferred-height;
+            text: root.item.name;
+            color: Theme.fg;
+            font-size: Theme.fs-sm;
+            single-line: true;
+            selection-background-color: Theme.accent;
+            selection-foreground-color: Theme.on-accent;
+
+            init => {
+                self.focus();
+                self.select-all();
+            }
+            // Left is kept, as every rename in place is.
+            changed has-focus => {
+                if (!self.has-focus) { root.renamed(self.text); }
+            }
+            accepted => { Focus.release(); }
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    self.text = root.item.name;
+                    Focus.release();
+                    return EventResult.accept;
+                }
+                return EventResult.reject;
+            }
+        }
+    }
+}
+
+/// One part of the way to the open folder: a press goes there, and a card
+/// dropped on it goes in.
+component Crumb inherits Rectangle {
+    in property <string> name;
+    in property <bool> current;
+    callback clicked();
+    callback taken(row: int);
+
+    height: 22px;
+    min-width: 24px;
+    preferred-width: word.preferred-width + 12px;
+    max-width: 140px;
+    border-radius: Theme.r-xs;
+    border-width: landing.has-drag ? 1px : 0px;
+    border-color: Theme.accent;
+    background: landing.has-drag ? Theme.accent-soft
+        : touch.has-hover && !root.current ? Theme.field : Colors.transparent;
+
+    word := Text {
+        x: 6px;
+        width: parent.width - 12px;
+        height: parent.height;
+        text: root.name;
+        color: root.current || touch.has-hover ? Theme.fg : Theme.fg-muted;
+        font-size: Theme.fs-sm;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        enabled: !root.current;
+        mouse-cursor: root.current ? default : pointer;
+        clicked => { root.clicked(); }
+    }
+
+    landing := DropArea {
+        can-drop(event) => {
+            return !root.current && Payload.media-row(Payload.text(event.data)) > 0
+                ? DragAction.copy : DragAction.none;
+        }
+        dropped(event) => {
+            root.taken(Payload.media-row(Payload.text(event.data)));
+            return DragAction.copy;
+        }
+    }
+}
+
 // ── the card grid ────────────────────────────────────────────────────────────
 
 // `grid-cols-[repeat(auto-fill,minmax(88px,1fr))]`, arithmetic instead of a
@@ -639,7 +882,10 @@ component MediaGrid inherits Rectangle {
     callback clicked(id: int, toggle: bool, range: bool);
     callback activated(id: int);
     callback removed(id: int);
-    /// Right-click on a card. Rust fills the menu and bumps `menu-token`;
+    callback renamed(id: int, name: string);
+    /// One card dropped on another, which is a folder.
+    callback move-into(id: int, into: int);
+    /// Right-click on a card, or with 0 on the floor. Rust fills the menu and bumps `menu-token`;
     /// where it opens is decided here, because only this side knows where
     /// the pointer was. The token is gated the way the lanes gate theirs:
     /// it is one number for the whole window, and only the grid that
@@ -735,6 +981,15 @@ component MediaGrid inherits Rectangle {
         property <length> to-y;
 
         pointer-event(event) => {
+            if (event.button == PointerEventButton.right) {
+                if (event.kind == PointerEventKind.up) {
+                    menu.request-x = self.mouse-x;
+                    menu.request-y = self.mouse-y;
+                    root.asked = true;
+                    root.context(0);
+                }
+                return;
+            }
             if (event.kind == PointerEventKind.down) {
                 root.pressed();
                 self.additive = event.modifiers.shift;
@@ -764,23 +1019,13 @@ component MediaGrid inherits Rectangle {
         }
     }
 
-    for entry[index] in root.items: MediaCard {
+    for entry[index] in root.items: cell := Rectangle {
         x: Math.mod(index, root.cols) * (root.card-w + root.gap);
         y: Math.floor(index / root.cols) * (root.card-h + root.gap);
         width: root.card-w;
         height: root.card-h;
-        item: entry;
 
-        clicked(toggle, range) => {
-            root.clicked(entry.id, toggle, range);
-        }
-        activated => {
-            root.activated(entry.id);
-        }
-        removed => {
-            root.removed(entry.id);
-        }
-        context(x, y) => {
+        function ask(x: length, y: length) {
             // Captured before the round trip, and `asked` goes up first:
             // the call below publishes before it returns, so the token
             // can arrive inside it.
@@ -788,6 +1033,28 @@ component MediaGrid inherits Rectangle {
             menu.request-y = self.y + y;
             root.asked = true;
             root.context(entry.id);
+        }
+
+        if !entry.folder: MediaCard {
+            width: cell.width;
+            height: cell.height;
+            item: entry;
+
+            clicked(toggle, range) => { root.clicked(entry.id, toggle, range); }
+            activated => { root.activated(entry.id); }
+            removed => { root.removed(entry.id); }
+            context(x, y) => { cell.ask(x, y); }
+        }
+        if entry.folder: FolderCard {
+            width: cell.width;
+            height: cell.height;
+            item: entry;
+
+            clicked(toggle, range) => { root.clicked(entry.id, toggle, range); }
+            activated => { root.activated(entry.id); }
+            context(x, y) => { cell.ask(x, y); }
+            renamed(name) => { root.renamed(entry.id, name); }
+            taken(row) => { root.move-into(row, entry.id); }
         }
     }
 
@@ -1571,6 +1838,15 @@ export component MediaPane inherits Rectangle {
     callback captions-subtitles-out();
 
     callback import-media();
+    /// The way to the folder that is open; see Editor.media-way.
+    in property <[MediaCrumb]> way;
+    callback open-folder(id: int);
+    callback folder-new();
+    callback renamed(id: int, name: string);
+    callback move-into(id: int, into: int);
+    /// What the editor made is in no folder, so its shelves have no way.
+    property <bool> in-folder: root.way.length > 0
+        && root.filter != MediaFilter.speech && root.filter != MediaFilter.processed;
     callback filter-changed(filter: MediaFilter);
     /// The sort dropdown beside the import button picked a new order.
     callback sort-changed(index: int);
@@ -1857,7 +2133,10 @@ export component MediaPane inherits Rectangle {
                     spacing: 8px;
 
                     if root.tab == 0: Chips {
-                        labels: [I18n.t("mediaPane.allMedia"), I18n.t("common.video"),
+                        // In a folder the counts are the folder's, and all media is
+                        // the first part of the way back.
+                        labels: [root.in-folder ? I18n.t("common.all") : I18n.t("mediaPane.allMedia"),
+                            I18n.t("common.video"),
                             I18n.t("common.audio"), I18n.t("mediaPane.images"),
                             I18n.t("common.speech"), I18n.t("mediaPane.processed")];
                         counts: [root.count-all, root.count-video, root.count-audio,
@@ -1952,6 +2231,11 @@ export component MediaPane inherits Rectangle {
                             busy: root.importing;
                             clicked => { root.import-media(); }
                         }
+                        IconButton {
+                            glyph: Glyph.folder-plus;
+                            label: I18n.t("mediaBin.newFolder");
+                            clicked => { root.folder-new(); }
+                        }
                         Rectangle { horizontal-stretch: 1; }
                         // Sort, and sort only: narrowing the bin by kind is the
                         // sidebar's, where each kind carries its count and the
@@ -1970,6 +2254,38 @@ export component MediaPane inherits Rectangle {
                             icons: [Glyph.clock, Glyph.text-mark, Glyph.tag];
                             current: 0;
                             changed(index) => { root.sort-changed(index); }
+                        }
+                    }
+
+                    // Where the bin is open, and the way back up. A card
+                    // dropped on a part of it goes there.
+                    if root.tab == 0 && root.in-folder: HorizontalLayout {
+                        height: 30px;
+                        padding-left: 4px;
+                        padding-right: 8px;
+                        padding-bottom: 8px;
+                        alignment: start;
+
+                        Crumb {
+                            name: I18n.t("mediaPane.allMedia");
+                            clicked => { root.open-folder(0); }
+                            taken(row) => { root.move-into(row, 0); }
+                        }
+                        for part[at] in root.way: HorizontalLayout {
+                            VerticalLayout {
+                                alignment: center;
+                                Icon {
+                                    glyph: Glyph.chevron-right;
+                                    size: 10px;
+                                    tint: Theme.fg-dim;
+                                }
+                            }
+                            Crumb {
+                                name: part.name;
+                                current: at == root.way.length - 1;
+                                clicked => { root.open-folder(part.id); }
+                                taken(row) => { root.move-into(row, part.id); }
+                            }
                         }
                     }
 
@@ -2032,6 +2348,8 @@ export component MediaPane inherits Rectangle {
                             ? I18n.t("mediaPane.nothingReadAloudYet")
                             : root.filter == MediaFilter.processed
                             ? I18n.t("mediaPane.nothingRenderedYetRight")
+                            : root.in-folder && root.count-all == 0
+                            ? I18n.t("mediaBin.emptyFolder")
                             : root.count-all > 0
                             ? I18n.t("mediaPane.nothingKindProject")
                             : I18n.t("mediaPane.dropToImport");
@@ -2052,6 +2370,7 @@ export component MediaPane inherits Rectangle {
                             // sibling's laid-out height from inside the layout
                             // that assigns it is a binding loop waiting to happen.
                             page-floor: Math.max(0px, pages.height - 52px
+                                - (root.in-folder ? 30px : 0px)
                                 - (root.selected-count > 1 ? 36px : 0px) - 8px);
 
                             menu-items: root.menu-items;
@@ -2062,6 +2381,8 @@ export component MediaPane inherits Rectangle {
                             clicked(id, toggle, range) => { root.select(id, toggle, range); }
                             activated(id) => { root.activate(id); }
                             removed(id) => { root.remove(id); }
+                            renamed(id, name) => { root.renamed(id, name); }
+                            move-into(id, into) => { root.move-into(id, into); }
                             context(id) => { root.context(id); }
                             menu-selected(id) => { root.menu-selected(id); }
                             band-selected(columns, from-col, to-col, from-row, to-row, additive) => {

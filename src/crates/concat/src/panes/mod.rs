@@ -162,9 +162,9 @@ pub fn activity(msg: &Msg) -> Option<Activity> {
                 ),
             ));
         }
-        Msg::Media(MediaMsg::Imported(results)) => {
-            let failed = results.iter().filter(|result| result.is_err()).count();
-            let added = results.len() - failed;
+        Msg::Media(MediaMsg::Imported { files, .. }) => {
+            let failed = files.iter().filter(|found| found.file.is_err()).count();
+            let added = files.len() - failed;
             return Some(if failed == 0 {
                 Activity::once(Info, format!("import: {added} added"))
             } else {

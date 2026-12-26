@@ -103,6 +103,11 @@ export global Curves {
 // travels as text through these two, and every drag in this tree names itself
 // the way the menus do: "media:12", "text:default", "filter:telephone".
 export global Payload {
+    /// A panel is being carried to another seat, set by the grip it hangs
+    /// from. The seats take drops only then: a drop is given to the frontmost
+    /// area under it, whatever that area answered while the drag went over.
+    in-out property <bool> panel;
+
     /// Wrap a payload string for a DragArea's `data`. A DragArea whose data is
     /// empty never starts a drag, which is how a card opts out.
     pure callback of(text: string) -> data-transfer;
@@ -130,6 +135,9 @@ export global Payload {
     /// including a drag from another application, whose payload this tree
     /// cannot read. Rust, for want of split(); see `parse-timecode`.
     pure callback pane-seat(text: string) -> int;
+
+    /// The bin's row in a `media:N` payload, or 0 for anything else.
+    pure callback media-row(text: string) -> int;
 
     /// The tab index in a `tab:N:...` payload, or -1 for anything else.
     pure callback tab-index(text: string) -> int;

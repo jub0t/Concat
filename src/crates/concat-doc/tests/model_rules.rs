@@ -118,7 +118,7 @@ fn changing_the_view_is_no_undo_step() {
 fn every_table_is_compared_checked_and_shown() {
     assert_eq!(
         Model::TABLES,
-        ["media", "sequences", "lanes", "items", "held"]
+        ["media", "folders", "sequences", "lanes", "items", "held"]
     );
     assert_eq!(Model::VALUES, ["fonts", "cover", "view", "residual"]);
     // Every table answers for its ids, and so do the ids held inside

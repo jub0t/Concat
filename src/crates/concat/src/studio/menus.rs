@@ -561,11 +561,7 @@ impl Studio {
                                 .and_then(|id| id.typed::<MediaId>())
                                 .or_else(|| studio.media_at_path(&path))
                                 .map(|id| id.to_string());
-                            studio.media.filter = MediaFilter::All;
-                            studio.media.selected.clear();
-                            if let Some(id) = minted {
-                                studio.media.selected.insert(id);
-                            }
+                            studio.media.show_new(minted);
                             studio.media_jump += 1;
                             studio.notify(&tf("studio.frameSaved", &[&written]), false);
                         }
@@ -953,8 +949,12 @@ impl Studio {
                 None => self
                     .apply_part(
                         PASTE,
+                        // Its folder is one of the project it came from.
                         Command::AddMedia {
-                            media: file.clone(),
+                            media: model::Media {
+                                folder: None,
+                                ..file.clone()
+                            },
                         },
                     )?
                     .typed::<MediaId>()?,

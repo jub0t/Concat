@@ -282,6 +282,7 @@ export component PaneSwitcher inherits Rectangle {
         // Move, not copy: a panel is somewhere, and dropping it somewhere else
         // is where it now is.
         allow-move: true;
+        changed dragging => { Payload.panel = self.dragging; }
         data: Payload.of(root.payload);
         drag-image: Payload.preview(root.payload);
         drag-image-offset-x: -8;
@@ -539,6 +540,7 @@ export component PaneGrip inherits Rectangle {
         width: parent.width;
         height: parent.height;
         allow-move: true;
+        changed dragging => { Payload.panel = self.dragging; }
         data: Payload.of(root.payload);
         drag-image: Payload.preview(root.payload);
         drag-image-offset-x: -8;

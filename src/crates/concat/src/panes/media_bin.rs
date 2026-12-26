@@ -12,10 +12,12 @@
 //! as [`MediaMsg::Imported`], one batch of `AddMedia` commands.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use concat_doc::commands::Command;
-use concat_doc::model::{self, Media, MediaId, MediaOrigin, Model};
+use concat_doc::model::{self, Folder, FolderId, Media, MediaId, MediaOrigin, Model};
 use concat_host::media::{self, MediaSummary};
 
 use crate::doc_view;
@@ -58,10 +60,65 @@ pub enum MediaMsg {
     RemoveSelected,
     /// Files picked, dropped or handed over by the platform.
     Import(Vec<PathBuf>),
-    /// The import's worker is done probing.
-    Imported(Vec<Result<MediaSummary, String>>),
+    /// The import's worker is done probing: what it found goes in the
+    /// folder that was open when it was asked for.
+    Imported {
+        into: Option<FolderId>,
+        files: Vec<Found>,
+    },
+    /// A folder opened: its row, or 0 for all media.
+    Open(i32),
+    /// A new folder where the bin is open, with what is selected in it when
+    /// that is asked for, and its name to be typed.
+    NewFolder {
+        with_selected: bool,
+    },
+    /// The name of the folder at a row is to be typed, on its card.
+    Rename(i32),
+    /// It was, or left as it is.
+    Renamed {
+        row: i32,
+        name: String,
+    },
+    /// The card at a row, and with it everything selected when it is one of
+    /// those, into the folder at another; 0 is the bin's own floor.
+    Move {
+        row: i32,
+        into: i32,
+    },
     /// Everything selected goes on the timeline at the playhead.
     AddSelectedAtPlayhead,
+}
+
+/// A file an import found: the names of the folders above it, from the one
+/// brought in down, and what the probe said of it.
+#[derive(Clone, Debug)]
+pub struct Found {
+    pub under: Vec<String>,
+    pub file: Result<MediaSummary, String>,
+}
+
+/// A thing the grid shows: a folder, or a file.
+enum Entry<'a> {
+    Folder(FolderId, &'a Folder),
+    File(Card<'a>),
+}
+
+impl Entry<'_> {
+    fn id(&self) -> String {
+        match self {
+            Entry::Folder(id, _) => id.to_string(),
+            Entry::File(card) => card.id.clone(),
+        }
+    }
+
+    #[cfg(test)]
+    fn name(&self) -> &str {
+        match self {
+            Entry::Folder(_, held) => &held.name,
+            Entry::File(card) => &card.name,
+        }
+    }
 }
 
 /// One card of the bin: a file of the document, and its id as the panels
@@ -92,6 +149,13 @@ pub struct MediaBin {
     /// through the card in the visible order (#696).
     anchor: Option<String>,
     pub filter: MediaFilter,
+    /// The folder that is open; none is all media. Read through
+    /// [`MediaBin::here`]: an undo may have taken the folder away.
+    open: Option<FolderId>,
+    /// The folder whose name is being typed on its card.
+    renaming: Option<FolderId>,
+    /// Imports whose files are still being read.
+    pub importing: usize,
     /// 0 = Added, 1 = Name, 2 = Kind
     pub sort: usize,
     /// The cards' pictures by media id.
@@ -111,6 +175,9 @@ impl Default for MediaBin {
             selected: HashSet::new(),
             anchor: None,
             filter: MediaFilter::All,
+            open: None,
+            renaming: None,
+            importing: 0,
             sort: 0,
             thumbs: HashMap::new(),
             waves: Default::default(),
@@ -126,10 +193,7 @@ impl MediaBin {
             MediaMsg::FilterChanged(filter) => self.filter = filter,
             MediaMsg::SortChanged(index) => self.sort = (index.max(0) as usize).min(2),
             MediaMsg::Select { row, toggle, range } => {
-                let Some(id) = self
-                    .by_row(studio.committed(), row)
-                    .map(|item| item.id.clone())
-                else {
+                let Some(id) = self.id_at(studio.committed(), row) else {
                     return;
                 };
                 studio.media_focused = true;
@@ -162,17 +226,16 @@ impl MediaBin {
                 studio.media_focused = true;
                 self.selected = self
                     .visible(studio.committed())
-                    .into_iter()
-                    .map(|item| item.id.clone())
+                    .iter()
+                    .map(Entry::id)
                     .collect();
             }
             MediaMsg::Remove(row) => {
-                if let Some((id, media)) = self
-                    .by_row(studio.committed(), row)
-                    .map(|item| (item.id.clone(), item.media))
+                if let Some(id) = self.id_at(studio.committed(), row)
+                    && let Some(command) = removal(&id)
                 {
                     self.selected.remove(&id);
-                    studio.apply(Command::RemoveMedia { media });
+                    studio.apply(command);
                 }
             }
             MediaMsg::RemoveSelected => {
@@ -181,41 +244,40 @@ impl MediaBin {
                     return;
                 }
                 studio.apply(Command::Batch {
-                    commands: doomed
-                        .iter()
-                        .filter_map(|id| doc_view::parse::<MediaId>(id))
-                        .map(|media| Command::RemoveMedia { media })
-                        .collect(),
+                    commands: doomed.iter().filter_map(|id| removal(id)).collect(),
                 });
             }
             MediaMsg::Import(paths) => {
                 if paths.is_empty() || studio.session.is_none() {
                     return;
                 }
+                let into = self.here(studio.committed());
+                self.importing += 1;
                 spawn_in_project(
-                    move || {
-                        paths
-                            .iter()
-                            .map(|path| media::probe(&path.to_string_lossy()))
-                            .collect::<Vec<_>>()
+                    move || probe_all(files_under(&paths)),
+                    move |studio, _, _, files| {
+                        studio.handle(Msg::Media(MediaMsg::Imported { into, files }));
                     },
-                    |studio, _, _, results| studio.handle(Msg::Media(MediaMsg::Imported(results))),
                 );
             }
-            MediaMsg::Imported(results) => {
-                let mut commands = Vec::new();
+            MediaMsg::Imported { into, files } => {
+                self.importing = self.importing.saturating_sub(1);
+                if files.is_empty() {
+                    studio.notify(&t("mediaBin.nothingInFolder"), true);
+                    return;
+                }
+                let mut good = Vec::new();
                 let mut failures = Vec::new();
-                for result in results {
-                    match result {
-                        Ok(summary) => commands.push(Command::AddMedia {
-                            media: summary.to_new_media(),
-                        }),
+                for found in files {
+                    match found.file {
+                        Ok(summary) => good.push((found.under, summary.to_new_media())),
                         Err(error) => failures.push(error),
                     }
                 }
-                let added = commands.len();
-                if !commands.is_empty() {
-                    studio.apply(Command::Batch { commands });
+                let added = good.len();
+                if added > 0 {
+                    let into = into.filter(|id| studio.committed().folders.contains(*id));
+                    studio.apply(Command::AddMediaUnder { into, files: good });
                 }
                 if let Some(error) = failures.first() {
                     studio.notify(&probe_error(error), true);
@@ -230,13 +292,82 @@ impl MediaBin {
                     );
                 }
             }
+            MediaMsg::Open(row) => {
+                studio.media_focused = true;
+                self.open = self.folder_at(studio.committed(), row);
+                self.filter = MediaFilter::All;
+                self.renaming = None;
+                self.selected.clear();
+                self.anchor = None;
+            }
+            MediaMsg::NewFolder { with_selected } => {
+                let doc = studio.committed();
+                let parent = self.here(doc);
+                let (media, folders) = if with_selected {
+                    split(self.selected.iter())
+                } else {
+                    Default::default()
+                };
+                let command = Command::AddFolder {
+                    name: unused_name(doc, parent, &t("mediaBin.newFolder")),
+                    parent,
+                    media,
+                    folders,
+                };
+                self.filter = MediaFilter::All;
+                self.selected.clear();
+                self.renaming = studio.apply(command).and_then(|id| id.typed());
+                if let Some(folder) = self.renaming {
+                    self.selected.insert(folder.to_string());
+                }
+            }
+            MediaMsg::Rename(row) => {
+                self.renaming = self.folder_at(studio.committed(), row);
+            }
+            MediaMsg::Renamed { row, name } => {
+                let folder = self.folder_at(studio.committed(), row);
+                if self.renaming == folder {
+                    self.renaming = None;
+                }
+                let name = name.trim().to_owned();
+                if let Some(folder) = folder
+                    && !name.is_empty()
+                    && studio
+                        .committed()
+                        .folders
+                        .get(folder)
+                        .is_some_and(|held| held.name != name)
+                {
+                    studio.apply(Command::RenameFolder { folder, name });
+                }
+            }
+            MediaMsg::Move { row, into } => {
+                let doc = studio.committed();
+                let target = self.folder_at(doc, into);
+                if into != 0 && target.is_none() {
+                    return;
+                }
+                let Some(id) = self.id_at(doc, row) else {
+                    return;
+                };
+                let (media, mut folders) = split(self.carried(&id).iter());
+                // A folder among them that the target is in stays put.
+                let way = target.map(|into| doc.way_to(into)).unwrap_or_default();
+                folders.retain(|folder| !way.contains(folder));
+                if media.is_empty() && folders.is_empty() {
+                    return;
+                }
+                self.selected.clear();
+                studio.apply(Command::MoveToFolder {
+                    media,
+                    folders,
+                    into: target,
+                });
+            }
             MediaMsg::AddSelectedAtPlayhead => {
                 // Onto the timeline: the monitor goes back to it.
                 studio.close_source();
-                let media: Vec<MediaId> = cards(studio.committed())
-                    .filter(|item| self.selected.contains(&item.id))
-                    .map(|item| item.media)
-                    .collect();
+                let media = self.files_of(studio.committed(), &self.selected);
                 // One after another on one lane, as one step - not each at
                 // the playhead on a lane of its own, which stacked them.
                 let start = doc_view::tick(f64::from(studio.playhead.max(0.0)));
@@ -253,8 +384,8 @@ impl MediaBin {
     /// Gives every media item the integer row Slint knows it by. New items
     /// get the next number; nothing is ever renumbered.
     pub fn assign_rows(&mut self, doc: &Model) {
-        for id in doc.media.ids() {
-            let id = id.to_string();
+        let folders = doc.folders.ids().map(|id| id.to_string());
+        for id in doc.media.ids().map(|id| id.to_string()).chain(folders) {
             if !self.rows.contains_key(&id) {
                 self.rows.insert(id, self.next_row);
                 self.next_row += 1;
@@ -266,6 +397,125 @@ impl MediaBin {
     pub fn by_row<'a>(&self, doc: &'a Model, row: i32) -> Option<Card<'a>> {
         let id = self.rows.iter().find(|(_, held)| **held == row)?.0;
         card(doc, id)
+    }
+
+    /// The id at a row, a file's or a folder's, if it is still there.
+    pub fn id_at(&self, doc: &Model, row: i32) -> Option<String> {
+        self.by_row(doc, row)
+            .map(|card| card.id)
+            .or_else(|| self.folder_at(doc, row).map(|id| id.to_string()))
+    }
+
+    /// The folder at a row, if it is still there.
+    pub fn folder_at(&self, doc: &Model, row: i32) -> Option<FolderId> {
+        let id = self.rows.iter().find(|(_, held)| **held == row)?.0;
+        doc_view::parse::<FolderId>(id).filter(|id| doc.folders.contains(*id))
+    }
+
+    /// Another project: nothing selected, open or on its way in.
+    pub fn reset(&mut self) {
+        self.selected.clear();
+        self.anchor = None;
+        self.open = None;
+        self.renaming = None;
+        self.importing = 0;
+    }
+
+    /// The bin on all its media, with one new file the thing selected: in
+    /// view, and in hand.
+    pub fn show_new(&mut self, id: Option<String>) {
+        self.filter = MediaFilter::All;
+        self.open = None;
+        self.selected = id.into_iter().collect();
+    }
+
+    /// The folder that is open, if it is still there.
+    pub fn here(&self, doc: &Model) -> Option<FolderId> {
+        self.open.filter(|id| doc.folders.contains(*id))
+    }
+
+    /// The way from all media to the folder that is open: each one's row
+    /// and name, the open one last. Empty when none is.
+    pub fn way(&self, doc: &Model) -> Vec<(i32, String)> {
+        let Some(here) = self.here(doc) else {
+            return Vec::new();
+        };
+        doc.way_to(here)
+            .into_iter()
+            .filter_map(|id| {
+                let row = self.row_of(&id.to_string())?;
+                Some((row, doc.folders.get(id)?.name.clone()))
+            })
+            .collect()
+    }
+
+    /// What a drag or a menu on one card is about: everything selected when
+    /// it is among those, else it alone.
+    pub fn carried(&self, id: &str) -> Vec<String> {
+        if self.selected.contains(id) {
+            self.selected.iter().cloned().collect()
+        } else {
+            vec![id.to_owned()]
+        }
+    }
+
+    /// The files `ids` name, and those in the folders they name, in the
+    /// bin's order.
+    pub fn files_of<'i>(
+        &self,
+        doc: &Model,
+        ids: impl IntoIterator<Item = &'i String>,
+    ) -> Vec<MediaId> {
+        let (media, folders) = split(ids.into_iter());
+        let (media, folders): (HashSet<_>, HashSet<_>) =
+            (media.into_iter().collect(), folders.into_iter().collect());
+        cards(doc)
+            .filter(|card| {
+                media.contains(&card.media)
+                    || !folders.is_empty()
+                        && card.folder.is_some_and(|folder| {
+                            doc.way_to(folder).iter().any(|id| folders.contains(id))
+                        })
+            })
+            .map(|card| card.media)
+            .collect()
+    }
+
+    /// How many imports of each kind there are where the bin is open, in
+    /// its folders too: all, video, audio, stills.
+    pub fn counts(&self, doc: &Model) -> [i32; 4] {
+        let (here, below) = (self.here(doc), self.below(doc));
+        let mut counts = [0; 4];
+        for card in cards(doc).filter(|card| card.origin.is_none()) {
+            if !is_within(card.folder, here, &below) {
+                continue;
+            }
+            counts[0] += 1;
+            match card.kind {
+                model::MediaKind::Video => counts[1] += 1,
+                model::MediaKind::Audio => counts[2] += 1,
+                model::MediaKind::Image => counts[3] += 1,
+                model::MediaKind::Unknown(_) => {}
+            }
+        }
+        counts
+    }
+
+    /// Each folder below the open one, however far down, with the one of
+    /// the folders shown that it is in or is.
+    fn below(&self, doc: &Model) -> HashMap<FolderId, FolderId> {
+        let here = self.here(doc);
+        doc.folders
+            .ids()
+            .filter_map(|id| {
+                let way = doc.way_to(id);
+                let top = match here {
+                    None => 0,
+                    Some(here) => way.iter().position(|at| *at == here)? + 1,
+                };
+                Some((id, *way.get(top)?))
+            })
+            .collect()
     }
 
     /// The row an id is shown at, for a message that names rows.
@@ -297,12 +547,12 @@ impl MediaBin {
             let anchor = self
                 .anchor
                 .as_ref()
-                .and_then(|anchor| visible.iter().position(|item| item.id == *anchor));
-            let here = visible.iter().position(|item| item.id == id);
+                .and_then(|anchor| visible.iter().position(|item| item.id() == *anchor));
+            let here = visible.iter().position(|item| item.id() == id);
             if let (Some(a), Some(b)) = (anchor, here) {
                 let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
                 let slice = &visible[lo..=hi];
-                self.selected = slice.iter().map(|item| item.id.clone()).collect();
+                self.selected = slice.iter().map(Entry::id).collect();
                 return;
             }
             // No usable anchor: fall through as a plain click.
@@ -339,16 +589,36 @@ impl MediaBin {
         for (cell, item) in (0..).zip(self.visible(doc)) {
             let (row, col) = (cell / columns, cell % columns);
             if row >= from_row && row <= to_row && col >= from_col && col <= to_col {
-                next.insert(item.id.clone());
+                next.insert(item.id());
             }
         }
         next
     }
 
-    /// The items the bin shows, filtered and in the chosen order.
-    fn visible<'a>(&self, doc: &'a Model) -> Vec<Card<'a>> {
+    /// What the bin shows, filtered and in the chosen order: with
+    /// everything shown, the folders of the open one by name and then its
+    /// own files; narrowed to a kind, every file of it from here down. What
+    /// the editor made is in no folder.
+    fn visible<'a>(&self, doc: &'a Model) -> Vec<Entry<'a>> {
+        let here = self.here(doc);
+        let mut folders: Vec<(FolderId, &Folder)> = Vec::new();
+        if self.filter == MediaFilter::All {
+            folders.extend(
+                doc.folders
+                    .iter()
+                    .filter(|(_, held)| held.parent == here)
+                    .map(|(id, held)| (id, &**held)),
+            );
+            folders.sort_by_key(|(_, held)| held.name.to_lowercase());
+        }
+        let below = self.below(doc);
         let mut visible: Vec<Card<'a>> = cards(doc)
             .filter(|item| Self::shows(self.filter, item))
+            .filter(|item| match self.filter {
+                MediaFilter::All => item.folder == here,
+                MediaFilter::Speech | MediaFilter::Processed => true,
+                _ => is_within(item.folder, here, &below),
+            })
             .collect();
         match self.sort {
             // Added: the import order, as the document keeps it.
@@ -368,14 +638,52 @@ impl MediaBin {
             }),
             _ => {}
         }
-        visible
+        folders
+            .into_iter()
+            .map(|(id, held)| Entry::Folder(id, held))
+            .chain(visible.into_iter().map(Entry::File))
+            .collect()
     }
 
     /// The cards, as Slint shows them.
     pub fn rows(&self, studio: &Studio) -> Vec<MediaItemData> {
-        self.visible(studio.committed())
+        let doc = studio.committed();
+        let visible = self.visible(doc);
+        // What each folder shown has in it: how many files, and a picture
+        // of the first that has one.
+        let mut inside: HashMap<FolderId, (i32, Option<&slint::Image>)> = HashMap::new();
+        if matches!(visible.first(), Some(Entry::Folder(..))) {
+            let below = self.below(doc);
+            for card in cards(doc) {
+                if let Some(top) = card.folder.and_then(|folder| below.get(&folder)) {
+                    let (count, picture) = inside.entry(*top).or_default();
+                    *count += 1;
+                    if picture.is_none() {
+                        *picture = self.thumbs.get(&card.id);
+                    }
+                }
+            }
+        }
+        visible
             .into_iter()
-            .map(|item| {
+            .map(|entry| {
+                let item = match entry {
+                    Entry::File(card) => card,
+                    Entry::Folder(id, held) => {
+                        let key = id.to_string();
+                        let (count, picture) = inside.get(&id).copied().unwrap_or_default();
+                        return MediaItemData {
+                            id: *self.rows.get(&key).unwrap_or(&0),
+                            name: held.name.as_str().into(),
+                            folder: true,
+                            count,
+                            renaming: self.renaming == Some(id),
+                            thumbnail: picture.cloned().unwrap_or_default(),
+                            selected: self.selected.contains(&key),
+                            ..Default::default()
+                        };
+                    }
+                };
                 // A card is a couple of hundred pixels: sixty-four bars,
                 // each three quarters of its pitch, is what reads best at
                 // that size - fuller than a lane's candles, on purpose.
@@ -416,10 +724,155 @@ impl MediaBin {
                     thumbnail: self.thumbs.get(&item.id).cloned().unwrap_or_default(),
                     wave,
                     selected: self.selected.contains(&item.id),
+                    ..Default::default()
                 }
             })
             .collect()
     }
+}
+
+/// What takes a card out of the bin. A folder that goes leaves what was in
+/// it where the folder was.
+fn removal(id: &str) -> Option<Command> {
+    if let Some(folder) = doc_view::parse::<FolderId>(id) {
+        return Some(Command::RemoveFolder { folder });
+    }
+    doc_view::parse::<MediaId>(id).map(|media| Command::RemoveMedia { media })
+}
+
+/// The files and the folders among the ids the panels hold.
+fn split<'i>(ids: impl Iterator<Item = &'i String>) -> (Vec<MediaId>, Vec<FolderId>) {
+    let (mut media, mut folders) = (Vec::new(), Vec::new());
+    for id in ids {
+        if let Some(id) = doc_view::parse::<FolderId>(id) {
+            folders.push(id);
+        } else if let Some(id) = doc_view::parse::<MediaId>(id) {
+            media.push(id);
+        }
+    }
+    (media, folders)
+}
+
+/// Whether a file in `folder` is in the open one, or in one below it.
+fn is_within(
+    folder: Option<FolderId>,
+    here: Option<FolderId>,
+    below: &HashMap<FolderId, FolderId>,
+) -> bool {
+    folder == here || folder.is_some_and(|folder| below.contains_key(&folder))
+}
+
+/// `name`, or it with the first number that no folder beside it has.
+fn unused_name(doc: &Model, parent: Option<FolderId>, name: &str) -> String {
+    let taken = |name: &str| {
+        doc.folders
+            .iter()
+            .any(|(_, held)| held.parent == parent && held.name == name)
+    };
+    if !taken(name) {
+        return name.to_owned();
+    }
+    (2..)
+        .map(|number| format!("{name} {number}"))
+        .find(|name| !taken(name))
+        .unwrap_or_default()
+}
+
+/// How far down a folder brought in is read.
+const DEEPEST: usize = 16;
+
+/// The files `paths` stand for: each file as it is, and for a folder every
+/// file in it of a kind the bin takes, with the names of the folders above
+/// it from that one down. By name, a folder's own files before those of the
+/// folders in it. Nothing hidden, and no link to a folder, which may lead
+/// back up.
+fn files_under(paths: &[PathBuf]) -> Vec<(Vec<String>, PathBuf)> {
+    fn walk(folder: &Path, under: &[String], found: &mut Vec<(Vec<String>, PathBuf)>) {
+        let Ok(entries) = std::fs::read_dir(folder) else {
+            log::warn!("import: a folder could not be read");
+            return;
+        };
+        let mut entries: Vec<_> = entries
+            .flatten()
+            .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+            .collect();
+        entries.sort_by_key(|entry| entry.file_name().to_string_lossy().to_lowercase());
+        let mut folders = Vec::new();
+        for entry in entries {
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                folders.push(path);
+            } else if path.is_file() && is_media(&path) {
+                found.push((under.to_vec(), path));
+            }
+        }
+        if under.len() < DEEPEST {
+            for folder in folders {
+                let mut under = under.to_vec();
+                under.push(name_of(&folder));
+                walk(&folder, &under, found);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    for path in paths {
+        if path.is_dir() {
+            walk(path, &[name_of(path)], &mut found);
+        } else {
+            found.push((Vec::new(), path.clone()));
+        }
+    }
+    found
+}
+
+fn name_of(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// Whether a file is of a kind the bin takes, by its name.
+fn is_media(path: &Path) -> bool {
+    path.extension()
+        .and_then(|end| end.to_str())
+        .is_some_and(|end| {
+            crate::IMPORT_MEDIA_EXTENSIONS.contains(&end.to_ascii_lowercase().as_str())
+        })
+}
+
+/// Reads what each file is, several at once: a probe is mostly waiting on
+/// the disk, and a folder can hold hundreds. In the order given.
+fn probe_all(files: Vec<(Vec<String>, PathBuf)>) -> Vec<Found> {
+    const AT_ONCE: usize = 4;
+    let next = AtomicUsize::new(0);
+    let probed: Vec<Mutex<Option<Result<MediaSummary, String>>>> =
+        files.iter().map(|_| Mutex::new(None)).collect();
+    std::thread::scope(|scope| {
+        for _ in 0..AT_ONCE.min(files.len()) {
+            scope.spawn(|| {
+                while let Some((at, (_, path))) = {
+                    let at = next.fetch_add(1, Ordering::Relaxed);
+                    files.get(at).map(|file| (at, file))
+                } {
+                    let answer = media::probe(&path.to_string_lossy());
+                    *probed[at].lock().unwrap_or_else(|held| held.into_inner()) = Some(answer);
+                }
+            });
+        }
+    });
+    files
+        .into_iter()
+        .zip(probed)
+        .filter_map(|((under, _), answer)| {
+            let file = answer
+                .into_inner()
+                .unwrap_or_else(|held| held.into_inner())?;
+            Some(Found { under, file })
+        })
+        .collect()
 }
 
 /// The document's kind as the card's. A kind a later build wrote shows
@@ -556,7 +1009,7 @@ mod tests {
         let names: Vec<String> = bin
             .visible(project.doc())
             .iter()
-            .map(|item| item.name.clone())
+            .map(|item| item.name().to_owned())
             .collect();
         assert_eq!(names, ["apple.mov", "Zebra.mp4"], "by name, case aside");
         bin.filter = MediaFilter::All;
@@ -564,7 +1017,7 @@ mod tests {
         let names: Vec<String> = bin
             .visible(project.doc())
             .iter()
-            .map(|item| item.name.clone())
+            .map(|item| item.name().to_owned())
             .collect();
         assert_eq!(names, ["apple.mov", "Zebra.mp4", "alpha.wav", "Mid.png"]);
         bin.sort = 99;
@@ -583,7 +1036,7 @@ mod tests {
         let names = |bin: &MediaBin| -> Vec<String> {
             bin.visible(project.doc())
                 .iter()
-                .map(|item| item.name.clone())
+                .map(|item| item.name().to_owned())
                 .collect()
         };
         // Not under All media, not under Audio, though it is audio.
@@ -674,5 +1127,104 @@ mod tests {
         let caught = bin.band(project.doc(), 1, (0, 0), (1, 1), false);
         assert_eq!(caught.len(), 1);
         assert!(caught.contains(&id("v2")), "{caught:?}");
+    }
+
+    #[test]
+    fn a_folder_stands_first_and_what_is_in_it_shows_inside() {
+        let mut bin = MediaBin::default();
+        let mut project = project();
+        let folder = |project: &mut Bin, name: &str, parent, held: &[&str]| {
+            let media = held
+                .iter()
+                .map(|short| doc_view::parse(&project.id(short)).expect("an id"))
+                .collect();
+            project
+                .bench
+                .apply(&Command::AddFolder {
+                    name: name.to_owned(),
+                    parent,
+                    media,
+                    folders: Vec::new(),
+                })
+                .created
+                .and_then(|id| id.typed::<FolderId>())
+                .expect("a folder")
+        };
+        let shoots = folder(&mut project, "Shoots", None, &["v1"]);
+        let day = folder(&mut project, "Day 1", Some(shoots), &["i1"]);
+        bin.assign_rows(project.doc());
+        let names = |bin: &MediaBin| -> Vec<String> {
+            bin.visible(project.doc())
+                .iter()
+                .map(|entry| entry.name().to_owned())
+                .collect()
+        };
+        assert_eq!(names(&bin), ["Shoots", "alpha.wav", "apple.mov"]);
+        assert_eq!(bin.counts(project.doc()), [4, 2, 1, 1]);
+        assert!(bin.way(project.doc()).is_empty());
+        // A kind is every file of it from here down, folders or not.
+        bin.filter = MediaFilter::Images;
+        assert_eq!(names(&bin), ["Mid.png"]);
+        bin.filter = MediaFilter::All;
+
+        bin.open = Some(shoots);
+        assert_eq!(names(&bin), ["Day 1", "Zebra.mp4"]);
+        assert_eq!(bin.counts(project.doc()), [2, 1, 0, 1]);
+        bin.open = Some(day);
+        let way: Vec<String> = bin.way(project.doc()).into_iter().map(|at| at.1).collect();
+        assert_eq!(way, ["Shoots", "Day 1"]);
+
+        // A folder carries what is in it, however far down.
+        let files = bin.files_of(project.doc(), &[shoots.to_string()]);
+        assert_eq!(files.len(), 2);
+        assert_eq!(unused_name(project.doc(), None, "Shoots"), "Shoots 2");
+        assert_eq!(unused_name(project.doc(), Some(shoots), "Shoots"), "Shoots");
+
+        // The open folder goes, by an undo or a delete: all media again.
+        project.bench.apply(&Command::RemoveFolder { folder: day });
+        assert!(bin.here(project.doc()).is_none());
+        assert!(!bin.selected.contains(&day.to_string()));
+    }
+
+    #[test]
+    fn a_folder_brought_in_is_read_with_the_folders_in_it() {
+        let scratch = std::env::temp_dir().join(format!("concat-bin-{}", std::process::id()));
+        let top = scratch.join("Shoot");
+        std::fs::create_dir_all(top.join("Day 2/Empty")).expect("folders");
+        std::fs::create_dir_all(top.join(".cache")).expect("folders");
+        for file in [
+            "b.MP4",
+            "a.wav",
+            "notes.txt",
+            ".hidden.mp4",
+            ".cache/c.mp4",
+            "Day 2/d.png",
+        ] {
+            std::fs::write(top.join(file), b"x").expect("a file");
+        }
+        // A link back up is not followed, or this would never end.
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&top, top.join("Day 2/again")).expect("a link");
+        let loose = scratch.join("loose.mov");
+        std::fs::write(&loose, b"x").expect("a file");
+
+        let found: Vec<(Vec<String>, String)> = files_under(&[top, loose])
+            .into_iter()
+            .map(|(under, path)| (under, name_of(&path)))
+            .collect();
+        let at = |under: &[&str], name: &str| {
+            let under = under.iter().map(|name| (*name).to_owned()).collect();
+            (under, name.to_owned())
+        };
+        assert_eq!(
+            found,
+            [
+                at(&["Shoot"], "a.wav"),
+                at(&["Shoot"], "b.MP4"),
+                at(&["Shoot", "Day 2"], "d.png"),
+                at(&[], "loose.mov"),
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&scratch);
     }
 }

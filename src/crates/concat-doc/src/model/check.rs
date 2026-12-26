@@ -18,7 +18,7 @@ use crate::time::{Tick, TickDur, TickLen};
 
 use super::animated::{Animated, Ease, Key};
 use super::effect::{Effect, Mask, MaskSource, Param};
-use super::ids::{ItemId, LaneId, MaskId, MediaId, SequenceId, known};
+use super::ids::{FolderId, ItemId, LaneId, MaskId, MediaId, SequenceId, known};
 use super::index::lowest;
 use super::item::{Content, Heard, Item, LinkKind, MediaCut, Take};
 use super::look::{Finish, ShapeStyle, Title};
@@ -92,6 +92,8 @@ pub enum Rule {
     },
     /// A sequence's name is empty or only spaces.
     BlankName,
+    /// A folder of the bin is inside itself, however far down.
+    FolderInItself,
     /// An effect names no package.
     EmptyPackage,
     /// An effect's knob has no name, or has neither a value nor keys.
@@ -538,8 +540,82 @@ pub(crate) fn media(cx: &mut Check<'_>) {
     }
 }
 
+/// Every folder is in one that is there, or in none, and in no folder that
+/// is inside itself; and no file is in one that is gone.
+pub(crate) fn folders(cx: &mut Check<'_>) {
+    let changes = &cx.changes.folders;
+    let written = changes.added.iter().map(|(id, f)| (*id, f));
+    let rewritten = changes.replaced.iter().map(|r| (r.id, &r.new));
+    let after = cx.after;
+    for (id, folder) in written.chain(rewritten) {
+        if folder.name.trim().is_empty() {
+            cx.fault(id.any(), Rule::BlankName);
+        }
+        let Some(parent) = folder.parent else {
+            continue;
+        };
+        if !after.folders.contains(parent) {
+            cx.fault(
+                id.any(),
+                Rule::Dangling {
+                    what: "parent",
+                    to: parent.any(),
+                },
+            );
+        } else if after.way_to(parent).contains(&id) || leads_round(after, parent) {
+            cx.fault(id.any(), Rule::FolderInItself);
+        }
+    }
+    if changes.removed.is_empty() {
+        return;
+    }
+    let gone: BTreeSet<FolderId> = changes.removed.iter().map(|(id, _)| *id).collect();
+    for (id, folder) in after.folders.iter() {
+        if let Some(parent) = folder.parent.filter(|parent| gone.contains(parent)) {
+            cx.fault(
+                id.any(),
+                Rule::Dangling {
+                    what: "parent",
+                    to: parent.any(),
+                },
+            );
+        }
+    }
+    for (id, file) in after.media.iter() {
+        if let Some(folder) = file.folder.filter(|folder| gone.contains(folder)) {
+            cx.fault(
+                id.any(),
+                Rule::Dangling {
+                    what: "folder",
+                    to: folder.any(),
+                },
+            );
+        }
+    }
+}
+
+/// Whether going up from `folder` never comes to the bin's floor.
+fn leads_round(model: &Model, folder: FolderId) -> bool {
+    model
+        .way_to(folder)
+        .first()
+        .and_then(|top| model.folders.get(*top))
+        .is_some_and(|top| top.parent.is_some())
+}
+
 fn one_media(cx: &mut Check<'_>, id: MediaId, file: &Media) {
     let any = id.any();
+    if let Some(folder) = file.folder
+        && !cx.after.folders.contains(folder)
+    {
+        cx.fault(
+            any,
+            Rule::Dangling {
+                what: "folder",
+                to: folder.any(),
+            },
+        );
+    }
     if let Some(length) = file.length {
         cx.len(any, "length", length);
     }

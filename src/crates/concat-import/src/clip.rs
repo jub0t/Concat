@@ -951,7 +951,11 @@ fn curved(
     let empty = Document::<Model>::new();
     let mut draft = empty.begin("Speed curve", Origin(0));
     let media: MediaId = draft.mint().ok()?;
-    draft.media.insert(media, file.clone()).ok()?;
+    let file = Media {
+        folder: None,
+        ..file.clone()
+    };
+    draft.media.insert(media, file).ok()?;
     let sequence = draft.mint().ok()?;
     draft
         .sequences

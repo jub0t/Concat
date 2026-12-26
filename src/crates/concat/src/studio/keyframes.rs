@@ -1881,18 +1881,11 @@ impl Studio {
         // counted on its own shelf under Generated. See MediaBin::shows.
         let items: Vec<&model::Media> = doc_view::bin(self.doc()).map(|(_, item)| item).collect();
         sync(&models.media, self.media.rows(self));
-        let imported = |kind: Option<model::MediaKind>| {
-            items
-                .iter()
-                .filter(|item| {
-                    item.origin.is_none() && kind.as_ref().is_none_or(|kind| item.kind == *kind)
-                })
-                .count() as i32
-        };
-        editor.set_media_count_all(imported(None));
-        editor.set_media_count_video(imported(Some(model::MediaKind::Video)));
-        editor.set_media_count_audio(imported(Some(model::MediaKind::Audio)));
-        editor.set_media_count_images(imported(Some(model::MediaKind::Image)));
+        let [all, video, audio, images] = self.media.counts(self.committed());
+        editor.set_media_count_all(all);
+        editor.set_media_count_video(video);
+        editor.set_media_count_audio(audio);
+        editor.set_media_count_images(images);
         editor.set_media_count_speech(
             items
                 .iter()
@@ -1909,7 +1902,18 @@ impl Studio {
         editor.set_media_filter(self.media.filter);
         editor.set_media_jump_token(self.media_jump);
         editor.set_captions_jump_token(self.captions_jump);
-        editor.set_importing(false);
+        editor.set_importing(self.media.importing > 0);
+        sync(
+            &models.media_way,
+            self.media
+                .way(self.committed())
+                .into_iter()
+                .map(|(id, name)| crate::ui::MediaCrumb {
+                    id,
+                    name: name.into(),
+                })
+                .collect(),
+        );
 
         let (width, height) = self.output_size();
         editor.set_output_width(width as i32);
@@ -2416,7 +2420,15 @@ impl Studio {
     /// codec's convention where there is none; see
     /// `concat_media::ColorRange::implied`.
     /// https://github.com/jub0t/Concat/issues/103
+    ///
+    /// A folder's card has its own few, and `id` is empty for the bin's
+    /// floor.
     fn media_menu(&self, id: &str) -> Vec<MenuItemData> {
+        let folder = doc_view::parse::<model::FolderId>(id)
+            .filter(|folder| self.doc().folders.contains(*folder));
+        if id.is_empty() || folder.is_some() {
+            return self.folder_menu(id);
+        }
         let Some(item) =
             doc_view::parse::<MediaId>(id).and_then(|id| doc_view::media(self.doc(), id))
         else {
@@ -2476,17 +2488,153 @@ impl Studio {
             ));
             rows.push(rule());
         }
+        // What the editor made is on a shelf of its own, not in a folder.
+        if item.origin.is_none() {
+            rows.extend(self.folder_rows(id));
+        }
         rows.push(action("remove", t("common.remove"), Glyph::Trash, true));
         rows
+    }
+
+    /// The menu of a folder's card, or of the bin's floor.
+    fn folder_menu(&self, id: &str) -> Vec<MenuItemData> {
+        let row = |id: &str, label: String, glyph: Glyph| MenuItemData {
+            id: id.into(),
+            label: label.into(),
+            kind: MenuRow::Action,
+            glyph,
+            enabled: true,
+            ..Default::default()
+        };
+        let rule = || MenuItemData {
+            kind: MenuRow::Separator,
+            ..Default::default()
+        };
+        if id.is_empty() {
+            return vec![
+                row("folder-new", t("mediaBin.newFolder"), Glyph::FolderPlus),
+                rule(),
+                row("import", t("studio.importMedia"), Glyph::Import),
+                row("import-folder", t("mediaBin.importFolder"), Glyph::Folder),
+            ];
+        }
+        let mut rows = vec![
+            row("folder-open", t("mediaBin.openFolder"), Glyph::Folder),
+            row("add", t("studio.addAtPlayhead"), Glyph::Plus),
+            row("folder-rename", t("phoneCommon.rename"), Glyph::TextMark),
+            rule(),
+        ];
+        rows.extend(self.folder_rows(id));
+        rows.push(MenuItemData {
+            danger: true,
+            ..row("remove", t("mediaBin.deleteFolder"), Glyph::Trash)
+        });
+        rows
+    }
+
+    /// The rows that put a card, and what is selected with it, in a folder:
+    /// a new one, one of those beside it, or out.
+    fn folder_rows(&self, id: &str) -> Vec<MenuItemData> {
+        /// More would run off a small window, and a drag reaches the rest.
+        const MOST: usize = 8;
+        let doc = self.doc();
+        let here = self.media.here(doc);
+        let carried = self.media.carried(id);
+        let row = |id: String, label: String, glyph: Glyph| MenuItemData {
+            id: id.into(),
+            label: label.into(),
+            kind: MenuRow::Action,
+            glyph,
+            enabled: true,
+            ..Default::default()
+        };
+        let mut rows = vec![row(
+            "folder-from".to_owned(),
+            t("mediaBin.folderFromSelection"),
+            Glyph::FolderPlus,
+        )];
+        let mut beside: Vec<(String, String)> = doc
+            .folders
+            .iter()
+            .filter(|(at, held)| held.parent == here && !carried.contains(&at.to_string()))
+            .filter_map(|(at, held)| {
+                let row = self.media.row_of(&at.to_string())?;
+                Some((format!("into-{row}"), held.name.clone()))
+            })
+            .collect();
+        beside.sort_by_key(|(_, name)| name.to_lowercase());
+        beside.truncate(MOST);
+        let up = here.and_then(|here| doc.folders.get(here)).map(|held| {
+            let parent = held.parent.and_then(|up| {
+                let row = self.media.row_of(&up.to_string())?;
+                Some((row, doc.folders.get(up)?.name.clone()))
+            });
+            parent.unwrap_or_else(|| (0, t("mediaPane.allMedia")))
+        });
+        if up.is_some() || !beside.is_empty() {
+            rows.push(MenuItemData {
+                label: t("mediaBin.moveTo").to_uppercase().into(),
+                kind: MenuRow::Label,
+                ..Default::default()
+            });
+        }
+        if let Some((up, name)) = up {
+            rows.push(row(format!("into-{up}"), name, Glyph::ChevronUp));
+        }
+        rows.extend(
+            beside
+                .into_iter()
+                .map(|(id, name)| row(id, name, Glyph::Folder)),
+        );
+        rows.push(MenuItemData {
+            kind: MenuRow::Separator,
+            ..Default::default()
+        });
+        rows
+    }
+
+    /// The rows of the bin's menu that are about folders; whether `action`
+    /// was one. `row` is the card's it was opened on, 0 on the floor.
+    fn folder_action(&mut self, id: &str, row: i32, action: &str) -> bool {
+        use crate::panes::media_bin::MediaMsg;
+        let folder = doc_view::parse::<model::FolderId>(id).is_some();
+        let msg = match action {
+            "folder-new" => MediaMsg::NewFolder {
+                with_selected: false,
+            },
+            "folder-from" => {
+                let carried = self.media.carried(id);
+                self.media.selected = carried.into_iter().collect();
+                MediaMsg::NewFolder {
+                    with_selected: true,
+                }
+            }
+            "folder-open" => MediaMsg::Open(row),
+            "folder-rename" => MediaMsg::Rename(row),
+            "remove" if folder => MediaMsg::Remove(row),
+            "add" if folder => {
+                self.media.selected = std::iter::once(id.to_owned()).collect();
+                MediaMsg::AddSelectedAtPlayhead
+            }
+            _ => {
+                let Some(into) = action.strip_prefix("into-").and_then(|at| at.parse().ok()) else {
+                    return false;
+                };
+                MediaMsg::Move { row, into }
+            }
+        };
+        self.handle(crate::panes::Msg::Media(msg));
+        true
     }
 
     /// A row of a bin card's menu, for the media it was opened on.
     pub fn media_action(&mut self, id: &str, action: &str) {
         log::debug!("media menu: {action} on {id}");
         let _asked = Asked::by("media menu");
-        let Some(row) = self.media.row_of(id) else {
+        let row = self.media.row_of(id).unwrap_or(0);
+        if self.folder_action(id, row, action) || row == 0 {
             return;
-        };
+        }
         let Some(media) = doc_view::parse::<MediaId>(id)
             .filter(|media| doc_view::media(self.doc(), *media).is_some())
         else {
@@ -2581,6 +2729,13 @@ impl Studio {
                     t("studio.importMedia"),
                     Glyph::Import,
                     &keymap::label(&self.prefs, "import"),
+                    true,
+                ),
+                row(
+                    "import-folder",
+                    t("mediaBin.importFolder"),
+                    Glyph::Folder,
+                    "",
                     true,
                 ),
                 row(

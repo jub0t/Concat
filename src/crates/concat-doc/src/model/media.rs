@@ -8,7 +8,7 @@ use std::num::NonZeroU32;
 use crate::document::Weigh;
 use crate::time::{Rate, TickLen};
 
-use super::ids::{Raw, Residual};
+use super::ids::{FolderId, Raw, Residual};
 
 /// One file in the bin, and what was learned about it when it was
 /// imported.
@@ -57,6 +57,20 @@ pub struct Media {
     /// Whether this is a template's slot: a stand-in that says what kind
     /// of file belongs here, for the person's own to replace.
     pub placeholder: bool,
+    /// The folder of the bin it is in; none is the bin itself.
+    pub folder: Option<FolderId>,
+    /// Fields this build does not know.
+    pub residual: Residual,
+}
+
+/// A folder of the bin: a name for some of its files. It is the
+/// project's alone, and says nothing of where a file is on the disk.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Folder {
+    /// What it is called. Two may share a name.
+    pub name: String,
+    /// The folder it is in; none is the bin itself.
+    pub parent: Option<FolderId>,
     /// Fields this build does not know.
     pub residual: Residual,
 }
@@ -183,6 +197,12 @@ pub enum MediaOrigin {
     Processed,
     /// An origin this build does not know.
     Unknown(Raw),
+}
+
+impl Weigh for Folder {
+    fn weight(&self) -> usize {
+        std::mem::size_of::<Folder>() + self.name.len() + self.residual.weight()
+    }
 }
 
 impl Weigh for Media {

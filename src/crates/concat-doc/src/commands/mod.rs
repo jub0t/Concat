@@ -64,8 +64,9 @@ use crate::document::{ChangeSet, Commit, Document, Draft, Origin, Rejected};
 use crate::id::{AnyId, MintError, RawId, TypedId, Writer};
 use crate::model::{
     Background, BeatMarks, CaptionLook, Color, ColorRange, Cover, Crop, CutIn, Cutout, Ease,
-    Effect, Frame, Item, ItemId, LaneId, Mask, MaskId, Media, MediaId, Model, Motion, SequenceId,
-    ShapeStyle, Speed, SpeedPoint, Stabilize, Stroke, TimedWord, Title, Violation, VoiceMix,
+    Effect, FolderId, Frame, Item, ItemId, LaneId, Mask, MaskId, Media, MediaId, Model, Motion,
+    SequenceId, ShapeStyle, Speed, SpeedPoint, Stabilize, Stroke, TimedWord, Title, Violation,
+    VoiceMix,
 };
 use crate::table::TableError;
 use crate::time::{Tick, TickDur, TickLen};
@@ -326,6 +327,49 @@ pub enum Command {
     RemoveMedia {
         /// The file.
         media: MediaId,
+    },
+    /// Files into the bin, each with the folders it goes under, from `into`
+    /// down: a folder brought in is so many files and the way to each. A
+    /// folder already there by a name is the one meant. A path already in
+    /// the bin stays where it is.
+    AddMediaUnder {
+        /// The folder all of it goes in; none is the bin itself.
+        into: Option<FolderId>,
+        /// Each file, and the names of the folders above it.
+        files: Vec<(Vec<String>, Media)>,
+    },
+    /// A folder in the bin, with these files and folders moved into it.
+    AddFolder {
+        /// What it is called.
+        name: String,
+        /// The folder it goes in; none is the bin itself.
+        parent: Option<FolderId>,
+        /// The files that go in it.
+        media: Vec<MediaId>,
+        /// The folders that go in it.
+        folders: Vec<FolderId>,
+    },
+    /// A folder's name.
+    RenameFolder {
+        /// Which.
+        folder: FolderId,
+        /// The name.
+        name: String,
+    },
+    /// A folder taken away. What was in it is where the folder was.
+    RemoveFolder {
+        /// Which.
+        folder: FolderId,
+    },
+    /// Files and folders of the bin into a folder, or out onto the bin's
+    /// own floor.
+    MoveToFolder {
+        /// The files.
+        media: Vec<MediaId>,
+        /// The folders.
+        folders: Vec<FolderId>,
+        /// Where to.
+        into: Option<FolderId>,
     },
     /// `setMediaPlaceholder`: a file made a template's slot, or back.
     SetMediaPlaceholder {
@@ -991,6 +1035,16 @@ impl Command {
         let label = match self {
             Command::AddMedia { .. } => "Import file",
             Command::RemoveMedia { .. } => "Remove file",
+            Command::AddMediaUnder { files, .. }
+                if files.iter().all(|(under, _)| under.is_empty()) =>
+            {
+                "Import file"
+            }
+            Command::AddMediaUnder { .. } => "Import folder",
+            Command::AddFolder { .. } => "New folder",
+            Command::RenameFolder { .. } => "Rename folder",
+            Command::RemoveFolder { .. } => "Delete folder",
+            Command::MoveToFolder { .. } => "Move to folder",
             Command::SetMediaPlaceholder { .. } => "Mark slot",
             Command::FillSlot { .. } => "Fill slot",
             Command::UpdateMediaPath { .. } => "Relink file",
@@ -1246,6 +1300,25 @@ impl Ed<'_> {
                 Ok(())
             }
             C::RemoveMedia { media } => self.remove_media(*media),
+            C::AddMediaUnder { into, files } => self.add_media_under(*into, files),
+            C::AddFolder {
+                name,
+                parent,
+                media,
+                folders,
+            } => {
+                let id = self.add_folder(name, *parent)?;
+                self.move_to_folder(media, folders, Some(id))?;
+                self.out.created = Some(id.any());
+                Ok(())
+            }
+            C::RenameFolder { folder, name } => self.rename_folder(*folder, name),
+            C::RemoveFolder { folder } => self.remove_folder(*folder),
+            C::MoveToFolder {
+                media,
+                folders,
+                into,
+            } => self.move_to_folder(media, folders, *into),
             C::SetMediaPlaceholder { media, placeholder } => {
                 self.media_mut(*media, |m| m.placeholder = *placeholder)
             }

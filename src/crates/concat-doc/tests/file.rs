@@ -659,3 +659,47 @@ fn a_cover_of_a_still_is_written_as_its_file() {
         "{notes:?}"
     );
 }
+
+/// Folders are written when there are any and read back as they were; a
+/// file in a folder that is not there, and folders inside each other, come
+/// out onto the bin's floor with nothing lost.
+#[test]
+fn folders_are_kept_and_a_file_never_goes_with_one() {
+    let doc = small();
+    assert!(!file::write(&doc).contains("folders"));
+    let media = doc.media.ids().next().expect("a file");
+    let (doc, _) = commands::made(
+        &doc,
+        &Command::AddFolder {
+            name: "Shoots".to_owned(),
+            parent: None,
+            media: vec![media],
+            folders: vec![],
+        },
+    )
+    .expect("a folder");
+    let text = file::write(&doc);
+    let (id, held) = doc.folders.iter().next().expect("it is there");
+    assert!(
+        text.contains(&format!("\"{id}\":{{\"name\":\"Shoots\"}}")),
+        "{text}"
+    );
+    let again = open(&text);
+    assert_eq!(file::write(&again), text);
+    assert_eq!(again.folders.get(id), Some(held));
+
+    let round = text.replace(
+        "{\"name\":\"Shoots\"}",
+        &format!("{{\"name\":\"Shoots\",\"parent\":\"{id}\"}}"),
+    );
+    let (floored, notes) = open_saying(&round);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!(floored.folders.get(id).expect("kept").parent, None);
+    assert_eq!(floored.media.get(media).expect("kept").folder, Some(id));
+
+    let gone = text.replace(&format!("\"folder\":\"{id}\""), "\"folder\":\"fd99\"");
+    let (loose, notes) = open_saying(&gone);
+    assert!(!notes.is_empty());
+    assert_eq!(loose.media.get(media).expect("kept").folder, None);
+    assert_eq!(loose.items.len(), doc.items.len(), "no clip went with it");
+}

@@ -11,9 +11,10 @@ use concat_doc::commands::{
 };
 use concat_doc::model::{
     Background, BeatMarks, CaptionLook, Color, ColorRange, Content, Cover, Crop, Cutout,
-    CutoutMode, Ease, Effect, EffectId, Frame, Item, ItemId, LaneId, LinkKind, Mask, MaskId, Media,
-    MediaId, MediaKind, Model, Motion, Move, SequenceId, ShapeStyle, Size, SpeedGraph, SpeedPoint,
-    Stabilize, Stroke, Subject, Take, TimeCurve, TimeMap, Title, VoiceKind, VoiceMix,
+    CutoutMode, Ease, Effect, EffectId, FolderId, Frame, Item, ItemId, LaneId, LinkKind, Mask,
+    MaskId, Media, MediaId, MediaKind, Model, Motion, Move, SequenceId, ShapeStyle, Size,
+    SpeedGraph, SpeedPoint, Stabilize, Stroke, Subject, Take, TimeCurve, TimeMap, Title, VoiceKind,
+    VoiceMix,
 };
 use concat_doc::{
     Budget, Document, Entry as Step, History, Origin, TICKS_PER_SECOND, Tick, TickDur, TickLen,
@@ -2920,4 +2921,109 @@ fn clips_are_laid_out_in_pieces_with_their_sound() {
     ] {
         assert!(try_exec(&mut h, Command::LayPieces { pieces }).is_err());
     }
+}
+
+/// A folder of the bin by its name.
+fn folder(h: &Hist, name: &str) -> FolderId {
+    m(h).folders
+        .iter()
+        .find(|(_, held)| held.name == name)
+        .map(|(id, _)| id)
+        .unwrap_or_else(|| panic!("no folder {name}"))
+}
+
+#[test]
+fn files_go_into_folders_and_come_out_where_the_folder_was() {
+    let mut h = project();
+    let (a, b) = (
+        add_media(&mut h, video("/a", 1.0)),
+        add_media(&mut h, video("/b", 1.0)),
+    );
+    exec(
+        &mut h,
+        Command::AddFolder {
+            name: " Shoots ".to_owned(),
+            parent: None,
+            media: vec![a],
+            folders: vec![],
+        },
+    );
+    let shoots = folder(&h, "Shoots");
+    assert_eq!(m(&h).media.get(a).unwrap().folder, Some(shoots));
+    assert_eq!(m(&h).media.get(b).unwrap().folder, None);
+    exec(
+        &mut h,
+        Command::AddFolder {
+            name: "Day 1".to_owned(),
+            parent: Some(shoots),
+            media: vec![b],
+            folders: vec![],
+        },
+    );
+    let day = folder(&h, "Day 1");
+    assert_eq!(m(&h).way_to(day), [shoots, day]);
+    // Not into itself, however far down.
+    for into in [shoots, day] {
+        let refused = try_exec(
+            &mut h,
+            Command::MoveToFolder {
+                media: vec![],
+                folders: vec![shoots],
+                into: Some(into),
+            },
+        );
+        assert!(refused.is_err(), "into {into}");
+    }
+    exec(
+        &mut h,
+        Command::RenameFolder {
+            folder: day,
+            name: "Monday".to_owned(),
+        },
+    );
+    assert_eq!(folder(&h, "Monday"), day);
+    // What was in a folder that goes is where the folder was.
+    exec(&mut h, Command::RemoveFolder { folder: shoots });
+    assert_eq!(m(&h).media.get(a).unwrap().folder, None);
+    assert_eq!(m(&h).way_to(day), [day]);
+    assert_eq!(m(&h).media.get(b).unwrap().folder, Some(day));
+    exec(
+        &mut h,
+        Command::MoveToFolder {
+            media: vec![b],
+            folders: vec![],
+            into: None,
+        },
+    );
+    assert_eq!(m(&h).media.get(b).unwrap().folder, None);
+}
+
+#[test]
+fn a_folder_brought_in_makes_its_folders_once() {
+    let mut h = project();
+    let there = add_media(&mut h, video("/shoot/there.mp4", 1.0));
+    let file = |way: &[&str], path: &str| {
+        (
+            way.iter().map(|name| (*name).to_owned()).collect(),
+            video(path, 1.0),
+        )
+    };
+    exec(
+        &mut h,
+        Command::AddMediaUnder {
+            into: None,
+            files: vec![
+                file(&["shoot"], "/shoot/one.mp4"),
+                file(&["shoot", "b-roll"], "/shoot/b-roll/two.mp4"),
+                file(&["shoot", "b-roll"], "/shoot/b-roll/three.mp4"),
+                file(&["elsewhere"], "/shoot/there.mp4"),
+            ],
+        },
+    );
+    let (shoot, broll) = (folder(&h, "shoot"), folder(&h, "b-roll"));
+    assert_eq!(m(&h).folders.len(), 2, "each once, none for a file held");
+    assert_eq!(m(&h).way_to(broll), [shoot, broll]);
+    let inside = |id| m(&h).media.iter().filter(|(_, f)| f.folder == id).count();
+    assert_eq!((inside(Some(shoot)), inside(Some(broll))), (1, 2));
+    assert_eq!(m(&h).media.get(there).unwrap().folder, None, "left alone");
 }

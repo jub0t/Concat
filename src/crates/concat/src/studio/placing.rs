@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah and Concat contributors
 //! Placing things on the timeline.
 
-use concat_doc::model::{CutIn, MediaKind};
+use concat_doc::model::{CutIn, FolderId, MediaKind};
 
 use super::*;
 
@@ -35,7 +35,11 @@ impl Studio {
         let label = fields.next().unwrap_or(id);
         match sort {
             "media" => {
-                let card = self.media.by_row(self.doc(), id.parse().ok()?)?;
+                let row = id.parse().ok()?;
+                if let Some(folder) = self.media.folder_at(self.doc(), row) {
+                    return self.incoming_folder(folder);
+                }
+                let card = self.media.by_row(self.doc(), row)?;
                 let (media_id, item) = (card.media, card.item);
                 Some(DropPlan {
                     kind: match item.kind {
@@ -158,19 +162,50 @@ impl Studio {
         Some(plan)
     }
 
+    /// A folder of the bin over the lanes: what is in it, end to end, drawn
+    /// as its first file is. None when there is nothing in it.
+    fn incoming_folder(&self, folder: FolderId) -> Option<DropPlan> {
+        let doc = self.doc();
+        let files = self.media.files_of(doc, &[folder.to_string()]);
+        let files: Vec<_> = files.iter().filter_map(|id| doc.media.get(*id)).collect();
+        let kind = match files.first()?.kind {
+            MediaKind::Audio => ClipKind::Audio,
+            MediaKind::Image => ClipKind::Image,
+            MediaKind::Video => ClipKind::Video,
+            MediaKind::Unknown(_) => return None,
+        };
+        let long: f32 = files
+            .iter()
+            .map(|file| match file.kind {
+                MediaKind::Image => LAYER_DURATION,
+                _ => doc_view::len_secs(file.length.unwrap_or(concat_doc::commands::STILL_LEN))
+                    as f32,
+            })
+            .sum();
+        Some(DropPlan {
+            kind,
+            label: doc.folders.get(folder)?.name.clone(),
+            media: folder.to_string(),
+            start: 0.0,
+            duration: long.max(MIN_DURATION),
+            row: 0,
+        })
+    }
+
     /// The bin's selection, in the bin's order, when `media_id` is one card
-    /// of a selection of several: what a drag of that card carries.
+    /// of a selection of several: what a drag of that card carries. A folder
+    /// carries what is in it.
     fn dragged_selection(&self, media_id: &str) -> Option<Vec<MediaId>> {
         let held = &self.media.selected;
-        if held.len() < 2 || !held.contains(media_id) {
+        if doc_view::parse::<FolderId>(media_id).is_some() && !held.contains(media_id) {
+            return Some(self.media.files_of(self.doc(), &[media_id.to_owned()]));
+        }
+        if held.len() < 2 && doc_view::parse::<FolderId>(media_id).is_none()
+            || !held.contains(media_id)
+        {
             return None;
         }
-        Some(
-            doc_view::bin(self.doc())
-                .filter(|(id, _)| held.contains(&id.to_string()))
-                .map(|(id, _)| id)
-                .collect(),
-        )
+        Some(self.media.files_of(self.doc(), held))
     }
 
     /// Commits a plan that has a lane, and selects what it made.

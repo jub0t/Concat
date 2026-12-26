@@ -10,7 +10,7 @@ import {
     CurveData, CurveGroupData, WheelData, WheelGroupData,
 } from "inspector/grading.slint";
 import {
-    MediaFilter, MediaItemData, TemplateCardData,
+    MediaCrumb, MediaFilter, MediaItemData, TemplateCardData,
 } from "workspace/media-pane.slint";
 import { CaptionsSheetData } from "dialogs/captions.slint";
 import { DockDivider, DockSide, SeatBox } from "dock.slint";
@@ -74,6 +74,9 @@ export global Editor {
     // ── the library ──
     in-out property <[MediaItemData]> media;
     in-out property <[TemplateCardData]> templates;
+    /// The way to the folder that is open in the bin, it last; empty at
+    /// all media.
+    in-out property <[MediaCrumb]> media-way;
     in-out property <int> media-count-all;
     in-out property <int> media-count-video;
     in-out property <int> media-count-audio;
@@ -101,6 +104,13 @@ export global Editor {
     /// panel resolves the geometry and Rust only maps cells back to rows.
     callback media-band-selected(columns: int, from-col: int, to-col: int,
         from-row: int, to-row: int, additive: bool);
+    /// A folder of the bin opened; 0 is all media.
+    callback media-open(id: int);
+    /// A new folder where the bin is open.
+    callback media-folder-new();
+    callback media-renamed(id: int, name: string);
+    /// A card dropped on a folder, or on a part of the way to it.
+    callback media-moved(id: int, into: int);
     callback media-remove(id: int);
     callback media-remove-selected();
     callback media-activate(id: int);

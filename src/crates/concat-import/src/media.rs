@@ -188,6 +188,7 @@ fn one(build: &mut Build, place: &str, f: &mut Fields<'_>, name: String, kept: &
         beats,
         origin,
         placeholder,
+        folder: None,
         residual: Default::default(),
     }
 }

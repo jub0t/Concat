@@ -16,6 +16,8 @@ use std::fmt;
 crate::typed_id! {
     /// A file in the bin.
     pub struct MediaId = "m";
+    /// A folder of the bin.
+    pub struct FolderId = "fd";
     /// A sequence: a timeline of lanes, shown as a tab or placed inside
     /// another as a clip.
     pub struct SequenceId = "tl";

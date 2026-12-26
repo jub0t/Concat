@@ -198,7 +198,7 @@ impl Studio {
                     .unwrap_or_else(|| info.path.clone());
                 self.selection.clear();
                 self.transition_selected = None;
-                self.media.selected.clear();
+                self.media.reset();
                 self.playhead = 0.0;
                 self.handle(crate::panes::Msg::Timeline(
                     crate::panes::timeline::TimelineMsg::Reset,

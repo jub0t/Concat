@@ -5,8 +5,8 @@
 
 use crate::id::TypedId;
 use crate::model::{
-    Background, CaptionLook, Content, Cover, Frame, Item, ItemId, LaneId, Media, MediaId, Sequence,
-    SequenceId,
+    Background, CaptionLook, Content, Cover, Folder, FolderId, Frame, Item, ItemId, LaneId, Media,
+    MediaId, Sequence, SequenceId,
 };
 use crate::time::Tick;
 
@@ -33,8 +33,150 @@ impl Ed<'_> {
             return Ok(id);
         }
         let id: MediaId = self.mint()?;
-        self.d.media.insert(id, media.clone())?;
+        let mut media = media.clone();
+        // One carried over from another project may name a folder of that
+        // one's.
+        media.folder = media.folder.filter(|f| self.d.folders.contains(*f));
+        self.d.media.insert(id, media)?;
         Ok(id)
+    }
+
+    /// `AddMediaUnder`.
+    pub(crate) fn add_media_under(
+        &mut self,
+        into: Option<FolderId>,
+        files: &[(Vec<String>, Media)],
+    ) -> Result<(), CommandError> {
+        self.folder_there(into)?;
+        for (under, media) in files {
+            // Files the bin has already make no folders.
+            if self.d.media.iter().any(|(_, m)| m.path == media.path) {
+                continue;
+            }
+            let mut at = into;
+            for name in under {
+                let name = name.trim();
+                if name.is_empty() {
+                    continue;
+                }
+                let held = self
+                    .d
+                    .folders
+                    .iter()
+                    .find(|(_, f)| f.parent == at && f.name == name)
+                    .map(|(id, _)| id);
+                at = Some(match held {
+                    Some(id) => id,
+                    None => self.add_folder(name, at)?,
+                });
+            }
+            let mut media = media.clone();
+            media.folder = at;
+            let id = self.add_media(&media)?;
+            self.out.created = Some(id.any());
+        }
+        Ok(())
+    }
+
+    /// Refuses a folder that is not there.
+    fn folder_there(&self, folder: Option<FolderId>) -> Result<(), CommandError> {
+        match folder {
+            Some(id) if !self.d.folders.contains(id) => Err(CommandError::Gone {
+                what: "folder",
+                id: id.any(),
+            }),
+            _ => Ok(()),
+        }
+    }
+
+    /// A folder, with nothing in it.
+    pub(crate) fn add_folder(
+        &mut self,
+        name: &str,
+        parent: Option<FolderId>,
+    ) -> Result<FolderId, CommandError> {
+        self.folder_there(parent)?;
+        let name = name.trim();
+        if name.is_empty() {
+            return refuse("A folder has to have a name.");
+        }
+        let id: FolderId = self.mint()?;
+        self.d.folders.insert(
+            id,
+            Folder {
+                name: name.to_owned(),
+                parent,
+                ..Folder::default()
+            },
+        )?;
+        Ok(id)
+    }
+
+    /// `RenameFolder`.
+    pub(crate) fn rename_folder(
+        &mut self,
+        folder: FolderId,
+        name: &str,
+    ) -> Result<(), CommandError> {
+        self.folder_there(Some(folder))?;
+        let name = name.trim();
+        if name.is_empty() {
+            return refuse("A folder has to have a name.");
+        }
+        self.d
+            .folders
+            .update(folder, |held| name.clone_into(&mut held.name))?;
+        Ok(())
+    }
+
+    /// `RemoveFolder`: its files and folders go where it was.
+    pub(crate) fn remove_folder(&mut self, folder: FolderId) -> Result<(), CommandError> {
+        let Some(parent) = self.d.folders.get(folder).map(|held| held.parent) else {
+            return Ok(());
+        };
+        let media: Vec<MediaId> = self
+            .d
+            .media
+            .iter()
+            .filter(|(_, held)| held.folder == Some(folder))
+            .map(|(id, _)| id)
+            .collect();
+        let folders: Vec<FolderId> = self
+            .d
+            .folders
+            .iter()
+            .filter(|(_, held)| held.parent == Some(folder))
+            .map(|(id, _)| id)
+            .collect();
+        self.move_to_folder(&media, &folders, parent)?;
+        self.d.folders.remove(folder)?;
+        Ok(())
+    }
+
+    /// `MoveToFolder`. What is not there any more, or is there already, is
+    /// left as it is.
+    pub(crate) fn move_to_folder(
+        &mut self,
+        media: &[MediaId],
+        folders: &[FolderId],
+        into: Option<FolderId>,
+    ) -> Result<(), CommandError> {
+        self.folder_there(into)?;
+        let way = into.map(|into| self.d.way_to(into)).unwrap_or_default();
+        if folders.iter().any(|folder| way.contains(folder)) {
+            return refuse("A folder cannot go inside itself.");
+        }
+        for id in media {
+            if self.d.media.get(*id).is_some_and(|m| m.folder != into) {
+                self.d.media.update(*id, |m| m.folder = into)?;
+            }
+        }
+        for id in folders {
+            if self.d.folders.get(*id).is_some_and(|f| f.parent != into) {
+                self.d.folders.update(*id, |f| f.parent = into)?;
+            }
+        }
+        Ok(())
     }
 
     /// `removeMedia`.
@@ -98,6 +240,7 @@ impl Ed<'_> {
         }
         let mut new = file.clone();
         new.placeholder = false;
+        new.folder = slot.folder;
         self.d.media.replace(media, new)?;
         let users: Vec<ItemId> = self.d.items.index().using_media(media).collect();
         for id in users {
