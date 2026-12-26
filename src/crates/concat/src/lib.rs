@@ -1570,7 +1570,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // of their own, for the Details panel, the Video panel and the phone.
     {
         let backdrop = app.global::<Backdrop>();
-        backdrop.on_set_mode(on_lanes!(|state, clip: bool, mode: i32| {
+        // Choosing a mode or a still can change which files the bin
+        // marks as used. A frame arriving during playback only repaints
+        // the picture, so publish the bin with the choice itself.
+        backdrop.on_set_mode(on_window!(|state, clip: bool, mode: i32| {
             state.backdrop_set_mode(clip, mode);
         }));
         backdrop.on_set_amount(on_lanes!(|state, clip: bool, amount: f32| {
@@ -1579,7 +1582,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         backdrop.on_set_colour(on_lanes!(|state, clip: bool, colour: slint::Color| {
             state.backdrop_set_colour(clip, colour);
         }));
-        backdrop.on_set_still(on_lanes!(|state, clip: bool, row: i32| {
+        backdrop.on_set_still(on_window!(|state, clip: bool, row: i32| {
             state.backdrop_set_still(clip, row);
         }));
         backdrop.on_frame(on_lanes!(|state, fill: bool| {

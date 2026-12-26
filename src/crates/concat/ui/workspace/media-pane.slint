@@ -57,6 +57,8 @@ export struct MediaItemData {
     /// a file should look like itself wherever it is drawn.
     wave: string,
     selected: bool,
+    /// At least one item on a timeline in this project uses the file.
+    on-timeline: bool,
     /// A folder, not a file: its name, how many files are in it however far
     /// down, and the picture of the first that has one.
     folder: bool,
@@ -576,6 +578,42 @@ export component MediaCard inherits Rectangle {
                         y: (parent.height - self.height) / 2;
                         glyph: SourcePreview.playing ? Glyph.pause : Glyph.play;
                         size: 12px;
+                        tint: Theme.on-scrim;
+                    }
+                }
+
+                // Leave the top right free for the remove button, even
+                // when the translation is longer than the card.
+                if root.item.on-timeline: used := Rectangle {
+                    // On a short audio card the centred 26px play disc
+                    // reaches into the label. Keep a tick in the corner.
+                    property <bool> compact: SourcePreview.row == root.item.id
+                        && root.item.kind == MediaKind.audio && parent.height < 66px;
+                    x: 4px;
+                    y: 4px;
+                    width: self.compact ? self.height : Math.min(added.preferred-width + 8px,
+                        Math.max(0px, parent.width - 30px));
+                    height: 14px;
+                    border-radius: Theme.r-xs;
+                    background: Theme.scrim;
+
+                    added := Text {
+                        visible: !used.compact;
+                        x: 4px;
+                        width: Math.max(0px, parent.width - 8px);
+                        height: parent.height;
+                        text: I18n.t("mediaPane.added");
+                        color: Theme.on-scrim;
+                        font-size: Theme.fs-xs;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+
+                    if used.compact: Icon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        glyph: Glyph.check;
+                        size: 10px;
                         tint: Theme.on-scrim;
                     }
                 }

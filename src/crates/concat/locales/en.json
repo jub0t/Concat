@@ -414,6 +414,7 @@
   "mediaBin.newFolder": "New folder",
   "mediaBin.nothingInFolder": "There is no media in that folder.",
   "mediaBin.openFolder": "Open",
+  "mediaPane.added": "Added",
   "mediaPane.adjustment": "Adjustment",
   "mediaPane.adjustmentLayer": "Adjustment layer",
   "mediaPane.adjustmentLayerHint": "Grades everything beneath it for as long as it runs. Place it, set its colour, add filters or LUTs to it, and trim it to the span it should cover.",
