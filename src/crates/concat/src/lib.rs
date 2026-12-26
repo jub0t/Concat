@@ -51,6 +51,8 @@ mod platform;
 pub use start_watch::{window_drew, window_touched};
 #[cfg(test)]
 mod close_gate_tests;
+#[cfg(test)]
+mod frame_path_tests;
 mod panes;
 mod prefs;
 mod presets;
