@@ -431,7 +431,8 @@ impl ColorRange {
 
 /// How a stream says its colour is encoded: the tags in its container,
 /// as libavcodec reads them. Unspecified where it says nothing, which is
-/// most SD and a lot of HD, and then it is taken for BT.709.
+/// most SD and a lot of HD; the matrix is then read off the picture, see
+/// `unsaid_matrix`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ColorSignal {
     /// The gamut.
@@ -450,6 +451,34 @@ pub struct ColorSignal {
 }
 
 impl ColorSignal {
+    /// The matrix of a picture whose file names none, as players take it:
+    /// BT.709 for HD video, whichever way up it was shot, and Rec. 2020's
+    /// for a picture in that gamut. Unspecified for the rest, which
+    /// swscale reads as BT.601: that is what SD is, and what a still is
+    /// at any size, since the picture formats were defined on it.
+    fn unsaid_matrix(
+        &self,
+        codec: ffmpeg::codec::Id,
+        pixel: Pixel,
+        still: bool,
+        (width, height): (u32, u32),
+    ) -> ffmpeg::color::Space {
+        use ffmpeg::{codec::Id, color::Space};
+        // SAFETY: a descriptor points into libavutil's static table.
+        let rgb = pixel.descriptor().is_some_and(|descriptor| unsafe {
+            (*descriptor.as_ptr()).flags & ffmpeg::sys::AV_PIX_FMT_FLAG_RGB as u64 != 0
+        });
+        if rgb || still || matches!(codec, Id::MJPEG | Id::WEBP) {
+            Space::Unspecified
+        } else if self.is_wide() {
+            Space::BT2020NCL
+        } else if width >= 1280 || height > 576 {
+            Space::BT709
+        } else {
+            Space::Unspecified
+        }
+    }
+
     /// Whether the picture is outside BT.709 as the engine works in it:
     /// an HDR transfer, or the BT.2020 gamut. Both need converting on
     /// the way in, or they arrive flat, dim and the wrong colour - the
@@ -893,7 +922,7 @@ impl Decoder {
             )
         };
         let implied = options.color_range.is_none() && tagged == ffmpeg::color::Range::Unspecified;
-        let color = ColorSignal {
+        let mut color = ColorSignal {
             primaries,
             transfer,
             matrix,
@@ -904,6 +933,10 @@ impl Decoder {
             },
             implied,
         };
+        if color.matrix == ffmpeg::color::Space::Unspecified {
+            let still = stream.frames() == 1;
+            color.matrix = color.unsaid_matrix(codec, format, still, coded);
+        }
 
         let (width, height) = match options.size {
             Some(size) => size,
@@ -1410,15 +1443,13 @@ impl Decoder {
                     continue;
                 }
             }
-            // FFmpeg's ProRes decoder reads the picture's matrix into the
-            // stream and leaves every frame it makes untagged, and swscale
-            // then reads BT.601 into what is a BT.709 picture: a ProRes
-            // 4444 overlay's reds came back orange. Its frames are given
-            // the stream's matrix where they say none. Only ProRes: the
-            // other decoders tag their frames as their streams are tagged.
-            if self.decoder.id() == ffmpeg::codec::Id::PRORES
-                && self.color.matrix != ffmpeg::color::Space::Unspecified
-            {
+            // swscale reads a frame that names no matrix as BT.601, at any
+            // size: reds in an untagged HD file came out dark (#1149). So a
+            // frame that says nothing is given the stream's matrix, tagged
+            // or worked out as it opened. FFmpeg's ProRes decoder needs it
+            // for tagged files too: it reads the matrix into the stream and
+            // leaves every frame it makes without.
+            if self.color.matrix != ffmpeg::color::Space::Unspecified {
                 // SAFETY: a frame this reader owns; the matrix is a plain
                 // field the filtergraph reads with the picture.
                 unsafe {
@@ -2103,6 +2134,165 @@ mod tests {
             ),
             "scale=640:360:flags=bilinear:in_range=tv,format=rgba"
         );
+    }
+
+    /// A file that names no matrix is read as players read it: HD video
+    /// as BT.709, a wide gamut as Rec. 2020, and SD, stills and RGB left
+    /// as they were. https://github.com/jub0t/Concat/issues/1149
+    #[test]
+    fn a_matrix_nobody_named_is_read_off_the_picture() {
+        use ffmpeg::codec::Id;
+        use ffmpeg::color::{Primaries, Range, Space, TransferCharacteristic as Transfer};
+        let signal = |primaries, transfer| ColorSignal {
+            primaries,
+            transfer,
+            matrix: Space::Unspecified,
+            range: Range::MPEG,
+            implied: true,
+        };
+        let plain = signal(Primaries::Unspecified, Transfer::Unspecified);
+        let of = |codec, pixel, still, size| plain.unsaid_matrix(codec, pixel, still, size);
+        for (codec, pixel, still, size, expected) in [
+            (Id::H264, Pixel::YUV420P, false, (1280, 720), Space::BT709),
+            (Id::H264, Pixel::YUV420P, false, (720, 1280), Space::BT709),
+            (Id::VP9, Pixel::YUV420P, false, (1920, 800), Space::BT709),
+            (
+                Id::H264,
+                Pixel::YUV420P,
+                false,
+                (720, 576),
+                Space::Unspecified,
+            ),
+            (
+                Id::H264,
+                Pixel::YUV420P,
+                false,
+                (640, 480),
+                Space::Unspecified,
+            ),
+            // A photo: an AVIF or HEIC is a video stream of one picture.
+            (
+                Id::AV1,
+                Pixel::YUV420P,
+                true,
+                (4000, 3000),
+                Space::Unspecified,
+            ),
+            (
+                Id::WEBP,
+                Pixel::YUV420P,
+                false,
+                (4000, 3000),
+                Space::Unspecified,
+            ),
+            (
+                Id::MJPEG,
+                Pixel::YUVJ420P,
+                false,
+                (1920, 1080),
+                Space::Unspecified,
+            ),
+            (
+                Id::PNG,
+                Pixel::RGBA,
+                false,
+                (1920, 1080),
+                Space::Unspecified,
+            ),
+            (
+                Id::H264,
+                Pixel::GBRP,
+                false,
+                (1920, 1080),
+                Space::Unspecified,
+            ),
+        ] {
+            assert_eq!(
+                of(codec, pixel, still, size),
+                expected,
+                "{codec:?} {pixel:?} {size:?}"
+            );
+        }
+        let wide = signal(Primaries::BT2020, Transfer::SMPTE2084);
+        assert_eq!(
+            wide.unsaid_matrix(Id::HEVC, Pixel::YUV420P10LE, false, (3840, 2160)),
+            Space::BT2020NCL
+        );
+    }
+
+    /// The same HD picture comes out the same colour whether its file
+    /// names its matrix or not, at its own size and at a preview's, which
+    /// is the size of an SD one.
+    #[test]
+    fn an_untagged_hd_file_has_the_colours_of_a_tagged_one() {
+        use crate::encode::{EncodeOptions, Encoder, FrameSink, VideoCodec};
+        use ffmpeg::color::{Primaries, Space, TransferCharacteristic as Transfer};
+        if !VideoCodec::H264.available() {
+            eprintln!("no H.264 encoder in the linked FFmpeg; skipped");
+            return;
+        }
+        let red = |name: &str,
+                   (width, height): (u32, u32),
+                   tags,
+                   shown: Option<(u32, u32)>,
+                   chip: Option<HwDevice>| {
+            let path = std::env::temp_dir().join(format!(
+                "concat-matrix-{}-{name}-{width}.mp4",
+                std::process::id()
+            ));
+            let options = EncodeOptions {
+                codec: VideoCodec::H264,
+                preset: "ultrafast".to_owned(),
+                ..EncodeOptions::default()
+            };
+            let mut encoder =
+                Encoder::create_tagged(&path, width, height, FrameRate::THIRTY, &options, tags)
+                    .expect("an encoder");
+            let mut frame = Frame::black(width, height);
+            frame.fill([200, 40, 40, 255]);
+            for _ in 0..3 {
+                encoder.write_frame(&frame).expect("writes");
+            }
+            encoder.finish().expect("finishes");
+            let asked = match shown {
+                Some((width, height)) => DecodeOptions::default().scaled_to(width, height),
+                None => DecodeOptions::default(),
+            };
+            let asked = match chip {
+                Some(device) => asked.accelerated(device),
+                None => asked,
+            };
+            let mut decoder = Decoder::open(&path, &asked).expect("opens");
+            let matrix = decoder.color().matrix;
+            let frame = decoder.next_frame().expect("decodes").expect("a frame");
+            let _ = std::fs::remove_file(&path);
+            (matrix, [0, 1, 2].map(|at| i32::from(frame.pixels()[at])))
+        };
+        let named = (Primaries::BT709, Transfer::BT709, Space::BT709);
+        let unsaid = (
+            Primaries::Unspecified,
+            Transfer::Unspecified,
+            Space::Unspecified,
+        );
+        let near = |a: [i32; 3], b: [i32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() <= 3);
+        // In software, and on the chip where this machine has one.
+        let chip = HwDevice::platform_default();
+        for (shown, chip) in [
+            (None, None),
+            (Some((320, 180)), None),
+            (None, chip),
+            (Some((320, 180)), chip),
+        ] {
+            let (_, tagged) = red("named", (1280, 720), named, shown, chip);
+            let (matrix, untagged) = red("unsaid", (1280, 720), unsaid, shown, chip);
+            assert_eq!(matrix, Space::BT709);
+            assert!(near(tagged, [200, 40, 40]), "{tagged:?}");
+            assert!(near(untagged, tagged), "{untagged:?} for {tagged:?}");
+        }
+        // An SD one is still read as BT.601, which these pixels are not.
+        let (matrix, small) = red("unsaid", (640, 480), unsaid, None, None);
+        assert_eq!(matrix, Space::Unspecified);
+        assert!(!near(small, [200, 40, 40]), "{small:?}");
     }
 
     /// A range the caller names is the range the picture is read as: on
