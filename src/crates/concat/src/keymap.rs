@@ -394,6 +394,12 @@ pub fn chord(text: &str, shift: bool, alt: bool, control: bool, meta: bool) -> O
         // Control characters the platform sends as text: not keys a
         // person binds.
         return None;
+    } else if let Some(latin) = (!key.is_ascii()).then(|| latin_key(key)).flatten() {
+        // The key, not the letter: on a Russian, Greek or Hebrew layout
+        // the B key types another letter, so Ctrl+B arrived here as
+        // "ctrl+и", which no shortcut has. Windows keeps a layout per
+        // window, so shortcuts seemed to stop at random (#1035).
+        latin.to_string()
     } else {
         // Lower-cased, so Caps Lock leaves the letters alone.
         key.to_lowercase().to_string()
@@ -410,6 +416,48 @@ pub fn chord(text: &str, shift: bool, alt: bool, control: bool, meta: bool) -> O
     }
     chord.push_str(&name);
     Some(chord)
+}
+
+/// The Latin letter of the key that typed `key` on a non-Latin layout. On
+/// Windows the active layout answers (VkKeyScanExW: a letter key has the
+/// virtual-key code of its Latin letter whatever the language); the
+/// Russian and Ukrainian table is the fallback, and what other systems use.
+/// Latin layouts (AZERTY, ABNT) never get here: the letter typed is already
+/// the shortcut's.
+fn latin_key(key: char) -> Option<char> {
+    windows_latin_key(key).or_else(|| cyrillic_latin_key(key))
+}
+
+#[cfg(windows)]
+fn windows_latin_key(key: char) -> Option<char> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayout, VkKeyScanExW};
+    let mut units = [0u16; 2];
+    let [unit] = key.encode_utf16(&mut units) else {
+        return None;
+    };
+    // SAFETY: both only read the window thread's layout; no pointer of ours goes in.
+    let scan = unsafe { VkKeyScanExW(*unit, GetKeyboardLayout(0)) };
+    if scan == -1 {
+        return None;
+    }
+    let virtual_key = (scan as u16 & 0xff) as u8;
+    virtual_key
+        .is_ascii_alphanumeric()
+        .then(|| char::from(virtual_key).to_ascii_lowercase())
+}
+
+#[cfg(not(windows))]
+fn windows_latin_key(_key: char) -> Option<char> {
+    None
+}
+
+/// The Russian and Ukrainian ЙЦУКЕН over QWERTY, key by key.
+fn cyrillic_latin_key(key: char) -> Option<char> {
+    const CYRILLIC: &str = "йцукенгшщзфывапролдячсмитьіїєґ";
+    const LATIN: &str = "qwertyuiopasdfghjklzxcvbnms]'`";
+    let lower = key.to_lowercase().next()?;
+    let at = CYRILLIC.chars().position(|c| c == lower)?;
+    LATIN.chars().nth(at).filter(char::is_ascii_alphabetic)
 }
 
 /// Whether the character is a modifier holding out for the key it
@@ -827,5 +875,26 @@ mod tests {
                 action.id
             );
         }
+    }
+
+    /// Ctrl+B on a Russian layout is Ctrl+B, not Ctrl+И (#1035).
+    #[test]
+    fn a_cyrillic_layout_keeps_the_latin_chord() {
+        assert_eq!(
+            chord("и", false, false, true, false).as_deref(),
+            Some("ctrl+b")
+        );
+        assert_eq!(
+            chord("я", false, false, true, false).as_deref(),
+            Some("ctrl+z")
+        );
+        assert_eq!(
+            chord("Ы", true, false, true, false).as_deref(),
+            Some("ctrl+shift+s")
+        );
+        assert_eq!(
+            chord("b", false, false, true, false).as_deref(),
+            Some("ctrl+b")
+        );
     }
 }

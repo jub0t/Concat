@@ -127,6 +127,11 @@ toml = "1.1"
 # JPEG encoding for the media artwork cache.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
+# The keyboard layout, to find the key behind a shortcut typed on a
+# non-Latin layout (keymap.rs, latin_key).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_Input_KeyboardAndMouse"] }
+
 [build-dependencies]
 slint-build = "1.19"
 # The .exe's icon, for Explorer and the Start menu, as a Windows resource.
