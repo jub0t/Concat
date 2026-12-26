@@ -980,8 +980,14 @@ fn dialog_start(wanted: &Path) -> Option<&Path> {
 
 /// Opens a web address in the system's browser: the launch screen's
 /// guides, the repository, the release notes, through the platform's
-/// opener. An address that goes nowhere says why.
+/// opener. An address that goes nowhere says why. Web addresses only: the
+/// system's opener runs a program as readily as it opens a page, and some
+/// of these come from outside.
 pub fn open_link(url: &str) -> Result<(), String> {
+    let plain = ["http://127.0.0.1:", "http://localhost:"];
+    if !url.starts_with("https://") && !plain.iter().any(|local| url.starts_with(local)) {
+        return Err("not a web address".to_owned());
+    }
     opener::open(url).map_err(|error| error.to_string())
 }
 

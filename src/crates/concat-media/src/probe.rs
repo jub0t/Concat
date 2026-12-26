@@ -116,7 +116,7 @@ pub fn probe(path: impl AsRef<Path>) -> Result<MediaInfo> {
     let path = path.as_ref();
     // An SVG is probed as its drawing, and described as itself; see svg.rs.
     let drawn = crate::svg::readable(path)?;
-    let input = ffmpeg::format::input(&drawn).map_err(|error| ffi::fail("open", path, error))?;
+    let input = crate::ffi::open_file(&drawn).map_err(|error| ffi::fail("open", path, error))?;
 
     let duration = input.duration();
     let duration =
@@ -553,5 +553,32 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert!(info.audio.is_some(), "the song is heard");
         assert!(info.video.is_none(), "the cover is not the clip's picture");
+    }
+
+    /// A project can say its footage is at a web address: nobody is asked
+    /// for it, on this machine or another.
+    #[test]
+    fn an_address_in_place_of_a_file_is_never_asked() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        server.set_nonblocking(true).expect("does not wait");
+        let at = server.local_addr().expect("an address");
+        for path in [
+            format!("http://{at}/clip.mp4"),
+            format!("tcp://{at}"),
+            format!("concat:http://{at}/a.ts|http://{at}/b.ts"),
+        ] {
+            assert!(probe(&path).is_err(), "{path}");
+        }
+        let scratch = std::env::temp_dir().join(format!("concat-list-{}.m3u8", std::process::id()));
+        std::fs::write(
+            &scratch,
+            format!(
+                "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\nhttp://{at}/a.ts\n#EXT-X-ENDLIST\n"
+            ),
+        )
+        .expect("a playlist");
+        let _ = probe(&scratch);
+        let _ = std::fs::remove_file(&scratch);
+        assert!(server.accept().is_err(), "nothing connected");
     }
 }

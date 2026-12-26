@@ -548,6 +548,53 @@ fn same_directory(_one: &Path, _other: &Path) -> bool {
 
 // ── replacing a file whole ──
 
+/// The files Concat keeps at the top of a project's folder, by how their
+/// names begin.
+const OWN_FILES: [&str; 3] = [MANIFEST, "project.", crate::lock::FILE];
+
+/// Takes away the links in place of the files Concat keeps in a project's
+/// folder: its document and what is beside it, and everything in its
+/// cache. Concat never makes one, and a project someone sent can hold one
+/// that leads to a file of the person's own, which the next write under
+/// that name would then replace. A link is only ever unlinked, never
+/// followed; a folder or a cache that is itself a link to another place -
+/// a bigger disk - is left as it is and not looked into. Called as a
+/// folder is taken, before anything is written in it.
+pub(crate) fn unlink_planted(root: &Path) {
+    fn sweep(folder: &Path, deeper: usize, ours: &dyn Fn(&str) -> bool) {
+        let Ok(entries) = std::fs::read_dir(folder) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if !ours(&entry.file_name().to_string_lossy()) {
+                continue;
+            }
+            if kind.is_symlink() {
+                match std::fs::remove_file(entry.path()) {
+                    Ok(()) => {
+                        log::warn!("project: a link in place of one of its files was removed")
+                    }
+                    Err(error) => {
+                        log::warn!("project: a link in place of one of its files stays: {error}")
+                    }
+                }
+            } else if kind.is_dir() && deeper > 0 {
+                sweep(&entry.path(), deeper - 1, &|_| true);
+            }
+        }
+    }
+    sweep(root, 0, &|name| {
+        OWN_FILES.iter().any(|own| name.starts_with(own))
+    });
+    let cache = root.join("cache");
+    if std::fs::symlink_metadata(&cache).is_ok_and(|meta| meta.is_dir()) {
+        sweep(&cache, 8, &|_| true);
+    }
+}
+
 /// How many more names a temporary tries when the one it wanted is taken.
 const NAME_TRIES: u32 = 16;
 

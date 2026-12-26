@@ -32,6 +32,19 @@ pub fn name_channels(frame: &mut ffmpeg::util::frame::audio::Audio) {
     }
 }
 
+/// Opens a media file, and only a file. FFmpeg takes an address where a
+/// path goes - `http://`, `concat:`, a playlist that names either - and
+/// the paths here come out of projects other people made, which must not
+/// have this machine ask some server for something the moment one is
+/// opened.
+pub(crate) fn open_file(
+    path: impl AsRef<std::ffi::OsStr>,
+) -> std::result::Result<ffmpeg::format::context::Input, ffmpeg::Error> {
+    let mut only = ffmpeg::Dictionary::new();
+    only.set("protocol_whitelist", "file");
+    ffmpeg::format::input_with_dictionary(path, only)
+}
+
 /// Makes sure the libraries are initialised and quiet. Cheap after the
 /// first call; every entry point calls it.
 pub fn init() {

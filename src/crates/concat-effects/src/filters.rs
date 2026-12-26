@@ -103,7 +103,6 @@ pub const ALLOWED: &[&str] = &[
     "fade",
     "fftdnoiz",
     "fillborders",
-    "firequalizer",
     "flanger",
     "format",
     "gblur",

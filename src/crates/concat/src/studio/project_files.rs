@@ -254,21 +254,10 @@ impl Studio {
                         .or_else(|| unread_notice(session.notes()))
                 });
 
-                // Log missing media to file for debugging
+                // Files that are gone are asked after.
                 if self.session.is_some() {
                     let missing = crate::panes::relink::missing_media(self.committed());
                     if !missing.is_empty() {
-                        let log_path = std::path::Path::new(&info.path)
-                            .join("cache")
-                            .join("missing_media.log");
-                        if let Ok(mut file) = std::fs::File::create(&log_path) {
-                            use std::io::Write;
-                            let _ = writeln!(file, "{} media files missing:", missing.len());
-                            for m in &missing {
-                                let _ = writeln!(file, "  - {} ({})", m.name, m.path);
-                            }
-                        }
-
                         self.handle(crate::panes::Msg::Relink(
                             crate::panes::relink::RelinkMsg::Show(missing),
                         ));

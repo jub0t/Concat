@@ -83,6 +83,9 @@ impl ProjectLock {
     /// that is gone is taken over.
     pub fn acquire(folder: &Path, role: &str) -> Result<ProjectLock, LockError> {
         let path = folder.join(FILE);
+        // Whoever opens a project comes through here first, so nothing has
+        // been written in the folder yet.
+        crate::projects::unlink_planted(folder);
         let could_not =
             |error: &dyn std::fmt::Display| LockError::Io(format!("{}: {error}", path.display()));
         for attempt in 1..=ATTEMPTS {
@@ -319,5 +322,43 @@ mod tests {
         let _ = child.wait();
         let lock = ProjectLock::acquire(scratch.path(), "api").expect("free once it is gone");
         drop(lock);
+    }
+
+    /// A project someone sent, with links where Concat keeps its files: what
+    /// they lead to is not written, and the project's own files stay.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_planted_in_a_project_is_never_written_through() {
+        use std::os::unix::fs::symlink;
+        let scratch = tempfile::tempdir().expect("scratch");
+        let victim = scratch.path().join("victim");
+        std::fs::write(&victim, "mine").expect("written");
+        let project = scratch.path().join("project");
+        let art = project.join("cache").join("art");
+        std::fs::create_dir_all(&art).expect("folders");
+        std::fs::write(project.join("project.concat"), "echo planted").expect("written");
+        let planted = [
+            project.join(FILE),
+            project.join("project.opened.concat"),
+            project.join("cache").join("poster.jpg"),
+            art.join("one.peaks"),
+        ];
+        for link in &planted {
+            symlink(&victim, link).expect("a link");
+        }
+        // The person's own link, to footage, is not Concat's to touch.
+        symlink(&victim, project.join("footage.mp4")).expect("a link");
+
+        let held = ProjectLock::acquire(&project, "window").expect("taken");
+        for link in &planted[1..] {
+            assert!(std::fs::symlink_metadata(link).is_err(), "{link:?}");
+        }
+        assert!(
+            std::fs::symlink_metadata(held.path())
+                .expect("the lock")
+                .is_file()
+        );
+        assert!(project.join("footage.mp4").exists());
+        assert_eq!(std::fs::read_to_string(&victim).expect("there"), "mine");
     }
 }

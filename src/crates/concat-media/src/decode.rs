@@ -732,7 +732,7 @@ impl Decoder {
         // An SVG is read as its drawing, which FFmpeg can open; see svg.rs.
         let drawn = crate::svg::readable(path.as_ref())?;
         let path = drawn.as_path();
-        let input = ffmpeg::format::input(path).map_err(|error| ffi::fail("open", path, error))?;
+        let input = crate::ffi::open_file(path).map_err(|error| ffi::fail("open", path, error))?;
         let stream = input
             .streams()
             .best(ffmpeg::media::Type::Video)
@@ -1686,7 +1686,7 @@ fn first_picture_within(path: &Path, name: &'static str, wait: std::time::Durati
         .name("mediacodec-first-picture".to_owned())
         .spawn(move || {
             let attempt = || -> Option<()> {
-                let mut input = ffmpeg::format::input(&path).ok()?;
+                let mut input = crate::ffi::open_file(&path).ok()?;
                 let (mut codec, index) = {
                     let stream = input.streams().best(ffmpeg::media::Type::Video)?;
                     let (codec, _) = Decoder::open_codec(

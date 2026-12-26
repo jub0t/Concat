@@ -319,7 +319,7 @@ impl PlainDecoder {
 
         let path = path.as_ref();
         let mut input =
-            ffmpeg::format::input(path).map_err(|error| ffi::fail("open", path, error))?;
+            crate::ffi::open_file(path).map_err(|error| ffi::fail("open", path, error))?;
         let stream_index =
             crate::probe::audio_stream_index(&input, options.stream).ok_or_else(|| {
                 Error::NoAudioStream {

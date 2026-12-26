@@ -109,8 +109,10 @@ fn locate() -> Result<(SocketAddr, String), String> {
     let dirs = AppDirs::locate()?;
     let path = discovery::path_in(&dirs.config);
     match discovery::read(&path)? {
-        Some(listing) => Ok((listing.address, listing.token)),
-        None => Err(
+        // A window that crashed leaves its listing, and the address may be
+        // somebody else's by now, who must not be handed the token.
+        Some(listing) if concat_api::alive(listing.pid) => Ok((listing.address, listing.token)),
+        _ => Err(
             "the Concat window is not serving the API: open Concat, then Settings > Automation, and turn on Scripts and apps"
                 .to_owned(),
         ),

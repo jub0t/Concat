@@ -221,7 +221,7 @@ impl Drop for Tripwire {
 
 /// Whether process `pid` is running.
 #[cfg(unix)]
-fn alive(pid: u32) -> bool {
+pub fn alive(pid: u32) -> bool {
     let Ok(pid) = libc::pid_t::try_from(pid) else {
         return false;
     };
@@ -233,7 +233,7 @@ fn alive(pid: u32) -> bool {
 
 /// Whether process `pid` is running.
 #[cfg(windows)]
-fn alive(pid: u32) -> bool {
+pub fn alive(pid: u32) -> bool {
     use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
     use windows_sys::Win32::System::Threading::{
         GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -252,8 +252,9 @@ fn alive(pid: u32) -> bool {
     }
 }
 
+/// Whether process `pid` is running.
 #[cfg(not(any(unix, windows)))]
-fn alive(_pid: u32) -> bool {
+pub fn alive(_pid: u32) -> bool {
     false
 }
 

@@ -80,7 +80,7 @@ pub fn join_video(parts: &[Part], output: &Path) -> Result<()> {
     let mut inputs = Vec::with_capacity(parts.len());
     let mut shape = None;
     for part in parts {
-        let input = ffmpeg::format::input(&part.path)
+        let input = crate::ffi::open_file(&part.path)
             .map_err(|error| ffi::fail("open", &part.path, error))?;
         let stream = input
             .streams()

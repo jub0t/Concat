@@ -359,15 +359,6 @@ impl Package {
                     known.push(name.to_owned());
                     lets.push((name.to_owned(), expr));
                 }
-                // A filter that reads a file reads it with the host's
-                // rights: the only file a chain may name is the package's
-                // own look-up table, and only through `{lut}`.
-                if let Some(option) = names_a_file(&ffmpeg.chain) {
-                    return Err(invalid(format!(
-                        "chain names a file through `{option}`: a package's chain may read \
-                         its own look-up table as `{{lut}}` and no other file"
-                    )));
-                }
                 let template = Template::parse(&ffmpeg.chain)
                     .map_err(|error| invalid(format!("chain: {error}")))?;
                 let mut names = Vec::new();
@@ -392,6 +383,15 @@ impl Package {
                              nothing else"
                         )));
                     }
+                }
+                // A filter that reads a file reads it with the host's
+                // rights: the only file a chain may name is the package's
+                // own look-up table, and only through `{lut}`.
+                if let Some(option) = names_a_file(&ffmpeg.chain) {
+                    return Err(invalid(format!(
+                        "chain names a file through `{option}`: a package's chain may read \
+                         its own look-up table as `{{lut}}` and no other file"
+                    )));
                 }
                 Some(Chain { lets, template })
             }
@@ -939,21 +939,43 @@ impl Package {
     }
 }
 
-/// The option a chain names a file through, if it does: `file=`,
-/// `psfile=` and `filename=` are how FFmpeg's filters take one, and the
-/// only value a package may give is its own table, `{lut}`.
-fn names_a_file(chain: &str) -> Option<&'static str> {
-    const OPTIONS: [&str; 3] = ["file=", "psfile=", "filename="];
-    for option in OPTIONS {
-        let mut rest = chain;
-        while let Some(at) = rest.find(option) {
-            let before = rest[..at].chars().next_back();
-            let value = &rest[at + option.len()..];
-            let named = before.is_none_or(|c| !c.is_alphanumeric() && c != '_');
-            if named && !value.starts_with("{lut}") {
-                return Some(option);
+/// The option a chain names a file through, if it does. FFmpeg's filters
+/// read and write files through options of many names - `file`, `psfile`,
+/// `filename`, `dumpfile`, `stats_file`, `plot` - so any that ends in
+/// `file` is one, whatever comes before it, and the only value a package
+/// may give is its own table, `{lut}`. FFmpeg drops quotes, backslashes and
+/// the space around a name before it reads one, so they are dropped here
+/// too. A value given by its place and not its name could be any option's,
+/// so the filters that have such an option take one that way only first,
+/// where it is none of these; and `/name=` is FFmpeg's way to read any
+/// option's value out of a file.
+fn names_a_file(chain: &str) -> Option<String> {
+    let bare: String = chain
+        .chars()
+        .filter(|c| !c.is_whitespace() && !matches!(c, '\\' | '\''))
+        .collect();
+    for filter in bare.split([',', ';', '[', ']']) {
+        let Some((name, options)) = filter.split_once('=') else {
+            continue;
+        };
+        let name = name.split('@').next().unwrap_or(name);
+        let table = matches!(name, "lut1d" | "lut3d");
+        let by_place = !matches!(name, "curves" | "loudnorm") && !table;
+        for (at, option) in options.split(':').enumerate() {
+            match option.split_once('=') {
+                Some((key, value)) => {
+                    let key = key.to_ascii_lowercase();
+                    if key.starts_with('/') {
+                        return Some(format!("{key}="));
+                    }
+                    let file = key.ends_with("file") || key.ends_with("filename");
+                    if (file && key != "profile" || key == "plot") && value != "{lut}" {
+                        return Some(format!("{key}="));
+                    }
+                }
+                None if by_place || option == "{lut}" || (at == 0 && !table) => {}
+                None => return Some(format!("{name}=")),
             }
-            rest = &rest[at + option.len()..];
         }
     }
     None
@@ -2073,13 +2095,54 @@ mod tests {
     fn a_chain_that_names_a_file_is_refused() {
         assert_eq!(names_a_file("lut3d=file={lut}:interp=tetrahedral"), None);
         assert_eq!(names_a_file("hue=h=10,eq=brightness=0.1"), None);
-        assert_eq!(names_a_file("lut3d=file=/etc/passwd"), Some("file="));
-        assert_eq!(names_a_file("curves=psfile=/tmp/x.acv"), Some("psfile="));
-        assert_eq!(names_a_file("lut1d=filename=x.cube"), Some("filename="));
+        assert_eq!(
+            names_a_file("lut3d=file=/etc/passwd"),
+            Some("file=".to_owned())
+        );
+        assert_eq!(
+            names_a_file("curves=psfile=/tmp/x.acv"),
+            Some("psfile=".to_owned())
+        );
+        assert_eq!(
+            names_a_file("lut1d=filename=x.cube"),
+            Some("filename=".to_owned())
+        );
         assert_eq!(
             names_a_file("scale=profile=1"),
             None,
             "an option that merely ends in the word"
         );
+    }
+
+    #[test]
+    fn no_spelling_of_a_file_gets_past_the_chain_check() {
+        for chain in [
+            "lut3d=file=/etc/passwd",
+            "loudnorm=I=-23:stats_file=../../notes.txt",
+            "loudnorm=stats_file=notes.txt:I=-23",
+            "loudnorm@a=print_format=json:stats_file=x",
+            "loudnorm=-23:7:-2:0:0:0:0:0:true:false:none:x",
+            "volume=1,curves=plot=x",
+            "curves=psfile=x",
+            "curves=vintage:0/0:0/0",
+            "lut3d=x.cube",
+            "lut3d=fi\\le=x",
+            "lut3d='file'=x",
+            "lut3d= file =x",
+            "volume=/volume=x",
+            "[a]lut1d=interp=linear:file=x[b]",
+        ] {
+            assert!(names_a_file(chain).is_some(), "{chain}");
+        }
+        for chain in [
+            "lut3d=file={lut}",
+            "lut3d={lut}:interp=trilinear",
+            "loudnorm=I={fixed(target, 1)}:TP=-1.5:LRA=11",
+            "curves=vintage",
+            "curves=r='0/0 0.5/0.6 1/1':b='0/0 1/1'",
+            "split[a][b];[a]hue=s=0[c];[c][b]blend=all_mode=screen",
+        ] {
+            assert_eq!(names_a_file(chain), None, "{chain}");
+        }
     }
 }

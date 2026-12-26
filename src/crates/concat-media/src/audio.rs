@@ -1190,7 +1190,7 @@ fn run_mix(
             continue;
         }
         let mut input =
-            ffmpeg::format::input(path).map_err(|error| ffi::fail("open", path, error))?;
+            crate::ffi::open_file(path).map_err(|error| ffi::fail("open", path, error))?;
         let stream_index =
             crate::probe::audio_stream_index(&input, clip.stream).ok_or_else(|| {
                 Error::NoAudioStream {
@@ -1425,8 +1425,8 @@ fn hold_to(frame: &mut Audio, samples: i64) {
 /// The result ends with the shorter of the two.
 pub fn mux(video: &Path, audio: &Path, output: &Path) -> Result<()> {
     ffi::init();
-    let video_in = ffmpeg::format::input(video).map_err(|error| ffi::fail("open", video, error))?;
-    let audio_in = ffmpeg::format::input(audio).map_err(|error| ffi::fail("open", audio, error))?;
+    let video_in = crate::ffi::open_file(video).map_err(|error| ffi::fail("open", video, error))?;
+    let audio_in = crate::ffi::open_file(audio).map_err(|error| ffi::fail("open", audio, error))?;
     let video_stream = video_in
         .streams()
         .best(ffmpeg::media::Type::Video)
