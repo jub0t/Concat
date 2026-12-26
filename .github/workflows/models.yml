@@ -35,6 +35,9 @@ concurrency:
   group: models
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   mirror:
     name: Fill and publish

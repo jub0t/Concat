@@ -1698,6 +1698,15 @@ fn is_lut(package: &concat_effects::catalogue::Package) -> bool {
     package.kind() == PackageKind::Filter && package.lut().is_some()
 }
 
+/// Each search word can occur anywhere on the card. "fading echo"
+/// finds Echo by its description and name, in either order.
+fn library_match(words: &[&str], name: &str, description: &str, category: &str) -> bool {
+    let fields = [name, description, category].map(str::to_lowercase);
+    words
+        .iter()
+        .all(|word| fields.iter().any(|field| field.contains(*word)))
+}
+
 /// One kind's shelves for the inspector: the shelf labels, in catalogue
 /// order, and every package on them with the index of its shelf. Only the
 /// packages `keep` takes are shelved at all. With them stands what the
@@ -1716,6 +1725,7 @@ fn shelves(
     let mut groups: Vec<String> = Vec::new();
     let mut entries = Vec::new();
     let query = view.query.trim().to_lowercase();
+    let words: Vec<_> = query.split_whitespace().collect();
     let mut away: Vec<_> = at.into_iter().flat_map(|at| listed.away(at)).collect();
     // As the catalogue sorts its own. A manifest that gives no order is of
     // order 0.
@@ -1783,16 +1793,13 @@ fn shelves(
         // The shelves are built from every package and only the entries are
         // narrowed: a strip that lost a segment because a search matched
         // nothing on it would move under the pointer as you typed.
-        let name = meta.name.clone();
-        let description = meta.description.clone();
+        let name = meta.name.as_str();
+        let description = meta.description.as_str();
         let starred = favourites.iter().any(|held| held == &meta.id);
         let shown = if view.favourites {
             starred
-        } else if !query.is_empty() {
-            // Across every shelf while a query is live. Someone typing
-            // "echo" wants the echo, not the echo that happens to be filed
-            // where they were already looking.
-            name.to_lowercase().contains(&query) || description.to_lowercase().contains(&query)
+        } else if !words.is_empty() {
+            library_match(&words, name, description, &category)
         } else if !view.category.is_empty() {
             package.matches_category(&view.category)
         } else if view.group >= 0 {
@@ -3607,6 +3614,33 @@ mod tests {
         // A thousandth of a second past the cut at 2 is that cut's frame.
         assert_eq!(walk(2.001, true), 3.0);
         assert_eq!(walk(2.001, false), 1.0);
+    }
+
+    #[test]
+    fn library_search_matches_every_word_across_the_card() {
+        let finds_echo = |query: &str| {
+            let view = super::LibraryView {
+                query: query.to_owned(),
+                category: "Voice".to_owned(),
+                ..Default::default()
+            };
+            let (_, shelf) = super::shelves(
+                None,
+                super::SHELF_KINDS[2],
+                &view,
+                &[],
+                &Default::default(),
+                &Default::default(),
+                &super::listed::Listed::default(),
+                |package| package.id() == "concat.echo",
+            );
+            !shelf.is_empty()
+        };
+        assert!(finds_echo("  FADING\t echo  "));
+        assert!(finds_echo("ech spa repeat"));
+        assert!(finds_echo("one repeat"));
+        assert!(!finds_echo("echo rain"));
+        assert!(!finds_echo("  "), "blank search restores the shelf");
     }
 
     /// The three treatments are packages the Treatments switches turn on,
