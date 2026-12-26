@@ -13,11 +13,11 @@ serde_json.workspace = true
 serde = { version = "1", features = ["derive"] }
 # A token minted when none was given: 128 bits the operating system
 # hands out, so the server is never open to whoever reaches the socket.
-getrandom = "0.3"
+getrandom = "0.4"
 
 [target.'cfg(windows)'.dependencies]
 # json.rs: a read under way is called off when its caller is hung up on.
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_System_IO",
 ] }
