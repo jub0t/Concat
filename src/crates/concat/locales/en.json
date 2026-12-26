@@ -680,6 +680,7 @@
   "previewPane.exitFullScreen": "Exit full screen",
   "previewPane.fitFramePane": "Fit the frame to the pane",
   "previewPane.fullScreen": "Full-screen preview",
+  "previewPane.grabFrame": "Quick Save Video Frame",
   "previewPane.half": "Half",
   "previewPane.lookPreview": "Preview · double-click the card to add it",
   "previewPane.nextFrame": "Next frame",

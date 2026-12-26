@@ -503,6 +503,9 @@ pub struct Preferences {
     /// by Settings › Shortcuts; resolved in [`crate::keymap`].
     #[serde(default)]
     pub keybinds: BTreeMap<String, String>,
+    /// Folder for quick frame grabs, relative to each project (default: frames).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quick_frame_folder: Option<String>,
     /// Export › Browse destinations remembered per project path. Absent
     /// means the project's own folder (#750 / #836).
     #[serde(default)]
