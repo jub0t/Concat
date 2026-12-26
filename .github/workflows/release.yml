@@ -13,7 +13,8 @@ name: Release
 # and is notarised when the signing secrets are set; the Linux packages
 # (.deb, .rpm, .AppImage, Arch) and the Windows installers carry the
 # FFmpeg runtime libraries beside the binary; the Android .apk is signed
-# with the repository's key. Nothing is built until CI has passed on the tag,
+# with the repository's key. Nothing is built until CI has passed on the
+# tagged commit, on main before the tag or here when it has not,
 # and nothing is published until every bundle has been launched where it
 # was built: build-app.yml starts each one (`--version`, `--smoke`, and on
 # x86_64 under an emulated Ivy Bridge) before it uploads it, and a bundle
@@ -40,9 +41,13 @@ jobs:
     name: Tag matches the version
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       version: ${{ steps.tag.outputs.version }}
+      tested: ${{ steps.tested.outputs.tested }}
     steps:
       # The tag a person typed is checked before anything uses it: as the
       # ref to check out, in a script, or in a file name.
@@ -81,12 +86,36 @@ jobs:
           # v0.2.1-alpha.22 both produce Concat-0.2.1-* files.
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      # The same tests on the same commit give the same answer, half an
+      # hour later. Only a whole, green CI run of a push to main counts,
+      # for exactly this commit: a pull request's run tested a merge, not
+      # the commit it is listed under. With none, or no answer from
+      # GitHub, `engine` below tests the tag as before.
+      - name: Has CI passed on this commit
+        id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          passed=$(gh run list --workflow ci.yml --branch main --event push \
+            --commit "$commit" --status success --limit 1 \
+            --json url --jq '.[0].url // empty' || true)
+          if [ -n "$passed" ]; then
+            echo "CI passed on $commit: $passed" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "tested=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "no green CI run of $commit on main; testing it here" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "tested=false" >> "$GITHUB_OUTPUT"
+          fi
+
   # The engine's tests and lints, on the tagged commit: a tag on a red
   # tree is not a release. Named, because a run started by hand is on
-  # main, and without the tag CI would test main instead.
+  # main, and without the tag CI would test main instead. Skipped when
+  # main's own run has already passed on this commit.
   engine:
     name: CI
     needs: check
+    if: needs.check.outputs.tested != 'true'
     uses: ./.github/workflows/ci.yml
     with:
       ref: ${{ needs.check.outputs.tag }}
@@ -94,8 +123,16 @@ jobs:
   # Both builds are told the tag too. Left to themselves they build the
   # ref the run started on, and a run started by hand starts on main:
   # 0.2.6 shipped that way, 35 commits past the tag it was named for.
+  #
+  # The conditions are spelled out, here and in the two jobs below, because
+  # GitHub skips whatever follows a skipped job: CI has to have passed,
+  # here or on main, and a failed or cancelled one still stops everything.
   build:
     needs: [check, engine]
+    if: >-
+      ${{ !cancelled() && needs.check.result == 'success' &&
+      (needs.engine.result == 'success' ||
+      (needs.engine.result == 'skipped' && needs.check.outputs.tested == 'true')) }}
     uses: ./.github/workflows/build-app.yml
     with:
       ref: ${{ needs.check.outputs.tag }}
@@ -105,6 +142,10 @@ jobs:
   # run; a pull request's build of mobile.yml never gets it.
   phones:
     needs: [check, engine]
+    if: >-
+      ${{ !cancelled() && needs.check.result == 'success' &&
+      (needs.engine.result == 'success' ||
+      (needs.engine.result == 'skipped' && needs.check.outputs.tested == 'true')) }}
     uses: ./.github/workflows/mobile.yml
     with:
       ref: ${{ needs.check.outputs.tag }}
@@ -114,6 +155,9 @@ jobs:
   publish:
     name: Publish release
     needs: [check, build, phones]
+    if: >-
+      ${{ !cancelled() && needs.check.result == 'success' &&
+      needs.build.result == 'success' && needs.phones.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

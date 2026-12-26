@@ -12,8 +12,8 @@ name: Build app
 # Installers and binaries only: the program is not shipped as an archive
 # of a folder to unpack, so what a person downloads is what they run.
 #
-# Reusable: release.yml calls it on every tag. It is the one place the
-# build environment is described:
+# Reusable: release.yml calls it on every tag, and nightly.yml on main
+# once a night. It is the one place the build environment is described:
 #
 # - The engine links FFmpeg and compiles whisper.cpp in, so a build needs the
 #   FFmpeg 7+ development libraries (headers and import libraries), cmake, a
@@ -531,6 +531,10 @@ jobs:
           workspaces: src
           key: ${{ matrix.target }}
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST GGML ORT
+          # The repository's caches share 10 GB, and CI's and the phones'
+          # fill it. Five targets saved every night would push those out,
+          # and slow down every push to main for the sake of the night.
+          save-if: ${{ github.workflow != 'Nightly installers' }}
 
       # Compiling the window's crate takes about 20 GB at its peak - measured,
       # 14 GB before any code is generated and 20 GB as the units are handed
@@ -1219,3 +1223,6 @@ jobs:
           name: Concat-${{ matrix.platform }}-${{ matrix.arch }}
           path: stage/*
           if-no-files-found: error
+          # A night's bundles are out of date in days; 0 is the
+          # repository's own limit, for every other run.
+          retention-days: ${{ github.workflow == 'Nightly installers' && 7 || 0 }}

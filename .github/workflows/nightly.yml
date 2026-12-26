@@ -1,0 +1,62 @@
+name: Nightly installers
+
+# Builds and starts every desktop installer from main, once a night, so
+# one that no longer builds is found the next morning and not by a
+# release: CI tests the code on every push, but only build-app.yml makes
+# the bundles. The phones need no night of their own; mobile.yml builds
+# them on every push.
+#
+# Nothing is published. The bundles stay on the run for a week, for
+# trying what main has now; the builds to point anyone at are the tagged
+# releases. No secret is passed on: nothing here needs one.
+#
+# It reads the build caches and saves none (build-app.yml says why).
+on:
+  schedule:
+    # Off the hour, when GitHub's queue is shorter.
+    - cron: "17 23 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  changed:
+    name: Is there anything new
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      build: ${{ steps.look.outputs.build }}
+    steps:
+      # A commit whose night passed is not built again. One whose night
+      # failed is: the fault may have been the runner's. When GitHub does
+      # not answer, it builds.
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          passed=$(gh run list --workflow nightly.yml --branch main \
+            --commit "$GITHUB_SHA" --status success --limit 1 \
+            --json databaseId --jq '.[0].databaseId // empty' || true)
+          if [ -n "$passed" ]; then
+            echo "$GITHUB_SHA was built by run $passed; nothing to do" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "building $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: changed
+    if: needs.changed.outputs.build == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-app.yml
+    with:
+      ref: ${{ github.sha }}
