@@ -203,6 +203,7 @@ impl Studio {
                 self.handle(crate::panes::Msg::Timeline(
                     crate::panes::timeline::TimelineMsg::Reset,
                 ));
+                self.restore_lane_sizes();
                 self.on_start = false;
                 self.handle(crate::panes::Msg::Monitor(
                     crate::panes::monitor::MonitorMsg::Opened,
