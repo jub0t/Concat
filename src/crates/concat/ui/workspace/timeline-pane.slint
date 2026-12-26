@@ -162,6 +162,7 @@ export component TimelinePane inherits Rectangle {
     in property <length> menu-height;
     in property <int> menu-token;
     callback clip-context(id: string);
+    callback gap-context(seconds: float, stack-y: length);
     callback menu-selected(id: string);
 
     callback band-selected(from-seconds: float, to-seconds: float,
@@ -589,6 +590,7 @@ export component TimelinePane inherits Rectangle {
                 menu-height: root.menu-height;
                 menu-token: root.menu-token;
                 clip-context(id) => { root.clip-context(id); }
+                gap-context(at, y) => { root.gap-context(at, y); }
                 menu-selected(id) => { root.menu-selected(id); }
                 band-selected(a, b, c, d, additive) => {
                     root.band-selected(a, b, c, d, additive);

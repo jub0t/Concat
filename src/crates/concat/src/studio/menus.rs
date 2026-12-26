@@ -381,6 +381,99 @@ pub(super) fn match_commands(source: &Item, copy: ItemId, shift: TickDur) -> Vec
 }
 
 impl Studio {
+    pub fn band_clips(
+        &self,
+        rows: std::ops::RangeInclusive<i32>,
+        times: std::ops::RangeInclusive<f32>,
+    ) -> Vec<String> {
+        gaps::band(
+            self.doc(),
+            &doc_view::lanes(self.doc()),
+            rows,
+            times,
+            |lane| self.lane_locked(lane),
+        )
+    }
+
+    pub fn clear_gap_menu(&mut self) {
+        self.menu_gap = None;
+    }
+
+    pub fn open_gap_menu(&mut self, seconds: f32, y: f32) {
+        self.menu_token += 1;
+        self.menu_target = None;
+        self.menu_media = None;
+        self.menu_gap = None;
+        if !seconds.is_finite() || seconds < 0.0 || !y.is_finite() || y < 0.0 || self.echo.is_some()
+        {
+            return;
+        }
+        self.flush_commit();
+        // row_at clamps to the last lane. A click below the stack has no target.
+        let mut bottom = 0.0;
+        let lane = doc_view::lanes(self.doc()).into_iter().rev().find(|&lane| {
+            bottom += self.lane_height(lane);
+            y < bottom
+        });
+        if let Some(lane) = lane
+            && let Some(target) =
+                gaps::Target::at(self.doc(), lane, doc_view::tick(f64::from(seconds)))
+        {
+            self.menu_gap = Some((target, self.revision, crate::host::project_epoch()));
+        }
+    }
+
+    pub fn gap_action(&mut self, action: &str) -> bool {
+        let Some((target, revision, project)) = self.menu_gap.take() else {
+            return false;
+        };
+        if project != crate::host::project_epoch()
+            || revision != self.revision
+            || self.echo.is_some()
+            || self.lane_locked(target.lane)
+        {
+            return true;
+        }
+        match action {
+            "select-track" | "select-before" | "select-after" => {
+                self.end_audition();
+                self.media_focused = false;
+                self.transition_selected = None;
+                self.selection = target.select(self.doc(), action);
+            }
+            "close-gap" | "close-gaps" => {
+                let lanes = doc_view::lanes(self.doc());
+                let locked: Vec<_> = lanes
+                    .iter()
+                    .copied()
+                    .filter(|&lane| self.lane_locked(lane))
+                    .collect();
+                let linked = if lanes.first() == Some(&target.lane)
+                    && doc_view::sequence(self.doc()).is_some_and(|s| s.linkage)
+                {
+                    lanes
+                        .into_iter()
+                        .skip(1)
+                        .filter(|&lane| !self.lane_locked(lane))
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                let moves = target.moves(self.doc(), action == "close-gaps", &linked);
+                if !moves.is_empty() {
+                    let command = Command::MoveClips { moves };
+                    if gaps::conflicts(&self.document, &command, &locked) {
+                        self.notify(&t("timeline.gapBlocked"), true);
+                    } else {
+                        self.apply(command);
+                    }
+                }
+            }
+            _ => {}
+        }
+        true
+    }
+
     // ── edits from menus and the tray ──
 
     /// Split at `at`: every selected clip the instant runs through, or every

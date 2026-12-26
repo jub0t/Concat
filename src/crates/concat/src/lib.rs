@@ -1503,19 +1503,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             // usually an empty one that clears the selection.
             state.flush_commit();
             let (from_row, to_row) = (state.row_at(from_y), state.row_at(to_y));
-            let caught: Vec<String> = state
-                .clips()
-                .into_iter()
-                .filter(|(_, clip)| {
-                    let row = state.row_of_lane(clip.lane);
-                    row >= from_row
-                        && row <= to_row
-                        && doc_view::end_s(clip) as f32 >= from
-                        && doc_view::start_s(clip) as f32 <= to
-                        && !state.lane_locked(clip.lane)
-                })
-                .map(|(id, _)| id)
-                .collect();
+            let caught = state.band_clips(from_row..=to_row, from..=to);
             if additive {
                 for id in caught {
                     if !state.selection.contains(&id) {
@@ -2249,7 +2237,11 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
 
     // ── the context menu ──
+    editor.on_gap_context(on_window!(|state, at: f32, y: f32| {
+        state.open_gap_menu(at, y);
+    }));
     editor.on_clip_context(on_window!(|state, id: SharedString| {
+        state.clear_gap_menu();
         state.menu_token += 1;
         state.menu_media = None;
         if state.clip(id.as_str()).is_none() {
@@ -2264,6 +2256,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // The bin's cards share the menu's rows and token with the clips; which
     // one was asked for is what the two targets below remember.
     editor.on_media_context(on_window!(|state, row: i32| {
+        state.clear_gap_menu();
         state.menu_token += 1;
         state.menu_target = None;
         state.menu_media = if row == 0 {
@@ -2273,6 +2266,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         };
     }));
     editor.on_menu_selected(on_window!(|state, action: SharedString| {
+        if state.gap_action(action.as_str()) {
+            return;
+        }
         if let Some(id) = state.menu_media.clone() {
             match action.as_str() {
                 "import" => {

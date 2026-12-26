@@ -1326,6 +1326,7 @@ export component Lanes inherits Rectangle {
     /// where it opens is decided here, because only this side knows where the
     /// pointer was.
     callback clip-context(id: string);
+    callback gap-context(seconds: float, stack-y: length);
     callback menu-selected(id: string);
 
     in property <[MenuItemData]> menu-items;
@@ -1575,6 +1576,17 @@ export component Lanes inherits Rectangle {
             property <length> to-y;
 
             pointer-event(event) => {
+                // As on a clip, wait for release so the menu gets its first
+                // click. Neither press nor release draws a band or seeks.
+                if (event.button == PointerEventButton.right) {
+                    if (event.kind == PointerEventKind.up && !self.drawing) {
+                        menu.request-x = wheel.mouse-x;
+                        menu.request-y = wheel.mouse-y;
+                        root.asked = true;
+                        root.gap-context(root.seconds-at(self.mouse-x), root.stack-y(self.mouse-y));
+                    }
+                    return;
+                }
                 if (event.kind == PointerEventKind.down) {
                     root.floor-pressed();
                     self.additive = event.modifiers.shift;
