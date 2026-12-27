@@ -3,11 +3,11 @@
 </p>
 
 <h1 align="center">Concat</h1>
-<h3 align="center">Darmowy, otwartoźródłowy i wieloplatformowy edytor wideo.</h3>
+<h3 align="center">Darmowy, otwartoźródłowy edytor wideo na Windows, Mac, Linux i Android.</h3>
 
 <div align="center">
 
-<img src="https://cdn.jsdelivr.net/gh/jub0t/Concat@main/assets/editor.png" alt="Concat editor" width="100%" />
+<img src="https://cdn.jsdelivr.net/gh/jub0t/Concat@main/assets/editor.png" alt="Concat, darmowy otwartoźródłowy edytor wideo, z filmem, napisami i dźwiękiem na osi czasu" width="100%" />
 
 <p align="center">
   <a href="https://github.com/jub0t/Concat/releases"><img src="https://img.shields.io/github/downloads/jub0t/concat/total?style=flat&logo=github&logoColor=F8F8F8&label=Downloads&labelColor=212123&color=0568FD" alt="Total Downloads" /></a>
@@ -25,7 +25,7 @@
 
 [🇬🇧 English](../README.md) · [🇩🇪 Deutsch](README.de.md) · [🇪🇸 Español](README.es.md) · [🇫🇷 Français](README.fr.md) · [🇮🇹 Italiano](README.it.md) · [🇳🇱 Nederlands](README.nl.md) · **🇵🇱 Polski** · [🇧🇷 Português (Brasil)](README.pt-BR.md) · [🇷🇺 Русский](README.ru.md) · [🇺🇦 Українська](README.uk.md) · [🇹🇷 Türkçe](README.tr.md) · [🇦🇿 Azərbaycanca](README.az.md) · [🇭🇷 Hrvatski](README.hr.md) · [🇭🇺 Magyar](README.hu.md) · [🇮🇩 Bahasa Indonesia](README.id.md) · [🇻🇳 Tiếng Việt](README.vi.md) · [🇹🇭 ไทย](README.th.md) · [🇯🇵 日本語](README.ja.md) · [🇰🇷 한국어](README.ko.md) · [🇨🇳 简体中文](README.zh-Hans.md) · [🇹🇼 繁體中文](README.zh-TW.md) · [🇸🇦 العربية](README.ar.md) · [🇮🇱 עברית](README.he.md) · [🇮🇷 فارسی](README.fa.md) · [🇮🇳 हिन्दी](README.hi.md) · [🇵🇰 اردو](README.ur.md) · [🇧🇩 বাংলা](README.bn.md)
 
-> Przetłumaczono z angielskiego README z 11 października 2026 r. Na bieżąco aktualizowana jest wersja angielska.
+> Przetłumaczono z angielskiego README z 27 grudnia 2026 r. Na bieżąco aktualizowana jest wersja angielska.
 
 ## Płatni sponsorzy
 
@@ -42,65 +42,82 @@
 </div>
 
 > [!IMPORTANT]
-> **Oficjalna strona Concat to [concatapp.com](https://concatapp.com/).** Oficjalne wersje pochodzą tylko stamtąd i z [GitHub Releases](https://github.com/jub0t/Concat/releases). Concat jest darmowy i bez reklam, więc kopia, która kosztuje lub wyświetla reklamy, nie pochodzi od nas.
+> **Pobierz Concat z [concatapp.com](https://concatapp.com/) albo z [GitHub Releases](https://github.com/jub0t/Concat/releases), to jego dwa oficjalne adresy.** Tam zawsze jest darmowy i bez reklam.
 
 ## O Concat
 
-Concat to darmowy, otwartoźródłowy edytor wideo na systemy macOS, Windows, Linux i Android. Robi to, czego potrzebuje większość montaży: automatyczne napisy, izolację głosu, zamianę tekstu na mowę, usuwanie tła, animacje i klatki kluczowe, efekty i napisy tytułowe, montaż na wielu ścieżkach, eksport w 4K. I to bez żadnych haczyków: bez znaku wodnego, bez konta, bez subskrypcji, bez wysyłania plików.
+Concat to darmowy, otwartoźródłowy edytor wideo na Windows, macOS, Linux i Android. Tnij film, edytując jego transkrypcję, zamień długie nagranie w shorty, dodaj napisy, które podążają za każdym słowem, usuwaj tła i eksportuj w 4K. Bez znaku wodnego, bez konta, bez subskrypcji.
 
-Wszystko działa lokalnie, na natywnym silniku napisanym w Rust, z kompozytorem na GPU. Zainstaluj, wrzuć materiał, tnij. Modele AI do napisów, głosów i wycinania pobierasz raz w Ustawieniach, a potem działają offline. Twój materiał nigdy nie opuszcza dysku.
+Wszystko działa na twoim komputerze lub telefonie, AI też. Zainstaluj, wrzuć nagrania i zacznij montować. Napisy, głosy i usuwanie tła pobierasz raz, a potem działają offline. Twoje nagrania zostają u ciebie.
 
-**Nadaje się do:** TikToka, Reels i Shorts, filmów na YouTube, poradników i nagrań ekranu, fragmentów podcastów, memów.
+**Stworzony do:** filmów na TikToka, Instagram Reels, YouTube Shorts i pełnych filmów na YouTube, poradników, nagrań ekranu, fragmentów podcastów i memów.
 
-**Także dla maszyn:** API w JSON-RPC, dzięki któremu skrypty i agenci AI też mogą w nim montować wideo.
+**Gotowy na agentów AI:** wbudowany serwer MCP pozwala Claude i innym agentom montować wideo w Concat (`concat --mcp`, [konfiguracja](MCP.md)), a API JSON-RPC robi to samo dla twoich skryptów.
 
 ## Najważniejsze funkcje
 
-- 🚫 **Bez znaków wodnych. Bez konta. Bez paywalla.** Nigdy.
-- 🔒 **W 100% lokalnie.** Nic nie jest wysyłane, sztuczna inteligencja też nie. Działa offline.
-- 💬 **Automatyczne napisy.** W języku, którym mówisz, tworzone na twoim komputerze, ostylowane i od razu na osi czasu.
-- 🎤 **Izolacja głosu.** Wyciągnij głos z muzyki albo hałasu, albo go usuń, każda część na własnym poziomie.
-- 🗣️ **Zamiana tekstu na mowę + klonowanie głosu.** Darmowy lokalny głos albo dowolny głos z kilku sekund nagrania. Na komputerze.
-- 🧍 **Usuwanie tła, kluczowanie koloru i maski.** Ludzie i obiekty wycinani za ciebie, zielone tło, które samo się kluczuje, i stos masek na każdym klipie, każda z własnym trybem i klatkami kluczowymi.
-- 🌀 **Animacje wejścia, wyjścia i pętli.** Dla klipów, obrazów, napisów tytułowych i kształtów. Każda odtwarza się na swojej karcie, zanim ją wybierzesz.
-- ✨ **Ponad 100 efektów, filtrów i przejść, 25 efektów dźwiękowych.** Filmowe looki, wstrząsy i uderzenia, retro, wipe’y, wszystko na żywo w podglądzie. Przejście to klip, który przesuwasz i przycinasz jak każdy inny.
-- 🎞️ **Klatki kluczowe.** Pozycja, skala, rozmiar, obrót, krycie, głośność, parametry efektów. Wbudowany edytor krzywych.
-- 🏃 **Rampy i krzywe prędkości.** Stałe albo rysowane, gładkie albo proste. Zatrzymane klatki i odtwarzanie wstecz.
-- 🪄 **Ulepsz i Stabilizuj.** Odtwórz miękki lub stary materiał, do 2K. Uspokój drżące ujęcie.
-- ✂️ **Tnij szybko, tnij dokładnie.** Dziel, przycinaj, ripple, scalaj, powiązane napisy i nakładki, magnetyczna oś czasu, jeśli chcesz. Każde cięcie trafia w klatkę, tak samo w podglądzie i w eksporcie.
-- 🎚️ **Wiele ścieżek, wiele osi czasu.** Układaj wideo, obrazy, napisy tytułowe i kształty na tylu ścieżkach, ile chcesz. Kilka wersji montażu w jednym projekcie. Tryby mieszania, kadrowanie, odbicia.
-- 📝 **Napisy tytułowe i kształty.** Czcionki, obrys, cień, podkłady, kolorowe emoji i gotowe style dla arabskiego, chińskiego, hindi, tajskiego i ośmiu innych języków. Kształty z gradientami, gwiazdy, kontury i cienie.
-- 🎙️ **Lektor i czyszczenie głosu jednym przełącznikiem.** Nagrywaj na swoim montażu. Odszumianie, poprawa głosu, wyrównanie głośności. Plus wiewiórka, robot, telefon i reszta.
-- 📤 **Eksport.** H.264, HEVC, AV1, na własnym koderze twojego komputera. Do 4K 60, kolor 10-bitowy.
-- ⚡ **Szybko.** Proxy wbudowane, żeby 4K przewijało się płynnie. Napisy tytułowe rysują się na wszystkich rdzeniach, a każdy efekt jest gotowy w chwili otwarcia okna.
-- 🛟 **Działa dalej na każdym komputerze.** Gdy układ graficzny się poddaje, podgląd nadal się rysuje.
-- 🤖 **Skryptowalny.** API w JSON-RPC, przez które skrypty i agenci AI mogą montować wideo. Wersja zbudowana ze źródeł dodaje narzędzie wiersza poleceń.
-- 🖥️ **macOS, Windows, Linux, Android.** 27 języków. Ta sama aplikacja, te same pliki projektu.
+**Darmowy i twój**
+
+- 🚫 **Bez znaku wodnego. Bez konta. Bez paywalla.** Nigdy.
+- 🔒 **Prywatny z założenia.** Nagrania zostają na twoim urządzeniu, a montaż działa offline.
+- 🖥️ **Windows, macOS, Linux i Android.** W 27 językach, z tymi samymi plikami projektów wszędzie.
+
+**Montuj szybciej z AI**
+
+- 📜 **Edytuj wideo jak dokument.** Concat spisuje wszystko, co zostało powiedziane. Usuń słowa, a film przytnie się razem z nimi. Pauzy i wypełniacze typu „yyy” usuniesz jednym krokiem.
+- 📱 **Zamieniaj długie filmy w shorty.** Concat znajduje momenty, które bronią się same, i z każdego robi pionowy film z napisami, pilnując, by ludzie zostali w kadrze.
+- 💬 **Automatyczne napisy, słowo po słowie.** Animowane style, takie jak Karaoke, Highlight i Pop, podążają za głosem. Poprawiaj linijki na miejscu i importuj lub eksportuj napisy SRT.
+- 🥁 **Cięcie w rytm.** Wybierz piosenkę, a Concat ułoży klipy tak, by każda zmiana wypadała na uderzenie.
+- 🗣️ **Zamiana tekstu na mowę i klonowanie głosu.** Naturalne głosy w kilku językach albo dowolny głos z krótkiego nagrania.
+- 🎤 **Izolacja głosu.** Wyciągnij głos z muzyki lub hałasu i ustaw głośność każdej części.
+- 🧍 **Usuwanie tła, green screen i maski.** Wytnij ludzi i przedmioty jednym kliknięciem, usuń zielone tło i układaj warstwy masek, które poruszają się z klatkami kluczowymi.
+- 🪄 **Poprawianie i stabilizacja.** Przywróć życie nieostrym lub starym nagraniom, do 2K, i uspokój drżące ujęcia.
+
+**Niech wygląda świetnie**
+
+- 🔠 **Ponad 350 stylów tekstu i 120 czcionek.** Tytuły na każdy nastrój, od neonu po pismo odręczne, w wielu systemach pisma, w tym arabskim, chińskim, hindi, japońskim, koreańskim i tajskim. Łącz kontury, cienie, poświaty i tła w swój własny styl.
+- ✨ **Ponad 150 efektów, filtrów i przejść.** Filmowe klimaty, wstrząsy, glitche, retro klisza i wycieranki, wszystko na żywo w podglądzie. Nowe pojawiają się w bibliotece.
+- 🌀 **Animacje wejścia, wyjścia i w pętli.** Do klipów, zdjęć, tytułów i kształtów. Zobacz każdą w akcji, zanim ją wybierzesz.
+- 🎞️ **Klatki kluczowe i rampy prędkości.** Animuj położenie, rozmiar, obrót, krycie, głośność i efekty we wbudowanym edytorze krzywych. Stop-klatki i odtwarzanie wstecz w zestawie.
+- 🎙️ **Lektor i czyszczenie głosu.** Nagraj głos do montażu, usuń szum, popraw brzmienie i wyrównaj głośność. Dodaj 25 efektów audio, od robota po telefon.
+
+**Prawdziwa oś czasu**
+
+- ✂️ **Tnij szybko, tnij dokładnie.** Dzielenie, przycinanie, ripple i łączenie, z opcjonalną magnetyczną osią czasu. Każde cięcie trafia w klatkę.
+- 🎚️ **Tyle ścieżek i osi czasu, ile potrzebujesz.** Wideo, zdjęcia, tytuły i kształty, z trybami mieszania i kadrowaniem prosto na obrazie.
+- 📥 **Zabierz swoją pracę ze sobą.** Importuj projekty CapCut, dodawaj całe foldery naraz i zapisuj własne szablony.
+- ⚡ **Szybki od pierwszej sekundy.** Filmy są gotowe do montażu od razu po zaimportowaniu, a Concat wyciska z karty graficznej, ile się da.
+- 📤 **Eksport do 4K w 60 kl./s.** H.264, HEVC i AV1, kolor 10-bitowy i przezroczyste wideo.
 
 ## Pobieranie
 
-Dwie drogi:
+**[Pobierz Concat z concatapp.com](https://concatapp.com/#download)**. Strona sama dobierze wersję do twojego komputera, a [poradnik instalacji](https://concatapp.com/guides/install) przeprowadzi cię krok po kroku. Każda wersja jest też w [GitHub Releases](https://github.com/jub0t/Concat/releases).
 
-1. **[Strona internetowa](https://concatapp.com/)** poda ci właściwą wersję dla twojego komputera. Zacznij tutaj.
-2. **[GitHub Releases](https://github.com/jub0t/Concat/releases)** mają każdą wersję na każdą platformę, z instalatorami, paczkami i sumami kontrolnymi. Na wypadek, gdy wolisz wybrać samodzielnie.
+- **Windows** · 64-bitowe procesory Intel i AMD, jako instalator lub `.msi`
+- **macOS** · Apple silicon i Intel
+- **Linux** · x86_64 i ARM, jako `.deb`, `.rpm`, `.AppImage`, pakiet Arch lub społecznościowy Flatpak na [Flatpark](https://flatpark.org/apps/app.concat.editor/)
+- **Android** · telefony i tablety
 
-Concat jest w fazie **beta**: działa, ale wciąż ma swoje niedoróbki. [Daj znać](https://github.com/jub0t/Concat/issues), gdy na którąś trafisz.
+Pierwszy raz z Concat? Zacznij od [swojego pierwszego montażu](https://concatapp.com/guides/first-edit), sprawdź, [czego potrzebuje twój komputer](https://concatapp.com/guides/system-requirements), albo [zapytaj na forum](https://concatapp.com/forum/help).
 
-**Platformy**
+## Pytania
 
-- ✅ **Windows** · x86_64 (wersje na ARM są wstrzymane, zobacz [#326](https://github.com/jub0t/Concat/issues/326)). Instalator i `.msi`. Jeśli SmartScreen zatrzyma niepodpisaną wersję: **Więcej informacji** › **Uruchom mimo to**
-- ✅ **macOS** · Intel i Apple silicon. Jeśli macOS nie chce otworzyć niepodpisanej wersji: `xattr -dr com.apple.quarantine /Applications/Concat.app`
-- ✅ **Linux** · x86_64 i ARM. `.deb`, `.rpm`, `.AppImage` i pakiet dla Archa. Do tego Flatpak na **[Flatpark](https://flatpark.org/apps/app.concat.editor/)**, społecznościowym repozytorium Flatpak, które opakowuje `.deb` dla x86_64 z każdego wydania i aktualizuje się razem z nim
-- ✅ **Android** · telefony i tablety
+**Czy Concat naprawdę jest darmowy?** Tak. Cały edytor jest darmowy, bez znaku wodnego, reklam i subskrypcji.
 
-✅ Obsługiwane · 🚧 W trakcie prac · 🧪 Do przetestowania
+**Czy działa offline?** Tak. Montaż i eksport działają bez internetu, a po pobraniu także napisy, głosy i usuwanie tła.
 
-**Wymagania systemowe** i rozmiary opcjonalnych modeli znajdziesz na [stronie](https://concatapp.com/guides/system-requirements).
+**Czy potrzebuję konta?** Nie. Logowanie jest opcjonalne.
+
+**Czy moje nagrania są prywatne?** Tak. Zostają na twoim urządzeniu. [Polityka prywatności](https://concatapp.com/privacy) mówi, po co Concat łączy się z siecią.
+
+**Czy mogę go używać do YouTube, TikToka i zleceń dla klientów?** Tak. Filmy, które tworzysz, są twoje.
+
+**Czy to open source?** Tak, na licencji AGPL. Śmiało czytaj kod, buduj go i ulepszaj.
 
 ## Jak pomóc
 
 > [!IMPORTANT]
-> Najlepiej pomożesz, jeśli pobierzesz wersję ze strony [Releases](https://github.com/jub0t/Concat/releases) i zaczniesz z niej korzystać: znajdź miejsca, w których się psuje, i powiedz, co mogłoby działać lepiej.
+> Najlepiej pomożesz, jeśli będziesz [korzystać z Concat](https://github.com/jub0t/Concat/releases) i [powiesz nam](https://github.com/jub0t/Concat/issues), co uczyniłoby go jeszcze lepszym.
 >
 > Chcesz pisać kod? [CONTRIBUTING.md](../CONTRIBUTING.md) opisuje przygotowanie środowiska, strukturę repozytorium, testy do uruchomienia i licencjonowanie wkładu. Sterujesz Concat ze skryptu, usługi albo agenta? [Dokumentacja dla deweloperów](https://concatapp.com/docs) opisuje API Concat i jego transport: JSON-RPC. W [tej dyskusji](https://github.com/jub0t/Concat/discussions/3) projekt został ogłoszony.
 > 
@@ -121,3 +138,5 @@ Concat jest w fazie **beta**: działa, ale wciąż ma swoje niedoróbki. [Daj zn
 ## DMCA
 
 Jeśli uważasz, że coś w tym repozytorium, w jego wydaniach albo w rozpowszechnianym przez nie pakiecie lub modelu narusza twoje prawa autorskie, napisz na [jub0trd@gmail.com](mailto:jub0trd@gmail.com) i podaj: opis utworu, do którego masz prawa, link do miejsca, w którym znajduje się tu naruszający materiał, swoje dane kontaktowe, oświadczenie, że w dobrej wierze uważasz, iż takie użycie nie jest dozwolone ani przez ciebie, ani przez twojego pełnomocnika, ani przez prawo, oraz złożone pod rygorem odpowiedzialności za krzywoprzysięstwo oświadczenie, że zgłoszenie jest prawdziwe i że jesteś właścicielem praw lub masz upoważnienie do działania w jego imieniu, opatrzone twoim własnoręcznym lub elektronicznym podpisem. Prawidłowe zgłoszenia są rozpatrywane niezwłocznie, a każdy, czyj materiał został usunięty, może wysłać kontrzgłoszenie (counter-notice) na ten sam adres.
+
+<sub>Concat to niezależny projekt. CapCut jest znakiem towarowym swojego właściciela, a Concat nie jest z nim powiązany.</sub>

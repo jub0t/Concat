@@ -3,11 +3,11 @@
 </p>
 
 <h1 align="center">Concat</h1>
-<h3 align="center">Der kostenlose, quelloffene Videoeditor für alle Plattformen.</h3>
+<h3 align="center">Der kostenlose, quelloffene Videoeditor für Windows, Mac, Linux und Android.</h3>
 
 <div align="center">
 
-<img src="https://cdn.jsdelivr.net/gh/jub0t/Concat@main/assets/editor.png" alt="Concat editor" width="100%" />
+<img src="https://cdn.jsdelivr.net/gh/jub0t/Concat@main/assets/editor.png" alt="Concat, ein kostenloser Open-Source-Videoeditor, mit Video, Untertiteln und Ton auf der Zeitleiste" width="100%" />
 
 <p align="center">
   <a href="https://github.com/jub0t/Concat/releases"><img src="https://img.shields.io/github/downloads/jub0t/concat/total?style=flat&logo=github&logoColor=F8F8F8&label=Downloads&labelColor=212123&color=0568FD" alt="Total Downloads" /></a>
@@ -25,7 +25,7 @@
 
 [🇬🇧 English](../README.md) · **🇩🇪 Deutsch** · [🇪🇸 Español](README.es.md) · [🇫🇷 Français](README.fr.md) · [🇮🇹 Italiano](README.it.md) · [🇳🇱 Nederlands](README.nl.md) · [🇵🇱 Polski](README.pl.md) · [🇧🇷 Português (Brasil)](README.pt-BR.md) · [🇷🇺 Русский](README.ru.md) · [🇺🇦 Українська](README.uk.md) · [🇹🇷 Türkçe](README.tr.md) · [🇦🇿 Azərbaycanca](README.az.md) · [🇭🇷 Hrvatski](README.hr.md) · [🇭🇺 Magyar](README.hu.md) · [🇮🇩 Bahasa Indonesia](README.id.md) · [🇻🇳 Tiếng Việt](README.vi.md) · [🇹🇭 ไทย](README.th.md) · [🇯🇵 日本語](README.ja.md) · [🇰🇷 한국어](README.ko.md) · [🇨🇳 简体中文](README.zh-Hans.md) · [🇹🇼 繁體中文](README.zh-TW.md) · [🇸🇦 العربية](README.ar.md) · [🇮🇱 עברית](README.he.md) · [🇮🇷 فارسی](README.fa.md) · [🇮🇳 हिन्दी](README.hi.md) · [🇵🇰 اردو](README.ur.md) · [🇧🇩 বাংলা](README.bn.md)
 
-> Übersetzt aus der englischen README vom 11. Oktober 2026. Die englische Fassung ist die, die aktuell gehalten wird.
+> Übersetzt aus der englischen README vom 27. Dezember 2026. Die englische Fassung ist die, die aktuell gehalten wird.
 
 ## Zahlende Sponsoren
 
@@ -42,65 +42,82 @@
 </div>
 
 > [!IMPORTANT]
-> **Die offizielle Website von Concat ist [concatapp.com](https://concatapp.com/).** Offizielle Builds gibt es nur dort und bei [GitHub Releases](https://github.com/jub0t/Concat/releases). Concat ist kostenlos und werbefrei: Eine Kopie, die Geld kostet oder Werbung zeigt, stammt nicht von uns.
+> **Hol dir Concat auf [concatapp.com](https://concatapp.com/) oder bei [GitHub Releases](https://github.com/jub0t/Concat/releases), seinen zwei offiziellen Adressen.** Dort ist es immer kostenlos und werbefrei.
 
 ## Über Concat
 
-Concat ist ein kostenloser, quelloffener Videoeditor für macOS, Windows, Linux und Android. Er kann, was die meisten Schnitte brauchen: automatische Untertitel, Stimmisolierung, Text-zu-Sprache, Hintergrundentfernung, Animationen und Keyframes, Effekte und Titel, Schnitt auf mehreren Spuren, 4K-Export. Ohne die Haken: kein Wasserzeichen, kein Konto, kein Abo, kein Upload.
+Concat ist ein kostenloser, quelloffener Videoeditor für Windows, macOS, Linux und Android. Schneide dein Video, indem du sein Transkript bearbeitest, mach aus einer langen Aufnahme Shorts, füge Untertitel hinzu, die jedem Wort folgen, entferne Hintergründe und exportiere in 4K. Kein Wasserzeichen, kein Konto, kein Abo.
 
-Alles läuft lokal auf einer nativen Rust-Engine mit GPU-Compositor. Installieren, Material hineinziehen, schneiden. Die KI-Modelle für Untertitel, Stimmen und Freisteller werden einmal in den Einstellungen geladen und arbeiten danach offline. Dein Material verlässt deine Festplatte nie.
+Alles läuft auf deinem eigenen Computer oder Handy, auch die KI. Installieren, Material hineinziehen und losschneiden. Untertitel, Stimmen und Hintergrundentfernung werden einmal heruntergeladen und funktionieren dann offline. Dein Material bleibt bei dir.
 
-**Gut für:** TikTok, Reels und Shorts, YouTube-Videos, Tutorials und Bildschirmaufnahmen, Podcast-Clips, Memes.
+**Gemacht für:** TikTok-Videos, Instagram Reels, YouTube Shorts und lange YouTube-Videos, Tutorials, Bildschirmaufnahmen, Podcast-Clips und Memes.
 
-**Auch für Maschinen:** eine JSON-RPC-API, damit auch Skripte und KI-Agenten damit Video schneiden können.
+**Bereit für KI-Agenten:** Mit dem eingebauten MCP-Server können Claude und andere Agenten Videos mit Concat schneiden (`concat --mcp`, [einrichten](MCP.md)), und eine JSON-RPC-API macht dasselbe für deine Skripte.
 
 ## Highlights
 
-- 🚫 **Keine Wasserzeichen. Kein Konto. Keine Bezahlschranke.** Niemals.
-- 🔒 **100 % lokal.** Nichts wird hochgeladen, auch die KI nicht. Funktioniert offline.
-- 💬 **Automatische Untertitel.** In der Sprache, die du sprichst, auf deinem Rechner erzeugt, gestylt und auf der Zeitleiste.
-- 🎤 **Stimme isolieren.** Hol eine Stimme aus Musik oder Lärm heraus, oder nimm sie heraus, jeder Teil mit eigener Lautstärke.
-- 🗣️ **Text-zu-Sprache + Stimmklonen.** Eine kostenlose lokale Stimme, oder jede Stimme aus ein paar Sekunden Aufnahme. Auf dem Desktop.
-- 🧍 **Hintergrundentfernung, Chroma-Key und Masken.** Personen und Objekte werden für dich freigestellt, ein Greenscreen, der sich selbst keyt, und ein Stapel Masken auf jedem Clip, jede mit eigenem Modus und eigenen Keyframes.
-- 🌀 **Ein-, Aus- und Schleifen-Animationen.** Für Clips, Bilder, Titel und Formen. Jede spielt auf ihrer Karte ab, bevor du sie wählst.
-- ✨ **Über 100 Effekte, Filter und Übergänge, 25 Soundeffekte.** Filmische Looks, Wackler und Einschläge, Retro, Wischer, alles live in der Vorschau. Ein Übergang ist ein Clip, den du wie jeden anderen verschiebst und trimmst.
-- 🎞️ **Keyframes.** Position, Skalierung, Größe, Drehung, Deckkraft, Lautstärke, Effektparameter. Kurveneditor eingebaut.
-- 🏃 **Tempo-Rampen und -Kurven.** Konstant oder gezeichnet, glatt oder gerade. Standbilder und Rückwärts.
-- 🪄 **Verbessern und Stabilisieren.** Weiches oder altes Material auffrischen, bis 2K. Ein verwackeltes Bild beruhigen.
-- ✂️ **Schnell schneiden, genau schneiden.** Teilen, Trimmen, Ripple, Zusammenführen, verknüpfte Untertitel und Overlays, auf Wunsch eine magnetische Zeitleiste. Jeder Schnitt sitzt auf dem Bild, in Vorschau und Export gleich.
-- 🎚️ **Mehrere Spuren, mehrere Zeitleisten.** Video, Standbilder, Titel und Formen auf beliebig vielen Spuren stapeln. Mehrere Schnittfassungen in einem Projekt. Mischmodi, Zuschneiden, Spiegeln.
-- 📝 **Titel und Formen.** Schriften, Kontur, Schatten, Hintergrundplatten, farbige Emojis und Vorlagen für Arabisch, Chinesisch, Hindi, Thai und acht weitere Sprachen. Formen mit Verläufen, Sternen, Umrissen und Schatten.
-- 🎙️ **Voiceover und Stimmbereinigung mit einem Schalter.** Sprich über deinen Schnitt. Rauschen entfernen, Stimme verbessern, Lautstärke angleichen. Dazu Chipmunk, Roboter, Telefon und Co.
-- 📤 **Export.** H.264, HEVC, AV1, mit dem eigenen Encoder deines Computers. Bis zu 4K 60, 10-Bit-Farbe.
-- ⚡ **Schnell.** Proxys eingebaut, damit 4K flüssig scrubbt. Titel werden auf allen Kernen gezeichnet, und jeder Effekt ist bereit, sobald sich das Fenster öffnet.
-- 🛟 **Läuft auf jedem Rechner weiter.** Wenn der Grafikchip aufgibt, zeichnet die Vorschau weiter.
-- 🤖 **Skriptbar.** Eine JSON-RPC-API, mit der Skripte und KI-Agenten Video schneiden können. Ein Build aus dem Quellcode bringt zusätzlich ein Kommandozeilenwerkzeug mit.
-- 🖥️ **macOS, Windows, Linux, Android.** 27 Sprachen. Dieselbe App, dieselben Projektdateien.
+**Kostenlos und ganz deins**
+
+- 🚫 **Kein Wasserzeichen. Kein Konto. Keine Bezahlschranke.** Niemals.
+- 🔒 **Privat von Grund auf.** Dein Material bleibt auf deinem Gerät, und Schneiden geht auch offline.
+- 🖥️ **Windows, macOS, Linux und Android.** In 27 Sprachen, überall mit denselben Projektdateien.
+
+**Schneller schneiden mit KI**
+
+- 📜 **Schneide Videos wie ein Dokument.** Concat schreibt alles mit, was gesagt wird. Lösch Wörter, und das Video wird mitgeschnitten. Pausen und Füllwörter wie „ähm“ räumst du in einem Schritt weg.
+- 📱 **Mach aus langen Videos Shorts.** Concat findet die Momente, die für sich stehen, und macht aus jedem ein Hochkantvideo mit Untertiteln, bei dem die Menschen im Bild bleiben.
+- 💬 **Automatische Untertitel, Wort für Wort.** Animierte Stile wie Karaoke, Highlight und Pop folgen der Stimme. Bearbeite die Zeilen direkt im Bild und importiere oder exportiere SRT-Untertitel.
+- 🥁 **Schnitt im Takt.** Wähl einen Song, und Concat ordnet deine Clips so an, dass jeder Wechsel auf einen Beat fällt.
+- 🗣️ **Text-zu-Sprache und Stimmklonen.** Natürliche Stimmen in mehreren Sprachen, oder jede Stimme aus einer kurzen Aufnahme.
+- 🎤 **Stimme isolieren.** Hol eine Stimme aus Musik oder Lärm heraus und stell die Lautstärke jedes Teils ein.
+- 🧍 **Hintergrundentfernung, Greenscreen und Masken.** Stell Personen und Objekte mit einem Klick frei, key einen Greenscreen und staple Masken, die sich mit Keyframes bewegen.
+- 🪄 **Verbessern und Stabilisieren.** Erweck weiches oder altes Material zu neuem Leben, bis 2K, und beruhige verwackelte Aufnahmen.
+
+**Richtig gut aussehen**
+
+- 🔠 **Über 350 Textstile und über 120 Schriften.** Titel für jede Stimmung, von Neon bis handgeschrieben, in vielen Schriftsystemen, darunter Arabisch, Chinesisch, Hindi, Japanisch, Koreanisch und Thai. Kombiniere Konturen, Schatten, Leuchten und Hintergrundplatten zu deinem eigenen Look.
+- ✨ **Über 150 Effekte, Filter und Übergänge.** Filmische Looks, Wackler, Glitches, Retro-Film und Wischer, alles live in der Vorschau. Neue kommen in der Bibliothek dazu.
+- 🌀 **Ein-, Aus- und Schleifen-Animationen.** Für Clips, Bilder, Titel und Formen. Sieh dir jede an, bevor du sie wählst.
+- 🎞️ **Keyframes und Tempo-Rampen.** Animiere Position, Größe, Drehung, Deckkraft, Lautstärke und Effekte mit dem eingebauten Kurveneditor. Standbilder und Rückwärts inklusive.
+- 🎙️ **Voiceover und Stimmbereinigung.** Sprich über deinen Schnitt, entferne Rauschen, verbessere die Stimme und gleiche die Lautstärke an. Dazu 25 Audioeffekte, von Roboter bis Telefon.
+
+**Eine echte Zeitleiste**
+
+- ✂️ **Schnell schneiden, genau schneiden.** Teilen, Trimmen, Ripple und Zusammenführen, auf Wunsch mit magnetischer Zeitleiste. Jeder Schnitt sitzt auf dem Bild.
+- 🎚️ **So viele Spuren und Zeitleisten, wie du brauchst.** Video, Bilder, Titel und Formen, mit Mischmodi und Zuschneiden direkt im Bild.
+- 📥 **Bring deine Arbeit mit.** Importiere CapCut-Projekte, füge ganze Ordner auf einmal hinzu und speichere eigene Vorlagen.
+- ⚡ **Schnell ab der ersten Sekunde.** Videos sind direkt nach dem Import bereit zum Schneiden, und Concat holt das Beste aus deiner Grafikkarte heraus.
+- 📤 **Export bis 4K mit 60 fps.** H.264, HEVC und AV1, 10-Bit-Farbe und transparentes Video.
 
 ## Download
 
-Zwei Wege hinein:
+**[Lade Concat auf concatapp.com herunter](https://concatapp.com/#download)**. Die Seite wählt die richtige Version für deinen Computer, und die [Installationsanleitung](https://concatapp.com/guides/install) führt dich Schritt für Schritt durch. Jede Version gibt es auch bei [GitHub Releases](https://github.com/jub0t/Concat/releases).
 
-1. **[Die Website](https://concatapp.com/)** gibt dir den passenden Build für deinen Rechner. Fang hier an.
-2. **[GitHub Releases](https://github.com/jub0t/Concat/releases)** hat jeden Build für jede Plattform, mit Installern, Paketen und Prüfsummen. Für den Fall, dass du selbst wählen willst.
+- **Windows** · 64-Bit Intel und AMD, als Setup oder `.msi`
+- **macOS** · Apple Silicon und Intel
+- **Linux** · x86_64 und ARM, als `.deb`, `.rpm`, `.AppImage`, Arch-Paket oder Community-Flatpak auf [Flatpark](https://flatpark.org/apps/app.concat.editor/)
+- **Android** · Telefone und Tablets
 
-Concat ist in der **Beta**: Es funktioniert, hat aber noch Kanten. [Sag Bescheid](https://github.com/jub0t/Concat/issues), wenn du eine findest.
+Neu bei Concat? Starte mit [deinem ersten Schnitt](https://concatapp.com/guides/first-edit), schau nach, [was dein Computer braucht](https://concatapp.com/guides/system-requirements), oder [frag im Forum](https://concatapp.com/forum/help).
 
-**Plattformen**
+## Fragen
 
-- ✅ **Windows** · x86_64 (ARM-Builds sind pausiert, siehe [#326](https://github.com/jub0t/Concat/issues/326)). Ein Setup und eine `.msi`. Wenn SmartScreen einen unsignierten Build stoppt: **Weitere Informationen** › **Trotzdem ausführen**
-- ✅ **macOS** · Intel und Apple Silicon. Wenn macOS einen unsignierten Build nicht öffnen will: `xattr -dr com.apple.quarantine /Applications/Concat.app`
-- ✅ **Linux** · x86_64 und ARM. `.deb`, `.rpm`, `.AppImage` und ein Arch-Paket. Außerdem ein Flatpak auf **[Flatpark](https://flatpark.org/apps/app.concat.editor/)**, einem Community-Flatpak-Remote, das die x86_64-`.deb` jeder Version verpackt und mit ihr aktualisiert
-- ✅ **Android** · Telefone und Tablets
+**Ist Concat wirklich kostenlos?** Ja. Der ganze Editor ist kostenlos, ohne Wasserzeichen, Werbung oder Abo.
 
-✅ Unterstützt · 🚧 In Arbeit · 🧪 Noch zu testen
+**Funktioniert es offline?** Ja. Schneiden und Exportieren gehen ohne Internet, und Untertitel, Stimmen und Hintergrundentfernung nach dem Herunterladen auch.
 
-**Systemanforderungen** und die Größen der optionalen Modelle stehen auf [der Website](https://concatapp.com/guides/system-requirements).
+**Brauche ich ein Konto?** Nein. Die Anmeldung ist freiwillig.
+
+**Bleibt mein Material privat?** Ja. Es bleibt auf deinem Gerät. In der [Datenschutzerklärung](https://concatapp.com/privacy) steht, wofür Concat online geht.
+
+**Kann ich es für YouTube, TikTok und Kundenaufträge nutzen?** Ja. Die Videos, die du machst, gehören dir.
+
+**Ist es Open Source?** Ja, unter der AGPL. Du darfst den Code gern lesen, bauen und verbessern.
 
 ## Mitmachen
 
 > [!IMPORTANT]
-> Am besten hilfst du, indem du dir einen Build von der [Releases](https://github.com/jub0t/Concat/releases)-Seite holst und ihn benutzt: finde, wo er bricht, und sag, wo er besser sein könnte.
+> Am besten hilfst du, indem du [Concat benutzt](https://github.com/jub0t/Concat/releases) und [uns sagst](https://github.com/jub0t/Concat/issues), was es noch besser machen würde.
 >
 > Bereit, Code zu schreiben? [CONTRIBUTING.md](../CONTRIBUTING.md) beschreibt die Einrichtung, den Aufbau des Baums, die auszuführenden Prüfungen und wie Beiträge lizenziert werden. Du steuerst Concat aus einem Skript, einem Dienst oder einem Agenten? [Die Entwicklerdokumentation](https://concatapp.com/docs) beschreibt die Concat-API und ihren Transport: JSON-RPC. [In dieser Discussion](https://github.com/jub0t/Concat/discussions/3) wurde das Projekt angekündigt.
 > 
@@ -121,3 +138,5 @@ Concat ist in der **Beta**: Es funktioniert, hat aber noch Kanten. [Sag Bescheid
 ## DMCA
 
 Wenn du glaubst, dass etwas in diesem Repository, in seinen Releases oder in einem Paket oder Modell, das es verbreitet, dein Urheberrecht verletzt, schreib eine E-Mail an [jub0trd@gmail.com](mailto:jub0trd@gmail.com) mit einer Beschreibung des Werks, das dir gehört, einem Link zu der Stelle, an der das verletzende Material hier erscheint, deinen Kontaktdaten, einer Erklärung, dass du in gutem Glauben annimmst, dass die Nutzung weder von dir noch von deinem Vertreter noch vom Gesetz erlaubt ist, und einer Erklärung unter Strafandrohung für Meineid, dass die Mitteilung zutrifft und dass du der Rechteinhaber oder befugt bist, für ihn zu handeln, versehen mit deiner handschriftlichen oder elektronischen Unterschrift. Gültige Mitteilungen werden umgehend bearbeitet, und wessen Material entfernt wird, kann eine Gegendarstellung (Counter-Notice) an dieselbe Adresse schicken.
+
+<sub>Concat ist ein unabhängiges Projekt. CapCut ist eine Marke seines Inhabers, und Concat steht in keiner Verbindung damit.</sub>

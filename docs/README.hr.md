@@ -3,11 +3,11 @@
 </p>
 
 <h1 align="center">Concat</h1>
-<h3 align="center">Besplatan videouređivač otvorenog koda, za sve platforme.</h3>
+<h3 align="center">Besplatan videouređivač otvorenog koda za Windows, Mac, Linux i Android.</h3>
 
 <div align="center">
 
-<img src="https://cdn.jsdelivr.net/gh/jub0t/Concat@main/assets/editor.png" alt="Concat editor" width="100%" />
+<img src="https://cdn.jsdelivr.net/gh/jub0t/Concat@main/assets/editor.png" alt="Concat, besplatan videouređivač otvorenog koda, s videom, titlovima i zvukom na vremenskoj crti" width="100%" />
 
 <p align="center">
   <a href="https://github.com/jub0t/Concat/releases"><img src="https://img.shields.io/github/downloads/jub0t/concat/total?style=flat&logo=github&logoColor=F8F8F8&label=Downloads&labelColor=212123&color=0568FD" alt="Total Downloads" /></a>
@@ -25,7 +25,7 @@
 
 [🇬🇧 English](../README.md) · [🇩🇪 Deutsch](README.de.md) · [🇪🇸 Español](README.es.md) · [🇫🇷 Français](README.fr.md) · [🇮🇹 Italiano](README.it.md) · [🇳🇱 Nederlands](README.nl.md) · [🇵🇱 Polski](README.pl.md) · [🇧🇷 Português (Brasil)](README.pt-BR.md) · [🇷🇺 Русский](README.ru.md) · [🇺🇦 Українська](README.uk.md) · [🇹🇷 Türkçe](README.tr.md) · [🇦🇿 Azərbaycanca](README.az.md) · **🇭🇷 Hrvatski** · [🇭🇺 Magyar](README.hu.md) · [🇮🇩 Bahasa Indonesia](README.id.md) · [🇻🇳 Tiếng Việt](README.vi.md) · [🇹🇭 ไทย](README.th.md) · [🇯🇵 日本語](README.ja.md) · [🇰🇷 한국어](README.ko.md) · [🇨🇳 简体中文](README.zh-Hans.md) · [🇹🇼 繁體中文](README.zh-TW.md) · [🇸🇦 العربية](README.ar.md) · [🇮🇱 עברית](README.he.md) · [🇮🇷 فارسی](README.fa.md) · [🇮🇳 हिन्दी](README.hi.md) · [🇵🇰 اردو](README.ur.md) · [🇧🇩 বাংলা](README.bn.md)
 
-> Prevedeno s engleskog README-a 11. listopada 2026. Engleska je verzija ona koja se održava ažurnom.
+> Prevedeno s engleskog README-a 27. prosinca 2026. Engleska je verzija ona koja se održava ažurnom.
 
 ## Plaćeni sponzori
 
@@ -42,65 +42,82 @@
 </div>
 
 > [!IMPORTANT]
-> **Službena web-stranica Concata je [concatapp.com](https://concatapp.com/).** Službene verzije dolaze samo odande i s [GitHub Releases](https://github.com/jub0t/Concat/releases). Concat je besplatan i bez oglasa, pa kopija koja se plaća ili prikazuje oglase nije naša.
+> **Preuzmite Concat s [concatapp.com](https://concatapp.com/) ili s [GitHub Releases](https://github.com/jub0t/Concat/releases), to su njegove dvije službene adrese.** Ondje je uvijek besplatan i bez oglasa.
 
 ## O projektu
 
-Concat je besplatan videouređivač otvorenog koda za macOS, Windows, Linux i Android. Pokriva ono što treba većini montaža: automatske titlove, izdvajanje glasa, pretvorbu teksta u govor, uklanjanje pozadine, animacije i ključne kadrove, efekte i naslove, višetračno rezanje, izvoz u 4K. Bez ikakvih kvaka: bez vodenog žiga, bez računa, bez pretplate, bez učitavanja.
+Concat je besplatan videouređivač otvorenog koda za Windows, macOS, Linux i Android. Režite video uređujući njegov transkript, pretvorite dugu snimku u shortse, dodajte titlove koji prate svaku riječ, uklonite pozadine i izvezite u 4K. Bez vodenog žiga, bez računa, bez pretplate.
 
-Sve se izvodi lokalno na nativnom Rust motoru s GPU kompozitorom. Instalirajte, ubacite snimke, režite. AI modeli za titlove, glasove i izrezivanje preuzimaju se jednom iz Postavki i nakon toga rade izvan mreže. Vaše snimke nikada ne napuštaju vaš disk.
+Sve radi na vašem računalu ili mobitelu, uključujući umjetnu inteligenciju. Instalirajte ga, ubacite snimke i počnite uređivati. Titlovi, glasovi i uklanjanje pozadine preuzimaju se jednom, a zatim rade bez interneta. Vaše snimke ostaju kod vas.
 
-**Dobro za:** TikTok, Reels i Shorts, YouTube videe, tutorijale i snimke zaslona, isječke podcasta, memeove.
+**Napravljen za:** TikTok videe, Instagram Reels, YouTube Shorts i duge YouTube videe, tutorijale, snimke zaslona, isječke podcasta i memeove.
 
-**I za strojeve:** JSON-RPC API, pa skripte i AI agenti također mogu njime rezati video.
+**Spreman za AI agente:** ugrađeni MCP poslužitelj omogućuje Claudeu i drugim agentima da uređuju video u Concatu (`concat --mcp`, [postavljanje](MCP.md)), a JSON-RPC API isto čini za vaše skripte.
 
 ## Istaknuto
 
-- 🚫 **Bez vodenih žigova. Bez računa. Bez naplate.** Nikad.
-- 🔒 **100 % lokalno.** Ništa se ne učitava, ni umjetna inteligencija. Radi izvan mreže.
-- 💬 **Automatski titlovi.** Na jeziku kojim govorite, napravljeni na vašem računalu, stilizirani i odmah na vremenskoj crti.
-- 🎤 **Izdvajanje glasa.** Izvucite glas iz glazbe ili buke, ili ga uklonite, svaki dio na svojoj razini.
-- 🗣️ **Pretvorba teksta u govor + kloniranje glasa.** Besplatan lokalni glas ili bilo koji glas iz nekoliko sekundi snimke. Na računalu.
-- 🧍 **Uklanjanje pozadine, chroma key i maske.** Ljudi i objekti izrezani umjesto vas, zeleni zaslon koji se sam uklanja i hrpa maski na svakom klipu, svaka sa svojim načinom i ključnim kadrovima.
-- 🌀 **Animacije ulaza, izlaza i petlje.** Za klipove, slike, naslove i oblike. Svaka se reproducira na svojoj kartici prije nego što je odaberete.
-- ✨ **Više od 100 efekata, filtara i prijelaza, 25 zvučnih efekata.** Filmski izgledi, tresnje i udari, retro, brisanja, sve uživo u pregledu. Prijelaz je klip koji pomičete i skraćujete kao i svaki drugi.
-- 🎞️ **Ključni kadrovi.** Položaj, mjerilo, veličina, rotacija, neprozirnost, glasnoća, parametri efekata. Uređivač krivulja je ugrađen.
-- 🏃 **Rampe i krivulje brzine.** Stalne ili nacrtane, glatke ili ravne. Zamrznuti kadrovi i obrnuto.
-- 🪄 **Poboljšaj i Stabiliziraj.** Obnovite mutan ili stari snimak, do 2K. Smirite drhtav kadar.
-- ✂️ **Režite brzo, režite točno.** Podijeli, skrati, ripple, spoji, povezani titlovi i preklapanja, magnetska vremenska crta ako je želite. Svaki rez pada točno na kadar, jednako u pregledu i u izvozu.
-- 🎚️ **Višetračno, s više vremenskih crta.** Slažite video, slike, naslove i oblike na koliko god tračaka želite. Više rezova u jednom projektu. Načini stapanja, obrezivanje, zrcaljenje.
-- 📝 **Naslovi i oblici.** Fontovi, obrub, sjena, podloge, emotikoni u boji i predlošci za arapski, kineski, hindi, tajlandski i još osam jezika. Oblici s gradijentima, zvijezde, obrisi i sjene.
-- 🎙️ **Govorni komentar i čišćenje glasa jednim prekidačem.** Snimajte preko svog reza. Uklanjanje šuma, poboljšanje glasa, izjednačavanje glasnoće. Plus vjeverica, robot, telefon i društvo.
-- 📤 **Izvoz.** H.264, HEVC, AV1, na kodeku samog računala. Do 4K 60, 10-bitna boja.
-- ⚡ **Brzo.** Proxyji su ugrađeni da se 4K glatko pomiče. Naslovi se crtaju na svim jezgrama, a svaki je efekt spreman čim se prozor otvori.
-- 🛟 **Nastavlja raditi na svakom računalu.** Kad grafički čip odustane, pregled i dalje crta.
-- 🤖 **Skriptabilan.** JSON-RPC API kojim skripte i AI agenti mogu rezati video. Inačica izgrađena iz izvornog koda dodaje alat za naredbeni redak.
-- 🖥️ **macOS, Windows, Linux, Android.** 27 jezika. Ista aplikacija, iste datoteke projekata.
+**Besplatan i vaš**
+
+- 🚫 **Bez vodenog žiga. Bez računa. Bez naplate.** Nikad.
+- 🔒 **Privatan u samoj osnovi.** Snimke ostaju na vašem uređaju, a uređivanje radi i bez interneta.
+- 🖥️ **Windows, macOS, Linux i Android.** Na 27 jezika, s istim datotekama projekata svugdje.
+
+**Uređujte brže uz umjetnu inteligenciju**
+
+- 📜 **Uređujte video kao dokument.** Concat zapiše sve što se izgovori. Izbrišite riječi i video se reže zajedno s njima. Stanke i poštapalice poput „ovaj” uklonite u jednom koraku.
+- 📱 **Pretvorite duge videe u shortse.** Concat pronalazi trenutke koji stoje sami za sebe i od svakog radi okomiti video s titlovima, pazeći da ljudi ostanu u kadru.
+- 💬 **Automatski titlovi, riječ po riječ.** Animirani stilovi kao što su Karaoke, Highlight i Pop prate glas. Uređujte retke na licu mjesta i uvozite ili izvozite SRT titlove.
+- 🥁 **Rezanje u ritmu.** Odaberite pjesmu i Concat će posložiti vaše klipove tako da svaka izmjena padne na ritam.
+- 🗣️ **Pretvorba teksta u govor i kloniranje glasa.** Prirodni glasovi na više jezika ili bilo koji glas iz kratke snimke.
+- 🎤 **Izdvajanje glasa.** Izvucite glas iz glazbe ili buke i podesite razinu svakog dijela.
+- 🧍 **Uklanjanje pozadine, zeleni zaslon i maske.** Izrežite ljude i predmete jednim klikom, uklonite zeleni zaslon i slažite maske koje se miču uz ključne kadrove.
+- 🪄 **Poboljšajte i stabilizirajte.** Vratite život mutnim ili starim snimkama, do 2K, i umirite drhtave kadrove.
+
+**Neka izgleda sjajno**
+
+- 🔠 **Više od 350 stilova teksta i 120 fontova.** Naslovi za svako raspoloženje, od neonskih do rukopisnih, na mnogim pismima, među kojima su arapsko, kinesko, hindsko, japansko, korejsko i tajlandsko. Kombinirajte obrube, sjene, sjaj i podloge u vlastiti izgled.
+- ✨ **Više od 150 efekata, filtara i prijelaza.** Filmski izgledi, tresnje, glitchevi, retro film i brisanja, sve uživo u pregledu. Novi stižu u biblioteku.
+- 🌀 **Animacije ulaza, izlaza i petlje.** Za klipove, slike, naslove i oblike. Pogledajte svaku u pokretu prije nego što je odaberete.
+- 🎞️ **Ključni kadrovi i rampe brzine.** Animirajte položaj, veličinu, rotaciju, neprozirnost, glasnoću i efekte uz ugrađeni uređivač krivulja. Tu su i zamrznuti kadrovi te reprodukcija unatrag.
+- 🎙️ **Naracija i čišćenje glasa.** Snimite glas preko montaže, zatim uklonite šum, poboljšajte glas i ujednačite glasnoću. Dodajte 25 zvučnih efekata, od robota do telefona.
+
+**Prava vremenska crta**
+
+- ✂️ **Režite brzo, režite točno.** Dijeljenje, skraćivanje, ripple i spajanje, uz magnetsku vremensku crtu po želji. Svaki rez pada točno na kadar.
+- 🎚️ **Onoliko traka i vremenskih crta koliko trebate.** Video, slike, naslovi i oblici, s načinima stapanja i obrezivanjem izravno na slici.
+- 📥 **Ponesite svoj rad sa sobom.** Uvezite CapCut projekte, dodajte cijele mape odjednom i spremite vlastite predloške.
+- ⚡ **Brz od prve sekunde.** Videi su spremni za uređivanje čim ih uvezete, a Concat izvlači najviše iz vaše grafičke kartice.
+- 📤 **Izvoz do 4K pri 60 fps.** H.264, HEVC i AV1, 10-bitna boja i prozirni video.
 
 ## Preuzimanje
 
-Dva ulaza:
+**[Preuzmite Concat s concatapp.com](https://concatapp.com/#download)**. Stranica odabire pravu verziju za vaše računalo, a [vodič za instalaciju](https://concatapp.com/guides/install) vodi vas korak po korak. Sve verzije nalaze se i na [GitHub Releases](https://github.com/jub0t/Concat/releases).
 
-1. **[Web-stranica](https://concatapp.com/)** daje vam pravu inačicu za vaše računalo. Počnite ovdje.
-2. **[GitHub Releases](https://github.com/jub0t/Concat/releases)** ima svaku inačicu za svaku platformu, s instalacijama, paketima i kontrolnim zbrojevima. Za kad želite birati.
+- **Windows** · 64-bitni Intel i AMD, kao instalacija ili `.msi`
+- **macOS** · Apple silicon i Intel
+- **Linux** · x86_64 i ARM, kao `.deb`, `.rpm`, `.AppImage`, Arch paket ili Flatpak zajednice na [Flatparku](https://flatpark.org/apps/app.concat.editor/)
+- **Android** · mobiteli i tableti
 
-Concat je u **beti**: radi, a još ima rubova. [Javite](https://github.com/jub0t/Concat/issues) kad naiđete na jedan.
+Prvi put koristite Concat? Krenite od [svoje prve montaže](https://concatapp.com/guides/first-edit), pogledajte [što vaše računalo treba](https://concatapp.com/guides/system-requirements) ili [pitajte na forumu](https://concatapp.com/forum/help).
 
-**Platforme**
+## Pitanja
 
-- ✅ **Windows** · x86_64 (ARM inačice su pauzirane, vidi [#326](https://github.com/jub0t/Concat/issues/326)). Instalacija i `.msi`. Ako SmartScreen zaustavi nepotpisanu inačicu: **Više informacija** › **Svejedno pokreni**
-- ✅ **macOS** · Intel i Apple Silicon. Ako macOS odbije otvoriti nepotpisanu inačicu: `xattr -dr com.apple.quarantine /Applications/Concat.app`
-- ✅ **Linux** · x86_64 i ARM. `.deb`, `.rpm`, `.AppImage` i Arch paket. Također Flatpak na **[Flatparku](https://flatpark.org/apps/app.concat.editor/)**, Flatpak repozitoriju zajednice koji omata x86_64 `.deb` svakog izdanja i ažurira se s njim
-- ✅ **Android** · telefoni i tableti
+**Je li Concat stvarno besplatan?** Da. Cijeli uređivač je besplatan, bez vodenog žiga, oglasa i pretplate.
 
-✅ Podržano · 🚧 U izradi · 🧪 Za testiranje
+**Radi li bez interneta?** Da. Uređivanje i izvoz rade bez interneta, a nakon preuzimanja i titlovi, glasovi i uklanjanje pozadine.
 
-**Zahtjevi sustava** i veličine neobaveznih modela nalaze se na [web-stranici](https://concatapp.com/guides/system-requirements).
+**Trebam li račun?** Ne. Prijava nije obavezna.
+
+**Jesu li moje snimke privatne?** Da. Ostaju na vašem uređaju. U [pravilima privatnosti](https://concatapp.com/privacy) piše zbog čega Concat ide na internet.
+
+**Smijem li ga koristiti za YouTube, TikTok i poslove za klijente?** Da. Videi koje napravite vaši su.
+
+**Je li otvorenog koda?** Da, pod licencom AGPL. Slobodno ga čitajte, izgradite i poboljšajte.
 
 ## Kako doprinijeti
 
 > [!IMPORTANT]
-> Najbolji način doprinosa jest uzeti inačicu sa stranice [Releases](https://github.com/jub0t/Concat/releases) i koristiti je: pronaći gdje puca i reći gdje bi mogla biti bolja.
+> Najbolji način doprinosa jest [koristiti Concat](https://github.com/jub0t/Concat/releases) i [reći nam](https://github.com/jub0t/Concat/issues) što bi ga učinilo još boljim.
 >
 > Spremni pisati kod? [CONTRIBUTING.md](../CONTRIBUTING.md) pokriva postavljanje, raspored stabla, provjere koje treba pokrenuti i kako se doprinosi licenciraju. Upravljate Concatom iz skripte, servisa ili agenta? [Dokumentacija za razvojne programere](https://concatapp.com/docs) pokriva Concat API i njegov prijenos: JSON-RPC. [U ovoj raspravi](https://github.com/jub0t/Concat/discussions/3) projekt je najavljen.
 > 
@@ -121,3 +138,5 @@ Concat je u **beti**: radi, a još ima rubova. [Javite](https://github.com/jub0t
 ## DMCA
 
 Ako smatrate da nešto u ovom repozitoriju, njegovim izdanjima ili paketu ili modelu koji distribuira krši vaša autorska prava, pošaljite e-poruku na [jub0trd@gmail.com](mailto:jub0trd@gmail.com) s opisom djela čiji ste vlasnik, poveznicom na mjesto na kojem se ovdje pojavljuje sporni materijal, svojim podacima za kontakt, izjavom da u dobroj vjeri smatrate da tu upotrebu nisu odobrili ni vi, ni vaš zastupnik, ni zakon, te izjavom, pod prijetnjom kaznene odgovornosti za lažni iskaz, da je obavijest točna i da ste vlasnik ili ste ovlašteni djelovati u ime vlasnika, potpisanom vašim vlastoručnim ili elektroničkim potpisom. Valjane obavijesti obrađuju se bez odgode, a svatko čiji je materijal uklonjen može poslati protuobavijest na istu adresu.
+
+<sub>Concat je neovisan projekt. CapCut je zaštitni znak svojeg vlasnika i Concat s njim nije povezan.</sub>
