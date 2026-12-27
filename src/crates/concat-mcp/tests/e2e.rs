@@ -462,3 +462,46 @@ fn through_a_running_server_the_agent_shares_its_api() {
     drop(other);
     server.stop();
 }
+
+#[test]
+fn auto_mode_falls_back_to_headless_when_the_window_closes() {
+    use concat_api::{Api, AppDirs};
+    let scratch = tempfile::tempdir().expect("scratch");
+    let home = scratch.path().to_path_buf();
+    let dirs = AppDirs {
+        config: home.join("server-config"),
+        data: home.join("server-data"),
+    };
+    let server = concat_server::Server::start(
+        concat_server::Config {
+            json: Some("127.0.0.1:0".parse().expect("an address")),
+            roots: vec![home.clone()],
+            ..concat_server::Config::default()
+        },
+        move |events| Ok(Api::with_dirs(dirs, events)),
+    )
+    .expect("a server");
+    let address = server.json_addr().expect("listening").to_string();
+    let mut agent = Agent::spawn(
+        &home,
+        "auto",
+        &[
+            ("CONCAT_API_ADDRESS", address.clone()),
+            ("CONCAT_API_TOKEN", server.token()),
+        ],
+    );
+    let version = agent.tool("concat_version", json!({}));
+    assert_eq!(version["structuredContent"]["mcp"]["mode"], "window");
+    server.stop();
+    let version = agent.tool("concat_version", json!({}));
+    assert_eq!(version["structuredContent"]["mcp"]["mode"], "headless");
+    let created = agent.tool(
+        "project_create",
+        json!({ "location": home.to_string_lossy(), "name": "After the window" }),
+    );
+    assert_eq!(
+        created["structuredContent"]["project"]["name"],
+        "After the window"
+    );
+    agent.end();
+}
