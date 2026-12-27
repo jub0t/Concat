@@ -97,8 +97,6 @@ Concat في مرحلة **بيتا**: يعمل، وما زالت فيه حواف.
 
 **متطلبات النظام** وأحجام النماذج الاختيارية على [الموقع](https://concatapp.com/guides/system-requirements).
 
-**[Code signing policy](../CODE_SIGNING.md)**
-
 ## كيف تساهم
 
 > [!IMPORTANT]

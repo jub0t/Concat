@@ -97,8 +97,6 @@ Concat está en **beta**: funciona, y aún tiene aristas. [Cuéntalo](https://gi
 
 Los **requisitos del sistema** y los tamaños de los modelos opcionales están en [el sitio web](https://concatapp.com/guides/system-requirements).
 
-**[Code signing policy](../CODE_SIGNING.md)**
-
 ## Cómo contribuir
 
 > [!IMPORTANT]

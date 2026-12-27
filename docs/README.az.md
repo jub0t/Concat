@@ -97,8 +97,6 @@ Concat hələ **beta** mərhələsindədir: işləyir, amma hələ də bəzi ça
 
 **Sistem tələbləri** və əlavə model ölçüləri haqqında məlumat [veb saytdadır](https://concatapp.com/guides/system-requirements).
 
-**[Code signing policy](../CODE_SIGNING.md)**
-
 ## Layihəyə necə töhfə vermək olar
 
 > [!IMPORTANT]

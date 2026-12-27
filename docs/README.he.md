@@ -97,8 +97,6 @@ Concat נמצא ב**בטא**: הוא עובד, ועדיין יש לו קצוות
 
 **דרישות המערכת** וגודלי המודלים האופציונליים נמצאים [באתר](https://concatapp.com/guides/system-requirements).
 
-**[Code signing policy](../CODE_SIGNING.md)**
-
 ## איך לתרום
 
 > [!IMPORTANT]

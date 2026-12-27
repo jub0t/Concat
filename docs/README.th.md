@@ -97,8 +97,6 @@ Concat อยู่ในช่วง **เบต้า**: ใช้งานไ
 
 **ความต้องการของระบบ** และขนาดของโมเดลเสริมดูได้ที่[เว็บไซต์](https://concatapp.com/guides/system-requirements)
 
-**[Code signing policy](../CODE_SIGNING.md)**
-
 ## วิธีมีส่วนร่วม
 
 > [!IMPORTANT]

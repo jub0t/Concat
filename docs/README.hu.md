@@ -97,8 +97,6 @@ A Concat **béta**: működik, de még vannak durva szélei. [Szólj](https://gi
 
 A **rendszerkövetelmények** és az opcionális modellek mérete a [weboldalon](https://concatapp.com/guides/system-requirements) található.
 
-**[Code signing policy](../CODE_SIGNING.md)**
-
 ## Közreműködés
 
 > [!IMPORTANT]

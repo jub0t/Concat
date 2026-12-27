@@ -97,8 +97,6 @@ Concat đang ở giai đoạn **beta**: nó hoạt động, và vẫn còn vài 
 
 **Yêu cầu hệ thống** và kích thước các mô hình tùy chọn có trên [trang web](https://concatapp.com/guides/system-requirements).
 
-**[Code signing policy](../CODE_SIGNING.md)**
-
 ## Cách đóng góp
 
 > [!IMPORTANT]

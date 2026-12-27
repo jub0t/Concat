@@ -97,8 +97,6 @@ Concat **beta** aşamasında: çalışıyor, ama hâlâ pürüzleri var. Bir tan
 
 **Sistem gereksinimleri** ve isteğe bağlı model boyutları [web sitesinde](https://concatapp.com/guides/system-requirements).
 
-**[Code signing policy](../CODE_SIGNING.md)**
-
 ## Nasıl katkıda bulunulur
 
 > [!IMPORTANT]
