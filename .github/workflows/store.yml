@@ -1,0 +1,96 @@
+name: Microsoft Store package
+
+# Makes the .msix that is uploaded to Partner Center for the Microsoft
+# Store, from a Windows .msi that is already built and tested: a
+# release's, or a build run's. Started by hand; nothing is published and
+# nothing is submitted. The package is an artifact of the run.
+#
+# From the .msi, not from the source, so the Store gets the files the
+# release has, and in minutes.
+#
+# The package is installed and started here before it is uploaded. The
+# Store signs it: an unsigned one installs nowhere, so it is not put on a
+# release.
+#
+# Needs repository variables, from the app's Product identity page in
+# Partner Center; see scripts/ci/pack-msix.ps1.
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: A release's tag (v0.2.16), or the number of a run that built the installers
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  package:
+    name: Package
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Fetch the installer
+        id: fetch
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.source }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ($env:SOURCE -match '^v\d+\.\d+\.\d+$') {
+            gh release download $env:SOURCE --pattern "*-windows-x86_64.msi" --pattern SHA256SUMS --dir msi
+            if ($LASTEXITCODE -ne 0) { throw "could not download the release's .msi" }
+          } elseif ($env:SOURCE -match '^\d+$') {
+            gh run download $env:SOURCE --name Concat-windows-x86_64 --dir msi
+            if ($LASTEXITCODE -ne 0) { throw "could not download the run's installers" }
+          } else {
+            throw "'$env:SOURCE' is neither a release's tag nor a run's number"
+          }
+          $msi = @(Get-ChildItem msi\*.msi)
+          if ($msi.Count -ne 1) { throw "expected one .msi, found $($msi.Count)" }
+          if ($msi[0].Name -notmatch '^Concat-(\d+\.\d+\.\d+)-windows-x86_64\.msi$') { throw "unexpected name: $($msi[0].Name)" }
+          $version = $Matches[1]
+          $digest = (Get-FileHash $msi[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "$($msi[0].Name) $digest"
+          if ((Test-Path msi\SHA256SUMS) -and -not (Select-String -Path msi\SHA256SUMS -SimpleMatch $digest -Quiet)) {
+            throw "the .msi is not the one in the release's SHA256SUMS"
+          }
+          # An administrative install: the files laid out, nothing installed.
+          $files = "$env:RUNNER_TEMP\files"
+          $unpack = Start-Process msiexec.exe -Wait -PassThru -ArgumentList "/a `"$($msi[0].FullName)`" /qn TARGETDIR=`"$files`""
+          if ($unpack.ExitCode -ne 0) { throw "msiexec failed with $($unpack.ExitCode)" }
+          $program = Get-ChildItem $files -Recurse -Filter concat.exe | Select-Object -First 1
+          if (-not $program) { throw "concat.exe is not in the .msi" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "program=$($program.DirectoryName)" >> $env:GITHUB_OUTPUT
+
+      - name: Pack
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.fetch.outputs.version }}
+          PROGRAM: ${{ steps.fetch.outputs.program }}
+          MSSTORE_IDENTITY_NAME: ${{ vars.MSSTORE_IDENTITY_NAME }}
+          MSSTORE_PUBLISHER: ${{ vars.MSSTORE_PUBLISHER }}
+          MSSTORE_PUBLISHER_DISPLAY_NAME: ${{ vars.MSSTORE_PUBLISHER_DISPLAY_NAME }}
+          MSSTORE_DISPLAY_NAME: ${{ vars.MSSTORE_DISPLAY_NAME }}
+        run: |
+          New-Item -ItemType Directory store | Out-Null
+          scripts/ci/pack-msix.ps1 -Program $env:PROGRAM -Version $env:VERSION -Out "store\Concat-$env:VERSION-windows-x86_64.msix"
+
+      - name: Install and start it
+        shell: powershell
+        timeout-minutes: 10
+        env:
+          VERSION: ${{ steps.fetch.outputs.version }}
+        run: scripts/ci/smoke-msix.ps1 -Package "store\Concat-$env:VERSION-windows-x86_64.msix"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Store-windows-x86_64
+          path: store/*.msix
+          if-no-files-found: error

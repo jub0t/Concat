@@ -89,6 +89,8 @@ windows-sys = { version = "0.61", features = [
   # crash.rs: the unhandled-exception filter and what it reads and writes.
   "Win32_Foundation",
   "Win32_Storage_FileSystem",
+  # dirs.rs: whether this is the Microsoft Store's package.
+  "Win32_Storage_Packaging_Appx",
   "Win32_System_Console",
   "Win32_System_Diagnostics_Debug",
   "Win32_System_IO",

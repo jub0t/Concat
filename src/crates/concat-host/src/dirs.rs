@@ -275,6 +275,64 @@ fn portable_root() -> Option<PathBuf> {
     folder.is_dir().then_some(folder)
 }
 
+/// `path` as a program outside this one finds it. They are the same,
+/// except in the Microsoft Store's package: Windows keeps what a packaged
+/// app writes under AppData in the package's own folder and shows it to
+/// the app alone, so the file manager, handed the path the app uses, finds
+/// nothing there.
+pub fn seen_from_outside(path: &Path) -> PathBuf {
+    let base = |variable: &str| std::env::var_os(variable).map(PathBuf::from);
+    let kept = package_family()
+        .and_then(|family| in_package(path, &family, base("LOCALAPPDATA"), base("APPDATA")));
+    match kept {
+        // A file the app found there and did not write is where it was.
+        Some(kept) if kept.exists() => kept,
+        _ => path.to_path_buf(),
+    }
+}
+
+/// Where the package `family` keeps its own copy of `path`, if `path` is
+/// under one of the two AppData folders.
+fn in_package(
+    path: &Path,
+    family: &str,
+    local: Option<PathBuf>,
+    roaming: Option<PathBuf>,
+) -> Option<PathBuf> {
+    let local = local?;
+    let cache = local.join("Packages").join(family).join("LocalCache");
+    if let Ok(rest) = path.strip_prefix(&local) {
+        return Some(cache.join("Local").join(rest));
+    }
+    let rest = path.strip_prefix(roaming?).ok()?;
+    Some(cache.join("Roaming").join(rest))
+}
+
+/// The family name of the package this process runs in, and None for an
+/// ordinary install.
+#[cfg(windows)]
+fn package_family() -> Option<String> {
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFamilyName;
+
+    // A family name is at most 64 characters and its terminator.
+    let mut name = [0u16; 128];
+    let mut length = name.len() as u32;
+    // SAFETY: `name` has room for the `length` characters it is said to.
+    let status = unsafe { GetCurrentPackageFamilyName(&mut length, name.as_mut_ptr()) };
+    if status != ERROR_SUCCESS {
+        return None;
+    }
+    // The length that comes back counts the terminator.
+    let name = name.get(..(length as usize).saturating_sub(1))?;
+    String::from_utf16(name).ok()
+}
+
+#[cfg(not(windows))]
+fn package_family() -> Option<String> {
+    None
+}
+
 fn home() -> Result<PathBuf, String> {
     std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
@@ -313,6 +371,29 @@ mod tests {
             .join("Application Support")
             .join(IDENTIFIER);
         assert_eq!((&mac.config, &mac.data), (&support, &support));
+    }
+
+    /// The Store's package keeps both AppData folders in its own, and
+    /// nothing else moves.
+    #[test]
+    fn a_packages_appdata_is_found_from_outside() {
+        let user = Path::new("/users/ada");
+        let local = user.join("Local");
+        let roaming = user.join("Roaming");
+        let find =
+            |path: &Path| in_package(path, "a.b_c", Some(local.clone()), Some(roaming.clone()));
+        let cache = local.join("Packages").join("a.b_c").join("LocalCache");
+        assert_eq!(
+            find(&local.join("app").join("logs")),
+            Some(cache.join("Local").join("app").join("logs"))
+        );
+        assert_eq!(
+            find(&roaming.join("app").join("prefs.json")),
+            Some(cache.join("Roaming").join("app").join("prefs.json"))
+        );
+        assert_eq!(find(&user.join("Videos").join("cut.mp4")), None);
+        // Not in a package, as this test is not, a path is itself.
+        assert_eq!(seen_from_outside(&local), local);
     }
 
     /// A folder under the former identifier moves to the new name with

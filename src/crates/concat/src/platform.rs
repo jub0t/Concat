@@ -1022,8 +1022,11 @@ pub fn pick_files(title: &str, filter: Option<(&str, &[&str])>) -> Option<Vec<Pa
     dialog.pick_files()
 }
 
-/// Shows a written file in the platform's file manager.
+/// Shows a written file in the platform's file manager, which is another
+/// program and may know the file by another path; see
+/// [`concat_host::dirs::seen_from_outside`].
 pub fn reveal(path: &str) -> Result<(), String> {
+    let path = concat_host::dirs::seen_from_outside(std::path::Path::new(path));
     opener::reveal(path).map_err(|error| error.to_string())
 }
 
