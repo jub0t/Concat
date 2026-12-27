@@ -54,7 +54,7 @@ pub const ENGLISH: &str = "en";
 /// The locales the app ships, as `(code, file)`. `en.json` is the
 /// inventory - every key, with its English - which is what a translator
 /// starts a new file from, and what every language falls back to.
-pub(crate) const BUILT_IN: [(&str, &str); 27] = [
+pub(crate) const BUILT_IN: [(&str, &str); 28] = [
     ("en", include_str!("../locales/en.json")),
     ("ar", include_str!("../locales/ar.json")),
     ("az", include_str!("../locales/az.json")),
@@ -74,6 +74,7 @@ pub(crate) const BUILT_IN: [(&str, &str); 27] = [
     ("nl", include_str!("../locales/nl.json")),
     ("pl", include_str!("../locales/pl.json")),
     ("pt-BR", include_str!("../locales/pt-BR.json")),
+    ("pt-PT", include_str!("../locales/pt-PT.json")),
     ("ru", include_str!("../locales/ru.json")),
     ("th", include_str!("../locales/th.json")),
     ("tr", include_str!("../locales/tr.json")),

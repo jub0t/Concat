@@ -30,7 +30,7 @@ highlights=[
 "⚡ **Gyors.** Beépített proxyk, így a 4K is akadásmentesen görgethető. A címek minden processzormagon rajzolódnak, és minden effekt kész, amint megnyílik az ablak.",
 "🛟 **Bármilyen gépen tovább megy.** Ha a grafikus chip feladja, az előnézet akkor is rajzol tovább.",
 "🤖 **Szkriptelhető.** JSON-RPC API, amellyel szkriptek és MI-ügynökök vághatnak videót. A forrásból fordított változat parancssori eszközt is ad.",
-"🖥️ **macOS, Windows, Linux, Android.** 27 nyelv. Ugyanaz az alkalmazás, ugyanazok a projektfájlok.",
+"🖥️ **macOS, Windows, Linux, Android.** 28 nyelv. Ugyanaz az alkalmazás, ugyanazok a projektfájlok.",
 ],
 download_h="Letöltés", two_ways="Két út:",
 website="A weboldal", website_text="a számítógépednek megfelelő változatot adja. Itt kezdj.",
