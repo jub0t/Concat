@@ -3,11 +3,11 @@
 </p>
 
 <h1 align="center">Concat</h1>
-<h3 align="center">Penyunting video yang gratis, sumber terbuka, dan lintas platform.</h3>
+<h3 align="center">Editor video gratis dan sumber terbuka untuk Windows, Mac, Linux, dan Android.</h3>
 
 <div align="center">
 
-<img src="https://cdn.jsdelivr.net/gh/jub0t/Concat@main/assets/editor.png" alt="Concat editor" width="100%" />
+<img src="https://cdn.jsdelivr.net/gh/jub0t/Concat@main/assets/editor.png" alt="Concat, editor video gratis dan sumber terbuka, dengan video, takarir, dan suara di timeline" width="100%" />
 
 <p align="center">
   <a href="https://github.com/jub0t/Concat/releases"><img src="https://img.shields.io/github/downloads/jub0t/concat/total?style=flat&logo=github&logoColor=F8F8F8&label=Downloads&labelColor=212123&color=0568FD" alt="Total Downloads" /></a>
@@ -25,7 +25,7 @@
 
 [🇬🇧 English](../README.md) · [🇩🇪 Deutsch](README.de.md) · [🇪🇸 Español](README.es.md) · [🇫🇷 Français](README.fr.md) · [🇮🇹 Italiano](README.it.md) · [🇳🇱 Nederlands](README.nl.md) · [🇵🇱 Polski](README.pl.md) · [🇧🇷 Português (Brasil)](README.pt-BR.md) · [🇷🇺 Русский](README.ru.md) · [🇺🇦 Українська](README.uk.md) · [🇹🇷 Türkçe](README.tr.md) · [🇦🇿 Azərbaycanca](README.az.md) · [🇭🇷 Hrvatski](README.hr.md) · [🇭🇺 Magyar](README.hu.md) · **🇮🇩 Bahasa Indonesia** · [🇻🇳 Tiếng Việt](README.vi.md) · [🇹🇭 ไทย](README.th.md) · [🇯🇵 日本語](README.ja.md) · [🇰🇷 한국어](README.ko.md) · [🇨🇳 简体中文](README.zh-Hans.md) · [🇹🇼 繁體中文](README.zh-TW.md) · [🇸🇦 العربية](README.ar.md) · [🇮🇱 עברית](README.he.md) · [🇮🇷 فارسی](README.fa.md) · [🇮🇳 हिन्दी](README.hi.md) · [🇵🇰 اردو](README.ur.md) · [🇧🇩 বাংলা](README.bn.md)
 
-> Diterjemahkan dari README bahasa Inggris pada 11 Oktober 2026. Versi bahasa Inggris adalah yang selalu diperbarui.
+> Diterjemahkan dari README bahasa Inggris pada 27 Desember 2026. Versi bahasa Inggris adalah yang selalu diperbarui.
 
 ## Sponsor Berbayar
 
@@ -42,65 +42,82 @@
 </div>
 
 > [!IMPORTANT]
-> **Situs web resmi Concat adalah [concatapp.com](https://concatapp.com/).** Build resmi hanya tersedia di sana dan di [GitHub Releases](https://github.com/jub0t/Concat/releases). Concat gratis dan tanpa iklan, jadi salinan yang berbayar atau menampilkan iklan bukan dari kami.
+> **Dapatkan Concat dari [concatapp.com](https://concatapp.com/) atau [GitHub Releases](https://github.com/jub0t/Concat/releases), dua rumah resminya.** Di sana Concat selalu gratis, tanpa iklan.
 
 ## Tentang
 
-Concat adalah penyunting video gratis dan sumber terbuka untuk macOS, Windows, Linux, dan Android. Ia mencakup yang dibutuhkan sebagian besar suntingan: teks otomatis, isolasi suara, teks ke suara, penghapusan latar, animasi dan keyframe, efek dan judul, pemotongan multi-trek, ekspor 4K. Tanpa jebakan apa pun: tanpa tanda air, tanpa akun, tanpa langganan, tanpa unggahan.
+Concat adalah editor video gratis dan sumber terbuka untuk Windows, macOS, Linux, dan Android. Potong video dengan mengedit transkripnya, ubah rekaman panjang menjadi video pendek, tambahkan takarir yang mengikuti setiap kata, hapus latar belakang, dan ekspor dalam 4K. Tanpa watermark, tanpa akun, tanpa langganan.
 
-Semuanya berjalan lokal di mesin Rust native dengan kompositor GPU. Pasang, jatuhkan rekaman, potong. Model AI untuk teks, suara, dan pemotongan latar diunduh sekali dari Pengaturan dan setelah itu bekerja luring. Rekaman Anda tidak pernah meninggalkan disk Anda.
+Semuanya berjalan di komputer atau ponsel Anda sendiri, termasuk AI-nya. Pasang, masukkan rekaman Anda, dan mulai mengedit. Takarir, suara, dan penghapusan latar cukup diunduh sekali, lalu bisa dipakai offline. Rekaman Anda tetap bersama Anda.
 
-**Cocok untuk:** TikTok, Reels, dan Shorts, video YouTube, tutorial dan rekaman layar, klip podcast, meme.
+**Dibuat untuk:** video TikTok, Instagram Reels, YouTube Shorts dan video YouTube berdurasi penuh, tutorial, rekaman layar, cuplikan podcast, dan meme.
 
-**Juga untuk mesin:** API JSON-RPC, sehingga skrip dan agen AI juga bisa memotong video dengannya.
+**Siap untuk agen AI:** server MCP bawaan membuat Claude dan agen lain bisa mengedit video dengan Concat (`concat --mcp`, [cara menyiapkan](MCP.md)), dan API JSON-RPC melakukan hal yang sama untuk skrip Anda.
 
 ## Sorotan
 
-- 🚫 **Tanpa tanda air. Tanpa akun. Tanpa paywall.** Selamanya.
-- 🔒 **100% lokal.** Tidak ada yang diunggah, termasuk AI-nya. Berfungsi offline.
-- 💬 **Teks otomatis.** Dalam bahasa yang Anda ucapkan, dibuat di mesin Anda, sudah bergaya dan langsung ada di timeline.
-- 🎤 **Isolasi suara.** Pisahkan suara dari musik atau kebisingannya, atau buang suaranya, setiap bagian dengan levelnya sendiri.
-- 🗣️ **Teks ke suara + kloning suara.** Suara lokal gratis, atau suara apa pun dari rekaman beberapa detik. Di desktop.
-- 🧍 **Penghapusan latar, kunci kroma, dan masker.** Orang dan objek dipotong untuk Anda, layar hijau yang menghapus dirinya sendiri, dan setumpuk masker di setiap klip, masing-masing dengan mode dan keyframe sendiri.
-- 🌀 **Animasi Masuk, Keluar, dan Ulang.** Untuk klip, gambar, judul, dan bentuk. Masing-masing diputar di kartunya sebelum Anda memilih.
-- ✨ **100+ efek, filter, dan transisi, 25 efek suara.** Tampilan sinematik, guncangan dan benturan, retro, wipe, semuanya langsung di pratinjau. Transisi adalah klip yang Anda geser dan pangkas seperti klip lainnya.
-- 🎞️ **Keyframe.** Posisi, skala, ukuran, rotasi, opasitas, volume, parameter efek. Editor kurva bawaan.
-- 🏃 **Rampa dan kurva kecepatan.** Konstan atau digambar, halus atau lurus. Bingkai beku dan mundur.
-- 🪄 **Tingkatkan dan Stabilkan.** Pulihkan rekaman buram atau lawas, hingga 2K. Tenangkan bidikan yang goyang.
-- ✂️ **Potong cepat, potong tepat.** Pisah, pangkas, ripple, gabung, teks dan overlay yang tertaut, timeline magnetis jika Anda mau. Setiap potongan jatuh tepat di bingkai, sama di pratinjau dan di hasil ekspor.
-- 🎚️ **Multi-trek, multi-timeline.** Susun video, gambar diam, judul, dan bentuk di trek sebanyak yang Anda mau. Beberapa suntingan dalam satu proyek. Mode campuran, pangkas, balik.
-- 📝 **Judul dan bentuk.** Font, garis tepi, bayangan, pelat latar, emoji berwarna, dan preset untuk bahasa Arab, Tionghoa, Hindi, Thai, dan delapan bahasa lain. Bentuk dengan gradasi, bintang, garis luar, dan bayangan.
-- 🎙️ **Sulih suara dan pembersihan suara dengan satu sakelar.** Rekam di atas suntingan Anda. Peredam bising, penyempurna suara, penyetara volume. Plus tupai, robot, telepon, dan kawan-kawan.
-- 📤 **Ekspor.** H.264, HEVC, AV1, dengan encoder bawaan komputer Anda. Hingga 4K 60, warna 10-bit.
-- ⚡ **Cepat.** Proksi bawaan, jadi 4K digeser dengan mulus. Judul digambar di setiap inti, dan setiap efek siap begitu jendela terbuka.
-- 🛟 **Tetap jalan di mesin apa pun.** Saat chip grafis menyerah, pratinjau tetap menggambar.
-- 🤖 **Bisa diskrip.** API JSON-RPC yang bisa dipakai skrip dan agen AI untuk memotong video. Build dari kode sumber menambahkan alat baris perintah.
-- 🖥️ **macOS, Windows, Linux, Android.** 27 bahasa. Aplikasi yang sama, file proyek yang sama.
+**Gratis dan milik Anda**
+
+- 🚫 **Tanpa watermark. Tanpa akun. Tanpa paywall.** Selamanya.
+- 🔒 **Privat sejak dirancang.** Rekaman Anda tetap di perangkat Anda, dan mengedit bisa dilakukan offline.
+- 🖥️ **Windows, macOS, Linux, dan Android.** Dalam 27 bahasa, dengan file proyek yang sama di mana saja.
+
+**Mengedit lebih cepat dengan AI**
+
+- 📜 **Edit video seperti dokumen.** Concat menuliskan semua yang diucapkan. Hapus kata, dan videonya ikut terpotong. Bersihkan jeda dan kata pengisi seperti "eee" dalam satu langkah.
+- 📱 **Ubah video panjang jadi video pendek.** Concat menemukan momen yang bisa berdiri sendiri dan menjadikan masing-masing video vertikal bertakarir, dengan orangnya tetap dalam bingkai.
+- 💬 **Takarir otomatis, kata demi kata.** Gaya animasi seperti Karaoke, Highlight, dan Pop mengikuti suara. Edit barisnya langsung, dan impor atau ekspor subtitle SRT.
+- 🥁 **Potong mengikuti beat.** Pilih lagu, dan Concat menyusun klip Anda agar setiap pergantian jatuh tepat di beat.
+- 🗣️ **Teks ke suara dan kloning suara.** Suara alami dalam berbagai bahasa, atau suara apa pun dari rekaman singkat.
+- 🎤 **Isolasi suara.** Angkat suara dari musik atau kebisingan, lalu atur level tiap bagian.
+- 🧍 **Hapus latar belakang, green screen, dan mask.** Potong orang dan objek dengan sekali klik, hilangkan green screen, dan tumpuk mask yang bergerak dengan keyframe.
+- 🪄 **Tingkatkan kualitas dan stabilkan.** Hidupkan kembali rekaman yang buram atau lama, hingga 2K, dan tenangkan bidikan yang goyang.
+
+**Buat tampil keren**
+
+- 🔠 **350+ gaya teks dan 120+ font.** Judul untuk setiap suasana, dari neon sampai tulisan tangan, dalam banyak aksara, termasuk Arab, Tionghoa, Hindi, Jepang, Korea, dan Thai. Padukan garis tepi, bayangan, pendaran, dan pelat menjadi gaya Anda sendiri.
+- ✨ **150+ efek, filter, dan transisi.** Tampilan sinematik, guncangan, glitch, film retro, dan wipe, semuanya langsung terlihat di pratinjau. Yang baru hadir di pustaka.
+- 🌀 **Animasi masuk, keluar, dan berulang.** Untuk klip, gambar, judul, dan bentuk. Lihat masing-masing diputar sebelum memilih.
+- 🎞️ **Keyframe dan speed ramp.** Animasikan posisi, ukuran, rotasi, opasitas, volume, dan efek dengan editor kurva bawaan. Freeze frame dan putar terbalik juga ada.
+- 🎙️ **Sulih suara dan pembersihan suara.** Rekam di atas editan Anda, lalu hilangkan derau, perjelas suara, dan ratakan kekerasannya. Tambahkan 25 efek audio, dari robot sampai telepon.
+
+**Timeline yang sesungguhnya**
+
+- ✂️ **Potong cepat, potong tepat.** Bagi, pangkas, ripple, dan gabungkan, dengan timeline magnetik bila mau. Setiap potongan jatuh tepat di frame.
+- 🎚️ **Track dan timeline sebanyak yang Anda perlukan.** Video, gambar, judul, dan bentuk, dengan mode campur dan crop langsung di gambar.
+- 📥 **Bawa karya Anda.** Impor proyek CapCut, tambahkan seluruh folder sekaligus, dan simpan template Anda sendiri.
+- ⚡ **Cepat sejak detik pertama.** Video siap diedit begitu diimpor, dan Concat memanfaatkan kartu grafis Anda sebaik mungkin.
+- 📤 **Ekspor hingga 4K di 60 fps.** H.264, HEVC, dan AV1, warna 10-bit, dan video transparan.
 
 ## Unduh
 
-Dua jalan masuk:
+**[Unduh Concat dari concatapp.com](https://concatapp.com/#download)**. Halamannya memilihkan versi yang tepat untuk komputer Anda, dan [panduan pemasangan](https://concatapp.com/guides/install) menuntun Anda langkah demi langkah. Semua versi juga ada di [GitHub Releases](https://github.com/jub0t/Concat/releases).
 
-1. **[Situs web](https://concatapp.com/)** memberi Anda build yang tepat untuk mesin Anda. Mulai dari sini.
-2. **[GitHub Releases](https://github.com/jub0t/Concat/releases)** punya setiap build untuk setiap platform, dengan pemasang, paket, dan checksum. Untuk saat Anda ingin memilih sendiri.
+- **Windows** · Intel dan AMD 64-bit, sebagai setup atau `.msi`
+- **macOS** · Apple silicon dan Intel
+- **Linux** · x86_64 dan ARM, sebagai `.deb`, `.rpm`, `.AppImage`, paket Arch, atau Flatpak komunitas di [Flatpark](https://flatpark.org/apps/app.concat.editor/)
+- **Android** · ponsel dan tablet
 
-Concat masih **beta**: ia bekerja, dan masih ada sisi kasarnya. [Beri tahu](https://github.com/jub0t/Concat/issues) saat Anda menemukannya.
+Baru mengenal Concat? Mulai dengan [editan pertama Anda](https://concatapp.com/guides/first-edit), lihat [apa yang dibutuhkan komputer Anda](https://concatapp.com/guides/system-requirements), atau [tanya di forum](https://concatapp.com/forum/help).
 
-**Platform**
+## Pertanyaan
 
-- ✅ **Windows** · x86_64 (build ARM sedang dijeda, lihat [#326](https://github.com/jub0t/Concat/issues/326)). Sebuah setup dan `.msi`. Jika SmartScreen menghentikan build tanpa tanda tangan: **More info** › **Run anyway**
-- ✅ **macOS** · Intel dan Apple Silicon. Jika macOS menolak membuka build tanpa tanda tangan: `xattr -dr com.apple.quarantine /Applications/Concat.app`
-- ✅ **Linux** · x86_64 dan ARM. `.deb`, `.rpm`, `.AppImage`, dan paket Arch. Juga Flatpak di **[Flatpark](https://flatpark.org/apps/app.concat.editor/)**, remote Flatpak komunitas yang membungkus `.deb` x86_64 setiap rilis dan ikut memperbarui bersamanya
-- ✅ **Android** · ponsel dan tablet
+**Apakah Concat benar-benar gratis?** Ya. Seluruh editor gratis, tanpa watermark, iklan, atau langganan.
 
-✅ Didukung · 🚧 Dalam pengerjaan · 🧪 Perlu diuji
+**Bisa dipakai offline?** Ya. Mengedit dan mengekspor bisa tanpa internet, begitu juga takarir, suara, dan penghapusan latar setelah diunduh.
 
-**Kebutuhan sistem** dan ukuran model opsional ada di [situs web](https://concatapp.com/guides/system-requirements).
+**Apakah perlu akun?** Tidak. Masuk bersifat opsional.
+
+**Apakah rekaman saya privat?** Ya. Rekaman tetap di perangkat Anda. [Kebijakan privasi](https://concatapp.com/privacy) menjelaskan untuk apa Concat terhubung ke internet.
+
+**Boleh dipakai untuk YouTube, TikTok, dan pekerjaan klien?** Boleh. Video yang Anda buat adalah milik Anda.
+
+**Apakah sumber terbuka?** Ya, di bawah AGPL. Silakan membaca, membangun, dan menyempurnakannya.
 
 ## Cara berkontribusi
 
 > [!IMPORTANT]
-> Cara terbaik berkontribusi adalah mengambil build dari halaman [Releases](https://github.com/jub0t/Concat/releases) dan memakainya: temukan di mana ia rusak, dan katakan di mana ia bisa lebih baik.
+> Cara terbaik berkontribusi adalah [memakai Concat](https://github.com/jub0t/Concat/releases) dan [memberi tahu kami](https://github.com/jub0t/Concat/issues) apa yang akan membuatnya makin baik.
 >
 > Siap menulis kode? [CONTRIBUTING.md](../CONTRIBUTING.md) membahas penyiapan, tata letak pohon, pemeriksaan yang dijalankan, dan bagaimana kontribusi dilisensikan. Mengendalikan Concat dari skrip, layanan, atau agen? [Dokumentasi pengembang](https://concatapp.com/docs) membahas API Concat dan transportnya: JSON-RPC. [Diskusi ini](https://github.com/jub0t/Concat/discussions/3) adalah tempat proyek diumumkan.
 > 
@@ -121,3 +138,5 @@ Concat masih **beta**: ia bekerja, dan masih ada sisi kasarnya. [Beri tahu](http
 ## DMCA
 
 Jika Anda yakin ada sesuatu di repositori ini, di rilisnya, atau di paket maupun model yang didistribusikannya yang melanggar hak cipta Anda, kirim email ke [jub0trd@gmail.com](mailto:jub0trd@gmail.com) berisi deskripsi karya yang Anda miliki, tautan ke tempat materi yang melanggar itu muncul di sini, detail kontak Anda, pernyataan bahwa Anda dengan iktikad baik meyakini penggunaan tersebut tidak diizinkan oleh Anda, kuasa Anda, atau hukum, serta pernyataan, dengan ancaman sanksi atas sumpah palsu, bahwa pemberitahuan itu akurat dan bahwa Anda adalah pemilik atau berwenang bertindak atas nama pemilik, yang ditandatangani dengan tanda tangan fisik atau elektronik Anda. Pemberitahuan yang sah segera ditindaklanjuti, dan siapa pun yang materinya dihapus dapat mengirim pemberitahuan balasan (counter-notice) ke alamat yang sama.
+
+<sub>Concat adalah proyek independen. CapCut adalah merek dagang pemiliknya, dan Concat tidak berafiliasi dengannya.</sub>
