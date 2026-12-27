@@ -3,11 +3,11 @@
 </p>
 
 <h1 align="center">Concat</h1>
-<h3 align="center">The free, open-source, cross-platform video editor.</h3>
+<h3 align="center">The free, open-source video editor for Windows, Mac, Linux and Android.</h3>
 
 <div align="center">
 
-<img src="https://cdn.jsdelivr.net/gh/jub0t/Concat@main/assets/editor.png" alt="Concat editor" width="100%" />
+<img src="https://cdn.jsdelivr.net/gh/jub0t/Concat@main/assets/editor.png" alt="Concat, a free open-source video editor, with a video, captions and sound on the timeline" width="100%" />
 
 <p align="center">
   <a href="https://github.com/jub0t/Concat/releases"><img src="https://img.shields.io/github/downloads/jub0t/concat/total?style=flat&logo=github&logoColor=F8F8F8&label=Downloads&labelColor=212123&color=0568FD" alt="Total Downloads" /></a>
@@ -44,62 +44,77 @@
 </div>
 
 > [!IMPORTANT]
-> **The official Concat website is [concatapp.com](https://concatapp.com/).** Official builds come only from there and from [GitHub Releases](https://github.com/jub0t/Concat/releases). Concat is free and has no ads, so a copy that costs money or shows ads is not from us.
+> **Get Concat from [concatapp.com](https://concatapp.com/) or [GitHub Releases](https://github.com/jub0t/Concat/releases), its two official homes.** It is always free there, with no ads.
 
 ## About
 
-Concat is a free, open-source video editor for macOS, Windows, Linux and Android. It covers what most edits need: auto-captions, voice isolation, text-to-speech, background removal, animations and keyframes, effects and titles, multi-track cutting, 4K export. With none of the catches: no watermark, no account, no subscription, no upload.
+Concat is a free, open-source video editor for Windows, macOS, Linux and Android. Cut your video by editing its transcript, turn a long recording into shorts, add captions that follow every word, remove backgrounds, and export in 4K. No watermark, no account, no subscription.
 
-Everything runs on your machine. Install it, drop in footage, cut. The AI models for captions, voices and cutout download once from Settings and work offline after that. Your footage never leaves your disk.
+Everything runs on your own computer or phone, the AI included. Install it, drop in your footage and start editing. Captions, voices and background removal download once, then work offline. Your footage stays with you.
 
-**Good for:** TikTok, Reels and Shorts, YouTube videos, tutorials and screen recordings, podcast clips, memes.
+**Made for:** TikTok videos, Instagram Reels, YouTube Shorts and full-length YouTube videos, tutorials, screen recordings, podcast clips and memes.
 
-**Also for machines:** a built-in MCP server for AI agents (`concat --mcp`, [set up](docs/MCP.md)) and a JSON-RPC API for scripts, so they can cut video with it too.
+**Ready for AI agents:** a built-in MCP server lets Claude and other agents edit video with Concat (`concat --mcp`, [set up](docs/MCP.md)), and a JSON-RPC API does the same for your scripts.
 
 ## Highlights
 
-- 🚫 **No watermarks. No account. No paywall.** Ever.
-- 🔒 **100% local.** Nothing uploads, the AI included. Works offline.
-- 💬 **Auto-captions.** In the language you speak, made on your machine, styled and on the timeline.
-- 🎤 **Voice isolation.** Pull a voice out of its music or its noise, or take it out, each part at its own level.
-- 🗣️ **Text-to-speech + voice cloning.** A free local voice, or any voice from a few seconds of a recording. On the desktop.
-- 🧍 **Background removal, chroma key and masks.** People and objects cut out for you, a green screen that keys itself, and a stack of masks on every clip, each with its own mode and keyframes.
-- 🌀 **In, Out and Loop animations.** For clips, pictures, titles and shapes. Every one plays on its card before you pick it.
-- ✨ **100+ effects, filters and transitions, 25 sound effects.** Cinematic looks, shakes and impacts, retro, wipes, all live in the preview. A transition is a clip you move and trim like any other.
-- 🎞️ **Keyframes.** Position, scale, size, rotation, opacity, volume, effect parameters. Curve editor built in.
-- 🏃 **Speed ramps and curves.** Constant or drawn, smooth or straight. Freeze frames and reverse.
-- 🪄 **Enhance and Stabilize.** Restore soft or old footage, up to 2K. Steady a shaky shot.
-- ✂️ **Cut fast, cut exact.** Split, trim, ripple, merge, linked captions and overlays, a magnetic timeline if you want it. Every cut lands on the frame, the same in the preview and the export.
-- 🎚️ **Multi-track, multi-timeline.** Stack video, stills, titles and shapes on as many tracks as you like. Several cuts in one project. Blend modes, crop, flips.
-- 📝 **Titles and shapes.** Fonts, stroke, shadow, plates, colour emoji, and presets for Arabic, Chinese, Hindi, Thai and eight more languages. Shapes with gradients, stars, outlines and shadows.
-- 🎙️ **Voiceover and one-switch voice cleanup.** Record over your cut. Denoise, enhance voice, level the loudness. Plus chipmunk, robot, telephone and friends.
-- 📤 **Export.** H.264, HEVC, AV1, on your computer's own encoder. Up to 4K 60, 10-bit colour.
-- ⚡ **Fast.** Proxies built in, so 4K scrubs smoothly. Titles paint on every core, and every effect is ready the moment the window opens.
-- 🛟 **Keeps going on any machine.** When the graphics chip gives up, the preview keeps drawing.
-- 🤖 **Scriptable.** An MCP server built in, so Claude and other AI agents can edit with it ([one line to set up](docs/MCP.md)), and a JSON-RPC API for scripts. A build from source adds a command-line tool.
-- 🖥️ **macOS, Windows, Linux, Android.** 27 languages. Same app, same project files.
+**Free and yours**
+
+- 🚫 **No watermark. No account. No paywall.** Ever.
+- 🔒 **Private by design.** Your footage stays on your device, and editing works offline.
+- 🖥️ **Windows, macOS, Linux and Android.** In 27 languages, with the same project files everywhere.
+
+**Edit faster with AI**
+
+- 📜 **Edit video like a document.** Concat writes out everything that is said. Delete words and the video is cut with them. Clear out pauses and filler words like "um" in one step.
+- 📱 **Turn long videos into shorts.** Concat finds the moments that stand on their own and makes each one a vertical video with captions, keeping people in the frame.
+- 💬 **Auto-captions, word by word.** Animated styles such as Karaoke, Highlight and Pop follow the voice. Edit the lines in place, and import or export SRT subtitles.
+- 🥁 **Cut to the beat.** Pick a song and Concat lays out your clips so every change lands on a beat.
+- 🗣️ **Text to speech and voice cloning.** Natural voices in several languages, or any voice from a short recording.
+- 🎤 **Voice isolation.** Lift a voice out of music or noise, and set the level of each part.
+- 🧍 **Background removal, green screen and masks.** Cut out people and objects in a click, key a green screen, and stack masks that move with keyframes.
+- 🪄 **Enhance and stabilize.** Bring soft or old footage back to life, up to 2K, and steady shaky shots.
+
+**Make it look great**
+
+- 🔠 **350+ text styles and 120+ fonts.** Titles for every mood, from neon to handwritten, in many scripts, including Arabic, Chinese, Hindi, Japanese, Korean and Thai. Mix outlines, shadows, glows and plates into a look of your own.
+- ✨ **150+ effects, filters and transitions.** Cinematic looks, shakes, glitches, retro film and wipes, all live in the preview. New ones arrive in the library.
+- 🌀 **In, out and loop animations.** For clips, pictures, titles and shapes. See each one play before you pick it.
+- 🎞️ **Keyframes and speed ramps.** Animate position, size, rotation, opacity, volume and effects with a built-in curve editor. Freeze frames and reverse included.
+- 🎙️ **Voiceover and voice cleanup.** Record over your cut, then remove noise, enhance the voice and even out the loudness. Add 25 audio effects, from robot to telephone.
+
+**A real timeline**
+
+- ✂️ **Cut fast, cut exact.** Split, trim, ripple and merge, with an optional magnetic timeline. Every cut lands on the frame.
+- 🎚️ **As many tracks and timelines as you need.** Video, pictures, titles and shapes, with blend modes and cropping right on the picture.
+- 📥 **Bring your work with you.** Import CapCut projects, add whole folders at once, and save your own templates.
+- ⚡ **Fast from the first second.** Videos are ready to edit the moment you import them, and Concat makes the most of your graphics card.
+- 📤 **Export up to 4K at 60 fps.** H.264, HEVC and AV1, 10-bit colour, and transparent video.
 
 ## Download
 
-Two ways in:
+**[Download Concat from concatapp.com](https://concatapp.com/#download)**. The page picks the right version for your computer, and the [install guide](https://concatapp.com/guides/install) takes you through it step by step. Every version is also on [GitHub Releases](https://github.com/jub0t/Concat/releases).
 
-1. **[The website](https://concatapp.com/)** hands you the right build for your machine. Start here.
-2. **[GitHub Releases](https://github.com/jub0t/Concat/releases)** has every build for every platform, with installers, packages and checksums. For when you want to pick.
+- **Windows** · 64-bit Intel and AMD, as a setup or an `.msi`
+- **macOS** · Apple silicon and Intel
+- **Linux** · x86_64 and ARM, as `.deb`, `.rpm`, `.AppImage`, an Arch package, or a community Flatpak on [Flatpark](https://flatpark.org/apps/app.concat.editor/)
+- **Android** · phones and tablets
 
-Concat is in **beta**: it works, and it still has edges. [Say so](https://github.com/jub0t/Concat/issues) when you find one.
+New to Concat? Start with [your first edit](https://concatapp.com/guides/first-edit), see [what your computer needs](https://concatapp.com/guides/system-requirements), or [ask on the forum](https://concatapp.com/forum/help).
 
-**Platforms**
+## Questions
 
-- ✅ **Windows** · x86_64 (ARM builds are paused, see [#326](https://github.com/jub0t/Concat/issues/326)). A setup and an `.msi`. If SmartScreen stops an unsigned build: **More info** › **Run anyway**
-- ✅ **macOS** · Intel and Apple silicon. If macOS refuses to open an unsigned build: `xattr -dr com.apple.quarantine /Applications/Concat.app`
-- ✅ **Linux** · x86_64 and ARM. `.deb`, `.rpm`, `.AppImage` and an Arch package. Also a Flatpak on **[Flatpark](https://flatpark.org/apps/app.concat.editor/)**, a community Flatpak remote that wraps the x86_64 `.deb` of each release and updates with it
-- ✅ **Android** · phones and tablets
+**Is Concat really free?** Yes. The whole editor is free, with no watermark, ads or subscription.
 
-✅ Supported · 🚧 Work in progress · 🧪 To be tested
+**Does it work offline?** Yes. Editing and exporting work without the internet, and so do captions, voices and background removal once downloaded.
 
-**System requirements** and the optional model sizes are on [the website](https://concatapp.com/guides/system-requirements).
+**Do I need an account?** No. Signing in is optional.
 
-**[Privacy policy](https://concatapp.com/privacy)**: what stays on your computer, and when Concat goes online.
+**Is my footage private?** Yes. It stays on your device. The [privacy policy](https://concatapp.com/privacy) says what Concat goes online for.
+
+**Can I use it for YouTube, TikTok and client work?** Yes. The videos you make are yours.
+
+**Is it open source?** Yes, under the AGPL. You are welcome to read it, build it and improve it.
 
 ## Build from source
 
@@ -129,7 +144,7 @@ If you change text the interface shows, run `python3 scripts/locales.py` from th
 ## How to Contribute
 
 > [!IMPORTANT]
-> The best way to contribute is to grab a build from the [Releases](https://github.com/jub0t/Concat/releases) page and use it: find where it breaks, and say where it could be better.
+> The best way to contribute is to [use Concat](https://github.com/jub0t/Concat/releases) and [tell us](https://github.com/jub0t/Concat/issues) what would make it even better.
 >
 > Ready to write code? [CONTRIBUTING.md](./CONTRIBUTING.md) covers setup, the layout of the tree, the checks to run, and how contributions are licensed. Driving Concat from a script, a service or an agent? [The developer docs](https://concatapp.com/docs) cover the Concat API over JSON-RPC; [docs/MCP.md](docs/MCP.md) connects an AI agent over MCP. [This Discussion](https://github.com/jub0t/Concat/discussions/3) is where the project was announced.
 > 
@@ -156,3 +171,5 @@ If you change text the interface shows, run `python3 scripts/locales.py` from th
 ## DMCA
 
 If you believe something in this repository, its releases, or a package or model it distributes infringes your copyright, email [jub0trd@gmail.com](mailto:jub0trd@gmail.com) with a description of the work you own, a link to where the infringing material appears here, your contact details, a statement that you believe in good faith the use is not authorised by you, your agent, or the law, and a statement, under penalty of perjury, that the notice is accurate and that you are the owner or authorised to act for the owner, signed with your physical or electronic signature; valid notices are acted on promptly, and anyone whose material is removed may send a counter-notice to the same address.
+
+<sub>Concat is an independent project. CapCut is a trademark of its owner, and Concat is not affiliated with it.</sub>
