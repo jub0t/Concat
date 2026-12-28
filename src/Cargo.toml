@@ -100,6 +100,13 @@ opt-level = 1
 lto = false
 codegen-units = 16
 incremental = true
+# Inheriting `release` passes `-C strip=debuginfo`, which strips metadata from
+# `libslint_macros-*.dylib` on macOS and causes `can't find crate for slint_macros`.
+strip = "none"
+
+[profile.quick.build-override]
+opt-level = 3
+strip = "none"
 
 # The window's own crate unoptimised. It is where every edit lands, and
 # most of it is the Slint compiler's output: one enormous module that the
