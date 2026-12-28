@@ -88,7 +88,7 @@ impl Studio {
         self.art_pending.clear();
         self.window_pending.clear();
         self.waves.borrow_mut().clear();
-        self.media.thumbs.clear();
+        self.thumbs.clear();
     }
 
     pub fn ask_remove_track(&mut self, row: i32) {
@@ -539,7 +539,7 @@ impl Studio {
                 if let Some(selection) = &change.applied.selection {
                     self.selection = selection.iter().map(ItemId::to_string).collect();
                 }
-                self.after_change();
+                self.after_change(change.changes.as_ref());
                 if !chosen {
                     self.tell_of_hdr(&before, &after);
                 }
@@ -582,13 +582,17 @@ impl Studio {
 
     /// The bookkeeping every change to the edit needs: the caches that
     /// follow the document, the autosave, the monitor and the mix.
-    fn after_change(&mut self) {
+    fn after_change(&mut self, changes: Option<&concat_doc::model::ModelChanges>) {
         self.dirty = true;
         self.revision += 1;
         self.assign_media_rows();
+        self.schedule_autosave();
+        if changes.is_some_and(bin_only) {
+            self.request_media_art();
+            return;
+        }
         let survivors: HashSet<String> = self.clips().into_iter().map(|(id, _)| id).collect();
         self.selection.retain(|id| survivors.contains(id));
-        self.schedule_autosave();
         self.sync_audio();
         self.request_media_art();
         self.request_preview();
@@ -635,7 +639,7 @@ impl Studio {
             self.selection = selection.iter().map(ItemId::to_string).collect();
         }
         Asked::log(format_args!("edit: {word}"));
-        self.after_change();
+        self.after_change(change.changes.as_ref());
     }
 
     /// Starts a gesture's preview: the echo is a copy of the document the
@@ -789,6 +793,95 @@ pub(crate) fn scrub_lands(
         return time;
     };
     on_step(time, rate, every.max(1)).unwrap_or(time)
+}
+
+/// True when a commit only added media entries or rearranged bin folders,
+/// touching nothing on any timeline or existing media path.
+fn bin_only(changes: &concat_doc::model::ModelChanges) -> bool {
+    changes.media.removed.is_empty()
+        && changes.media.replaced.is_empty()
+        && changes.sequences.is_empty()
+        && changes.lanes.is_empty()
+        && changes.items.is_empty()
+        && changes.held.is_empty()
+        && changes.fonts.is_none()
+        && changes.cover.is_none()
+        && changes.view.is_none()
+        && changes.residual.is_none()
+}
+
+#[cfg(test)]
+mod bin_only_tests {
+    use super::bin_only;
+    use concat_doc::commands::{self, Command};
+    use concat_doc::model::{Media, MediaId, MediaKind, Model};
+    use concat_doc::{Document, Origin};
+
+    fn run(doc: &mut Document<Model>, cmd: &Command) -> concat_doc::model::ModelChanges {
+        let outcome = commands::run(doc, cmd, Origin(0)).expect("command applies");
+        let commit = outcome.commit.expect("command changes document");
+        let changes = commit.changes().clone();
+        *doc = commit.into_document();
+        changes
+    }
+
+    #[test]
+    fn bin_only_matches_only_bin_additions_and_folder_edits() {
+        let mut doc = Document::<Model>::new();
+        let timeline = run(&mut doc, &Command::AddTimeline);
+        assert!(!bin_only(&timeline), "adding a timeline is not bin-only");
+
+        let media = Media {
+            path: "/tmp/a.mp4".to_owned(),
+            name: "a.mp4".to_owned(),
+            kind: MediaKind::Video,
+            ..Media::default()
+        };
+        let imported = run(
+            &mut doc,
+            &Command::AddMediaUnder {
+                into: None,
+                files: vec![(vec!["Clips".to_owned()], media)],
+            },
+        );
+        assert!(bin_only(&imported), "AddMediaUnder is bin-only");
+
+        let folder = run(
+            &mut doc,
+            &Command::AddFolder {
+                name: "B-roll".to_owned(),
+                parent: None,
+                media: Vec::new(),
+                folders: Vec::new(),
+            },
+        );
+        assert!(bin_only(&folder), "AddFolder is bin-only");
+
+        let media_id: MediaId = doc.media.ids().next().expect("a media item");
+        let relinked = run(
+            &mut doc,
+            &Command::UpdateMediaPath {
+                media: media_id,
+                path: "/tmp/b.mp4".to_owned(),
+            },
+        );
+        assert!(!bin_only(&relinked), "relinking a file is not bin-only");
+
+        let lane = doc.lanes.ids().next().expect("a lane");
+        let placed = run(
+            &mut doc,
+            &Command::AddClip {
+                media: media_id,
+                lane,
+                start: concat_doc::Tick::ZERO,
+                ripple: false,
+            },
+        );
+        assert!(!bin_only(&placed), "placing a clip is not bin-only");
+
+        let removed = run(&mut doc, &Command::RemoveMedia { media: media_id });
+        assert!(!bin_only(&removed), "removing media is not bin-only");
+    }
 }
 
 /// The nearest step of `every` frames of `rate` to `time`; `None` where

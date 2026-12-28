@@ -577,7 +577,12 @@ pub fn spawn_art<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
     then: impl FnOnce(&mut Studio, &App, &Models, T) + Send + 'static,
 ) {
-    spawn_at(concat_media::Priority::Artwork, work, then);
+    spawn_at_publishing(
+        concat_media::Priority::Artwork,
+        work,
+        then,
+        Studio::publish_lanes,
+    );
 }
 
 /// Like [`spawn_art`], at the poster priority: a card's picture, ahead
@@ -604,7 +609,12 @@ pub fn spawn_strip<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
     then: impl FnOnce(&mut Studio, &App, &Models, T) + Send + 'static,
 ) {
-    spawn_at(concat_media::Priority::Filmstrip, work, then);
+    spawn_at_publishing(
+        concat_media::Priority::Filmstrip,
+        work,
+        then,
+        Studio::publish_lanes,
+    );
 }
 
 fn spawn_at<T: Send + 'static>(
@@ -612,10 +622,21 @@ fn spawn_at<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
     then: impl FnOnce(&mut Studio, &App, &Models, T) + Send + 'static,
 ) {
+    spawn_at_publishing(priority, work, then, Studio::publish);
+}
+
+fn spawn_at_publishing<T: Send + 'static>(
+    priority: concat_media::Priority,
+    work: impl FnOnce() -> T + Send + 'static,
+    then: impl FnOnce(&mut Studio, &App, &Models, T) + Send + 'static,
+    publish: impl FnOnce(&Studio, &App, &Models) + Send + 'static,
+) {
     // Art is of the project open when it was asked for: a strip still
     // decoding when another project opens is dropped, not filed under it.
     let epoch = project_epoch();
-    concat_host::scheduler().submit(priority, move || deliver(Some(epoch), work(), then));
+    concat_host::scheduler().submit(priority, move || {
+        deliver_then(Some(epoch), work(), then, publish)
+    });
 }
 
 /// Runs `body` on the event-loop thread from anywhere, with a full publish
@@ -729,56 +750,132 @@ pub struct CachedStrip {
     pub height: u32,
 }
 
-/// Artwork restored from the project's cache.
-pub struct CachedMediaArt {
-    /// Cached thumbnail, when present.
-    pub thumbnail: Option<slint::Image>,
-    /// Cached filmstrip, when present.
-    pub strip: Option<CachedStrip>,
+/// An index of cached thumbnails, filmstrips and window strips in
+/// `<project>/cache/art`, built from one `read_dir` pass so restoring many
+/// items is O(N) rather than scanning the whole cache directory per item.
+pub struct ArtCacheIndex {
+    thumbs: std::collections::HashMap<String, std::path::PathBuf>,
+    strips: std::collections::HashMap<String, (std::path::PathBuf, u32, u32, u32)>,
+    windows: std::collections::HashMap<(String, u32, u32), (std::path::PathBuf, u32, u32, u32)>,
 }
 
-/// Loads a media item's thumbnail and filmstrip from the project's JPEG cache.
-///
-/// The cache key includes the media id plus the source file's size and mtime,
-/// so replacing a file with the same project media id naturally misses and
-/// regenerates fresh artwork.
-pub fn cached_media_art(project: &str, id: &str, path: &str, kind: MediaKind) -> CachedMediaArt {
-    if kind == MediaKind::Audio {
-        return CachedMediaArt {
-            thumbnail: None,
-            strip: None,
+impl ArtCacheIndex {
+    /// Scans `<project>/cache/art` once and indexes its thumbnail, strip and
+    /// window JPEGs.
+    pub fn scan(project: &str) -> Self {
+        let mut thumbs = std::collections::HashMap::new();
+        let mut strips = std::collections::HashMap::new();
+        let mut windows = std::collections::HashMap::new();
+        let dir = art_cache_dir(project);
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return Self {
+                thumbs,
+                strips,
+                windows,
+            };
         };
+        for entry in entries.flatten() {
+            let file_name = entry.file_name();
+            let Some(name) = file_name.to_str() else {
+                continue;
+            };
+            let Some(without_ext) = name.strip_suffix(".jpg") else {
+                continue;
+            };
+            if let Some(stem) = without_ext.strip_suffix(".thumb") {
+                thumbs
+                    .entry(stem.to_owned())
+                    .or_insert_with(|| entry.path());
+            } else if let Some((stem, rest)) = without_ext.split_once(".strip.") {
+                let Some((frames, frame_width, height)) = parse_strip_dims(rest) else {
+                    continue;
+                };
+                strips
+                    .entry(stem.to_owned())
+                    .or_insert_with(|| (entry.path(), frames, frame_width, height));
+            } else if let Some((stem, rest)) = without_ext.split_once(".win.") {
+                let mut parts = rest.split('.');
+                let (Some(level), Some(cell), Some(frames), Some(frame_width), Some(height)) = (
+                    parts.next().and_then(|p| p.parse::<u32>().ok()),
+                    parts.next().and_then(|p| p.parse::<u32>().ok()),
+                    parts.next().and_then(|p| p.parse::<u32>().ok()),
+                    parts.next().and_then(|p| p.parse::<u32>().ok()),
+                    parts.next().and_then(|p| p.parse::<u32>().ok()),
+                ) else {
+                    continue;
+                };
+                if parts.next().is_some() {
+                    continue;
+                }
+                windows
+                    .entry((stem.to_owned(), level, cell))
+                    .or_insert_with(|| (entry.path(), frames, frame_width, height));
+            }
+        }
+        Self {
+            thumbs,
+            strips,
+            windows,
+        }
     }
 
-    let dir = art_cache_dir(project);
-    let stem = art_cache_stem(id, path);
+    /// True when the cache directory held no indexed artwork files.
+    pub fn is_empty(&self) -> bool {
+        self.thumbs.is_empty() && self.strips.is_empty() && self.windows.is_empty()
+    }
 
-    let thumbnail = image_at(&dir.join(format!("{stem}.thumb.jpg")));
+    /// Loads the cached thumbnail for media `id` at `path`, if indexed.
+    pub fn thumb(&self, id: &str, path: &str) -> Option<slint::Image> {
+        if self.thumbs.is_empty() {
+            return None;
+        }
+        let stem = art_cache_stem(id, path);
+        let file = self.thumbs.get(&stem)?;
+        image_at(file)
+    }
 
-    let strip = std::fs::read_dir(&dir).ok().and_then(|entries| {
-        let prefix = format!("{stem}.strip.");
-        entries.filter_map(Result::ok).find_map(|entry| {
-            let name = entry.file_name();
-            let name = name.to_str()?;
-            let rest = name.strip_prefix(&prefix)?.strip_suffix(".jpg")?;
-            let mut parts = rest.split('.');
-            let frames: u32 = parts.next()?.parse().ok()?;
-            let frame_width: u32 = parts.next()?.parse().ok()?;
-            let height: u32 = parts.next()?.parse().ok()?;
-            if parts.next().is_some() {
-                return None;
-            }
-            let image = image_at(&entry.path())?;
-            Some(CachedStrip {
-                image,
-                frames,
-                frame_width,
-                height,
-            })
+    /// Loads the cached filmstrip for media `id` at `path`, if indexed.
+    pub fn strip(&self, id: &str, path: &str) -> Option<CachedStrip> {
+        if self.strips.is_empty() {
+            return None;
+        }
+        let stem = art_cache_stem(id, path);
+        let (file, frames, frame_width, height) = self.strips.get(&stem)?;
+        let image = image_at(file)?;
+        Some(CachedStrip {
+            image,
+            frames: *frames,
+            frame_width: *frame_width,
+            height: *height,
         })
-    });
+    }
 
-    CachedMediaArt { thumbnail, strip }
+    /// Loads the cached cell window strip for `(id, level, cell)`, if indexed.
+    pub fn window(&self, id: &str, path: &str, level: u32, cell: u32) -> Option<CachedStrip> {
+        if self.windows.is_empty() {
+            return None;
+        }
+        let stem = art_cache_stem(id, path);
+        let (file, frames, frame_width, height) = self.windows.get(&(stem, level, cell))?;
+        let image = image_at(file)?;
+        Some(CachedStrip {
+            image,
+            frames: *frames,
+            frame_width: *frame_width,
+            height: *height,
+        })
+    }
+}
+
+fn parse_strip_dims(rest: &str) -> Option<(u32, u32, u32)> {
+    let mut parts = rest.split('.');
+    let frames: u32 = parts.next()?.parse().ok()?;
+    let frame_width: u32 = parts.next()?.parse().ok()?;
+    let height: u32 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((frames, frame_width, height))
 }
 
 fn art_cache_dir(project: &str) -> std::path::PathBuf {
@@ -861,46 +958,6 @@ fn save_frame_jpeg(
         image::ColorType::Rgb8.into(),
     )?;
     Ok(())
-}
-
-/// A filmstrip of one stretch of a media item, restored from the cache.
-///
-/// The stretches are cells on a grid over the footage: at `level` k a cell
-/// spans 1/2^k of it, and cell `j` starts at j/2^(k+1), so cells overlap by
-/// half and any cut no longer than half a cell fits wholly in one. See
-/// [`strip_window`].
-pub fn cached_window_art(
-    project: &str,
-    id: &str,
-    path: &str,
-    level: u32,
-    cell: u32,
-) -> Option<CachedStrip> {
-    let dir = art_cache_dir(project);
-    let stem = art_cache_stem(id, path);
-    let prefix = format!("{stem}.win.{level}.{cell}.");
-    std::fs::read_dir(&dir)
-        .ok()?
-        .filter_map(Result::ok)
-        .find_map(|entry| {
-            let name = entry.file_name();
-            let name = name.to_str()?;
-            let rest = name.strip_prefix(&prefix)?.strip_suffix(".jpg")?;
-            let mut parts = rest.split('.');
-            let frames: u32 = parts.next()?.parse().ok()?;
-            let frame_width: u32 = parts.next()?.parse().ok()?;
-            let height: u32 = parts.next()?.parse().ok()?;
-            if parts.next().is_some() {
-                return None;
-            }
-            let image = image_at(&entry.path())?;
-            Some(CachedStrip {
-                image,
-                frames,
-                frame_width,
-                height,
-            })
-        })
 }
 
 fn save_window_art_cache(
@@ -1094,6 +1151,47 @@ pub fn media_strip(id: String, path: String, project: String) -> MediaArt {
         stream: None,
         peaks: None,
         strip,
+    }
+}
+
+#[cfg(test)]
+mod art_cache_index_tests {
+    use super::*;
+
+    #[test]
+    fn scans_strips_and_windows_once_including_hyphenated_ids() {
+        let dir = std::env::temp_dir().join(format!("concat-art-idx-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let art = dir.join("cache").join("art");
+        std::fs::create_dir_all(&art).unwrap();
+        let src = dir.join("clip.mp4");
+        std::fs::write(&src, b"abcdef").unwrap();
+        let src_str = src.to_string_lossy().into_owned();
+        let project = dir.to_string_lossy().into_owned();
+
+        // Save a tiny 2x1 JPEG via the real cache writers so Slint can decode it.
+        let mut frame = concat_core::frame::Frame::black(2, 1);
+        frame.fill([200, 100, 50, 255]);
+        save_media_art_cache(&project, "m-1_a", &src_str, Some(&frame), Some((&frame, 2)));
+        save_window_art_cache(&project, "m-1_a", &src_str, 3, 7, &frame, 2);
+        // Unrelated/malformed entries should be ignored without error.
+        std::fs::write(art.join("bad.strip.x.y.jpg"), b"x").unwrap();
+        std::fs::write(art.join("bad.win.1.2.jpg"), b"x").unwrap();
+
+        let index = ArtCacheIndex::scan(&project);
+        assert!(!index.is_empty());
+        assert!(index.thumb("m-1_a", &src_str).is_some());
+        let strip = index.strip("m-1_a", &src_str).expect("indexed strip");
+        assert_eq!((strip.frames, strip.frame_width, strip.height), (2, 1, 1));
+        let win = index
+            .window("m-1_a", &src_str, 3, 7)
+            .expect("indexed window");
+        assert_eq!((win.frames, win.frame_width, win.height), (2, 1, 1));
+        assert!(index.window("m-1_a", &src_str, 3, 8).is_none());
+        assert!(index.strip("other", &src_str).is_none());
+        assert!(index.thumb("other", &src_str).is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

@@ -627,8 +627,11 @@ impl Studio {
             }
             crate::panes::Msg::Media(msg) => {
                 let mut pane = std::mem::take(&mut self.media);
+                self.media_in_update = true;
                 pane.update(msg, self);
+                self.media_in_update = false;
                 self.media = pane;
+                self.assign_media_rows();
             }
             crate::panes::Msg::Monitor(msg) => {
                 let mut pane = std::mem::take(&mut self.monitor);

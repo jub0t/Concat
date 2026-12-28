@@ -19,6 +19,9 @@ impl Studio {
     /// Gives every media item the row Slint knows it by; see
     /// `MediaBin::assign_rows`.
     pub(super) fn assign_media_rows(&mut self) {
+        if self.media_in_update {
+            return;
+        }
         let mut bin = std::mem::take(&mut self.media);
         bin.assign_rows(self.doc());
         self.media = bin;
@@ -99,6 +102,9 @@ impl Studio {
         // time. A card shows its picture the moment its one frame is
         // decoded, never after a filmstrip - its own, or those of every
         // file imported before it.
+        // Index `cache/art` at most once per scan instead of calling `read_dir`
+        // for every media item that needs cached artwork restored.
+        let mut cache_index: Option<ArtCacheIndex> = None;
         for want in wanted {
             let Want {
                 id,
@@ -124,12 +130,15 @@ impl Studio {
             // concat-media; thumbnails and filmstrips are what used to be
             // recreated on every project open.
             let mut missing = self.missing_art(&id, &kind, has_audio);
-            if missing.poster || missing.strip {
-                let cached = cached_media_art(&project_path, &id, &path, kind.clone());
-                if let Some(image) = cached.thumbnail {
-                    self.media.thumbs.insert(id.clone(), image);
+            let want_poster = missing.poster && !self.thumbs.contains_key(&id);
+            let want_strip = (missing.strip || (missing.poster && kind == model::MediaKind::Image))
+                && !self.strips.contains_key(&id);
+            if want_poster || want_strip {
+                let index = cache_index.get_or_insert_with(|| ArtCacheIndex::scan(&project_path));
+                if want_poster && let Some(image) = index.thumb(&id, &path) {
+                    self.thumbs.insert(id.clone(), image);
                 }
-                if let Some(strip) = cached.strip {
+                if want_strip && let Some(strip) = index.strip(&id, &path) {
                     self.strips.insert(id.clone(), strip.into());
                 }
                 missing = self.missing_art(&id, &kind, has_audio);
@@ -146,10 +155,7 @@ impl Studio {
                         studio.art_pending.remove(&key);
                         match poster.thumbnail {
                             Some(frame) => {
-                                studio
-                                    .media
-                                    .thumbs
-                                    .insert(poster.id.clone(), image_of(&frame));
+                                studio.thumbs.insert(poster.id.clone(), image_of(&frame));
                             }
                             None => {
                                 studio.art_failed.insert(key);
@@ -225,7 +231,7 @@ impl Studio {
         let open = |key: &str| !self.art_pending.contains(key) && !self.art_failed.contains(key);
         MissingArt {
             poster: *kind != model::MediaKind::Audio
-                && (!self.media.thumbs.contains_key(id)
+                && (!self.thumbs.contains_key(id)
                     || (*kind == model::MediaKind::Image && !self.strips.contains_key(id)))
                 && open(&poster_key(id)),
             strip: *kind == model::MediaKind::Video
@@ -315,6 +321,7 @@ impl Studio {
         if self.windows.len() > WINDOWS_KEPT {
             self.windows.retain(|key, _| shown.contains(key));
         }
+        let cache_index = (!wanted.is_empty()).then(|| ArtCacheIndex::scan(&project_path));
         for want in wanted {
             let Want {
                 key,
@@ -324,7 +331,10 @@ impl Studio {
                 cell,
                 duration,
             } = want;
-            if let Some(strip) = cached_window_art(&project_path, &id, &path, level, cell) {
+            if let Some(strip) = cache_index
+                .as_ref()
+                .and_then(|index| index.window(&id, &path, level, cell))
+            {
                 self.windows.insert(key, strip.into());
                 continue;
             }

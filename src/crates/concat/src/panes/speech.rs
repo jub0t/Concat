@@ -273,6 +273,9 @@ pub struct SpeechPane {
     /// Each saved voice's picture, read once, by its id: the rows are
     /// published on every frame of playback.
     pictures: std::cell::RefCell<std::collections::HashMap<String, slint::Image>>,
+    /// Each bin sample's drawn waveform path by media id, keyed by the peaks
+    /// allocation pointer and sample duration so publishes do not rebuild it.
+    sample_waves: std::cell::RefCell<std::collections::HashMap<String, (usize, f32, SharedString)>>,
 }
 
 /// On a desk with room in its dock, Text to speech is a pane of it, as
@@ -355,6 +358,7 @@ impl SpeechPane {
                     saved: std::mem::take(&mut self.saved),
                     new_voice: std::mem::take(&mut self.new_voice),
                     pictures: std::mem::take(&mut self.pictures),
+                    sample_waves: std::mem::take(&mut self.sample_waves),
                     ..SpeechPane::default()
                 };
                 // The voice chosen last time, if the model reads with it;
@@ -1062,13 +1066,28 @@ impl SpeechPane {
     /// commands, the same drawing the bin's card and the timeline's clip
     /// make of it, or empty while the peaks have not been read yet.
     pub fn sample_wave_rows(&self, studio: &Studio) -> Vec<SharedString> {
+        let mut cache = self.sample_waves.borrow_mut();
         self.samples(studio)
             .iter()
-            .map(|(id, item)| match studio.peaks.get(&id.to_string()) {
-                Some(peaks) => {
-                    wave_path(peaks, 0.0, length_of(item) as f32, 64, 0.75, WAVE_FLOOR).into()
+            .map(|(id, item)| {
+                let key = id.to_string();
+                match studio.peaks.get(&key) {
+                    Some(peaks) => {
+                        let span = length_of(item) as f32;
+                        let drawn_from = std::sync::Arc::as_ptr(peaks) as usize;
+                        if let Some((from, cached_span, path)) = cache.get(&key)
+                            && *from == drawn_from
+                            && *cached_span == span
+                        {
+                            return path.clone();
+                        }
+                        let path: SharedString =
+                            wave_path(peaks, 0.0, span, 64, 0.75, WAVE_FLOOR).into();
+                        cache.insert(key, (drawn_from, span, path.clone()));
+                        path
+                    }
+                    None => SharedString::new(),
                 }
-                None => SharedString::new(),
             })
             .collect()
     }

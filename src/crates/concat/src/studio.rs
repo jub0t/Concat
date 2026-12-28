@@ -108,10 +108,10 @@ use crate::format::{
 };
 use crate::grading;
 use crate::host::{
-    CachedStrip, Host, MediaArt, MediaPoster, WindowArt, cached_media_art, cached_window_art,
-    image_at, image_of, media_peaks, media_poster, media_strip, on_ui_in_project, spawn, spawn_art,
-    spawn_in_project, spawn_long, spawn_long_in_project, spawn_poster, spawn_strip, spawn_wave,
-    strip_window, window_art, window_span, window_start,
+    ArtCacheIndex, CachedStrip, Host, MediaArt, MediaPoster, WindowArt, image_at, image_of,
+    media_peaks, media_poster, media_strip, on_ui_in_project, spawn, spawn_art, spawn_in_project,
+    spawn_long, spawn_long_in_project, spawn_poster, spawn_strip, spawn_wave, strip_window,
+    window_art, window_span, window_start,
 };
 use crate::i18n::{self, t, tf};
 use crate::keymap;
@@ -1127,6 +1127,11 @@ pub struct Studio {
 
     // ── the bin ──
     pub media: crate::panes::media_bin::MediaBin,
+    /// True while `self.media` is temporarily swapped out inside `Studio::handle`.
+    media_in_update: bool,
+    /// The bin cards' pictures by media id. Kept on `Studio` rather than on
+    /// `MediaBin` so `after_change()` during `MediaMsg` still sees them.
+    pub thumbs: HashMap<String, slint::Image>,
     /// Decoded art by media id, and the ids a worker is decoding for.
     pub peaks: HashMap<String, Arc<Pyramid>>,
     /// Each sound file's beats by media id, the ids being heard, and those
@@ -3195,6 +3200,8 @@ impl Studio {
             autosave: slint::Timer::default(),
             saved_templates,
             media: crate::panes::media_bin::MediaBin::default(),
+            media_in_update: false,
+            thumbs: HashMap::new(),
             peaks: HashMap::new(),
             beats: HashMap::new(),
             beats_pending: HashSet::new(),

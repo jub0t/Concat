@@ -158,8 +158,6 @@ pub struct MediaBin {
     pub importing: usize,
     /// 0 = Added, 1 = Name, 2 = Kind
     pub sort: usize,
-    /// The cards' pictures by media id.
-    pub thumbs: HashMap<String, slint::Image>,
     /// A card's waveform path by media id, with the peaks it was drawn
     /// from and the duration it spans: the rows are rebuilt on every
     /// publish, thirty times a second in playback, and the path is the
@@ -179,7 +177,6 @@ impl Default for MediaBin {
             renaming: None,
             importing: 0,
             sort: 0,
-            thumbs: HashMap::new(),
             waves: Default::default(),
         }
     }
@@ -659,7 +656,7 @@ impl MediaBin {
                     let (count, picture) = inside.entry(*top).or_default();
                     *count += 1;
                     if picture.is_none() {
-                        *picture = self.thumbs.get(&card.id);
+                        *picture = studio.thumbs.get(&card.id);
                     }
                 }
             }
@@ -721,7 +718,7 @@ impl MediaBin {
                         .map(|extension| extension.to_ascii_lowercase())
                         .unwrap_or_default()
                         .into(),
-                    thumbnail: self.thumbs.get(&item.id).cloned().unwrap_or_default(),
+                    thumbnail: studio.thumbs.get(&item.id).cloned().unwrap_or_default(),
                     wave,
                     selected: self.selected.contains(&item.id),
                     ..Default::default()
