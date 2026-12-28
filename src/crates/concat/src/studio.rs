@@ -1124,6 +1124,10 @@ pub struct Studio {
     autosave: slint::Timer,
     /// The user's saved template bundles, loaded at startup and after saves.
     saved_templates: Vec<concat_host::templates::TemplateInfo>,
+    /// Generation counter bumped whenever `saved_templates` changes.
+    templates_gen: u64,
+    /// The `templates_gen` last synced into `models.templates`.
+    templates_published: std::cell::Cell<Option<u64>>,
 
     // ── the bin ──
     pub media: crate::panes::media_bin::MediaBin,
@@ -1147,9 +1151,10 @@ pub struct Studio {
     /// event.
     art_failed: HashSet<String>,
     /// What the last art scan was for: the document's revision, the
-    /// screen, and how much was pending. The scan runs when one of them
-    /// changes and is a comparison on the pointer stream between.
-    art_stamp: Option<(u64, bool, usize)>,
+    /// screen, and how much media and window art was pending. The scan runs
+    /// when one of them changes and is a comparison on the pointer stream
+    /// between.
+    art_stamp: Option<(u64, bool, usize, usize)>,
     window_pending: HashSet<String>,
     /// Cell strips that could not be decoded, so they are not asked for
     /// again on every pointer event for as long as they are on screen.
@@ -1410,6 +1415,11 @@ pub struct Studio {
     /// The families the machine has, found on a worker after the window is
     /// up - the system's fonts take a moment to read - and empty until then.
     pub system_fonts: Vec<String>,
+    /// Generation counter bumped whenever `installed_fonts` or
+    /// `system_fonts` changes.
+    fonts_gen: u64,
+    /// Cached output of `font_families`, keyed by `(fonts_gen, doc_fonts_hash)`.
+    fonts_cache: std::cell::RefCell<Option<(u64, u64, std::rc::Rc<[String]>)>>,
     /// A fingerprint of what `font_families` was last published from, so
     /// a publish that changes none of it leaves the picker's list alone.
     fonts_published: std::cell::Cell<Option<u64>>,
@@ -3194,6 +3204,8 @@ impl Studio {
             dirty: false,
             autosave: slint::Timer::default(),
             saved_templates,
+            templates_gen: 0,
+            templates_published: std::cell::Cell::new(None),
             media: crate::panes::media_bin::MediaBin::default(),
             peaks: HashMap::new(),
             beats: HashMap::new(),
@@ -3298,6 +3310,8 @@ impl Studio {
             look_panel: look_panel::LookPanel::default(),
             installed_fonts: presets::installed_fonts(&host.dirs),
             system_fonts: Vec::new(),
+            fonts_gen: 0,
+            fonts_cache: std::cell::RefCell::new(None),
             fonts_published: std::cell::Cell::new(None),
             font_query: String::new(),
             font_search_published: std::cell::Cell::new(None),
@@ -4290,5 +4304,50 @@ mod tests {
             );
         }
         assert!(history.undo().is_none(), "it was one step");
+    }
+
+    #[test]
+    fn font_cache_invalidates_and_key_editor_rows_gate_on_dock() {
+        use super::{Host, PaneKind, Studio};
+        use std::sync::Arc;
+        let dir = std::env::temp_dir().join(format!("concat-studio-reg-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        struct NoEvents;
+        impl concat_host::playback::PlaybackEvents for NoEvents {
+            fn position(&self, _seconds: f64) {}
+            fn error(&self, _message: String) {}
+        }
+        let dirs = concat_host::AppDirs::under(&dir);
+        let host = Host {
+            titles: Arc::new(concat_host::Titles::new(&dirs)),
+            cutouts: Arc::new(concat_host::Cutouts::new(&dirs.data)),
+            stabilizers: Arc::new(concat_host::Stabilizers::new()),
+            brushes: Arc::new(concat_host::Brushes::new(&dirs.data)),
+            enhancers: Arc::new(concat_host::Enhancers::new(&dirs.data)),
+            reversers: Arc::new(concat_host::Reversers::new()),
+            dirs,
+            playback: concat_host::playback::Playback::start(Arc::new(NoEvents)).expect("playback"),
+            monitor: concat_host::preview::Monitor::new(),
+            exporter: concat_host::export::Exporter::new(),
+            transcriber: Arc::new(concat_speech::Transcriber::new()),
+            speech: Arc::new(concat_speech::Speech::new()),
+            server: None,
+            open_projects: concat_api::OpenProjects::default(),
+        };
+        let mut studio = Studio::new(host);
+        let first = studio.font_families();
+        let second = studio.font_families();
+        assert!(std::rc::Rc::ptr_eq(&first, &second));
+        let fp_before = studio.fonts_fingerprint();
+
+        studio.system_fonts_known(vec!["TestCustomFont".to_owned()]);
+        let third = studio.font_families();
+        assert!(!std::rc::Rc::ptr_eq(&first, &third));
+        assert_ne!(studio.fonts_fingerprint(), fp_before);
+        assert!(third.iter().any(|name| name == "TestCustomFont"));
+
+        assert!(!studio.dock.contains(PaneKind::Keyframes));
+        assert!(studio.key_editor_rows().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

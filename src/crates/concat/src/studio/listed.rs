@@ -380,6 +380,7 @@ impl Studio {
     /// for one are painted again in it.
     fn fonts_arrived(&mut self, fonts: Vec<(String, String)>) {
         self.installed_fonts = fonts;
+        self.invalidate_fonts();
         self.flat = None;
         // Tried without the font, on a document that has not changed since.
         self.titles_tried = None;

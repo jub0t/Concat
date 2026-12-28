@@ -44,18 +44,20 @@ impl Studio {
             }
         };
         let editor = app.global::<Editor>();
-        sync(
-            &models.templates,
-            self.saved_templates
-                .iter()
-                .map(|template| TemplateCardData {
-                    path: template.path.clone().into(),
-                    name: template.name.clone().into(),
-                    dimensions: format!("{} × {}", template.width, template.height).into(),
-                })
-                .collect(),
-        );
-        editor.set_templates(ModelRc::from(Rc::clone(&models.templates)));
+        if self.templates_published.get() != Some(self.templates_gen) {
+            self.templates_published.set(Some(self.templates_gen));
+            sync(
+                &models.templates,
+                self.saved_templates
+                    .iter()
+                    .map(|template| TemplateCardData {
+                        path: template.path.clone().into(),
+                        name: template.name.clone().into(),
+                        dimensions: format!("{} × {}", template.width, template.height).into(),
+                    })
+                    .collect(),
+            );
+        }
         editor.set_keys_undo(hint("undo").into());
         editor.set_keys_redo(hint("redo").into());
         editor.set_keys_split(hint("split").into());
@@ -408,13 +410,19 @@ impl Studio {
                 .collect(),
         );
 
+        let lanes = doc_view::lanes(doc);
+        let mut lane_rows: HashMap<LaneId, i32> = HashMap::with_capacity(lanes.len());
         let mut top = 0.0;
         sync(
             &models.tracks,
-            doc_view::lanes(doc)
+            lanes
                 .into_iter()
                 .rev()
-                .filter_map(|id| Some((id, doc_view::lane(doc, id)?)))
+                .enumerate()
+                .filter_map(|(row_index, id)| {
+                    lane_rows.insert(id, row_index as i32);
+                    Some((id, doc_view::lane(doc, id)?))
+                })
                 .map(|(id, lane)| {
                     let height = self.lane_height(id);
                     let key = id.to_string();
@@ -446,7 +454,8 @@ impl Studio {
         );
 
         // Only the clips near the view: what the lanes show plus a screen
-        // either side; see `TimelinePane::published_span`.
+        // either side; see `TimelinePane::published_span`. Filter before
+        // formatting ids, and resolve lane rows from the precomputed map.
         let span = self.lanes.published_span();
         let picked = self
             .selected_transition()
@@ -455,7 +464,7 @@ impl Studio {
             .flatten();
         sync(
             &models.clips,
-            self.clips()
+            doc_view::items(doc)
                 .into_iter()
                 .filter(|(_, clip)| {
                     crate::panes::timeline::TimelinePane::shows(
@@ -465,6 +474,7 @@ impl Studio {
                     )
                 })
                 .map(|(id, clip)| {
+                    let id = id.to_string();
                     let kind = self.kind(clip);
                     let wave = if matches!(kind, Kind::Audio | Kind::Video) {
                         self.wave(clip)
@@ -476,7 +486,7 @@ impl Studio {
                         id: id.as_str().into(),
                         name: clip.name.as_str().into(),
                         kind: kind_of(doc, clip),
-                        row: self.row_of_lane(clip.lane),
+                        row: lane_rows.get(&clip.lane).copied().unwrap_or(0),
                         start: doc_view::start_s(clip) as f32,
                         duration: doc_view::len_s(clip) as f32,
                         selected: self.selection.contains(&id),
@@ -589,13 +599,6 @@ impl Studio {
         // The keyframe cluster's state, on its own global: every keyable row
         // in the inspector reads it, and none of them is threaded to.
         let keys = app.global::<Keyframes>();
-        // The Keyframes panel: a row holds a model of its keys, so rows are
-        // compared by what those keys are, and an unchanged row is left be.
-        sync_with(
-            &models.key_editor_rows,
-            self.key_editor_rows(),
-            same_key_row,
-        );
         // How far into the selected clip the playhead is, 0 to 1 of it.
         app.global::<KeyEditor>().set_at(
             self.sole_selection()
@@ -633,7 +636,7 @@ impl Studio {
             );
             sync(
                 &models.font_families,
-                families.into_iter().map(SharedString::from).collect(),
+                families.iter().map(SharedString::from).collect(),
             );
         }
         editor.set_inspector_jump_token(self.inspector_jump.0);
@@ -747,14 +750,11 @@ impl Studio {
         sync(&models.applied_audio, sound);
         sync(&models.audio_params, sound_params);
         let graded_clip = kind.is_some_and(graded);
-        sync(
-            &models.adjust_params,
-            if graded_clip {
-                adjust_rows(&effects, self.key_point().map(|(_, at)| at))
-            } else {
-                Vec::new()
-            },
-        );
+        let adjust_params = if graded_clip {
+            adjust_rows(&effects, self.key_point().map(|(_, at)| at))
+        } else {
+            Vec::new()
+        };
 
         let grade = if graded_clip {
             grade_of(&effects)
@@ -783,6 +783,19 @@ impl Studio {
             ),
             _ => Default::default(),
         };
+        // The Keyframes panel: computed only while docked, reusing the
+        // Adjust rows and wheels already built above so neither helper runs
+        // twice on the same publish.
+        let key_editor = if self.dock.contains(PaneKind::Keyframes) {
+            self.key_editor_rows_with(
+                graded_clip.then_some(adjust_params.as_slice()),
+                graded_clip.then_some(adjust_wheels.as_slice()),
+            )
+        } else {
+            Vec::new()
+        };
+        sync_with(&models.key_editor_rows, key_editor, same_key_row);
+        sync(&models.adjust_params, adjust_params);
         let placed = |curves: Vec<(CurveData, Vec<CurvePointData>)>| -> Vec<CurveData> {
             let mut kept = models.curve_points.borrow_mut();
             curves

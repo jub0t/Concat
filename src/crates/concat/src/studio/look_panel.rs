@@ -130,6 +130,7 @@ impl Studio {
                 && !self.installed_fonts.iter().any(|(held, _)| *held == family)
             {
                 self.installed_fonts.push((family, file));
+                self.invalidate_fonts();
             }
             self.flush_commit();
             self.ensure_font(&style.font_family);

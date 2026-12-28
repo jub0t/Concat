@@ -714,6 +714,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             .set_rows(ModelRc::from(models.key_rows.clone()));
         app.global::<KeyEditor>()
             .set_rows(ModelRc::from(models.key_editor_rows.clone()));
+        editor.set_templates(ModelRc::from(models.templates.clone()));
         let ramp = app.global::<SpeedRamp>();
         ramp.set_points(ModelRc::from(models.ramp_points.clone()));
         ramp.set_selected(ModelRc::from(models.curve_selected.clone()));
@@ -1384,14 +1385,25 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_preview_axis_audio_changed(on_window!(|state, on: bool| {
         state.handle(Msg::Timeline(TimelineMsg::PreviewAxisAudioChanged(on)));
     }));
-    // The preview axis: on every move of the pointer across the lanes, so
-    // it publishes the lanes and no more, the way a scrub does.
-    editor.on_hovered(on_lanes!(|state, seconds: f32| {
-        state.handle(Msg::Timeline(TimelineMsg::Hovered(seconds)));
-    }));
-    editor.on_hover_ended(on_lanes!(|state| {
-        state.handle(Msg::Timeline(TimelineMsg::HoverEnded));
-    }));
+    // The preview axis: on every move of the pointer across the lanes it
+    // only updates the hover target and requests a preview frame; the
+    // frame arrival publishes the picture directly.
+    editor.on_hovered(|seconds: f32| {
+        Shell::with(|shell, _| {
+            shell
+                .studio
+                .borrow_mut()
+                .handle(Msg::Timeline(TimelineMsg::Hovered(seconds)));
+        });
+    });
+    editor.on_hover_ended(|| {
+        Shell::with(|shell, _| {
+            shell
+                .studio
+                .borrow_mut()
+                .handle(Msg::Timeline(TimelineMsg::HoverEnded));
+        });
+    });
     editor.on_add_track(on_window!(|state, bottom: bool| {
         state.apply(Command::AddTrack { bottom });
     }));

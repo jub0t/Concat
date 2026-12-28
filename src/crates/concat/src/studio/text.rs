@@ -7,11 +7,33 @@ use super::*;
 impl Studio {
     // ── fonts ──
 
-    /// The families a title can be set in, in the order the picker shows
-    /// them: the bundled face; then the user's own - the project's fonts
-    /// and the app's installed ones, once each, in alphabetical order; then
-    /// the system's, likewise, less any already listed.
-    pub fn font_families(&self) -> Vec<String> {
+    /// Invalidates the cached font-family list after `installed_fonts` or
+    /// `system_fonts` changes.
+    pub(super) fn invalidate_fonts(&mut self) {
+        self.fonts_gen = self.fonts_gen.wrapping_add(1);
+        *self.fonts_cache.borrow_mut() = None;
+    }
+
+    /// Hash of only the current project's embedded fonts (typically 0–5 items).
+    fn doc_fonts_fingerprint(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        for font in &self.doc().fonts {
+            font.family.hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
+    /// Cached version of [`Studio::font_families`] backed by a generation
+    /// counter plus a hash of `self.doc().fonts`.
+    pub(super) fn cached_font_families(&self) -> std::rc::Rc<[String]> {
+        let doc_hash = self.doc_fonts_fingerprint();
+        if let Some((generation, hash, ref families)) = *self.fonts_cache.borrow()
+            && generation == self.fonts_gen
+            && hash == doc_hash
+        {
+            return std::rc::Rc::clone(families);
+        }
         let mut out = vec![concat_text::BUNDLED_FAMILY.to_owned()];
         let mut own: Vec<String> = self
             .installed_fonts
@@ -31,25 +53,33 @@ impl Studio {
                 out.push(family);
             }
         }
-        out
+        let cached: std::rc::Rc<[String]> = std::rc::Rc::from(out);
+        *self.fonts_cache.borrow_mut() =
+            Some((self.fonts_gen, doc_hash, std::rc::Rc::clone(&cached)));
+        cached
     }
 
-    /// What [`Studio::font_families`] is made of, hashed: the same number
-    /// for the same list, without building it.
+    /// The families a title can be set in, in the order the picker shows
+    /// them: the bundled face; then the user's own - the project's fonts
+    /// and the app's installed ones, once each, in alphabetical order; then
+    /// the system's, likewise, less any already listed.
+    pub fn font_families(&self) -> std::rc::Rc<[String]> {
+        self.cached_font_families()
+    }
+
+    /// What [`Studio::font_families`] is made of, hashed in O(1) using the
+    /// font generation counter and the project's own font families.
     pub(super) fn fonts_fingerprint(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        self.installed_fonts.hash(&mut hasher);
-        for font in &self.doc().fonts {
-            font.family.hash(&mut hasher);
-        }
-        self.system_fonts.hash(&mut hasher);
+        (self.fonts_gen, self.doc_fonts_fingerprint()).hash(&mut hasher);
         hasher.finish()
     }
 
     /// The machine's families have been read; see `system_fonts`.
     pub fn system_fonts_known(&mut self, families: Vec<String>) {
         self.system_fonts = families;
+        self.invalidate_fonts();
     }
 
     /// Font files the user picked: each is copied to the app's own folder,
@@ -80,6 +110,7 @@ impl Studio {
             for family in families {
                 if !self.installed_fonts.iter().any(|(held, _)| *held == family) {
                     self.installed_fonts.push((family.clone(), file.clone()));
+                    self.invalidate_fonts();
                 }
                 self.ensure_font(&family);
                 first.get_or_insert(family);
