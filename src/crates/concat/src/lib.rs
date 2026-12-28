@@ -266,18 +266,35 @@ pub(crate) fn close_window(
 /// log-out. A save that fails keeps the window and the project, and asks
 /// whether to quit without saving. Returns whether the way out went ahead.
 fn close_or_offer(shell: &Shell, app: &App, leave: impl FnOnce()) -> bool {
-    shell.studio.borrow_mut().save_layout(app.window());
-    let closed = close_window(|| shell.studio.borrow_mut().close_project(), leave);
+    let Ok(mut studio) = shell.studio.try_borrow_mut() else {
+        return false;
+    };
+    studio.save_layout(app.window());
+    drop(studio);
+    let closed = close_window(
+        || {
+            shell
+                .studio
+                .try_borrow_mut()
+                .map_err(|_| "an edit is currently in progress".to_owned())?
+                .close_project()
+        },
+        leave,
+    );
     let Err(error) = closed else {
         return true;
     };
     log::debug!("close: not closing, project could not be saved: {error}");
     {
-        let mut studio = shell.studio.borrow_mut();
+        let Ok(mut studio) = shell.studio.try_borrow_mut() else {
+            return false;
+        };
         studio.offer_quit_without_saving(error);
         studio.refresh_art();
     }
-    shell.studio.borrow().publish(app, &shell.models);
+    if let Ok(studio) = shell.studio.try_borrow() {
+        studio.publish(app, &shell.models);
+    }
     false
 }
 
@@ -386,7 +403,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         |paths| {
             Shell::with(|shell, app| {
                 {
-                    let mut studio = shell.studio.borrow_mut();
+                    let Ok(mut studio) = shell.studio.try_borrow_mut() else {
+                        return;
+                    };
                     // Sound files dropped while the library shows its
                     // Audio page go into the user's own sounds, as its
                     // Import would take them; anything else, or the page
@@ -404,9 +423,11 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                     } else {
                         studio.handle(Msg::Media(MediaMsg::Import(paths)));
                     }
+                    studio.refresh_art();
                 }
-                shell.studio.borrow_mut().refresh_art();
-                shell.studio.borrow().publish(&app, &shell.models);
+                if let Ok(studio) = shell.studio.try_borrow() {
+                    studio.publish(&app, &shell.models);
+                }
             });
         },
         // A press anywhere but the field being typed into takes the focus
@@ -2358,7 +2379,11 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         let mut handled = false;
         Shell::with(|shell, app| {
             // ── the capture field ──
-            if shell.studio.borrow().settings.capturing.is_some() {
+            if shell
+                .studio
+                .try_borrow()
+                .is_ok_and(|studio| studio.settings.capturing.is_some())
+            {
                 // Every key while a row listens goes to the row. A
                 // modifier on its own is not a chord: it waits for the
                 // key it is holding out for, which is swallowed here.
@@ -2368,9 +2393,12 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                 };
                 // Escape declines; the row goes back to its chord.
                 if chord == "escape" {
-                    let mut state = shell.studio.borrow_mut();
-                    state.settings.capturing = None;
-                    state.publish(&app, &shell.models);
+                    if let Ok(mut state) = shell.studio.try_borrow_mut() {
+                        state.settings.capturing = None;
+                    }
+                    if let Ok(state) = shell.studio.try_borrow() {
+                        state.publish(&app, &shell.models);
+                    }
                     return;
                 }
                 // The menu bar's and the window's own chords stay
@@ -2378,33 +2406,43 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                 // callback ever ran in the editor; a row that claimed
                 // one would be a row telling a lie.
                 if keymap::reserved(&chord) {
-                    let mut state = shell.studio.borrow_mut();
-                    state.notify(&i18n::t("shortcuts.reserved"), true);
-                    state.publish(&app, &shell.models);
-                    return;
-                }
-                let mut state = shell.studio.borrow_mut();
-                let Some(id) = state.settings.capturing.clone() else {
-                    return;
-                };
-                state.settings.capturing = None;
-                // The chord is one action's: whoever held it loses it,
-                // and the toast says which row is now unbound.
-                let lost = keymap::bind(&mut state.prefs, &id, &chord);
-                match lost {
-                    Some(lost) => {
-                        log::info!("settings: Shortcuts {id} {chord} · taken from {lost}")
+                    if let Ok(mut state) = shell.studio.try_borrow_mut() {
+                        state.notify(&i18n::t("shortcuts.reserved"), true);
                     }
-                    None => log::info!("settings: Shortcuts {id} {chord}"),
+                    if let Ok(state) = shell.studio.try_borrow() {
+                        state.publish(&app, &shell.models);
+                    }
+                    return;
                 }
-                state.prefs.save(&state.host.dirs);
-                if let Some(lost) = lost {
-                    state.notify(
-                        &i18n::tf("shortcuts.unboundNow", &[&keymap::name(lost)]),
-                        false,
-                    );
+                let mutated = {
+                    let Ok(mut state) = shell.studio.try_borrow_mut() else {
+                        return;
+                    };
+                    let Some(id) = state.settings.capturing.clone() else {
+                        return;
+                    };
+                    state.settings.capturing = None;
+                    // The chord is one action's: whoever held it loses it,
+                    // and the toast says which row is now unbound.
+                    let lost = keymap::bind(&mut state.prefs, &id, &chord);
+                    match lost {
+                        Some(lost) => {
+                            log::info!("settings: Shortcuts {id} {chord} · taken from {lost}")
+                        }
+                        None => log::info!("settings: Shortcuts {id} {chord}"),
+                    }
+                    state.prefs.save(&state.host.dirs);
+                    if let Some(lost) = lost {
+                        state.notify(
+                            &i18n::tf("shortcuts.unboundNow", &[&keymap::name(lost)]),
+                            false,
+                        );
+                    }
+                    true
+                };
+                if mutated && let Ok(state) = shell.studio.try_borrow() {
+                    state.publish(&app, &shell.models);
                 }
-                state.publish(&app, &shell.models);
                 return;
             }
 
@@ -3456,7 +3494,11 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             }
             quiet.set((asked, true));
             pool.trim(IDLE_FRAMES);
-            Shell::with(|shell, _| shell.studio.borrow().host.monitor.shrink());
+            Shell::with(|shell, _| {
+                if let Ok(studio) = shell.studio.try_borrow() {
+                    studio.host.monitor.shrink();
+                }
+            });
             concat_host::memory::release_freed();
             log::debug!("memory: quiet, caches trimmed and freed memory returned");
         },
@@ -3760,9 +3802,7 @@ fn safe_start() -> (Option<concat_host::jobs::Tripwire>, SafeStart) {
         Err(_) => {}
     }
     if preferences.draws_in_software() && std::env::var_os("CONCAT_GPU").is_none() {
-        // SAFETY: on a desk the process is single-threaded here, as for the
-        // scale above.
-        unsafe { concat_host::updates::draw_in_software() };
+        concat_host::updates::draw_in_software();
     }
     // A crash while starting is said on every launch it holds, not only
     // the first: the person on the CPU is the one who wants to know why
@@ -3813,8 +3853,7 @@ pub fn draw_in_software() {
         );
         return;
     }
-    // SAFETY: `main` calls this before anything has started a thread.
-    unsafe { concat_host::updates::draw_in_software() };
+    concat_host::updates::draw_in_software();
 }
 
 /// Ends the process with `code`, the log flushed first, and the threads

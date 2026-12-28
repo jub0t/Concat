@@ -79,8 +79,7 @@ fn open_log(files: Option<&str>) {
         if rung > 0 {
             // The compositor - exports, thumbnails - reads this as OpenGL
             // ES first on a phone (concat-render's rungs_for).
-            // SAFETY: as above, before the engine starts a thread.
-            unsafe { std::env::set_var("CONCAT_GPU", "software") };
+            concat_core::set_draw_in_software();
         }
     }
 }

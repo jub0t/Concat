@@ -41,3 +41,25 @@ pub use retime::SpeedCurve;
 pub use shader::{Lut, RevealMap, ShaderPass, Stage, TransitionPass};
 pub use time::{FrameRate, Rational, TimeRange};
 pub use timeline::{Blend, Clip, ClipId, Project, Timeline, Track, TrackId, TrackKind};
+
+/// Set when this process asks to draw in software without mutating
+/// `CONCAT_GPU` in the process environment.
+static DRAW_IN_SOFTWARE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Records that this process should draw in software from here on.
+///
+/// Safe to call from any thread without mutating process environment
+/// variables. Child worker processes inherit this choice through
+/// `concat-worker` setting `CONCAT_GPU=software` on their `Command`.
+pub fn set_draw_in_software() {
+    DRAW_IN_SOFTWARE.store(true, std::sync::atomic::Ordering::Release);
+}
+
+/// Whether this process asked to draw in software, either via
+/// [`set_draw_in_software`] or via `CONCAT_GPU=software` in the
+/// environment.
+pub fn software_asked() -> bool {
+    DRAW_IN_SOFTWARE.load(std::sync::atomic::Ordering::Acquire)
+        || std::env::var("CONCAT_GPU")
+            .is_ok_and(|value| value.trim().eq_ignore_ascii_case("software"))
+}

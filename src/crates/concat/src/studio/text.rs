@@ -337,8 +337,15 @@ impl Studio {
             std::time::Duration::from_millis(120),
             || {
                 crate::host::Shell::with(|shell, app| {
-                    shell.studio.borrow_mut().flush_commit();
-                    shell.studio.borrow().publish(&app, &shell.models);
+                    {
+                        let Ok(mut studio) = shell.studio.try_borrow_mut() else {
+                            return;
+                        };
+                        studio.flush_commit();
+                    }
+                    if let Ok(studio) = shell.studio.try_borrow() {
+                        studio.publish(&app, &shell.models);
+                    }
                 });
             },
         );

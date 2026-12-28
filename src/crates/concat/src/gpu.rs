@@ -82,8 +82,7 @@ impl Gpu {
         // driver that draws the whole window as coloured dots (#389, #242),
         // and the way to tell that it is the driver. The window works on
         // WARP; see `is_software`.
-        let software = std::env::var("CONCAT_GPU")
-            .is_ok_and(|value| value.trim().eq_ignore_ascii_case("software"));
+        let software = concat_core::software_asked();
         if software {
             log::warn!("gpu: the software rasteriser draws the window in place of the GPU");
         }

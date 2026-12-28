@@ -3304,3 +3304,93 @@ fn windows_rungs_ask_dx12_alone() {
         ]
     );
 }
+
+#[test]
+fn wgpu_dimension_guards_stage_layout_and_readback_recovery() {
+    let Some(mut compositor) = gpu() else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+
+    // 1. render_texture rejects zero and oversized dimensions cleanly.
+    assert!(compositor.render_texture(&FramePlan::empty(0, 0)).is_none());
+    let over = compositor.max_side().saturating_add(1);
+    assert!(
+        compositor
+            .render_texture(&FramePlan::empty(over, 16))
+            .is_none()
+    );
+
+    // 2. run_stages creates missing picture layouts on demand instead of panicking.
+    let pass = ShaderPass {
+        package: "pack_c.repro".into(),
+        key: "pack_c_repro_stage".into(),
+        source: Arc::from(
+            "@group(0) @binding(0) var src: texture_2d<f32>;\n\
+             @group(0) @binding(1) var samp: sampler;\n\
+             struct Frame { size: vec2<f32>, time: f32, intensity: f32, clip_time: f32, _pad: f32 };\n\
+             @group(1) @binding(0) var<uniform> frame: Frame;\n\
+             @group(1) @binding(1) var<uniform> params: vec4<f32>;\n\
+             @group(2) @binding(0) var lut: texture_3d<f32>;\n\
+             @group(2) @binding(1) var lut_samp: sampler;\n\
+             @group(3) @binding(0) var reveal: texture_2d<f32>;\n\
+             @group(3) @binding(1) var reveal_samp: sampler;\n\
+             @vertex fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {\n\
+                 let p = array<vec2<f32>, 3>(vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));\n\
+                 return vec4(p[i], 0.0, 1.0);\n\
+             }\n\
+             @fragment fn fs_main() -> @location(0) vec4<f32> { return vec4(1.0); }",
+        ),
+        params: vec![0u8; ShaderPass::MIN_PARAMS],
+        values: BTreeMap::new(),
+        intensity: 1.0,
+        lut: None,
+        reveal_map: None,
+        stages: Vec::new(),
+    };
+    compositor.shader(&pass);
+    if compositor.shaders.contains_key(&pass.key) {
+        compositor.pictures_layouts.clear();
+        let layer = compositor.claim(4, 4);
+        let into = compositor.claim(4, 4);
+        let lut_id = compositor.lut_group(None);
+        let reveal_id = compositor.reveal_group(None);
+        let mut spare = HashMap::new();
+        compositor.run_stages(
+            (4, 4),
+            (layer, into),
+            &pass,
+            [0.0, 0.0],
+            (lut_id, reveal_id),
+            &mut spare,
+        );
+    }
+
+    // 3. After a read_back failure, the staging target is cleared and subsequent renders recover.
+    let frame = solid(8, 8, [100, 150, 200, 255]);
+    let plan = FramePlan {
+        layers: vec![PlannedLayer::picture(detached_clip(), Arc::new(frame))],
+        ..FramePlan::empty(8, 8)
+    };
+    assert!(compositor.render_once(&plan).is_some());
+    if let Some(target) = compositor.target.as_ref() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        target
+            .staging
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |r| {
+                let _ = tx.send(r);
+            });
+        let _ = compositor.device.poll(wgpu::PollType::wait_indefinitely());
+        let _ = rx.recv();
+    }
+    assert!(compositor.read_back().is_none());
+    assert!(compositor.target.is_none());
+    assert!(compositor.render_once(&plan).is_some());
+    assert_eq!(
+        compositor
+            .uncaught
+            .load(std::sync::atomic::Ordering::Relaxed),
+        0
+    );
+}

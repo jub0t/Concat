@@ -704,19 +704,14 @@ fn run(command: &mut Command) -> Result<(), String> {
 static SOFTWARE_BY_US: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Draws in software from here on, in this process and the workers it
-/// starts, by the environment they all read. A Concat started again by
-/// this one does not take it over: the switch that turns the GPU back on
+/// starts, without mutating the process environment. A Concat started again
+/// by this one does not take it over: the switch that turns the GPU back on
 /// asks for a restart, and the new window came up in software all the same.
-///
-/// # Safety
-///
-/// Call it only before the process has started a second thread.
-pub unsafe fn draw_in_software() {
+pub fn draw_in_software() {
     if std::env::var_os("CONCAT_GPU").is_none() {
         SOFTWARE_BY_US.store(true, std::sync::atomic::Ordering::Relaxed);
     }
-    // SAFETY: single-threaded, by the caller's word.
-    unsafe { std::env::set_var("CONCAT_GPU", "software") };
+    concat_core::set_draw_in_software();
 }
 
 /// Takes back out of a command's environment what this process put into

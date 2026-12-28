@@ -1353,6 +1353,7 @@ dependencies = [
 name = "concat-infer"
 version = "0.2.15"
 dependencies = [
+ "concat-core",
  "concat-vision",
  "log",
  "ort",

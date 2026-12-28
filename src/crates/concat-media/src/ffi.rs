@@ -234,9 +234,93 @@ use libc::localeconv;
 pub(crate) fn keep_c_numbers() -> bool {
     #[cfg(any(unix, windows))]
     {
-        // SAFETY: `localeconv` returns the C runtime's own struct, valid
-        // until the next locale call; the point is copied out at once and
-        // the struct not touched again.
+        use std::sync::Mutex;
+
+        /// Serializes global `localeconv`/`setlocale` calls across worker threads.
+        static LOCALE_LOCK: Mutex<()> = Mutex::new(());
+
+        #[cfg(all(unix, not(target_os = "android")))]
+        {
+            use std::sync::OnceLock;
+
+            struct LocaleHandle(libc::locale_t);
+            // SAFETY: a `locale_t` created with `newlocale` for `"C"` is immutable
+            // and safe to install on any thread via `uselocale`.
+            unsafe impl Send for LocaleHandle {}
+            unsafe impl Sync for LocaleHandle {}
+
+            static C_NUMERIC_LOCALE: OnceLock<Option<LocaleHandle>> = OnceLock::new();
+            let c_locale = C_NUMERIC_LOCALE
+                .get_or_init(|| {
+                    // SAFETY: valid constant category mask and NUL-terminated locale name.
+                    let loc = unsafe {
+                        libc::newlocale(libc::LC_NUMERIC_MASK, c"C".as_ptr(), std::ptr::null_mut())
+                    };
+                    if loc.is_null() {
+                        None
+                    } else {
+                        Some(LocaleHandle(loc))
+                    }
+                })
+                .as_ref()
+                .map(|h| h.0);
+
+            if let Some(c_locale) = c_locale {
+                // SAFETY: querying the calling thread's current locale is thread-local
+                // and lock-free.
+                let current = unsafe { libc::uselocale(std::ptr::null_mut()) };
+                if current == c_locale {
+                    return false;
+                }
+                let _guard = LOCALE_LOCK
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                // Check the global/current decimal point under the lock before
+                // installing the thread-local C locale so we still report repairs.
+                let point = unsafe {
+                    let conv = localeconv();
+                    if !conv.is_null() && !(*conv).decimal_point.is_null() {
+                        Some(CStr::from_ptr((*conv).decimal_point).to_bytes().to_vec())
+                    } else {
+                        None
+                    }
+                };
+                // SAFETY: `c_locale` lives for the entire process.
+                unsafe {
+                    libc::uselocale(c_locale);
+                }
+                if let Some(point) = point
+                    && point != b"."
+                {
+                    let found = String::from_utf8_lossy(&point).into_owned();
+                    let set = unsafe { libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr()) };
+                    if set.is_null() {
+                        log::warn!(
+                            target: "ffmpeg",
+                            "this process's number format had been switched to {found:?} for \
+                             decimals by something loaded into Concat, and could not be set back: \
+                             FFmpeg will refuse every fractional value"
+                        );
+                    } else {
+                        log::warn!(
+                            target: "ffmpeg",
+                            "this process's number format had been switched to {found:?} for \
+                             decimals by something loaded into Concat; set back, since FFmpeg \
+                             would refuse every fractional value"
+                        );
+                    }
+                    return true;
+                }
+                return false;
+            }
+        }
+
+        let _guard = LOCALE_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // SAFETY: serialized by `LOCALE_LOCK`; `localeconv` returns the C runtime's
+        // own struct, valid until the next locale call; the point is copied out at
+        // once and the struct not touched again.
         let point = unsafe {
             let conv = localeconv();
             if conv.is_null() || (*conv).decimal_point.is_null() {
@@ -693,5 +777,27 @@ mod tests {
         assert_eq!(seconds(1001, tb), Some(Rational::new(1001, 30000)));
         assert_eq!(seconds(5, ffmpeg::Rational::new(1, 0)), None);
         assert_eq!(av_ticks(Rational::new(3, 2)), 1_500_000);
+    }
+
+    #[test]
+    fn keep_c_numbers_is_safe_across_concurrent_threads() {
+        use std::sync::{Arc, Barrier};
+
+        const THREADS: usize = 8;
+        const ITERS: usize = 500;
+        let barrier = Arc::new(Barrier::new(THREADS));
+        let mut handles = Vec::with_capacity(THREADS);
+        for _ in 0..THREADS {
+            let barrier = Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                barrier.wait();
+                for _ in 0..ITERS {
+                    let _ = keep_c_numbers();
+                }
+            }));
+        }
+        for handle in handles {
+            handle.join().expect("thread completed cleanly");
+        }
     }
 }

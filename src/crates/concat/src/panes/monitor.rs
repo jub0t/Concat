@@ -231,11 +231,15 @@ impl MonitorPane {
                     self.rest
                         .start(slint::TimerMode::SingleShot, SCRUB_REST, || {
                             crate::host::Shell::with(|shell, app| {
-                                shell
-                                    .studio
-                                    .borrow_mut()
-                                    .handle(Msg::Monitor(MonitorMsg::Refine));
-                                shell.studio.borrow().publish_frame(&app);
+                                {
+                                    let Ok(mut studio) = shell.studio.try_borrow_mut() else {
+                                        return;
+                                    };
+                                    studio.handle(Msg::Monitor(MonitorMsg::Refine));
+                                }
+                                if let Ok(studio) = shell.studio.try_borrow() {
+                                    studio.publish_frame(&app);
+                                }
                             });
                         });
                 }

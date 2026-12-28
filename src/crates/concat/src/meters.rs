@@ -96,27 +96,33 @@ impl Studio {
             .timer
             .start(slint::TimerMode::Repeated, TICK, || {
                 crate::host::Shell::with(|shell, app| {
-                    let mut studio = shell.studio.borrow_mut();
-                    let rolling = studio.rolling();
-                    let shown = studio.meters_shown();
-                    let (left, right) = studio.host.playback.take_levels();
-                    let feed = &mut studio.meters;
-                    if !shown {
-                        // Put away mid-play: the bars drop to the floor now,
-                        // so they are not found standing where they were when
-                        // the meters are shown again, and the timer stops.
-                        feed.left = Side::default();
-                        feed.right = Side::default();
-                        feed.publish(&app);
-                        feed.timer.stop();
-                        return;
-                    }
-                    feed.left.tick(left, TICK.as_secs_f32());
-                    feed.right.tick(right, TICK.as_secs_f32());
-                    feed.clipped |= left >= 1.0 || right >= 1.0;
-                    feed.publish(&app);
-                    if !rolling && feed.left.quiet() && feed.right.quiet() {
-                        feed.timer.stop();
+                    let updated = {
+                        let Ok(mut studio) = shell.studio.try_borrow_mut() else {
+                            return;
+                        };
+                        let rolling = studio.rolling();
+                        let shown = studio.meters_shown();
+                        let (left, right) = studio.host.playback.take_levels();
+                        let feed = &mut studio.meters;
+                        if !shown {
+                            // Put away mid-play: the bars drop to the floor now,
+                            // so they are not found standing where they were when
+                            // the meters are shown again, and the timer stops.
+                            feed.left = Side::default();
+                            feed.right = Side::default();
+                            feed.timer.stop();
+                        } else {
+                            feed.left.tick(left, TICK.as_secs_f32());
+                            feed.right.tick(right, TICK.as_secs_f32());
+                            feed.clipped |= left >= 1.0 || right >= 1.0;
+                            if !rolling && feed.left.quiet() && feed.right.quiet() {
+                                feed.timer.stop();
+                            }
+                        }
+                        true
+                    };
+                    if updated && let Ok(studio) = shell.studio.try_borrow() {
+                        studio.meters.publish(&app);
                     }
                 });
             });

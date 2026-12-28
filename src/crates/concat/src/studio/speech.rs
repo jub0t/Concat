@@ -228,10 +228,19 @@ impl Studio {
             std::time::Duration::from_secs(2),
             || {
                 crate::host::Shell::with(|shell, app| {
-                    let changed = shell.studio.borrow_mut().poll_packages();
+                    let changed = {
+                        let Ok(mut studio) = shell.studio.try_borrow_mut() else {
+                            return;
+                        };
+                        studio.poll_packages()
+                    };
                     if changed {
-                        shell.studio.borrow_mut().refresh_art();
-                        shell.studio.borrow().publish(&app, &shell.models);
+                        if let Ok(mut studio) = shell.studio.try_borrow_mut() {
+                            studio.refresh_art();
+                        }
+                        if let Ok(studio) = shell.studio.try_borrow() {
+                            studio.publish(&app, &shell.models);
+                        }
                     }
                 });
             },
