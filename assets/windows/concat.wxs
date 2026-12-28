@@ -41,6 +41,7 @@
     <Feature Id="Main" Title="Concat" Level="1">
       <ComponentGroupRef Id="Program" />
       <ComponentRef Id="StartMenu" />
+      <ComponentRef Id="EditVideoVerb" />
     </Feature>
 
     <!-- Every file in the staged folder, as it is there. -->
@@ -67,6 +68,30 @@
                 Icon="concat.ico" />
       <RemoveFolder Id="RemoveShortcutFolder" On="uninstall" />
       <RegistryValue Root="HKCU" Key="Software\Concat" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <!-- An editing verb only: leave the default video player intact. -->
+    <Component Id="EditVideoVerb" Directory="INSTALLFOLDER" Guid="E98AF2C5-50D1-4A76-A372-540D99A5BA11">
+      <RegistryKey Root="HKLM" Key="Software\Classes\SystemFileAssociations\video\shell\Concat.Edit" ForceDeleteOnUninstall="yes">
+        <RegistryValue Type="string" Value="Edit with Concat" KeyPath="yes" />
+        <RegistryValue Name="Icon" Type="string" Value="[INSTALLFOLDER]concat.ico" />
+        <RegistryValue Name="MultiSelectModel" Type="string" Value="Single" />
+        <RegistryKey Key="command">
+          <RegistryValue Type="string" Value="&quot;[INSTALLFOLDER]concat.exe&quot; --edit &quot;%1&quot;" />
+        </RegistryKey>
+      </RegistryKey>
+      <!-- An installed player may not expose the shared video verb.
+           Keep these extensions in step with concat.iss. -->
+      <?foreach VideoType in .mp4;.m4v;.mkv;.mov;.avi;.webm;.wmv;.mpeg;.mpg;.m2v;.ts;.mts;.m2ts;.flv;.3gp;.3g2;.ogv;.vob;.asf;.mxf ?>
+        <RegistryKey Root="HKLM" Key="Software\Classes\SystemFileAssociations\$(var.VideoType)\shell\Concat.Edit" ForceDeleteOnUninstall="yes">
+          <RegistryValue Type="string" Value="Edit with Concat" />
+          <RegistryValue Name="Icon" Type="string" Value="[INSTALLFOLDER]concat.ico" />
+          <RegistryValue Name="MultiSelectModel" Type="string" Value="Single" />
+          <RegistryKey Key="command">
+            <RegistryValue Type="string" Value="&quot;[INSTALLFOLDER]concat.exe&quot; --edit &quot;%1&quot;" />
+          </RegistryKey>
+        </RegistryKey>
+      <?endforeach?>
     </Component>
   </Package>
 </Wix>

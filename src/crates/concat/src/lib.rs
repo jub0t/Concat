@@ -203,7 +203,12 @@ pub fn run() -> Result<(), slint::PlatformError> {
 /// unreadable project leaves the launch screen open with the usual error notice.
 /// Each invocation creates its own window; this does not control another instance.
 pub fn run_with_project(project: Option<std::path::PathBuf>) -> Result<(), slint::PlatformError> {
-    start(project, Smoke::No)
+    start(project, None, Smoke::No)
+}
+
+/// Opens the window and starts a new edit from the named media file.
+pub fn run_with_media(path: std::path::PathBuf) -> Result<(), slint::PlatformError> {
+    start(None, Some(path), Smoke::No)
 }
 
 /// Starts the way [`run`] does, as far as the window's first publish, and
@@ -217,7 +222,7 @@ pub fn run_with_project(project: Option<std::path::PathBuf>) -> Result<(), slint
 /// No project is opened, so the recents list is not touched; the
 /// preferences are read, and a log file written, as on any launch.
 pub fn smoke() -> Result<(), slint::PlatformError> {
-    start(None, Smoke::Start)
+    start(None, None, Smoke::Start)
 }
 
 /// Starts the way [`run`] does and then exports a project of `clip`, made
@@ -227,7 +232,7 @@ pub fn smoke() -> Result<(), slint::PlatformError> {
 /// it is not. For CI, where a launch-only run never reaches an export: an
 /// export that froze the window on every phone shipped twice (#747).
 pub fn smoke_export(clip: std::path::PathBuf) -> Result<(), slint::PlatformError> {
-    start(None, Smoke::Export(clip))
+    start(None, None, Smoke::Export(clip))
 }
 
 /// Which of CI's runs a launch is, if any.
@@ -351,7 +356,11 @@ fn watch_window_thread() -> slint::Timer {
     tick
 }
 
-fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint::PlatformError> {
+fn start(
+    project: Option<std::path::PathBuf>,
+    media: Option<std::path::PathBuf>,
+    smoke: Smoke,
+) -> Result<(), slint::PlatformError> {
     // The interface scale: a percent of the display's own, applied once
     // the window is up and kept through moves between monitors; see
     // `platform::apply_ui_scale`. https://github.com/jub0t/Concat/issues/320
@@ -379,9 +388,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // The shell doesn't exist yet - it needs the window the backend is about
     // to help create - but `Shell::with` is a no-op until `Shell::install`
     // runs, and by the time an OS drop can actually happen, it has. Import
-    // goes through the same `Studio::import` the Import menu uses, so a
-    // dropped file gets the same probe, the same failure notice, and the
-    // same "no project open yet" no-op that a picked one does.
+    // in an open project goes through the same media import as the menu;
+    // on the launch screen it opens a quick edit instead.
     let gpu = platform::select_backend(
         |paths| {
             Shell::with(|shell, app| {
@@ -3348,7 +3356,12 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         }
     });
 
-    if let Some(path) = project {
+    if let Some(path) = media {
+        shell
+            .studio
+            .borrow_mut()
+            .handle(Msg::Start(StartMsg::Dropped(vec![path])));
+    } else if let Some(path) = project {
         // Use the same loader as Open project, after all callbacks and models
         // are installed. Make the path absolute so recents never depend on the
         // launcher's working directory on a later run. Unlike canonicalize,

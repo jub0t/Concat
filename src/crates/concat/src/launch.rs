@@ -6,7 +6,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-const USAGE: &str = "usage: concat [--project <PROJECT_DIRECTORY> | --software | --mcp [auto|window|headless] | --schema | --version | --smoke | --smoke-export <CLIP> | --whisper-cpu]";
+const USAGE: &str = "usage: concat [--project <PROJECT_DIRECTORY> | --edit <MEDIA_FILE> | --software | --mcp [auto|window|headless] | --schema | --version | --smoke | --smoke-export <CLIP> | --whisper-cpu]";
 
 /// The flag the window starts its encoder helper with.
 pub const PROBE_ENCODERS: &str = concat_media::encode::apart::FLAG;
@@ -20,6 +20,8 @@ pub const WORKER: &str = concat_worker::FLAG;
 pub enum Launch {
     /// The window, on the launch screen or on the project it names.
     Normal(Option<PathBuf>),
+    /// Open a media file directly into a new edit.
+    Edit(PathBuf),
     /// The window on the launch screen, drawn in software from now on: what
     /// the Start menu's "Concat (safe graphics)" runs, for a driver that
     /// draws the window as coloured squares, where Settings' GPU switch
@@ -112,6 +114,12 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Launch, String>
             .filter(|clip| !clip.is_empty())
             .ok_or_else(|| "--smoke-export requires a video file".to_string())?;
         Launch::SmokeExport(PathBuf::from(clip))
+    } else if option == "--edit" {
+        let path = args
+            .next()
+            .filter(|path| !path.is_empty() && path != "--edit")
+            .ok_or_else(|| "--edit requires a media file".to_string())?;
+        Launch::Edit(PathBuf::from(path))
     } else if option == "--project" {
         let path = args
             .next()
@@ -146,6 +154,21 @@ mod tests {
             parse_strs(&["--project", "podcasts/Café com amigos"]).unwrap(),
             Launch::Normal(Some(PathBuf::from("podcasts/Café com amigos")))
         );
+    }
+
+    #[test]
+    fn opens_a_media_file_directly() {
+        assert_eq!(
+            parse_strs(&["--edit", "videos/my clip.mp4"]).unwrap(),
+            Launch::Edit(PathBuf::from("videos/my clip.mp4"))
+        );
+        for args in [
+            vec!["--edit"],
+            vec!["--edit", ""],
+            vec!["--edit", "a.mp4", "b.mp4"],
+        ] {
+            assert!(parse_strs(&args).is_err());
+        }
     }
 
     #[test]

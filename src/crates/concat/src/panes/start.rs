@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use concat_host::projects;
+use concat_host::{media, projects};
 
 use crate::i18n::{t, tf};
 use crate::platform;
@@ -64,6 +64,12 @@ pub enum StartMsg {
     /// Files or folders dropped on the launch screen: a project folder
     /// opens, and anything else starts a new project to go into.
     Dropped(Vec<PathBuf>),
+    /// The media and the remembered project location have been checked on
+    /// a worker. Neither probe nor a network folder lookup holds the window.
+    QuickProbed {
+        results: Vec<Result<media::MediaSummary, String>>,
+        location: String,
+    },
 }
 
 /// The projects in the order they were last opened, newest first.
@@ -229,6 +235,13 @@ fn default_location() -> String {
     location_on(dirs::desktop_dir(), home_folder)
 }
 
+/// Quick edits use the last saved project folder, even when opened before
+/// the new-project sheet's asynchronous location lookup has finished.
+/// Call this on a worker: the remembered folder might be on a network drive.
+fn quick_location(prefs: &crate::prefs::Preferences, default: String) -> String {
+    prefs.project_folder().map(str::to_owned).unwrap_or(default)
+}
+
 /// Where a new project goes: a Concat folder on the desktop. The desktop
 /// the system names, not `~/Desktop`: on Windows OneDrive often moves it,
 /// and on Linux it is called what the desktop's language calls it.
@@ -268,6 +281,70 @@ fn first_free_untitled(taken: impl Fn(&str) -> bool) -> String {
         .chain((2u32..).map(|count| format!("{word} {count}")))
         .find(|name| !taken(&projects::folder_name(name)))
         .expect("the numbers do not run out")
+}
+
+/// A quick edit is named after its first readable file, without reusing an
+/// existing project or other folder.
+fn quick_names(path: &Path) -> impl Iterator<Item = String> {
+    let name = path
+        .file_stem()
+        .map(|stem| projects::folder_name(&stem.to_string_lossy()))
+        .unwrap_or_else(untitled_word);
+    std::iter::once(name.clone()).chain((2u32..).map(move |count| format!("{name} {count}")))
+}
+
+/// Keep the source's exact frame rate when it is in the editor's range,
+/// including NTSC fractions. The canvas obeys the same limits as a custom
+/// project, so odd source dimensions cannot make an unexportable project.
+fn quick_settings(video: &media::VideoStreamInfo) -> ((u32, u32), (i64, i64)) {
+    let size = custom_frame(video.width as f32, video.height as f32);
+    let rate = video
+        .frame_rate_fraction
+        .split_once('/')
+        .and_then(|(num, den)| concat_doc::Rate::new(num.parse().ok()?, den.parse().ok()?).ok())
+        .filter(|rate| {
+            let (low, high) = crate::studio::FRAME_RATES;
+            (low..=high).contains(&(f64::from(rate.num()) / f64::from(rate.den())))
+        })
+        .map(|rate| (i64::from(rate.num()), i64::from(rate.den())))
+        .unwrap_or_else(|| custom_rate(video.frame_rate));
+    (size, rate)
+}
+
+/// Reserve the folder before writing its manifest, so two quick edits of
+/// the same file (from two Explorer windows, for example) cannot share it.
+fn make_quick_project(
+    location: &str,
+    source: &Path,
+    size: (u32, u32),
+    rate: (i64, i64),
+) -> Result<projects::ProjectInfo, String> {
+    let parent = Path::new(location);
+    std::fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
+    for name in quick_names(source) {
+        let folder = parent.join(projects::folder_name(&name));
+        match std::fs::create_dir(&folder) {
+            Ok(()) => {
+                let made = projects::create(
+                    location,
+                    &name,
+                    size.0,
+                    size.1,
+                    rate.0,
+                    rate.1,
+                    [0, 0, 0, 255],
+                );
+                if made.is_err() {
+                    // Only remove our own empty reservation.
+                    let _ = std::fs::remove_dir(&folder);
+                }
+                return made;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(format!("{}: {error}", folder.display())),
+        }
+    }
+    unreachable!("the numbers do not run out")
 }
 
 impl StartPane {
@@ -401,6 +478,9 @@ impl StartPane {
                 }
             }
             StartMsg::Dropped(paths) => self.dropped_on(paths, studio),
+            StartMsg::QuickProbed { results, location } => {
+                self.quick_probed(results, location, studio);
+            }
         }
     }
 
@@ -425,8 +505,8 @@ impl StartPane {
 
     /// Files or folders dropped on the launch screen. A project folder
     /// among them opens, the first if there are several, as Open would;
-    /// anything else is media, and puts up the new-project sheet with the
-    /// files waiting to go into the project it makes.
+    /// media starts a quick edit unless the person is already composing a
+    /// project of their own.
     fn dropped_on(&mut self, paths: Vec<PathBuf>, studio: &mut Studio) {
         if self.busy {
             return;
@@ -445,15 +525,116 @@ impl StartPane {
             studio.notify(&t("start.dropNothingToOpen"), true);
             return;
         }
-        // A second drop while the sheet is up adds to the first.
-        for path in media {
-            if !self.dropped.contains(&path) {
-                self.dropped.push(path);
+        if self.composing {
+            // An explicitly opened new-project sheet retains its settings.
+            for path in media {
+                if !self.dropped.contains(&path) {
+                    self.dropped.push(path);
+                }
             }
+            return;
         }
-        if !self.composing {
-            self.update(StartMsg::Compose, studio);
+
+        // Probe before creating anything: a corrupt or unsupported file
+        // should not leave an empty project behind. The window stays free.
+        self.busy = true;
+        self.error.clear();
+        let epoch = crate::host::project_epoch();
+        let prefs = studio.prefs.clone();
+        let default = default_location();
+        crate::host::spawn(
+            move || {
+                let results = media
+                    .iter()
+                    .map(|path| {
+                        let path = std::path::absolute(path).map_err(|e| e.to_string())?;
+                        let path = path
+                            .to_str()
+                            .ok_or_else(|| "media file path is not valid Unicode".to_owned())?;
+                        concat_host::media::probe(path)
+                    })
+                    .collect::<Vec<_>>();
+                // Do not wait for a possibly offline share when none of
+                // the files could be read and there will be no project.
+                let location = if results.iter().any(Result::is_ok) {
+                    quick_location(&prefs, default)
+                } else {
+                    default
+                };
+                (results, location)
+            },
+            move |studio, _, _, (results, location)| {
+                if epoch == crate::host::project_epoch() {
+                    studio.handle(crate::panes::Msg::Start(StartMsg::QuickProbed {
+                        results,
+                        location,
+                    }));
+                } else {
+                    studio.start.busy = false;
+                }
+            },
+        );
+    }
+
+    /// Opens the project and puts the already-probed files on its timeline.
+    fn quick_probed(
+        &mut self,
+        results: Vec<Result<media::MediaSummary, String>>,
+        location: String,
+        studio: &mut Studio,
+    ) {
+        self.busy = false;
+        if !studio.on_start || studio.session.is_some() {
+            return;
         }
+        let Some(first) = results.iter().find_map(|result| result.as_ref().ok()) else {
+            if let Some(error) = results.iter().find_map(|result| result.as_ref().err()) {
+                self.error = crate::host::probe_error(error);
+                studio.notify(&self.error, true);
+            }
+            return;
+        };
+        let ((width, height), (num, den)) = results
+            .iter()
+            .filter_map(|result| result.as_ref().ok())
+            .find(|summary| summary.kind == media::FileKind::Video)
+            .and_then(|summary| summary.video.as_ref())
+            .map(quick_settings)
+            .unwrap_or(((1920, 1080), (30, 1)));
+        let made = make_quick_project(
+            &location,
+            Path::new(&first.path),
+            (width, height),
+            (num, den),
+        );
+        let project = made.as_ref().ok().map(|info| PathBuf::from(&info.path));
+        if let Err(error) = made.and_then(|info| studio.open_project(info)) {
+            log::error!("project: quick edit failed: {error}");
+            self.error = error;
+            studio.notify(&self.error, true);
+            return;
+        }
+        self.composing = false;
+        self.error.clear();
+        self.typed = false;
+        if let Some(project) = project
+            && studio.prefs.remember_project_folder(&project)
+        {
+            studio.prefs.save(&studio.host.dirs);
+        }
+        self.location = location;
+        studio.handle(crate::panes::Msg::Media(
+            crate::panes::media_bin::MediaMsg::Imported(results),
+        ));
+        let media = crate::doc_view::bin(studio.committed())
+            .map(|(id, _)| id)
+            .collect();
+        studio.apply(concat_doc::commands::Command::AddClipsInSequence {
+            media,
+            lane: None,
+            start: crate::doc_view::tick(0.0),
+            ripple: false,
+        });
     }
 
     /// Makes the project the sheet describes and opens it. The sheet comes
@@ -699,6 +880,62 @@ mod tests {
             first_free_untitled(|folder| taken.contains(&folder)),
             "Untitled project"
         );
+    }
+
+    #[test]
+    fn quick_edits_resolve_the_remembered_folder_before_creating() {
+        let root =
+            std::env::temp_dir().join(format!("concat-quick-location-{}", std::process::id()));
+        let remembered = root.join("projects");
+        let fallback = root.join("default").to_string_lossy().into_owned();
+        std::fs::create_dir_all(&remembered).unwrap();
+        let mut prefs = crate::prefs::Preferences::default();
+        assert!(prefs.remember_project_folder(&remembered.join("previous")));
+        assert_eq!(
+            PathBuf::from(quick_location(&prefs, fallback.clone())),
+            remembered
+        );
+        std::fs::remove_dir(&remembered).unwrap();
+        assert_eq!(quick_location(&prefs, fallback.clone()), fallback);
+        prefs.last_project_location = None;
+        assert_eq!(quick_location(&prefs, fallback.clone()), fallback);
+        let _ = std::fs::remove_dir(&root);
+    }
+
+    #[test]
+    fn quick_edits_skip_existing_folders() {
+        let root =
+            std::env::temp_dir().join(format!("concat-quick-project-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let taken = root.join("My clip");
+        std::fs::create_dir(&taken).unwrap();
+        let sentinel = taken.join("keep.txt");
+        std::fs::write(&sentinel, b"existing file").unwrap();
+        let location = root.to_str().unwrap();
+        let source = Path::new("videos/My clip.mp4");
+        let first = make_quick_project(location, source, (1920, 1080), (30, 1)).unwrap();
+        let second = make_quick_project(location, source, (1920, 1080), (30, 1)).unwrap();
+        assert_eq!(first.name, "My clip 2");
+        assert_eq!(second.name, "My clip 3");
+        assert!(projects::is_project(Path::new(&first.path)));
+        assert!(projects::is_project(Path::new(&second.path)));
+        assert_eq!(std::fs::read(&sentinel).unwrap(), b"existing file");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn quick_edits_keep_portrait_and_fractional_frame_rate() {
+        let video = media::VideoStreamInfo {
+            index: 0,
+            codec: "h264".into(),
+            width: 1080,
+            height: 1920,
+            frame_rate: 29.97,
+            frame_rate_fraction: "30000/1001".into(),
+            color_range: None,
+            color_space: media::ColorSpace::Sdr,
+        };
+        assert_eq!(quick_settings(&video), ((1080, 1920), (30000, 1001)));
     }
 
     /// The search finds by every word, in the name or the folder, and the

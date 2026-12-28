@@ -24,7 +24,6 @@ use crate::doc_view;
 use crate::host::Shell;
 use crate::panes::Msg;
 use crate::panes::export::ExportMsg;
-use crate::panes::media_bin::MediaMsg;
 use crate::panes::start::StartMsg;
 use crate::ui::ExportPhase;
 
@@ -36,8 +35,6 @@ const STEP_LIMIT: Duration = Duration::from_secs(240);
 enum Step {
     /// The clip dropped on the launch screen, and its project made.
     Make,
-    /// The project is open: waiting for the clip to be probed into the bin.
-    Place,
     /// The clip is on its way to the timeline: Export once it is there.
     Export,
     /// The export is running.
@@ -48,7 +45,6 @@ impl Step {
     fn waiting_for(self) -> &'static str {
         match self {
             Step::Make => "the project to open",
-            Step::Place => "the clip to reach the bin",
             Step::Export => "the clip to reach the timeline",
             Step::Watch => "the export to end",
         }
@@ -76,23 +72,10 @@ pub(crate) fn drive(clip: PathBuf) -> slint::Timer {
                 let next = match now {
                     Step::Make => {
                         studio.handle(Msg::Start(StartMsg::Dropped(vec![clip.clone()])));
-                        studio.handle(Msg::Start(StartMsg::Create));
-                        if studio.session.is_some() {
-                            Some(Step::Place)
-                        } else if !studio.start.error.is_empty() {
-                            fail(&format!("making the project failed: {}", studio.start.error));
-                        } else {
-                            fail("the project was neither made nor refused");
-                        }
+                        Some(Step::Export)
                     }
-                    Step::Place => {
-                        let first = doc_view::bin(studio.doc()).next().map(|(id, _)| id.to_string());
-                        first.map(|id| {
-                            studio.media.selected.clear();
-                            studio.media.selected.insert(id);
-                            studio.handle(Msg::Media(MediaMsg::AddSelectedAtPlayhead));
-                            Step::Export
-                        })
+                    Step::Export if !studio.start.error.is_empty() => {
+                        fail(&format!("making the quick edit failed: {}", studio.start.error));
                     }
                     Step::Export => (!doc_view::items(studio.doc()).is_empty()).then(|| {
                         studio.handle(Msg::Export(ExportMsg::Open));

@@ -127,6 +127,9 @@ fn main() -> Result<(), slint::PlatformError> {
         Launch::Normal(project) => {
             concat::run_with_project(project).inspect_err(concat::report_startup_failure)
         }
+        Launch::Edit(path) => {
+            concat::run_with_media(path).inspect_err(concat::report_startup_failure)
+        }
         Launch::Software => {
             concat::draw_in_software();
             concat::run_with_project(None).inspect_err(concat::report_startup_failure)
