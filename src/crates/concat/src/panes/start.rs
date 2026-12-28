@@ -624,7 +624,16 @@ impl StartPane {
         }
         self.location = location;
         studio.handle(crate::panes::Msg::Media(
-            crate::panes::media_bin::MediaMsg::Imported(results),
+            crate::panes::media_bin::MediaMsg::Imported {
+                into: None,
+                files: results
+                    .into_iter()
+                    .map(|file| crate::panes::media_bin::Found {
+                        under: Vec::new(),
+                        file,
+                    })
+                    .collect(),
+            },
         ));
         let media = crate::doc_view::bin(studio.committed())
             .map(|(id, _)| id)
