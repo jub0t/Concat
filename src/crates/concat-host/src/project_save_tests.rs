@@ -791,23 +791,36 @@ fn a_project_under_the_older_manifest_name_keeps_that_name_when_saved() {
 }
 
 #[test]
-fn a_project_folder_that_vanished_is_made_again_by_the_next_save() {
+fn a_project_folder_that_vanished_writes_emergency_recovery_instead_of_recreating() {
     let scratch = tempfile::tempdir().expect("scratch");
+    let dirs = crate::dirs::AppDirs::under(&scratch.path().join("app-data"));
     let info = made_project(&scratch, "Gone");
     let root = PathBuf::from(&info.path);
-    let mut session = Session::open_info(&info).expect("opens");
+    let mut session = Session::open_info_with_dirs(&info, &dirs).expect("opens");
     session.apply(&add()).expect("an edit");
     let edited = track_count(&session);
 
     std::fs::remove_dir_all(&root).expect("the folder goes");
-    session
-        .save(None)
-        .expect("saves into the folder made again");
-    assert_eq!(
-        names(&root),
-        BTreeSet::from(["concat.json".to_owned(), "project.concat".to_owned()])
+    let err = session
+        .save_checked(None)
+        .expect_err("must not recreate ghost folder");
+    assert!(!root.exists(), "ghost folder must not be recreated");
+    let recovery_path = match err {
+        projects::ProjectSaveError::FolderVanished {
+            recovery_path: Some(path),
+            ..
+        } => path,
+        other => panic!("expected FolderVanished with recovery snapshot, got {other:?}"),
+    };
+    assert!(
+        recovery_path.is_file(),
+        "emergency recovery snapshot exists"
     );
     drop(session);
-    let reopened = Session::open_info(&info).expect("reopens");
+
+    let restored_dir = scratch.path().join("Restored");
+    let restored_info =
+        projects::restore_backup(&recovery_path, &restored_dir, Some("Gone")).expect("restores");
+    let reopened = Session::open_info(&restored_info).expect("reopens restored");
     assert_eq!(track_count(&reopened), edited);
 }

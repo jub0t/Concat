@@ -233,7 +233,7 @@ impl Studio {
     /// second and a half after every edit was all cost (#622).
     pub fn publish_status(&self, app: &App) {
         app.set_project_status(
-            if self.dirty {
+            if self.save_state.is_dirty() {
                 "unsaved changes"
             } else {
                 "saved"

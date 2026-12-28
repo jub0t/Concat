@@ -147,7 +147,7 @@ impl Studio {
         self.carry_from(Some(concat_host::carried::folder(std::path::Path::new(
             &info.path,
         ))));
-        match Session::open_info(&info) {
+        match Session::open_info_with_dirs(&info, &self.host.dirs) {
             Ok(session) => {
                 if let Err(error) = projects::remember(&self.host.dirs.config, &info) {
                     log::warn!(
@@ -181,7 +181,7 @@ impl Studio {
                 self.art_stamp = None;
                 self.window_failed.clear();
                 self.echo = None;
-                self.dirty = false;
+                self.save_state.reset();
                 self.project_name = info.name.clone();
                 self.export.name = projects::folder_name(&info.name);
                 // Destination: a Browse pick remembered for this project, or
@@ -417,13 +417,25 @@ impl Studio {
         // reaches the disk later is passed over rather than put back.
         if let Some(session) = self.session.as_mut() {
             let pending = session.prepare_save(None);
-            if let Err(error) = concat_host::session::write_save(&pending) {
-                log::error!(
-                    "project: saving {} to close it failed: {error}; it stays open",
-                    self.project_name
-                );
-                self.dirty = true;
-                return Err(error);
+            let saving_revision = self.save_state.begin_save();
+            match concat_host::session::write_save_checked(&pending) {
+                Ok(concat_host::projects::Saved::Written) => {
+                    self.save_state
+                        .mark_saved(saving_revision, std::time::Instant::now());
+                }
+                Ok(concat_host::projects::Saved::Superseded) => {
+                    self.save_state.mark_superseded(saving_revision);
+                }
+                Err(error) => {
+                    let message = error.to_string();
+                    log::error!(
+                        "project: saving {} to close it failed: {message}; it stays open",
+                        self.project_name
+                    );
+                    self.save_state
+                        .mark_save_failed(saving_revision, std::time::Instant::now());
+                    return Err(message);
+                }
             }
         }
         let name = self.session.is_some().then(|| self.project_name.clone());
@@ -494,7 +506,7 @@ impl Studio {
         self.voiceover = Default::default();
         self.host.playback.set_muted(false);
         self.echo = None;
-        self.dirty = false;
+        self.save_state.reset();
         self.selection.clear();
         self.transition_selected = None;
         self.gesture = Gesture::None;
