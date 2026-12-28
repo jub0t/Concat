@@ -1000,6 +1000,18 @@ impl Models {
             transcript_rows: RefCell::default(),
         }
     }
+
+    /// Drops project-local cached UI sub-models when no project is open.
+    pub fn clear_project(&self) {
+        self.link_wheels.borrow_mut().clear();
+        self.link_curves.borrow_mut().clear();
+        self.curve_points.borrow_mut().clear();
+        *self.transcript_rows.borrow_mut() = (0, Vec::new());
+        while self.transcript_lines.row_count() > 0 {
+            self.transcript_lines
+                .remove(self.transcript_lines.row_count() - 1);
+        }
+    }
 }
 
 /// Republish a list into a live model without resetting it: rows that did

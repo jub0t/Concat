@@ -1001,7 +1001,9 @@ impl Playback {
 
         self.resync();
         self.evict_memory();
-        self.sweep_disk(project);
+        if !project.as_os_str().is_empty() {
+            self.sweep_disk(project);
+        }
     }
 
     /// Sends the mix callback everything currently wanted *and* decoded, and
@@ -1075,7 +1077,12 @@ impl Playback {
                 std::iter::once(own).chain(standing)
             })
             .collect();
-        while cache.len() > MEMORY_CACHE_CAP {
+        let cap = if specs.is_empty() {
+            0
+        } else {
+            MEMORY_CACHE_CAP
+        };
+        while cache.len() > cap {
             let doomed = cache
                 .iter()
                 .filter(|(key, _)| !live.contains(*key))
@@ -2557,5 +2564,67 @@ mod tests {
         assert!(sweep_plan(&directory.join("missing"), &live, 8).is_none());
 
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn empty_set_clips_drops_cached_audio_mappings() {
+        use super::*;
+        struct Quiet;
+        impl PlaybackEvents for Quiet {
+            fn position(&self, _: f64) {}
+            fn error(&self, _: String) {}
+        }
+        let dir =
+            std::env::temp_dir().join(format!("concat-playback-empty-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let wav = dir.join("silence.wav");
+        let mut bytes = Vec::with_capacity(44 + 16);
+        bytes.extend_from_slice(b"RIFF");
+        bytes.extend_from_slice(&(36u32 + 16).to_le_bytes());
+        bytes.extend_from_slice(b"WAVEfmt ");
+        bytes.extend_from_slice(&16u32.to_le_bytes());
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend_from_slice(&2u16.to_le_bytes());
+        bytes.extend_from_slice(&48_000u32.to_le_bytes());
+        bytes.extend_from_slice(&(48_000u32 * 4).to_le_bytes());
+        bytes.extend_from_slice(&4u16.to_le_bytes());
+        bytes.extend_from_slice(&16u16.to_le_bytes());
+        bytes.extend_from_slice(b"data");
+        bytes.extend_from_slice(&16u32.to_le_bytes());
+        bytes.extend_from_slice(&[0u8; 16]);
+        std::fs::write(&wav, &bytes).expect("write wav");
+        let pcm = Arc::new(Pcm::open(&wav).expect("open wav"));
+
+        let (tx, _rx) = mpsc::channel();
+        let playback = Arc::new(Playback {
+            tx,
+            shared: Arc::new(Shared::new()),
+            events: Arc::new(Quiet),
+            cache: Mutex::new(HashMap::new()),
+            tick: AtomicU64::new(0),
+            decoding: Mutex::new(HashSet::new()),
+            specs: Mutex::new(Vec::new()),
+            project: Mutex::new(None),
+            sweeping: AtomicBool::new(false),
+            queue: Arc::new(DecodeQueue {
+                jobs: Mutex::new(VecDeque::new()),
+                available: Condvar::new(),
+            }),
+            last_active: Arc::new(Mutex::new(Vec::new())),
+            fine: AtomicBool::new(false),
+        });
+        for i in 0..8usize {
+            playback.cache.lock().unwrap().insert(
+                format!("clip-{i}"),
+                CacheEntry {
+                    pcm: Arc::clone(&pcm),
+                    last_used: i as u64,
+                    reach: None,
+                },
+            );
+        }
+        playback.set_clips(PathBuf::new(), Vec::new());
+        assert!(playback.cache.lock().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

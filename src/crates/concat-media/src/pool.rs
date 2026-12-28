@@ -938,12 +938,62 @@ impl ReaderPool {
     /// least recently used first: what a pool nobody is asking frames of
     /// holds on to. The frames near where the monitor last was are the
     /// last to go, so a scrub that starts again there is still free.
+    /// Also trims held sparse and in-memory stills and drops evicted
+    /// synthetic entries from `facts`.
     pub fn trim(&self, keep: usize) {
         if let Ok(mut cache) = self.sources.lock() {
             cache.shrink_to(keep / 4 * 3);
         }
         if let Ok(mut cache) = self.treated.lock() {
             cache.shrink_to(keep / 4);
+        }
+        let sparse_keep = (keep / 4).min(SPARSE_BYTES);
+        let memory_keep = keep / 4;
+        let mut evicted = Vec::new();
+        if let Ok(mut held) = self.sparse.lock() {
+            let (stills, order, bytes) = &mut *held;
+            if sparse_keep == 0 {
+                evicted.extend(stills.keys().cloned());
+                stills.clear();
+                order.clear();
+                *bytes = 0;
+            } else {
+                while *bytes > sparse_keep {
+                    let Some(oldest) = order.pop_front() else {
+                        break;
+                    };
+                    if let Some(gone) = stills.remove(&oldest) {
+                        *bytes -= gone.bytes();
+                        evicted.push(oldest);
+                    }
+                }
+            }
+        }
+        if let Ok(mut held) = self.memory.lock() {
+            let (stills, order) = &mut *held;
+            if memory_keep == 0 {
+                evicted.extend(stills.keys().cloned());
+                stills.clear();
+                order.clear();
+            } else {
+                let mut total: usize = stills.values().map(|f| f.pixels().len()).sum();
+                while total > memory_keep {
+                    let Some(oldest) = order.pop_front() else {
+                        break;
+                    };
+                    if let Some(gone) = stills.remove(&oldest) {
+                        total = total.saturating_sub(gone.pixels().len());
+                        evicted.push(oldest);
+                    }
+                }
+            }
+        }
+        if !evicted.is_empty()
+            && let Ok(mut facts) = self.facts.lock()
+        {
+            for path in evicted {
+                facts.remove(&path);
+            }
         }
     }
 
@@ -980,19 +1030,25 @@ impl ReaderPool {
     /// earlier still of that name are let go, so the name never shows
     /// stale pixels.
     pub fn hold_still(&self, path: &Path, frame: Arc<Frame>) {
+        let mut evicted = Vec::new();
         if let Ok(mut held) = self.memory.lock() {
             let (stills, order) = &mut *held;
             if stills.insert(path.to_path_buf(), frame).is_none() {
                 order.push_back(path.to_path_buf());
             }
             while order.len() > STILLS_HELD {
-                if let Some(oldest) = order.pop_front() {
-                    stills.remove(&oldest);
+                if let Some(oldest) = order.pop_front()
+                    && stills.remove(&oldest).is_some()
+                {
+                    evicted.push(oldest);
                 }
             }
         }
         self.forget(path);
         if let Ok(mut facts) = self.facts.lock() {
+            for gone in evicted {
+                facts.remove(&gone);
+            }
             facts.insert(
                 path.to_path_buf(),
                 Arc::new(MediaFacts {
@@ -1013,6 +1069,7 @@ impl ReaderPool {
     /// hand-in dropped its cuts the monitor cut every caption again. The
     /// oldest go once the held stills pass [`SPARSE_BYTES`].
     pub fn hold_sparse(&self, path: &Path, still: Arc<SparseStill>) {
+        let mut evicted = Vec::new();
         {
             let Ok(mut held) = self.sparse.lock() else {
                 return;
@@ -1029,10 +1086,14 @@ impl ReaderPool {
                     && let Some(gone) = stills.remove(&oldest)
                 {
                     *bytes -= gone.bytes();
+                    evicted.push(oldest);
                 }
             }
         }
         if let Ok(mut facts) = self.facts.lock() {
+            for gone in evicted {
+                facts.remove(&gone);
+            }
             facts.entry(path.to_path_buf()).or_insert_with(|| {
                 Arc::new(MediaFacts {
                     rate: FrameRate::THIRTY,
@@ -1934,11 +1995,27 @@ impl ReaderPool {
         Ok(opened)
     }
 
-    /// Drops every warm reader, cached frame - for when
-    /// the media set changes wholesale, like closing a project.
+    /// Drops every warm reader, cached frame, held still, pace estimate,
+    /// and reader-way counter - for when the media set changes wholesale,
+    /// like closing a project.
     pub fn clear(&self) {
         if let Ok(mut readers) = self.readers.lock() {
             readers.warm.clear();
+        }
+        if let Ok(mut held) = self.memory.lock() {
+            held.0.clear();
+            held.1.clear();
+        }
+        if let Ok(mut held) = self.sparse.lock() {
+            held.0.clear();
+            held.1.clear();
+            held.2 = 0;
+        }
+        if let Ok(mut pace) = self.pace.lock() {
+            pace.clear();
+        }
+        if let Ok(mut ways) = self.ways.lock() {
+            ways.clear();
         }
         if let Ok(mut facts) = self.facts.lock() {
             facts.clear();
@@ -2750,5 +2827,52 @@ pub(crate) mod tests {
                 0.5 + 0.35 * (along * std::f64::consts::TAU * 2.0).sin()
             });
         }
+    }
+
+    #[test]
+    fn trim_and_clear_evict_synthetic_stills_and_facts() {
+        let pool = ReaderPool::with_defaults();
+        for i in 0..32usize {
+            let path = PathBuf::from(format!("memory://titles/{i:016x}"));
+            let still = Arc::new(SparseStill {
+                canvas: (16, 16),
+                at: (0, 0),
+                block: Arc::new(Frame::black(8, 8)),
+            });
+            pool.hold_sparse(&path, still);
+        }
+        for i in 0..(STILLS_HELD + 4) {
+            let path = PathBuf::from(format!("memory://still/{i:04}"));
+            pool.hold_still(&path, Arc::new(Frame::black(8, 8)));
+        }
+        // Evicted still facts must not leak.
+        assert_eq!(
+            pool.memory.lock().unwrap().0.len(),
+            STILLS_HELD,
+            "memory capped at STILLS_HELD"
+        );
+        assert!(
+            !pool
+                .facts
+                .lock()
+                .unwrap()
+                .contains_key(Path::new("memory://still/0000")),
+            "evicted synthetic still removed from facts"
+        );
+
+        pool.trim(0);
+        assert!(pool.memory.lock().unwrap().0.is_empty());
+        assert!(pool.sparse.lock().unwrap().0.is_empty());
+        assert_eq!(pool.sparse.lock().unwrap().2, 0);
+        assert!(pool.facts.lock().unwrap().is_empty());
+
+        pool.pace
+            .lock()
+            .unwrap()
+            .insert(PathBuf::from("/fake/clip.mp4"), 0.02);
+        pool.ways.lock().unwrap().insert("software".to_owned(), 3);
+        pool.clear();
+        assert!(pool.pace.lock().unwrap().is_empty());
+        assert!(pool.ways.lock().unwrap().is_empty());
     }
 }

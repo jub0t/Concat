@@ -545,6 +545,30 @@ impl Speech {
         }
     }
 
+    /// Drops any loaded speech models whose slots are not currently held
+    /// by an active synthesis. Returns `true` when every slot was checked.
+    pub fn unload(&self) -> bool {
+        let mut all = true;
+        if let Ok(mut engine) = self.engine.try_lock() {
+            *engine = None;
+        } else {
+            all = false;
+        }
+        #[cfg(feature = "kokoro")]
+        if let Ok(mut kokoro) = self.kokoro.try_lock() {
+            *kokoro = None;
+        } else {
+            all = false;
+        }
+        #[cfg(feature = "pocket")]
+        if let Ok(mut pocket) = self.pocket.try_lock() {
+            *pocket = None;
+        } else {
+            all = false;
+        }
+        all
+    }
+
     /// Models and voices, for the settings panel and the speech dialog.
     pub fn status(dirs: &AppDirs) -> Result<TtsStatus, String> {
         let dir = models_dir(dirs)?;

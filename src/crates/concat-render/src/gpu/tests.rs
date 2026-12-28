@@ -3304,3 +3304,46 @@ fn windows_rungs_ask_dx12_alone() {
         ]
     );
 }
+
+#[test]
+fn shrink_pool_zero_clears_all_caches_and_yuv_submit_skips_rgba_target() {
+    let Some(mut comp) = gpu() else { return };
+    let body = "fn effect(uv: vec2<f32>) -> vec4<f32> { let r = reveal_order(uv); let l = lut(vec3<f32>(r, r, r)); return vec4<f32>(l, 1.0); }";
+    let mut pass = package("test.lut-reveal", body, "", &[], 1.0);
+    pass.lut = Some(Arc::new(Lut::identity(4)));
+    pass.reveal_map = Some(Arc::new(RevealMap::from_rects(
+        16,
+        16,
+        &[(0, 0, 8, 16), (8, 0, 8, 16)],
+    )));
+    let mut l = layer(solid(16, 16, [120, 80, 40, 255]));
+    l.effects = vec![pass];
+    let _ = comp.render(&plan(16, 16, vec![l]));
+    assert!(!comp.staging.is_empty());
+    assert!(!comp.luts.is_empty());
+    assert!(!comp.reveals.is_empty());
+
+    comp.shrink_pool(0.0);
+    assert_eq!(comp.pool_textures, 0);
+    assert_eq!(comp.pool_bytes, 0);
+    assert!(comp.pool.is_empty());
+    assert!(comp.staging.is_empty());
+    assert!(comp.deep_staging.is_empty());
+    assert!(comp.stages.is_none());
+    assert!(comp.luts.is_empty());
+    assert!(comp.luts_drawn.is_empty());
+    assert!(comp.reveals.is_empty());
+    assert!(comp.reveals_drawn.is_empty());
+
+    let Some(mut yuv_comp) = gpu() else { return };
+    yuv_comp.planar(Some(concat_core::frame::YuvLayout {
+        chroma: concat_core::frame::Chroma::Nv12,
+        full_range: false,
+    }));
+    assert!(yuv_comp.submit_plan(&plan(64, 64, vec![])));
+    assert!(yuv_comp.collect_oldest().is_some());
+    assert!(
+        yuv_comp.target.is_none(),
+        "YUV submit_plan must not allocate unused RGBA readback target"
+    );
+}

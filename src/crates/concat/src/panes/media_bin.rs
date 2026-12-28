@@ -412,13 +412,18 @@ impl MediaBin {
         doc_view::parse::<FolderId>(id).filter(|id| doc.folders.contains(*id))
     }
 
-    /// Another project: nothing selected, open or on its way in.
+    /// Another project: nothing selected, open or on its way in, and no
+    /// cached waveform paths or row mappings from the previous project.
+    /// `next_row` keeps advancing so an in-flight drag payload can never
+    /// collide with a newly assigned row.
     pub fn reset(&mut self) {
+        self.rows.clear();
         self.selected.clear();
         self.anchor = None;
         self.open = None;
         self.renaming = None;
         self.importing = 0;
+        self.waves.borrow_mut().clear();
     }
 
     /// The bin on all its media, with one new file the thing selected: in
@@ -1226,5 +1231,21 @@ mod tests {
             ]
         );
         let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    #[test]
+    fn reset_clears_rows_and_waves_without_reusing_row_ids() {
+        let mut bin = MediaBin {
+            next_row: 10,
+            ..MediaBin::default()
+        };
+        bin.rows.insert("media-1".to_owned(), 9);
+        bin.waves
+            .borrow_mut()
+            .insert("media-1".to_owned(), (64, 5.0, "M 0 0 L 1 1".into()));
+        bin.reset();
+        assert!(bin.rows.is_empty());
+        assert!(bin.waves.borrow().is_empty());
+        assert_eq!(bin.next_row, 10);
     }
 }

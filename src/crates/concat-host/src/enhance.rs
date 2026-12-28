@@ -244,6 +244,20 @@ impl Enhancers {
         self.gate.cancel();
     }
 
+    /// Drops the loaded enhancement model when no job is running. Returns
+    /// `true` when unloaded.
+    pub fn unload(&self) -> bool {
+        if self.is_busy() {
+            return false;
+        }
+        if let Ok(mut model) = self.model.try_lock() {
+            *model = None;
+            true
+        } else {
+            false
+        }
+    }
+
     /// Whether the model is on disk.
     pub fn installed(&self) -> bool {
         models::installed(&self.data, ModelId::Enhance)

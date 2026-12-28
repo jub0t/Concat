@@ -367,6 +367,19 @@ impl Prefetcher {
             .collect()
     }
 
+    /// Drops the playback cursor, queued prefetch jobs, and pinned frames
+    /// decoded ahead of the cursor without touching non-playback lanes.
+    pub fn clear(&self) {
+        *lock(&self.shared.cursor) = None;
+        self.shared.generation.fetch_add(1, Ordering::AcqRel);
+        let mut queue = lock(&self.lane.queue);
+        let mut queued = lock(&self.shared.queued);
+        let mut pinned = lock(&self.shared.pinned);
+        queue.lanes[Priority::Playback as usize].clear();
+        queued.clear();
+        pinned.clear();
+    }
+
     /// Blocks until every queued job has run. For tests and for a caller
     /// that must know the pool is warm; the window never waits here.
     pub fn drain(&self) {
@@ -815,5 +828,46 @@ mod tests {
         );
 
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn clear_drops_playback_state_and_pinned_frames() {
+        let pool = Arc::new(ReaderPool::with_defaults());
+        let prefetcher = Prefetcher::new(Arc::clone(&pool), 2);
+        let path = std::path::PathBuf::from("memory://titles/0000000000000001");
+        pool.hold_still(&path, Arc::new(Frame::black(8, 8)));
+        let rate = FrameRate::THIRTY;
+        let fps = 30.0;
+        let moments: Vec<Moment> = (1..=4)
+            .map(|i| Moment {
+                time: i as f64 / fps,
+                frames: vec![FrameRequest::new(&path, rate.time_of_frame(i), 8, 8)],
+            })
+            .collect();
+        prefetcher.advance(
+            Cursor {
+                time: 0.0,
+                direction: Direction::Forward,
+                rate: 1.0,
+            },
+            1.0 / fps,
+            moments,
+        );
+        prefetcher.drain();
+        assert_eq!(prefetcher.held_ahead(), 4);
+        assert!(prefetcher.cursor().is_some());
+
+        let background_ran = Arc::new(AtomicUsize::new(0));
+        let flag = Arc::clone(&background_ran);
+        prefetcher.submit(Priority::Filmstrip, move || {
+            flag.fetch_add(1, Ordering::Relaxed);
+        });
+        prefetcher.clear();
+        assert_eq!(prefetcher.held_ahead(), 0);
+        assert_eq!(prefetcher.pending(Priority::Playback), 0);
+        assert!(lock(&prefetcher.shared.queued).is_empty());
+        assert!(prefetcher.cursor().is_none());
+        prefetcher.drain();
+        assert_eq!(background_ran.load(Ordering::Relaxed), 1);
     }
 }
