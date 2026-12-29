@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "เลเยอร์จะมีผลกับทุกอย่างที่อยู่ข้างใต้ตลอดช่วงที่มันทำงาน ทริมบนไทม์ไลน์เพื่อเปลี่ยนช่วงที่ครอบคลุม",
   "clipInspector.liftsSpeechOutMix": "ดันเสียงพูดให้เด่นจากมิกซ์: เพิ่มความชัดเล็กน้อย คุมระดับเล็กน้อย",
   "clipInspector.lighten": "ทำให้สว่างขึ้น",
+  "clipInspector.liveMotionBlur": "เบลอตามการเคลื่อนไหว",
   "clipInspector.maxZoom": "ซูมสูงสุด",
   "clipInspector.measuringShake": "กำลังวัดการสั่น… {0}%",
   "clipInspector.moveDown": "ย้าย {0} ลง",

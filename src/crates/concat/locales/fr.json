@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "Un calque traite tout ce qui est en dessous tant qu'il dure. Rognez-le sur la timeline pour changer ce qu'il couvre.",
   "clipInspector.liftsSpeechOutMix": "Fait ressortir la voix du mixage : un peu de présence, un peu de contrôle.",
   "clipInspector.lighten": "Éclaircir",
+  "clipInspector.liveMotionBlur": "Flou de mouvement dynamique",
   "clipInspector.maxZoom": "Zoom max",
   "clipInspector.measuringShake": "Mesure des tremblements… {0} %",
   "clipInspector.moveDown": "Descendre {0}",

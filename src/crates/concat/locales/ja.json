@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "レイヤーは続いている間、その下にあるすべてを処理します。範囲を変えるにはタイムラインでトリミングしてください。",
   "clipInspector.liftsSpeechOutMix": "ミックスから声を引き立てます。少しの存在感と、少しの抑え。",
   "clipInspector.lighten": "明るくする",
+  "clipInspector.liveMotionBlur": "ダイナミックモーションブラー",
   "clipInspector.maxZoom": "最大ズーム",
   "clipInspector.measuringShake": "揺れを測定中… {0}%",
   "clipInspector.moveDown": "{0} を下へ",

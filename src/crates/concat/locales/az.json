@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "Qat altındakı hər şeyi işlədiyi müddətdə emal edir. Əhatə etdiyini dəyişmək üçün onu zaman xəttində kəsin.",
   "clipInspector.liftsSpeechOutMix": "Nitqi miksdən ayırır: bir az hüzur, bir az nəzarət.",
   "clipInspector.lighten": "Aydınlat",
+  "clipInspector.liveMotionBlur": "Dinamik hərəkət bulanıqlığı",
   "clipInspector.maxZoom": "Maks. zoom",
   "clipInspector.measuringShake": "Titrəmə ölçülür… {0}%",
   "clipInspector.moveDown": "{0} aşağı apar",

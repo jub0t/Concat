@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "Слой обрабатывает всё под собой, пока длится. Подрежьте его на таймлайне, чтобы изменить охват.",
   "clipInspector.liftsSpeechOutMix": "Выделяет голос в миксе: немного присутствия, немного контроля.",
   "clipInspector.lighten": "Осветление",
+  "clipInspector.liveMotionBlur": "Динамическое размытие в движении",
   "clipInspector.maxZoom": "Макс. увеличение",
   "clipInspector.measuringShake": "Измерение дрожания… {0}%",
   "clipInspector.moveDown": "Переместить {0} вниз",

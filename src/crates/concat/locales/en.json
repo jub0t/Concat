@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "A layer treats everything under it for as long as it runs. Trim it on the timeline to change what it covers.",
   "clipInspector.liftsSpeechOutMix": "Lifts speech out of the mix: a little presence, a little control.",
   "clipInspector.lighten": "Lighten",
+  "clipInspector.liveMotionBlur": "Live Motion Blur",
   "clipInspector.maxZoom": "Max zoom",
   "clipInspector.measuringShake": "Measuring the shake… {0}%",
   "clipInspector.moveDown": "Move {0} down",

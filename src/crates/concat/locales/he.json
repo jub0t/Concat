@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "שכבה משפיעה על כל מה שמתחתיה כל עוד היא פועלת. אפשר לקצץ אותה בציר הזמן כדי לשנות את מה שהיא מכסה.",
   "clipInspector.liftsSpeechOutMix": "מבליט את הדיבור מתוך המיקס: קצת נוכחות, קצת שליטה.",
   "clipInspector.lighten": "הבהרה",
+  "clipInspector.liveMotionBlur": "טשטוש תנועה דינמי",
   "clipInspector.maxZoom": "זום מרבי",
   "clipInspector.measuringShake": "מודד רעידות… {0}%",
   "clipInspector.moveDown": "הזזת {0} למטה",

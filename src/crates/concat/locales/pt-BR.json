@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "Uma camada trata tudo que está abaixo dela enquanto dura. Apare-a na linha do tempo para mudar o que ela cobre.",
   "clipInspector.liftsSpeechOutMix": "Destaca a voz na mixagem: um pouco de presença, um pouco de controle.",
   "clipInspector.lighten": "Clarear",
+  "clipInspector.liveMotionBlur": "Desfoque de movimento dinâmico",
   "clipInspector.maxZoom": "Zoom máximo",
   "clipInspector.measuringShake": "Medindo o tremor… {0}%",
   "clipInspector.moveDown": "Mover {0} para baixo",

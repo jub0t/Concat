@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "একটি লেয়ার তার নিচের সবকিছুকে যতক্ষণ চলে ততক্ষণ প্রক্রিয়া করে। কী কভার করবে তা বদলাতে টাইমলাইনে এটি ট্রিম করুন।",
   "clipInspector.liftsSpeechOutMix": "মিক্স থেকে কথা আলাদা করে তোলে: একটু উপস্থিতি, একটু নিয়ন্ত্রণ।",
   "clipInspector.lighten": "হালকা করুন",
+  "clipInspector.liveMotionBlur": "গতিশীল মোশন ব্লার",
   "clipInspector.maxZoom": "সর্বোচ্চ জুম",
   "clipInspector.measuringShake": "কাঁপুনি মাপা হচ্ছে… {0}%",
   "clipInspector.moveDown": "{0} নিচে সরান",

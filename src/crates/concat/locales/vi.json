@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "Một lớp xử lý mọi thứ bên dưới nó trong suốt thời gian nó chạy. Cắt nó trên timeline để đổi phạm vi nó bao phủ.",
   "clipInspector.liftsSpeechOutMix": "Tách lời nói ra khỏi bản mix: thêm chút hiện diện, thêm chút kiểm soát.",
   "clipInspector.lighten": "Làm sáng",
+  "clipInspector.liveMotionBlur": "Làm mờ theo chuyển động",
   "clipInspector.maxZoom": "Thu phóng tối đa",
   "clipInspector.measuringShake": "Đang đo độ rung… {0}%",
   "clipInspector.moveDown": "Chuyển {0} xuống",

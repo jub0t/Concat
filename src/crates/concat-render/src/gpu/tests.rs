@@ -2060,7 +2060,7 @@ fn treated(
     gpu.used.values_mut().for_each(|used| *used = 0);
     gpu.composites += 1;
     let source = written(gpu, size, picture);
-    let drawn = gpu.run_passes(size.0, size.1, source, passes, 0.0, 0.0);
+    let drawn = gpu.run_passes(size.0, size.1, source, passes, (0.0, 0.0), None);
     let out = read_floats(gpu, size, drawn);
     gpu.retire();
     out
@@ -2364,6 +2364,47 @@ fn a_table_is_read_in_its_space_and_carried_past_its_ends() {
         near(got, [want[0], want[1], want[2], 1.0], 0.004),
         "{got:?} against {want:?}"
     );
+}
+
+#[test]
+fn live_motion_blur_tracks_edges_and_resets_after_a_seek() {
+    let Some(mut gpu) = gpu() else { return };
+    let blur = concat_effects::Catalogue::builtin()
+        .get("concat.live-motion-blur")
+        .expect("built-in live blur");
+    let mut scene = plan(128, 96, vec![layer(solid(128, 96, [0, 0, 0, 255]))]);
+    let mut draw = |time: f64, edge: u32, vertical: bool, shutter: f64| {
+        let mut picture = solid(128, 96, [0, 0, 0, 255]);
+        for y in 0..96 {
+            for x in 0..128 {
+                if (if vertical { y } else { x }) >= edge {
+                    picture.set_pixel(x, y, [255; 4]);
+                }
+            }
+        }
+        scene.layers[0].source = Some(Arc::new(picture));
+        scene.layers[0].effects = vec![
+            blur.pass(&BTreeMap::from([("shutter".to_owned(), shutter)]), None)
+                .expect("shader"),
+        ];
+        scene.time = concat_core::time::Rational::approximate(time).unwrap();
+        let out = gpu.render(&scene);
+        let (x, y) = if vertical {
+            (64, edge - 1)
+        } else {
+            (edge - 1, 48)
+        };
+        out.pixel(x, y).unwrap()[0]
+    };
+    assert_eq!(draw(0.0, 48, false, 100.0), 0);
+    let moving = draw(0.04, 56, false, 100.0);
+    assert!((20..230).contains(&moving), "moving edge: {moving}");
+    assert_eq!(draw(0.04, 56, false, 100.0), moving, "paused");
+    assert_eq!(draw(0.08, 56, false, 100.0), 0, "stationary");
+    assert_eq!(draw(0.12, 64, false, 0.0), 0, "closed shutter");
+    assert_eq!(draw(2.0, 72, false, 100.0), 0, "seek forward");
+    assert_eq!(draw(1.0, 40, true, 100.0), 0, "seek backward");
+    assert!(draw(1.04, 48, true, 100.0) > 20, "vertical motion");
 }
 
 /// The motion blur - a coarse Gaussian along its line, then straight lines

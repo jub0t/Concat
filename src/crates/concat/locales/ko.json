@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "레이어는 지속되는 동안 아래의 모든 것을 처리합니다. 범위를 바꾸려면 타임라인에서 다듬으세요.",
   "clipInspector.liftsSpeechOutMix": "믹스에서 음성을 살립니다. 약간의 존재감과 약간의 제어.",
   "clipInspector.lighten": "밝게",
+  "clipInspector.liveMotionBlur": "동적 모션 블러",
   "clipInspector.maxZoom": "최대 확대",
   "clipInspector.measuringShake": "흔들림 측정 중… {0}%",
   "clipInspector.moveDown": "{0} 아래로",

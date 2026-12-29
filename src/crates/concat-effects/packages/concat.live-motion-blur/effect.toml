@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Jareer Abdullah
+
+format = 2
+
+[effect]
+id = "concat.live-motion-blur"
+name = "Live Motion Blur"
+kind = "effect"
+category = "Blur"
+shelves = ["Shake & Motion"]
+order = 23
+version = 1
+intensity = "shutter"
+description = "Follow movement between frames. Faster motion leaves a longer streak."
+
+[[param]]
+key = "shutter"
+label = "Shutter"
+min = 0
+max = 200
+default = 75
+step = 1
+unit = "%"
+
+[[param]]
+key = "limit"
+label = "Maximum Length"
+min = 1
+max = 96
+default = 40
+step = 1
+unit = "px"
+
+[wgsl]
+entry = "effect.wgsl"
+
+[[wgsl.pass]]
+target = "motion_now"
+shrink = ["4", "4"]
+
+[[wgsl.pass]]
+target = "motion_before"
+shrink = ["4", "4"]
+
+[[wgsl.pass]]
+target = "flow"
+shrink = ["16", "16"]

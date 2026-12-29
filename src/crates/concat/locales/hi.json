@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "लेयर जब तक चलती है, अपने नीचे की हर चीज़ पर असर डालती है। यह कितना हिस्सा कवर करे, यह बदलने के लिए टाइमलाइन पर इसे ट्रिम करें।",
   "clipInspector.liftsSpeechOutMix": "बोली को मिक्स से उभारता है: थोड़ी स्पष्टता, थोड़ा नियंत्रण।",
   "clipInspector.lighten": "हल्का करें",
+  "clipInspector.liveMotionBlur": "डायनेमिक मोशन ब्लर",
   "clipInspector.maxZoom": "अधिकतम ज़ूम",
   "clipInspector.measuringShake": "हिलना मापा जा रहा है… {0}%",
   "clipInspector.moveDown": "{0} नीचे ले जाएं",

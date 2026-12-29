@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "Lapisan memengaruhi semua yang ada di bawahnya selama ia berjalan. Potong di linimasa untuk mengubah cakupannya.",
   "clipInspector.liftsSpeechOutMix": "Menonjolkan ucapan dari campuran suara: sedikit kejelasan, sedikit kendali.",
   "clipInspector.lighten": "Terangkan",
+  "clipInspector.liveMotionBlur": "Buram gerakan dinamis",
   "clipInspector.maxZoom": "Zoom maks",
   "clipInspector.measuringShake": "Mengukur guncangan… {0}%",
   "clipInspector.moveDown": "Pindahkan {0} ke bawah",

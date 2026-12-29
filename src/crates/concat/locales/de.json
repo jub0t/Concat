@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "Eine Ebene bearbeitet alles unter ihr, solange sie läuft. Kürze sie auf der Zeitleiste, um zu ändern, was sie abdeckt.",
   "clipInspector.liftsSpeechOutMix": "Hebt die Sprache aus dem Mix: etwas Präsenz, etwas Kontrolle.",
   "clipInspector.lighten": "Aufhellen",
+  "clipInspector.liveMotionBlur": "Dynamische Bewegungsunschärfe",
   "clipInspector.maxZoom": "Max. Zoom",
   "clipInspector.measuringShake": "Wackeln wird gemessen… {0}%",
   "clipInspector.moveDown": "{0} nach unten",

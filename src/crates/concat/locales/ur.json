@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "لیئر اپنے نیچے کی ہر چیز پر اثر ڈالتی ہے جب تک وہ چلتی ہے۔ وہ جو حصہ ڈھانپتی ہے اسے بدلنے کے لیے ٹائم لائن پر ٹرم کریں۔",
   "clipInspector.liftsSpeechOutMix": "مکس میں سے گفتگو کو ابھارتا ہے: تھوڑی موجودگی، تھوڑا کنٹرول۔",
   "clipInspector.lighten": "ہلکا کریں",
+  "clipInspector.liveMotionBlur": "متحرک موشن بلر",
   "clipInspector.maxZoom": "زیادہ سے زیادہ زوم",
   "clipInspector.measuringShake": "لرزش ناپی جا رہی ہے… {0}%",
   "clipInspector.moveDown": "{0} نیچے لے جائیں",

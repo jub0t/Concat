@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "تعالج الطبقة كل ما تحتها طوال مدة تشغيلها. قصّها على المخطط الزمني لتغيير ما تغطيه.",
   "clipInspector.liftsSpeechOutMix": "يُبرز الكلام من المزيج: قليل من الحضور، وقليل من التحكم.",
   "clipInspector.lighten": "تفتيح",
+  "clipInspector.liveMotionBlur": "تمويه الحركة الديناميكي",
   "clipInspector.maxZoom": "أقصى تكبير",
   "clipInspector.measuringShake": "جارٍ قياس الاهتزاز… {0}%",
   "clipInspector.moveDown": "نقل {0} للأسفل",

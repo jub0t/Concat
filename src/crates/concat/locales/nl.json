@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "Een laag bewerkt alles eronder zolang hij loopt. Kort hem in op de tijdlijn om te veranderen wat hij bedekt.",
   "clipInspector.liftsSpeechOutMix": "Tilt spraak uit de mix: een beetje presence, een beetje controle.",
   "clipInspector.lighten": "Lichter",
+  "clipInspector.liveMotionBlur": "Dynamische bewegingsonscherpte",
   "clipInspector.maxZoom": "Max. zoom",
   "clipInspector.measuringShake": "Schudden meten… {0}%",
   "clipInspector.moveDown": "{0} omlaag verplaatsen",
