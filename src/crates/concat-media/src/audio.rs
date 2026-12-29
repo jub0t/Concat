@@ -266,10 +266,9 @@ fn volume_expr(track: &Track, duration: f64) -> Option<String> {
     let gain = |value: f64| format!("{:.6}", value.max(0.0));
     let x = format!("(t/{duration:.6})");
 
-    // From the tail back: each step wraps what it has in "before this key,
-    // ride this segment".
-    let mut expr = gain(keys[keys.len() - 1].value);
-    for pair in keys.windows(2).rev() {
+    // What the gain is up to each key, in order, and after the last of them.
+    let mut pieces = vec![(first.at, gain(first.value))];
+    for pair in keys.windows(2) {
         let (a, b) = (pair[0], pair[1]);
         let span = b.at - a.at;
         let segment = if span <= 0.0 {
@@ -282,13 +281,28 @@ fn volume_expr(track: &Track, duration: f64) -> Option<String> {
                 a.at
             )
         };
-        expr = format!("if(lte({x},{:.6}),{segment},{expr})", b.at);
+        pieces.push((b.at, segment));
     }
-    Some(format!(
-        "if(lte({x},{:.6}),{},{expr})",
-        first.at,
-        gain(first.value)
-    ))
+    let tail = gain(keys[keys.len() - 1].value);
+    Some(pick_piece(&x, &pieces, &tail))
+}
+
+/// The first of `pieces` that `x` is not past, or `tail` when it is past
+/// them all, as nested `if`s.
+///
+/// Halved at each step rather than tried one after another: FFmpeg's parser
+/// gives up on an expression some hundred brackets deep, which one `if` per
+/// key reached at about that many keys (#1199). Halving, a thousand keys are
+/// ten deep.
+fn pick_piece(x: &str, pieces: &[(f64, String)], tail: &str) -> String {
+    let Some(last) = pieces.len().checked_sub(1) else {
+        return tail.to_owned();
+    };
+    let middle = last / 2;
+    let (at, piece) = &pieces[middle];
+    let before = pick_piece(x, &pieces[..middle], piece);
+    let after = pick_piece(x, &pieces[middle + 1..], tail);
+    format!("if(lte({x},{at:.6}),{before},{after})")
 }
 
 /// Refuses a filter chain that could break out of its slot in the graph.
@@ -1633,6 +1647,7 @@ impl<'a> Feed<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use concat_core::animate::{Ease, Key};
 
     fn clip(path: &str) -> AudioClip {
         AudioClip {
@@ -2618,6 +2633,62 @@ mod tests {
         let offset = (0.5 * f64::from(MIX_RATE)) as usize;
         let difference = worst(&treated[offset..], &window, 0.0, 3.0);
         assert!(difference <= 1, "the window differs by {difference}");
+    }
+
+    /// A gain ride with more keys than FFmpeg's expression parser goes
+    /// brackets deep still mixes, and follows its curve. An eased key counts
+    /// for `EASE_STEPS` of them. The ride is long because `volume` steps once
+    /// a frame, which a quick one would show.
+    #[test]
+    fn a_gain_ride_of_many_keys_mixes_along_its_curve() {
+        let dir = std::env::temp_dir().join(format!("concat-ride-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let source = dir.join("tone.wav");
+        tone_wav(&source, 20.0);
+        let ride = |count: usize, ease: Ease, value: fn(usize, f64) -> f64| {
+            Track::new(
+                (0..count)
+                    .map(|index| {
+                        let at = index as f64 / (count - 1) as f64;
+                        Key {
+                            at,
+                            value: value(index, at),
+                            ease,
+                        }
+                    })
+                    .collect(),
+            )
+        };
+        let straight = ride(300, Ease::LINEAR, |_, at| {
+            0.6 + 0.4 * (std::f64::consts::TAU * at).sin()
+        });
+        let eased = ride(12, Ease::IN_OUT, |index, _| [0.4, 0.8][index % 2]);
+        let mixed = [&straight, &eased].map(|track| {
+            let mut tone = clip("tone.wav");
+            tone.path = source.clone();
+            tone.duration = 20.0;
+            tone.volume_curve = track.clone();
+            left(&[tone], &[], 0.0, 20.0)
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+
+        for (track, samples) in [&straight, &eased].into_iter().zip(&mixed) {
+            for step in 1..40 {
+                let seconds = f64::from(step) * 0.5;
+                // Five periods of the tone, which peaks at half scale.
+                let at = (seconds * f64::from(MIX_RATE)) as usize;
+                let peak = samples[at - 273..at + 273]
+                    .iter()
+                    .map(|sample| f64::from(*sample).abs())
+                    .fold(0.0, f64::max)
+                    / (0.5 * 32767.0);
+                let wanted = track.value_at(seconds / 20.0, 1.0);
+                assert!(
+                    (peak - wanted).abs() < 0.05,
+                    "at {seconds} s the gain is {peak}, not {wanted}"
+                );
+            }
+        }
     }
 
     /// A clip trimmed into a Program Stream mixes from its first sample,
