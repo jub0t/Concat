@@ -3245,7 +3245,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.global::<Fmt>()
         .on_color_of(|text, fallback| format::parse_colour(text.as_str()).unwrap_or(fallback));
     app.global::<Fmt>()
-        .on_parse_frames(|text, rate| format::parse_frames(text.as_str(), rate));
+        .on_parse_frames(|text, rate, current| format::parse_frames(text.as_str(), rate, current));
 
     // The drag payloads: plain text, because a drag that says "media:12" is
     // one that can be read in a log.

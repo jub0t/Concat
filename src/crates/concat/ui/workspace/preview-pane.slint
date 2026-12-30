@@ -1449,18 +1449,17 @@ export component PreviewPane inherits Rectangle {
                             // speed a hand expects, not fly a hundred at once.
                             px-per-step: 3px;
                             format(v) => {
-                                return Fmt.frames-timecode(v / root.frame-rate,
-                                    root.frame-rate);
+                                return Fmt.timecode-at-frame(Math.floor(v), root.frame-rate);
                             }
                             parse(text) => {
-                                return Fmt.parse-frames(text, root.frame-rate);
+                                return Fmt.parse-frames(text, root.frame-rate, Math.floor(root.shown-frames));
                             }
                             changed(v) => { root.seek(v / root.frame-rate); }
                         }
                     }
 
                     if root.width >= 484px: Text {
-                        text: "/ " + Fmt.frames-timecode(root.duration, root.frame-rate);
+                        text: "/ " + Fmt.timecode-at-frame(root.total-frames, root.frame-rate);
                         color: Theme.fg-dim;
                         font-family: Theme.font-technical;
                         font-size: Theme.fs;
