@@ -79,6 +79,14 @@ impl Line {
     fn bytes(&self) -> &[u8] {
         &self.buf[..self.len]
     }
+
+    #[cfg(unix)]
+    fn write_bytes(&mut self, bytes: &[u8]) {
+        let room = self.buf.len() - self.len;
+        let n = bytes.len().min(room);
+        self.buf[self.len..self.len + n].copy_from_slice(&bytes[..n]);
+        self.len += n;
+    }
 }
 
 impl std::fmt::Write for Line {
@@ -93,13 +101,24 @@ impl std::fmt::Write for Line {
 
 /// The last component of a path, for a module's name: the folder it was
 /// loaded from is the install folder, which says nothing.
+#[cfg_attr(unix, allow(dead_code))]
 fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
+/// Byte-slice form of [`file_name`] for signal handlers (no UTF-8
+/// conversion or heap allocation).
+#[cfg(unix)]
+fn file_name_bytes(path: &[u8]) -> &[u8] {
+    match path.iter().rposition(|&b| b == b'/' || b == b'\\') {
+        Some(index) => &path[index + 1..],
+        None => path,
+    }
+}
+
 #[cfg(unix)]
 mod platform {
-    use super::{CRASHING, Line, Ordering, file_name};
+    use super::{CRASHING, Line, Ordering, file_name_bytes};
     use std::cell::UnsafeCell;
     use std::ffi::{CStr, c_int, c_void};
     use std::fmt::Write as _;
@@ -179,7 +198,7 @@ mod platform {
             libc::sigaction(signal, previous, std::ptr::null_mut());
             // Sent by another process (kill) or by raise(): returning would
             // not happen again, so send it again.
-            if (*info).si_code <= 0 {
+            if !info.is_null() && (*info).si_code <= 0 {
                 libc::raise(signal);
             }
         }
@@ -215,9 +234,11 @@ mod platform {
         unsafe {
             let mut info: libc::Dl_info = std::mem::zeroed();
             if libc::dladdr(pc as *const c_void, &mut info) != 0 && !info.dli_fname.is_null() {
-                let path = CStr::from_ptr(info.dli_fname).to_string_lossy();
+                let raw = CStr::from_ptr(info.dli_fname).to_bytes();
                 let offset = pc.wrapping_sub(info.dli_fbase as usize);
-                let _ = write!(line, " in {}+{offset:#x}", file_name(&path));
+                let _ = write!(line, " in ");
+                line.write_bytes(file_name_bytes(raw));
+                let _ = write!(line, "+{offset:#x}");
                 return;
             }
         }
@@ -225,7 +246,10 @@ mod platform {
     }
 
     unsafe fn fault_address(info: *mut libc::siginfo_t) -> usize {
-        // SAFETY: as `on_signal` says.
+        if info.is_null() {
+            return 0;
+        }
+        // SAFETY: checked non-null above; as `on_signal` says.
         unsafe {
             #[cfg(any(target_os = "linux", target_os = "android"))]
             {
@@ -323,7 +347,7 @@ mod platform {
 
 #[cfg(windows)]
 mod platform {
-    use super::{CRASHING, Line, Ordering, file_name};
+    use super::{CRASHING, Line, Ordering, file_name_bytes};
     use std::fmt::Write as _;
     use std::os::windows::io::IntoRawHandle;
     use std::sync::atomic::AtomicPtr;

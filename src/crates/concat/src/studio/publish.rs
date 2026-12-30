@@ -282,7 +282,9 @@ impl Studio {
             std::time::Duration::from_millis(600),
             || {
                 crate::host::Shell::with(|shell, app| {
-                    shell.studio.borrow_mut().save_layout(app.window());
+                    if let Ok(mut studio) = shell.studio.try_borrow_mut() {
+                        studio.save_layout(app.window());
+                    }
                 });
             },
         );

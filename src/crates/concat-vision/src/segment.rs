@@ -52,14 +52,20 @@ pub enum Kind {
     Object,
 }
 
+struct Inner {
+    model: Model,
+    /// The person model's recurrent state from the frame before, within
+    /// one run.
+    state: Option<Vec<Output>>,
+}
+
 /// A loaded model, ready to run. `Send + Sync`; the runtime's own threads
 /// take a frame across the cores, so one per process is enough.
 pub struct Segmenter {
     kind: Kind,
-    model: Mutex<Model>,
-    /// The person model's recurrent state from the frame before, within
-    /// one run.
-    state: Mutex<Option<Vec<Output>>>,
+    /// Model and recurrent state share one lock so concurrent calls
+    /// cannot interleave or corrupt the carried state.
+    inner: Mutex<Inner>,
 }
 
 impl Segmenter {
@@ -67,8 +73,10 @@ impl Segmenter {
     pub fn selfie() -> Result<Segmenter, String> {
         Ok(Segmenter {
             kind: Kind::Selfie,
-            model: Mutex::new(Model::from_bytes(SELFIE)?),
-            state: Mutex::new(None),
+            inner: Mutex::new(Inner {
+                model: Model::from_bytes(SELFIE)?,
+                state: None,
+            }),
         })
     }
 
@@ -81,8 +89,10 @@ impl Segmenter {
     pub fn person(file: &Path) -> Result<Segmenter, String> {
         Ok(Segmenter {
             kind: Kind::Person,
-            model: Mutex::new(Model::from_file(file)?),
-            state: Mutex::new(None),
+            inner: Mutex::new(Inner {
+                model: Model::from_file(file)?,
+                state: None,
+            }),
         })
     }
 
@@ -90,8 +100,10 @@ impl Segmenter {
     pub fn object(file: &Path) -> Result<Segmenter, String> {
         Ok(Segmenter {
             kind: Kind::Object,
-            model: Mutex::new(Model::from_file(file)?),
-            state: Mutex::new(None),
+            inner: Mutex::new(Inner {
+                model: Model::from_file(file)?,
+                state: None,
+            }),
         })
     }
 
@@ -130,8 +142,8 @@ impl Segmenter {
     /// Starts a run of frames in source order. The person model forgets
     /// what it carried from the frame before; the others carry nothing.
     pub fn begin(&self) {
-        if let Ok(mut state) = self.state.lock() {
-            *state = None;
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.state = None;
         }
     }
 
@@ -152,9 +164,10 @@ impl Segmenter {
     }
 
     fn run(&self, inputs: Vec<Input<'_>>, outputs: &[&str]) -> Result<Vec<Output>, String> {
-        self.model
+        self.inner
             .lock()
             .map_err(|_| "cutout model poisoned".to_owned())?
+            .model
             .run(inputs, outputs)
     }
 
@@ -200,16 +213,16 @@ impl Segmenter {
 
     fn person_mask(&self, planes: Vec<f32>, width: u32, height: u32) -> Result<Mask, String> {
         let size = (width * height) as usize;
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|_| "cutout model poisoned".to_owned())?;
         let mut inputs = vec![Input {
             name: "src",
             dims: vec![1, 3, height as usize, width as usize],
             data: planes.into(),
         }];
-        let carried = self
-            .state
-            .lock()
-            .map_err(|_| "cutout state poisoned".to_owned())?
-            .take();
+        let carried = inner.state.take();
         const STATES: [&str; 4] = ["r1i", "r2i", "r3i", "r4i"];
         match carried {
             Some(state) if state.len() == 4 => {
@@ -238,11 +251,12 @@ impl Segmenter {
             dims: vec![1],
             data: vec![1.0f32].into(),
         });
-        let mut outputs = self.run(inputs, &["pha", "r1o", "r2o", "r3o", "r4o"])?;
+        let mut outputs = inner
+            .model
+            .run(inputs, &["pha", "r1o", "r2o", "r3o", "r4o"])?;
         let alpha = outputs.remove(0);
-        if let Ok(mut state) = self.state.lock() {
-            *state = Some(outputs);
-        }
+        inner.state = Some(outputs);
+        drop(inner);
         probabilities(&alpha.data, size, width, height)
     }
 }
@@ -300,8 +314,10 @@ mod tests {
     fn the_person_model_works_at_the_pictures_shape() {
         let segmenter = Segmenter {
             kind: Kind::Person,
-            model: Mutex::new(Model::from_bytes(SELFIE).expect("loads")),
-            state: Mutex::new(None),
+            inner: Mutex::new(Inner {
+                model: Model::from_bytes(SELFIE).expect("loads"),
+                state: None,
+            }),
         };
         assert_eq!(segmenter.input_size(1920, 1080), (512, 288));
         assert_eq!(segmenter.input_size(1080, 1920), (288, 512));

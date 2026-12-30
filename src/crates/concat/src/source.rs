@@ -240,22 +240,29 @@ impl Studio {
             std::time::Duration::from_millis(16),
             || {
                 crate::host::Shell::with(|shell, app| {
-                    let mut studio = shell.studio.borrow_mut();
-                    let position = studio.host.playback.position_now();
-                    let Some(source) = studio.source.as_mut() else {
-                        return;
+                    let should_publish = {
+                        let Ok(mut studio) = shell.studio.try_borrow_mut() else {
+                            return;
+                        };
+                        let position = studio.host.playback.position_now();
+                        let Some(source) = studio.source.as_mut() else {
+                            return;
+                        };
+                        source.time = position.min(source.duration);
+                        let ended = source.time >= source.duration;
+                        if ended {
+                            source.playing = false;
+                            source.timer.stop();
+                        }
+                        if ended {
+                            studio.host.playback.pause();
+                        }
+                        studio.request_preview();
+                        true
                     };
-                    source.time = position.min(source.duration);
-                    let ended = source.time >= source.duration;
-                    if ended {
-                        source.playing = false;
-                        source.timer.stop();
+                    if should_publish && let Ok(studio) = shell.studio.try_borrow() {
+                        studio.publish_source(&app);
                     }
-                    if ended {
-                        studio.host.playback.pause();
-                    }
-                    studio.request_preview();
-                    studio.publish_source(&app);
                 });
             },
         );

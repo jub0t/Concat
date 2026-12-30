@@ -465,6 +465,9 @@ pub fn run<J: Job>(
 fn worker_command<J: Job>(program: &Path) -> Command {
     let mut command = Command::new(program);
     command.arg(FLAG).arg(J::NAME);
+    if concat_core::software_asked() && std::env::var_os("CONCAT_GPU").is_none() {
+        command.env("CONCAT_GPU", "software");
+    }
     command
 }
 

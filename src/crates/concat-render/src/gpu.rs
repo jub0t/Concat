@@ -368,7 +368,7 @@ const WORK_FALLBACK: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 /// speech and vision models - which each ask here or read the variable
 /// the same way.
 pub fn software_asked() -> bool {
-    std::env::var("CONCAT_GPU").is_ok_and(|value| value.trim().eq_ignore_ascii_case("software"))
+    concat_core::software_asked()
 }
 
 /// The longest the compositor waits on its device for one frame, or for
@@ -2941,6 +2941,17 @@ impl WgpuCompositor {
             self.say_why(|| plan.summary());
             return None;
         }
+        let max = self.max_side();
+        if plan.width == 0 || plan.height == 0 || plan.width > max || plan.height > max {
+            log::error!(
+                "GPU render_texture: invalid frame size {}x{} (must be within 1..={max})",
+                plan.width,
+                plan.height
+            );
+            return None;
+        }
+        let memory = self.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let (draws, vertices) = self.prepare(plan);
         self.write_vertices(&vertices);
         let (canvas, canvas_texture, canvas_view) = self.canvas(plan.width, plan.height);
@@ -2950,6 +2961,16 @@ impl WgpuCompositor {
         self.resolve(&mut encoder, (plan.width, plan.height), canvas, &view);
         self.queue.submit([encoder.finish()]);
         self.retire();
+        let refused = pollster::block_on(validation.pop());
+        let exhausted = pollster::block_on(memory.pop());
+        if exhausted.is_some() {
+            self.ran_out_of_memory();
+            return None;
+        }
+        if let Some(error) = refused {
+            log::error!("GPU render_texture: validation error: {error}");
+            return None;
+        }
         Some(texture)
     }
 
@@ -4095,32 +4116,54 @@ impl WgpuCompositor {
             return None;
         }
         let (width, height, time) = (from.width, from.height, from.seconds());
-        let [from_texture, to_texture] = self.stages(width, height);
-        for (plan, texture) in [(from, &from_texture), (to, &to_texture)] {
-            let (draws, vertices) = self.prepare(plan);
-            self.write_vertices(&vertices);
-            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-            let encoder = self.encode(&view, texture, &draws, clear_of(plan.canvas));
-            self.queue.submit([encoder.finish()]);
+        let max = self.max_side();
+        if width == 0 || height == 0 || width > max || height > max {
+            log::error!(
+                "GPU render_transition_texture: invalid frame size {width}x{height} (must be within 1..={max})"
+            );
+            return None;
         }
-        let from_view = from_texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let to_view = to_texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let (canvas, _, canvas_view) = self.canvas(width, height);
-        let out = self.presentable(width, height);
-        let out_view = out.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self.encode_transition(
-            width,
-            height,
-            time,
-            &from_view,
-            &to_view,
-            pass,
-            &canvas_view,
-        )?;
-        self.resolve(&mut encoder, (width, height), canvas, &out_view);
-        self.queue.submit([encoder.finish()]);
-        self.retire();
-        Some(out)
+        let memory = self.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let result = (|| {
+            let [from_texture, to_texture] = self.stages(width, height);
+            for (plan, texture) in [(from, &from_texture), (to, &to_texture)] {
+                let (draws, vertices) = self.prepare(plan);
+                self.write_vertices(&vertices);
+                let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+                let encoder = self.encode(&view, texture, &draws, clear_of(plan.canvas));
+                self.queue.submit([encoder.finish()]);
+            }
+            let from_view = from_texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let to_view = to_texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let (canvas, _, canvas_view) = self.canvas(width, height);
+            let out = self.presentable(width, height);
+            let out_view = out.create_view(&wgpu::TextureViewDescriptor::default());
+            let mut encoder = self.encode_transition(
+                width,
+                height,
+                time,
+                &from_view,
+                &to_view,
+                pass,
+                &canvas_view,
+            )?;
+            self.resolve(&mut encoder, (width, height), canvas, &out_view);
+            self.queue.submit([encoder.finish()]);
+            self.retire();
+            Some(out)
+        })();
+        let refused = pollster::block_on(validation.pop());
+        let exhausted = pollster::block_on(memory.pop());
+        if exhausted.is_some() {
+            self.ran_out_of_memory();
+            return None;
+        }
+        if let Some(error) = refused {
+            log::error!("GPU render_transition_texture: validation error: {error}");
+            return None;
+        }
+        result
     }
 
     /// The two transition stages at this size, made on first use.
@@ -4432,6 +4475,7 @@ impl WgpuCompositor {
                 (size, index)
             })
             .collect();
+        let layout = self.pictures_layout(pictures.len());
         let shader = &self.shaders[&pass.key];
         // Every pass of the package reads the same frame block: the layer's
         // size - what a knob in pixels is measured against - whatever the
@@ -4461,7 +4505,6 @@ impl WgpuCompositor {
             .iter()
             .map(|&(size, index)| view_of(size, index))
             .collect();
-        let layout = &self.pictures_layouts[&pictures.len()];
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -4493,7 +4536,7 @@ impl WgpuCompositor {
                 .collect();
             let inputs = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("concat pass pictures"),
-                layout,
+                layout: &layout,
                 entries: &entries,
             });
             let (pipeline, view) = match shader.stages.get(stage) {
@@ -4618,16 +4661,37 @@ impl WgpuCompositor {
                 "GPU readback: the device did not finish the frame within {DEVICE_WAIT:?}: \
                  {error}"
             );
+            if let Some(target) = if deep {
+                self.deep_target.take()
+            } else {
+                self.target.take()
+            } {
+                target.staging.unmap();
+            }
             return None;
         }
         match self.answered(&mapped_rx) {
             Some(Ok(())) => {}
             Some(Err(error)) => {
                 log::error!("GPU readback: the frame's buffer would not map: {error}");
+                if let Some(target) = if deep {
+                    self.deep_target.take()
+                } else {
+                    self.target.take()
+                } {
+                    target.staging.unmap();
+                }
                 return None;
             }
             None => {
                 log::error!("GPU readback: the device finished without answering the map");
+                if let Some(target) = if deep {
+                    self.deep_target.take()
+                } else {
+                    self.target.take()
+                } {
+                    target.staging.unmap();
+                }
                 return None;
             }
         }
@@ -5186,57 +5250,83 @@ impl WgpuCompositor {
             self.say_why(|| format!("the transition {} at {width}x{height}", pass.key));
             return None;
         }
-        // The two pictures, uploaded into the working space as any frame
-        // is, so the shader reads what the device-kept path hands it.
-        self.used.values_mut().for_each(|used| *used = 0);
-        let view_of = |gpu: &Self, frame: &Frame, index: usize| {
-            gpu.pool[&(frame.width(), frame.height())][index]
-                .texture
-                .create_view(&wgpu::TextureViewDescriptor::default())
-        };
-        let from_index = self.upload(from);
-        let to_index = self.upload(to);
-        let from_view = view_of(self, from, from_index);
-        let to_view = view_of(self, to, to_index);
-        let (canvas, _, canvas_view) = self.canvas(width, height);
-        self.target(width, height);
-        let target_texture = self.current_target().texture.clone();
-        let view = target_texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self.encode_transition(
-            width,
-            height,
-            time,
-            &from_view,
-            &to_view,
-            pass,
-            &canvas_view,
-        )?;
-        self.resolve(&mut encoder, (width, height), canvas, &view);
-        {
-            let target = self.current_target();
-            encoder.copy_texture_to_buffer(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &target.texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                wgpu::TexelCopyBufferInfo {
-                    buffer: &target.staging,
-                    layout: wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(target.padded_row as u32),
-                        rows_per_image: Some(height),
-                    },
-                },
-                wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
+        let max = self.max_side();
+        if width == 0 || height == 0 || width > max || height > max {
+            log::error!(
+                "GPU combine_once: invalid frame size {width}x{height} (must be within 1..={max})"
             );
+            return None;
         }
-        self.queue.submit([encoder.finish()]);
+        let memory = self.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let validation = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let submitted = (|| {
+            // The two pictures, uploaded into the working space as any frame
+            // is, so the shader reads what the device-kept path hands it.
+            self.used.values_mut().for_each(|used| *used = 0);
+            let view_of = |gpu: &Self, frame: &Frame, index: usize| {
+                gpu.pool[&(frame.width(), frame.height())][index]
+                    .texture
+                    .create_view(&wgpu::TextureViewDescriptor::default())
+            };
+            let from_index = self.upload(from);
+            let to_index = self.upload(to);
+            let from_view = view_of(self, from, from_index);
+            let to_view = view_of(self, to, to_index);
+            let (canvas, _, canvas_view) = self.canvas(width, height);
+            self.target(width, height);
+            let target_texture = self.current_target().texture.clone();
+            let view = target_texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let mut encoder = self.encode_transition(
+                width,
+                height,
+                time,
+                &from_view,
+                &to_view,
+                pass,
+                &canvas_view,
+            )?;
+            self.resolve(&mut encoder, (width, height), canvas, &view);
+            {
+                let target = self.current_target();
+                encoder.copy_texture_to_buffer(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &target.texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::TexelCopyBufferInfo {
+                        buffer: &target.staging,
+                        layout: wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(target.padded_row as u32),
+                            rows_per_image: Some(height),
+                        },
+                    },
+                    wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+            self.queue.submit([encoder.finish()]);
+            Some(())
+        })();
+        let refused = pollster::block_on(validation.pop());
+        let exhausted = pollster::block_on(memory.pop());
+        if exhausted.is_some() {
+            self.ran_out_of_memory();
+            return None;
+        }
+        if let Some(error) = refused {
+            log::error!(
+                "GPU combine_once: validation error for {}: {error}",
+                pass.key
+            );
+            return None;
+        }
+        submitted?;
         let frame = self.read_back();
         match frame {
             Some(_) => self.drew_frame(),

@@ -581,8 +581,7 @@ pub fn select_backend(
 ) -> Result<Option<Gpu>, PlatformError> {
     // Software asked for before anything was found - a safe start, or the
     // person - rather than the only adapter there is.
-    let chosen = std::env::var("CONCAT_GPU")
-        .is_ok_and(|value| value.trim().eq_ignore_ascii_case("software"));
+    let chosen = concat_core::software_asked();
     // The device the renderer and the monitor share. Taken first, because
     // the backend is selected with it.
     let mut gpu = Gpu::acquire();
@@ -600,9 +599,7 @@ pub fn select_backend(
     // Skia on Metal again - the device that would not open (#600). Skia's
     // own rasteriser draws the window instead, as on WARP, and the
     // compositor opens no device either: the CPU draws (#994).
-    let asked = cfg!(target_vendor = "apple")
-        && std::env::var("CONCAT_GPU")
-            .is_ok_and(|value| value.trim().eq_ignore_ascii_case("software"));
+    let asked = cfg!(target_vendor = "apple") && concat_core::software_asked();
     let software = asked || gpu.as_ref().is_some_and(Gpu::is_software);
     if asked {
         log::warn!(
@@ -617,10 +614,7 @@ pub fn select_backend(
         }
     }
     if software {
-        // SAFETY: the process is single-threaded at this point - the
-        // backend, the engine's threads and the window all come after
-        // this function - so nothing reads the environment concurrently.
-        unsafe { concat_host::updates::draw_in_software() };
+        concat_host::updates::draw_in_software();
         gpu = None;
     } else if gpu.is_none() {
         log::warn!("gpu: wanted a GPU and found no adapter; the monitor composites on the CPU");

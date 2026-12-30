@@ -197,7 +197,7 @@ impl concat_worker::Job for Export {
             log::warn!("export: CONCAT_TEST_EXPORT_WORKER_ABORT=elsewhere; this worker aborts");
             std::process::abort();
         }
-        if abort.is_some() && !std::env::var("CONCAT_GPU").is_ok_and(|gpu| gpu == "software") {
+        if abort.is_some() && !concat_core::software_asked() {
             log::warn!("export: CONCAT_TEST_EXPORT_WORKER_ABORT is set; this worker aborts");
             eprintln!(
                 "FATAL [main] crash: 0xC0000005 EXCEPTION_ACCESS_VIOLATION, reading 0x0, \

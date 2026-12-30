@@ -158,12 +158,13 @@ impl Beats {
         let seconds = f64_at(4)?;
         let tempo = f64_at(12).filter(|tempo| tempo.is_finite());
         let count = u32::from_le_bytes(bytes.get(20..24)?.try_into().ok()?) as usize;
-        if bytes.len() != 24 + count * 13 {
+        let expected = count.checked_mul(13)?.checked_add(24)?;
+        if bytes.len() != expected {
             return None;
         }
         let beats = (0..count)
             .map(|index| {
-                let at = 24 + index * 13;
+                let at = index.checked_mul(13)?.checked_add(24)?;
                 Some(Beat {
                     time: f64_at(at)?,
                     confidence: f32::from_le_bytes(bytes.get(at + 8..at + 12)?.try_into().ok()?),

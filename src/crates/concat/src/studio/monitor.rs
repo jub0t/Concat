@@ -228,7 +228,9 @@ impl Studio {
             move || {
                 crate::host::Shell::with(|shell, app| {
                     {
-                        let mut studio = shell.studio.borrow_mut();
+                        let Ok(mut studio) = shell.studio.try_borrow_mut() else {
+                            return;
+                        };
                         let end = studio.duration();
                         let position = studio.host.playback.position_now() as f32;
                         let fps = doc_view::rate(studio.doc());
@@ -258,7 +260,9 @@ impl Studio {
                             studio.request_preview();
                         }
                     }
-                    shell.studio.borrow().publish_lanes(&app, &shell.models);
+                    if let Ok(studio) = shell.studio.try_borrow() {
+                        studio.publish_lanes(&app, &shell.models);
+                    }
                 });
             },
         );
@@ -349,7 +353,9 @@ impl Studio {
                 std::time::Duration::from_millis(120),
                 move || {
                     crate::host::Shell::with(|shell, _| {
-                        let studio = shell.studio.borrow();
+                        let Ok(studio) = shell.studio.try_borrow() else {
+                            return;
+                        };
                         if !studio.playing {
                             studio.host.playback.pause();
                             studio.host.playback.seek(playhead);

@@ -42,20 +42,27 @@ pub struct Awake(());
 impl Awake {
     /// Keeps the machine awake until this is dropped.
     pub fn hold() -> Awake {
-        let mut held = HELD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if *held == 0 {
+        let should_wake = {
+            let mut held = HELD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let first = *held == 0;
+            *held += 1;
+            first
+        };
+        if should_wake {
             stay_awake(true);
         }
-        *held += 1;
         Awake(())
     }
 }
 
 impl Drop for Awake {
     fn drop(&mut self) {
-        let mut held = HELD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        *held = held.saturating_sub(1);
-        if *held == 0 {
+        let should_rest = {
+            let mut held = HELD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            *held = held.saturating_sub(1);
+            *held == 0
+        };
+        if should_rest {
             stay_awake(false);
         }
     }

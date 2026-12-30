@@ -103,9 +103,7 @@ pub fn accelerator() -> Option<Provider> {
         // models' too: the device that hung or killed a launch is the one
         // the accelerator runs on. A phone's safe start means OpenGL ES
         // for the pictures, not this, and keeps its accelerator.
-        if !cfg!(target_os = "android")
-            && std::env::var("CONCAT_GPU").is_ok_and(|v| v.trim().eq_ignore_ascii_case("software"))
-        {
+        if !cfg!(target_os = "android") && concat_core::software_asked() {
             log::info!("infer: Concat draws in software; models run on the CPU");
             return None;
         }

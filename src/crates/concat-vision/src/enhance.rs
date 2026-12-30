@@ -288,9 +288,12 @@ pub fn mix(enhanced: Frame, original: &Frame, strength: f32) -> Frame {
 /// network expects to see there.
 pub fn window_planes(frame: &Frame, tile: Tile) -> Vec<f32> {
     let (fw, fh) = (frame.width() as i64, frame.height() as i64);
-    let pixels = frame.pixels();
     let side = WINDOW as usize;
     let mut planes = vec![0f32; 3 * side * side];
+    if fw <= 0 || fh <= 0 {
+        return planes;
+    }
+    let pixels = frame.pixels();
     for wy in 0..side {
         let sy = (tile.y as i64 + wy as i64 - PAD as i64).clamp(0, fh - 1) as usize;
         for wx in 0..side {
@@ -372,12 +375,11 @@ pub fn area_resize(frame: &Frame, width: u32, height: u32) -> Frame {
     if fw == width && fh == height {
         return frame.clone();
     }
-    if fw % width.max(1) == 0 && fh % height.max(1) == 0 && fw / width.max(1) == fh / height.max(1)
-    {
-        return downscale(frame, fw / width.max(1));
-    }
     if fw == 0 || fh == 0 || width == 0 || height == 0 {
         return Frame::black(width, height);
+    }
+    if fw % width == 0 && fh % height == 0 && fw / width == fh / height {
+        return downscale(frame, fw / width);
     }
     let (ow, oh, sw) = (width as usize, height as usize, fw as usize);
     let source = frame.pixels();
@@ -418,23 +420,27 @@ pub fn area_resize(frame: &Frame, width: u32, height: u32) -> Frame {
 /// block becomes one pixel. `by` of 1 is a copy. A picture whose sides
 /// are not multiples of `by` loses the remainder at the right and bottom.
 pub fn downscale(frame: &Frame, by: u32) -> Frame {
-    if by <= 1 {
+    if by <= 1 || frame.width() == 0 || frame.height() == 0 {
         return frame.clone();
     }
     let (fw, fh) = (frame.width() as usize, frame.height() as usize);
+    let by_u64 = u64::from(by);
     let by = by as usize;
     let (ow, oh) = (fw / by, fh / by);
+    if ow == 0 || oh == 0 {
+        return Frame::black(0, 0);
+    }
     let source = frame.pixels();
     let mut pixels = vec![0u8; ow * oh * BYTES_PER_PIXEL];
-    let count = (by * by) as u32;
+    let count = by_u64 * by_u64;
     for y in 0..oh {
         for x in 0..ow {
-            let mut sum = [0u32; 4];
+            let mut sum = [0u64; 4];
             for dy in 0..by {
                 for dx in 0..by {
                     let at = ((y * by + dy) * fw + x * by + dx) * BYTES_PER_PIXEL;
                     for c in 0..4 {
-                        sum[c] += u32::from(source[at + c]);
+                        sum[c] += u64::from(source[at + c]);
                     }
                 }
             }

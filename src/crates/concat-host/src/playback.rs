@@ -414,11 +414,13 @@ fn wav_data_range(bytes: &[u8]) -> Option<(usize, usize)> {
         return None;
     }
 
-    let mut at = 12;
-    while at + 8 <= bytes.len() {
+    let mut at: usize = 12;
+    while let Some(end) = at.checked_add(8)
+        && end <= bytes.len()
+    {
         let id = &bytes[at..at + 4];
         let size = u32::from_le_bytes([bytes[at + 4], bytes[at + 5], bytes[at + 6], bytes[at + 7]]);
-        let payload = at + 8;
+        let payload = end;
 
         if id == b"data" {
             let available = bytes.len() - payload;
@@ -436,7 +438,9 @@ fn wav_data_range(bytes: &[u8]) -> Option<(usize, usize)> {
             return None;
         }
         // Chunks are word-aligned; an odd size is followed by a pad byte.
-        at = payload + size as usize + (size as usize & 1);
+        at = payload
+            .checked_add(size as usize)?
+            .checked_add(size as usize & 1)?;
     }
     None
 }
@@ -1693,6 +1697,12 @@ where
     use cpal::traits::{DeviceTrait, StreamTrait};
 
     let channels = config.channels as usize;
+    if channels == 0 || config.sample_rate == 0 {
+        return Err(format!(
+            "audio device reported an unusable stream config ({channels} channels, {} Hz)",
+            config.sample_rate
+        ));
+    }
     let step = 1.0 / f64::from(config.sample_rate);
 
     // Seed from the world as it is, not from zero: a stream rebuilt mid-

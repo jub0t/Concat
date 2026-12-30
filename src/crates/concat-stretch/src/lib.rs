@@ -63,8 +63,9 @@ impl<F: FnMut(&mut Vec<f32>) -> bool> Source for F {
 /// [`GRAIN_ADJUST`]: 256 at 44.1 and 48 kHz. As `Timing` in Bungee's
 /// source works it out.
 pub fn hop(rate: u32) -> usize {
-    let log2 = 31 - rate.max(64).leading_zeros();
-    1 << (log2 as i32 - 6 + GRAIN_ADJUST)
+    let log2 = 31 - rate.max(128).leading_zeros();
+    let shift = (log2 as i32 - 6 + GRAIN_ADJUST).max(0) as u32;
+    1usize.checked_shl(shift).unwrap_or(1)
 }
 
 /// Bungee's grain size, in powers of two from its default: half, a hop of
@@ -172,6 +173,11 @@ impl<S: Source, M: TimeMap> Stretch<S, M> {
         let grain = self.next_grain;
         self.next_grain += 1;
         let (position, speed) = self.position(grain);
+        if !position.is_finite() || !speed.is_finite() {
+            let frames = self.hop * self.channels;
+            self.ready.extend(std::iter::repeat_n(0.0, frames));
+            return;
+        }
         let request = Request {
             position,
             speed: speed.max(f64::MIN_POSITIVE),
