@@ -1179,6 +1179,7 @@
   "sysinfo.renderer": "Moteur de rendu",
   "sysinfo.toolchain": "Chaîne d'outils",
   "textPanel.acrossLines": "Sur toutes les lignes",
+  "textPanel.applyToAllCaptions": "Appliquer à tous les sous-titres",
   "textPanel.background": "Arrière-plan",
   "textPanel.backgroundColor": "Couleur d'arrière-plan",
   "textPanel.backgroundOpacity": "Opacité de l'arrière-plan",

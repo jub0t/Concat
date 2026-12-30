@@ -90,12 +90,14 @@ pub enum CaptionEdit {
 /// The title of a caption, and the caption.
 fn caption(ed: &Ed<'_>, id: ItemId) -> Result<(Item, Title), CommandError> {
     let item = ed.item(id)?;
-    let on_captions =
-        ed.d.lanes
+    let is_caption = !item.own_title
+        && ed
+            .d
+            .lanes
             .get(item.lane)
             .is_some_and(|lane| lane.captions.is_some());
     match &item.content {
-        Content::Title(title) if on_captions => Ok(((*item).clone(), title.clone())),
+        Content::Title(title) if is_caption => Ok(((*item).clone(), title.clone())),
         _ => refuse("That is not a caption."),
     }
 }

@@ -21,12 +21,7 @@ impl Studio {
         if self.mask_set(field, f64::from(value)) {
             return;
         }
-        // A title's look on a caption is every caption's on its lane.
-        let mut ids = if text_style_field(field) {
-            self.style_targets()
-        } else {
-            self.edit_targets()
-        };
+        let mut ids = self.edit_targets();
         // A batch of sounds takes the level alone; see `batch_volume`.
         let level_only = ids.is_empty() && field == ClipField::Volume;
         if level_only {
@@ -111,12 +106,7 @@ impl Studio {
     }
 
     fn set_text_at(&mut self, field: ClipTextField, value: &str, caret: Option<usize>) {
-        // The words are the caption's own; its face is its lane's.
-        let ids = if field == ClipTextField::Content {
-            self.edit_targets()
-        } else {
-            self.style_targets()
-        };
+        let ids = self.edit_targets();
         if ids.is_empty() {
             return;
         }
@@ -171,30 +161,6 @@ impl Studio {
         self.commit_pending = true;
         self.request_preview();
     }
-}
-
-/// Whether `field` is part of a title's look - what a caption shares with
-/// every caption on its lane - rather than its placement, timing or chain.
-fn text_style_field(field: ClipField) -> bool {
-    matches!(
-        field,
-        ClipField::FontSize
-            | ClipField::FontWeight
-            | ClipField::Italic
-            | ClipField::Underline
-            | ClipField::Strikethrough
-            | ClipField::TextCase
-            | ClipField::TextOpacity
-            | ClipField::Align
-            | ClipField::LineHeight
-            | ClipField::Tracking
-            | ClipField::TextWidth
-            | ClipField::TextHeight
-            | ClipField::BackgroundOpacity
-            | ClipField::BackgroundRadius
-            | ClipField::BackgroundPaddingX
-            | ClipField::BackgroundPaddingY
-    )
 }
 
 /// One of the inspector's fields onto `clip`, an item of `kind` on the

@@ -480,36 +480,6 @@ impl Studio {
             .collect()
     }
 
-    /// The titles a change to a title's look writes to: [`Self::edit_targets`],
-    /// except that a caption selected alone stands for every title on its
-    /// caption lane - a caption lane has one look, so restyling a caption
-    /// restyles them all, as one undo step. Its words, effects, masks and
-    /// keys stay its own; only the look is shared.
-    pub fn style_targets(&self) -> Vec<String> {
-        let ids = self.edit_targets();
-        let [only] = ids.as_slice() else {
-            return ids;
-        };
-        let Some(clip) = self.clip(only) else {
-            return ids;
-        };
-        let lane = clip.lane;
-        let caption_lane = self.kind(clip) == Kind::Text
-            && !self.lane_locked(lane)
-            && doc_view::lane(self.doc(), lane).is_some_and(|lane| lane.captions.is_some());
-        if !caption_lane {
-            return ids;
-        }
-        let mut lane_titles: Vec<String> = doc_view::on_lane(self.doc(), lane)
-            .filter(|(_, other)| self.kind(other) == Kind::Text)
-            .map(|(id, _)| id.to_string())
-            .collect();
-        // The selected one first: a batch's knobs read the first clip.
-        lane_titles.retain(|id| id != only);
-        lane_titles.insert(0, only.clone());
-        lane_titles
-    }
-
     /// The clips a batch's level writes to: two or more selected that all
     /// carry sound, though of different kinds; see [`crate::batch_volume`].
     pub(super) fn volume_targets(&self) -> Vec<String> {

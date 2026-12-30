@@ -1179,6 +1179,7 @@
   "sysinfo.renderer": "Moduł renderujący",
   "sysinfo.toolchain": "Narzędzia kompilacji",
   "textPanel.acrossLines": "Przez wszystkie wiersze",
+  "textPanel.applyToAllCaptions": "Zastosuj do wszystkich napisów",
   "textPanel.background": "Tło",
   "textPanel.backgroundColor": "Kolor tła",
   "textPanel.backgroundOpacity": "Krycie tła",

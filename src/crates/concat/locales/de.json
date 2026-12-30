@@ -1179,6 +1179,7 @@
   "sysinfo.renderer": "Renderer",
   "sysinfo.toolchain": "Toolchain",
   "textPanel.acrossLines": "Über alle Zeilen",
+  "textPanel.applyToAllCaptions": "Auf alle Untertitel anwenden",
   "textPanel.background": "Hintergrund",
   "textPanel.backgroundColor": "Hintergrundfarbe",
   "textPanel.backgroundOpacity": "Hintergrund-Deckkraft",

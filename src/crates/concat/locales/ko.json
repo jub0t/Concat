@@ -1179,6 +1179,7 @@
   "sysinfo.renderer": "렌더러",
   "sysinfo.toolchain": "툴체인",
   "textPanel.acrossLines": "모든 줄에 걸쳐",
+  "textPanel.applyToAllCaptions": "모든 자막에 적용",
   "textPanel.background": "배경",
   "textPanel.backgroundColor": "배경 색상",
   "textPanel.backgroundOpacity": "배경 불투명도",

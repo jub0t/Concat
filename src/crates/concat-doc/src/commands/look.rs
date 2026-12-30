@@ -327,6 +327,11 @@ impl Ed<'_> {
                 };
                 *old = title;
             }
+            if let Some(own) = p.own_title
+                && let Content::Title(_) = &item.content
+            {
+                item.own_title = own;
+            }
             if let Some(cut_in) = p.cut_in {
                 item.cut_in = cut_in;
             }

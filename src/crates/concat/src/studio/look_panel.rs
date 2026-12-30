@@ -6,9 +6,8 @@
 //! part is and how two looks mix is `concat_host::look_parts`; this is the
 //! panel's side of it.
 //!
-//! Every edit goes where the tab's others do - to the selected titles, or
-//! to every caption of a lane - on the echo, and lands as one step to
-//! undo: a press at once, a knob when it comes to rest.
+//! Every edit goes where the tab's others do - to the selected titles - on
+//! the echo, and lands as one step to undo: a press at once, a knob when it comes to rest.
 
 use super::*;
 use crate::ui::{
@@ -71,7 +70,7 @@ impl Studio {
 
     /// Changes the look of every title the panel stands for, on the echo.
     fn edit_look(&mut self, mut change: impl FnMut(&str, &mut Title)) {
-        let ids = self.style_targets();
+        let ids = self.edit_targets();
         if ids.is_empty() {
             return;
         }
@@ -210,7 +209,7 @@ impl Studio {
             return;
         };
         let to = doc_view::from_slint(value);
-        let ids = self.style_targets();
+        let ids = self.edit_targets();
         let Some(shown) = self.look_shown().cloned() else {
             return;
         };

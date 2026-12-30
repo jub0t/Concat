@@ -1670,6 +1670,7 @@ impl Form for Item {
         field(out, obj, "link", &self.link, &None);
         field(out, obj, "heard", &self.heard, &None);
         field(out, obj, "unheard", &self.unheard, &Vec::new());
+        field(out, obj, "own_title", &self.own_title, &false);
         out.end(rec);
     }
     fn get(node: &Node<'_>, cx: &mut Cx) -> R<Self> {
@@ -1682,6 +1683,7 @@ impl Form for Item {
             (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let (mut cut_in, mut link, mut heard) = (None, None, None);
         let mut unheard = Vec::new();
+        let mut own_title = false;
         let (own, derived) = record(node, cx, |key, node, cx| {
             match key {
                 "lane" => lane = Some(LaneId::get(node, cx)?),
@@ -1700,6 +1702,7 @@ impl Form for Item {
                 "link" => link = Option::get(node, cx)?,
                 "heard" => heard = Option::get(node, cx)?,
                 "unheard" => unheard = Vec::get(node, cx)?,
+                "own_title" => own_title = bool::get(node, cx)?,
                 _ => return Ok(false),
             }
             Ok(true)
@@ -1721,6 +1724,7 @@ impl Form for Item {
             link,
             heard,
             unheard,
+            own_title,
             residual: Residual {
                 fields: own,
                 derived: None,

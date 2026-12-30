@@ -713,11 +713,13 @@ impl TranscriptPane {
             doc.lanes
                 .get(lane)
                 .is_some_and(|lane| lane.captions.is_some())
-                && !doc
+                && doc
                     .items
                     .index()
                     .overlapping(lane, short.from, short.to)
-                    .is_empty()
+                    .into_iter()
+                    .filter_map(|(id, _, _)| doc.items.get(id))
+                    .any(|item| doc.is_caption(item))
         });
         if captioned {
             return None;

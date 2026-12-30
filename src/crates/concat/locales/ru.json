@@ -1179,6 +1179,7 @@
   "sysinfo.renderer": "Рендерер",
   "sysinfo.toolchain": "Инструментарий",
   "textPanel.acrossLines": "Через все строки",
+  "textPanel.applyToAllCaptions": "Применить ко всем субтитрам",
   "textPanel.background": "Фон",
   "textPanel.backgroundColor": "Цвет фона",
   "textPanel.backgroundOpacity": "Непрозрачность фона",

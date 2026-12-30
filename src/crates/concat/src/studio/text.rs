@@ -125,8 +125,7 @@ impl Studio {
             self.style_words(&id, start, end, &patch);
             return;
         }
-        // A caption's colours are its lane's: every caption's.
-        let ids = self.style_targets();
+        let ids = self.edit_targets();
         if ids.is_empty() {
             return;
         }
@@ -323,6 +322,30 @@ impl Studio {
         self.notify(&t("textPanel.newTitlesUseThisStyle"), false);
     }
 
+    /// Gives the selected caption's style to every caption on its lane, and
+    /// to those laid on it later, as one step to undo. Only the style: each
+    /// stays where it is and keeps its words.
+    pub fn style_all_captions(&mut self) {
+        self.flush_commit();
+        let found = self.sole_selection().and_then(|id| {
+            let doc = self.committed();
+            let item = doc_view::item_by(doc, &id)?;
+            if !doc.is_caption(item) || self.lane_locked(item.lane) {
+                return None;
+            }
+            let held = doc_view::lane(doc, item.lane)?.captions.as_ref()?;
+            let look = model::CaptionLook::of(doc_view::title(item)?, held.offset_y);
+            Some((item.lane, look))
+        });
+        let Some((lane, look)) = found else {
+            return;
+        };
+        self.apply(Command::SetCaptionLook {
+            lane,
+            look: Some(look),
+        });
+    }
+
     /// The inspector's gesture is over: what differs between the echo and
     /// the session becomes commands, as one batch.
     /// An inspector control changed something on the echo and wants it
@@ -388,9 +411,8 @@ impl Studio {
         if commands.is_empty() {
             return;
         }
-        // Every caption of a caption lane restyled or moved (the batch
-        // `style_targets` made of one, or all of them selected): the lane's
-        // look follows, so captions laid on it later take this one.
+        // Every caption of a caption lane restyled or moved alike: the
+        // lane's look follows, so captions laid on it later take this one.
         if let Some(first) = ids.first()
             && let Some(after) = doc_view::item_by(&echo, first)
             && let Some(lane) = doc_view::lane(self.committed(), after.lane)
@@ -422,9 +444,11 @@ impl Studio {
 /// A caption lane's look after an edit to the clips `ids`, as `echo` has
 /// them, when the edit gives it a new one.
 ///
-/// The lane follows only an edit to every caption on it: some of them
-/// restyled or moved are theirs alone. Its look is the first clip's, and
-/// its place is where the captions sit when they all sit at one height;
+/// The lane follows only an edit to every caption on it that leaves them
+/// all in one style: some of them restyled or moved are theirs alone, and
+/// applying one's look to captions that differ would take their own from
+/// them. A title of its own on the lane is no part of it. The lane's place
+/// is where the captions sit when they all sit at one height;
 /// with any of them apart, or riding keys, the lane keeps the place it
 /// had, and applying the look moves none of them.
 pub(super) fn lane_look_after(
@@ -434,14 +458,22 @@ pub(super) fn lane_look_after(
     look: &model::CaptionLook,
 ) -> Option<model::CaptionLook> {
     let captions: Vec<(String, &Item)> = doc_view::on_lane(echo, lane)
-        .filter(|(_, item)| doc_view::title(item).is_some())
+        .filter(|(_, item)| echo.is_caption(item))
         .map(|(id, item)| (id.to_string(), item))
         .collect();
-    if captions.is_empty() || !captions.iter().all(|(id, _)| ids.contains(id)) {
+    if !captions.iter().all(|(id, _)| ids.contains(id)) {
         return None;
     }
-    let first = doc_view::item_by(echo, ids.first()?)?;
+    let (_, first) = captions.first()?;
     let style = doc_view::title(first)?;
+    let worn = model::CaptionLook::of(style, look.offset_y);
+    let alike = captions.iter().all(|(_, caption)| {
+        doc_view::title(caption)
+            .is_some_and(|title| model::CaptionLook::of(title, look.offset_y) == worn)
+    });
+    if !alike {
+        return None;
+    }
     let height = &first.picture.offset_y;
     let together = captions.iter().all(|(_, caption)| {
         let own = &caption.picture.offset_y;
@@ -456,4 +488,86 @@ pub(super) fn lane_look_after(
         },
     );
     (next != *look).then_some(next)
+}
+
+#[cfg(test)]
+mod tests {
+    use concat_doc::commands::{Command, Cue, ItemPatch};
+    use concat_doc::model::{CaptionLook, Color, ItemId, LaneId, Title};
+
+    use super::lane_look_after;
+    use crate::doc_view::{self, bench::Bench, dur, tick};
+
+    /// Two captions on a lane, with a title typed by hand beside them.
+    fn captioned() -> (Bench, LaneId, [ItemId; 2], ItemId) {
+        let mut bench = Bench::new();
+        let cue = |at: f64| Cue {
+            start: tick(at),
+            len: concat_doc::TickLen::new(dur(1.0).get()).expect("a length"),
+            words: "said".into(),
+            times: Vec::new(),
+            heard: None,
+        };
+        bench.apply(&Command::PlaceCaptions {
+            cues: vec![cue(0.0), cue(2.0)],
+            look: CaptionLook::default(),
+            lane: None,
+        });
+        let lane = doc_view::lanes(bench.doc())
+            .into_iter()
+            .find(|lane| {
+                doc_view::lane(bench.doc(), *lane).is_some_and(|lane| lane.captions.is_some())
+            })
+            .expect("a caption lane");
+        let captions: Vec<ItemId> = doc_view::on_lane(bench.doc(), lane)
+            .map(|(id, _)| id)
+            .collect();
+        bench.apply(&Command::AddTextClip {
+            start: tick(5.0),
+            len: None,
+            lane: Some(lane),
+            above: false,
+            offset_y: None,
+            title: None,
+        });
+        let typed = doc_view::on_lane(bench.doc(), lane)
+            .map(|(id, _)| id)
+            .find(|id| !captions.contains(id))
+            .expect("the title");
+        (bench, lane, [captions[0], captions[1]], typed)
+    }
+
+    fn paint(bench: &mut Bench, item: ItemId, color: Color) {
+        let title = doc_view::title(doc_view::item(bench.doc(), item).expect("there"))
+            .expect("a title")
+            .clone();
+        bench.apply(&Command::UpdateClip {
+            item,
+            patch: ItemPatch {
+                title: Some(Title { color, ..title }),
+                ..ItemPatch::default()
+            },
+        });
+    }
+
+    /// The lane's look follows its captions only when they were all edited
+    /// and all wear one style: it is what every caption is set in when it
+    /// is applied, so following one of several takes the others' from them.
+    /// https://github.com/jub0t/Concat/issues/1202
+    #[test]
+    fn a_lanes_look_follows_only_captions_that_match() {
+        let (mut bench, lane, [a, b], typed) = captioned();
+        let look = CaptionLook::default();
+        let (both, red) = ([a.to_string(), b.to_string()], Color::rgb(255, 0, 0));
+        let after = |bench: &Bench, ids: &[String]| lane_look_after(bench.doc(), lane, ids, &look);
+
+        paint(&mut bench, typed, Color::rgb(0, 0, 255));
+        assert_eq!(after(&bench, &[typed.to_string()]), None, "no caption");
+        paint(&mut bench, a, red);
+        assert_eq!(after(&bench, &[a.to_string()]), None, "one of two");
+        assert_eq!(after(&bench, &both), None, "two that differ");
+        paint(&mut bench, b, red);
+        let next = after(&bench, &both).expect("both in one style");
+        assert_eq!(next.title.color, red);
+    }
 }

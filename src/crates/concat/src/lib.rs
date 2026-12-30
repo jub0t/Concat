@@ -1901,6 +1901,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                 if let Ok(index) = usize::try_from(index) {
                     state.handle(Msg::Captions(M::ListClicked {
                         index,
+        list.on_style_all(on_window!(|state| {
+            state.style_all_captions();
+        }));
                         range,
                         toggle,
                     }));

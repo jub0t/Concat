@@ -234,10 +234,13 @@ fn clip(document: &Model, id: ItemId, item: &Item) -> Value {
             (source_start, speed) = span(item, &cut.time);
         }
         Content::Nest(nest) => (source_start, speed) = span(item, &nest.time),
-        Content::Title(title) => put(
-            "text",
-            serde_json::to_value(wire::TextStyle::of(title)).unwrap_or_default(),
-        ),
+        Content::Title(title) => {
+            put(
+                "text",
+                serde_json::to_value(wire::TextStyle::of(title)).unwrap_or_default(),
+            );
+            put("caption", json!(document.is_caption(item)));
+        }
         Content::Shape(_)
         | Content::Layer
         | Content::SoundLayer

@@ -2643,6 +2643,7 @@ fn patch(item: &m::Item, model: &Model, patch: &ClipPatch) -> Result<doc::ItemPa
             Some(Some(style)) => Some(style.doc()?),
             _ => None,
         },
+        own_title: None,
         cut_in: patch
             .transition_in
             .as_ref()

@@ -1179,6 +1179,7 @@
   "sysinfo.renderer": "ตัวเรนเดอร์",
   "sysinfo.toolchain": "ทูลเชน",
   "textPanel.acrossLines": "ข้ามทุกบรรทัด",
+  "textPanel.applyToAllCaptions": "ใช้กับคำบรรยายทั้งหมด",
   "textPanel.background": "พื้นหลัง",
   "textPanel.backgroundColor": "สีพื้นหลัง",
   "textPanel.backgroundOpacity": "ความทึบพื้นหลัง",

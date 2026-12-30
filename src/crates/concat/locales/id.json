@@ -1179,6 +1179,7 @@
   "sysinfo.renderer": "Perender",
   "sysinfo.toolchain": "Rantai alat",
   "textPanel.acrossLines": "Di semua baris",
+  "textPanel.applyToAllCaptions": "Terapkan ke semua subtitel",
   "textPanel.background": "Latar belakang",
   "textPanel.backgroundColor": "Warna latar belakang",
   "textPanel.backgroundOpacity": "Opasitas latar belakang",

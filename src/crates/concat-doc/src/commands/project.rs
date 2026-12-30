@@ -384,7 +384,9 @@ impl Ed<'_> {
             .collect();
         for id in on {
             self.update(id, |item| {
-                if let Content::Title(title) = &item.content {
+                if let Content::Title(title) = &item.content
+                    && !item.own_title
+                {
                     let restyled = look.title_for(
                         title.content.clone(),
                         title.runs.clone(),

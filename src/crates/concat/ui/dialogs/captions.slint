@@ -222,6 +222,8 @@ export global CaptionList {
     callback nudge(seconds: float);
     /// The word at the caret marked as a keyword, or not.
     callback keyword(row: int, caret: int);
+    /// The selected caption's style given to every caption on its track.
+    callback style-all();
 }
 
 /// One row: where the caption starts, and its words to edit.

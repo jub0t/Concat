@@ -1179,6 +1179,7 @@
   "sysinfo.renderer": "Renderelő",
   "sysinfo.toolchain": "Eszközlánc",
   "textPanel.acrossLines": "Minden soron át",
+  "textPanel.applyToAllCaptions": "Alkalmazás minden feliratra",
   "textPanel.background": "Háttér",
   "textPanel.backgroundColor": "Háttérszín",
   "textPanel.backgroundOpacity": "Háttér átlátszatlansága",

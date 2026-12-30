@@ -1179,6 +1179,7 @@
   "sysinfo.renderer": "Renderer",
   "sysinfo.toolchain": "Alatni lanac",
   "textPanel.acrossLines": "Preko svih redaka",
+  "textPanel.applyToAllCaptions": "Primijeni na sve titlove",
   "textPanel.background": "Pozadina",
   "textPanel.backgroundColor": "Boja pozadine",
   "textPanel.backgroundOpacity": "Neprozirnost pozadine",

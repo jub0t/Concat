@@ -343,6 +343,8 @@ pub(super) fn match_commands(source: &Item, copy: ItemId, shift: TickDur) -> Vec
         opacity: Some(picture.opacity.value),
         keep_pitch: Some(source.sound.keep_pitch),
         shape: doc_view::shape(source).cloned(),
+        // A caption's copy is a caption too.
+        own_title: title.is_some().then_some(source.own_title),
         title,
         cut_in: Some(None),
         volume: Some(source.sound.volume.value),

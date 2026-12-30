@@ -104,6 +104,8 @@ data class Clip(
     val speed: Double,
     /** A title's whole style, as the document holds it. */
     val text: JSONObject?,
+    /** A title that is a caption: its look is its lane's. */
+    val caption: Boolean = false,
     /** The picture's chain, in order; a transition clip's package is its first link, which no chain edit changes. */
     val videoEffects: List<AppliedEffect> = emptyList(),
     /** The sound's chain, in order. */
@@ -228,6 +230,7 @@ data class ProjectView(
                         volume = it.optDouble("volume", 1.0),
                         speed = it.optDouble("speed", 1.0),
                         text = it.optJSONObject("text"),
+                        caption = it.optBoolean("caption"),
                         videoEffects = AppliedEffect.list(it.optJSONArray("videoEffects")),
                         filters = AppliedEffect.list(it.optJSONArray("filters")),
                         scale = it.optDouble("scale", 1.0).takeIf { v -> !v.isNaN() } ?: 1.0,

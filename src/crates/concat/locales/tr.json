@@ -1179,6 +1179,7 @@
   "sysinfo.renderer": "İşleyici",
   "sysinfo.toolchain": "Araç zinciri",
   "textPanel.acrossLines": "Tüm satırlar boyunca",
+  "textPanel.applyToAllCaptions": "Tüm altyazılara uygula",
   "textPanel.background": "Arka plan",
   "textPanel.backgroundColor": "Arka plan rengi",
   "textPanel.backgroundOpacity": "Arka plan opaklığı",

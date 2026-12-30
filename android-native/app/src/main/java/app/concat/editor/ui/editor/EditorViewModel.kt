@@ -629,7 +629,7 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         val lane = existing?.let { clip -> _ui.value.view?.tracks?.firstOrNull { it.id == clip.trackId } }
         val captions = lane?.captions
         change(t(R.string.common_text)) {
-            if (existing != null && lane != null && captions != null) {
+            if (existing != null && existing.caption && lane != null && captions != null) {
                 // A caption: its words are its own, its look is the lane's,
                 // and the lane's look restyles every caption on it - one edit.
                 val words = Commands.updateClip(existing.id, JSONObject().put("text", Commands.textStyle(content, fontSize, color, existing.text, fontWeight)))

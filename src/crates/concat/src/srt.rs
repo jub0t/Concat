@@ -14,11 +14,13 @@ pub use concat_host::srt::{Cue, decode, parse, write};
 /// those on `lane`, or on every lane with none named. Each says its words
 /// as the screen shows them, in the title's case: a style in capitals is
 /// read in capitals. A title with no words is left out: as a cue it would
-/// be an empty subtitle, which reads back as nothing.
+/// be an empty subtitle, which reads back as nothing. A lane with captions
+/// on it gives those alone: a title of its own beside them is not said.
 pub fn title_cues(doc: &Model, lane: Option<LaneId>) -> Vec<Cue> {
     let mut cues: Vec<Cue> = doc_view::items(doc)
         .into_iter()
         .filter(|(_, item)| lane.is_none_or(|lane| item.lane == lane))
+        .filter(|(_, item)| doc.is_caption(item) || !holds_captions(doc, item.lane))
         .filter_map(|(_, item)| {
             let title = doc_view::title(item).filter(|title| !title.content.trim().is_empty())?;
             Some(Cue {
@@ -30,6 +32,11 @@ pub fn title_cues(doc: &Model, lane: Option<LaneId>) -> Vec<Cue> {
         .collect();
     cues.sort_by_key(|cue| (cue.start, cue.end));
     cues
+}
+
+/// Whether any title on a lane is a caption.
+fn holds_captions(doc: &Model, lane: LaneId) -> bool {
+    doc_view::on_lane(doc, lane).any(|(_, item)| doc.is_caption(item))
 }
 
 /// How many titles each lane of the sequence showing holds, bottom first,
@@ -61,7 +68,7 @@ pub fn busiest_title_lane(doc: &Model) -> Option<LaneId> {
     let captions: Vec<(LaneId, usize)> = counts
         .iter()
         .copied()
-        .filter(|(lane, _)| doc_view::lane(doc, *lane).is_some_and(|lane| lane.captions.is_some()))
+        .filter(|(lane, _)| holds_captions(doc, *lane))
         .collect();
     let pool = if captions.is_empty() {
         counts

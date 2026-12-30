@@ -1179,6 +1179,7 @@
   "sysinfo.renderer": "রেন্ডারার",
   "sysinfo.toolchain": "টুলচেইন",
   "textPanel.acrossLines": "সব লাইন জুড়ে",
+  "textPanel.applyToAllCaptions": "সব ক্যাপশনে প্রয়োগ করুন",
   "textPanel.background": "ব্যাকগ্রাউন্ড",
   "textPanel.backgroundColor": "ব্যাকগ্রাউন্ডের রঙ",
   "textPanel.backgroundOpacity": "ব্যাকগ্রাউন্ডের অপাসিটি",

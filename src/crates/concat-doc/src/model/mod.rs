@@ -409,6 +409,18 @@ model! {
 }
 
 impl Model {
+    /// Whether an item is a caption: a title on a caption lane that is not
+    /// a title of its own (see [`Item::own_title`]). The one place that is
+    /// told, so a restyle, the caption list and the window never differ.
+    pub fn is_caption(&self, item: &Item) -> bool {
+        matches!(item.content, Content::Title(_))
+            && !item.own_title
+            && self
+                .lanes
+                .get(item.lane)
+                .is_some_and(|lane| lane.captions.is_some())
+    }
+
     /// The ids of the packages the document's items use, each once.
     pub fn packages(&self) -> std::collections::BTreeSet<&str> {
         self.items

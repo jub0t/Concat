@@ -388,7 +388,7 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                         clip,
                                         { c, s, col, wt -> model.saveText(clip.id, c, s, col, wt) },
                                         close,
-                                        caption = view?.tracks?.firstOrNull { it.id == clip.trackId }?.captions != null,
+                                        caption = clip.caption,
                                     )
                                 }
                                 Panel.Effects -> PackagePanel(Shelf.Effects, catalogue, model, onMore = {

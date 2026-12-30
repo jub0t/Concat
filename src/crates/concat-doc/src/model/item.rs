@@ -67,6 +67,11 @@ pub struct Item {
     /// longer shows, kept off the lane until a trim shows them again.
     /// Each is as it was on its lane, heard in this clip.
     pub unheard: Vec<Item>,
+    /// For a title: it is a title of its own and never a caption. On a
+    /// caption lane, where a title is a caption otherwise, the lane's look
+    /// passes it by and the caption list leaves it out. What a person adds
+    /// as a title is one of these, whichever lane it is put on or moved to.
+    pub own_title: bool,
     /// Fields this build does not know.
     pub residual: Residual,
 }
@@ -92,6 +97,7 @@ impl Item {
             link: None,
             heard: None,
             unheard: Vec::new(),
+            own_title: false,
             residual: Residual::default(),
         }
     }

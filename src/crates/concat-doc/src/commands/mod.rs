@@ -300,6 +300,9 @@ pub struct ItemPatch {
     /// A title's words and look, which also name it after their first
     /// line; only a title takes it.
     pub title: Option<Title>,
+    /// Whether a title is one of its own and never a caption; only a title
+    /// takes it.
+    pub own_title: Option<bool>,
     /// The transition on the cut into it. Its package keeps the id the
     /// one there had.
     pub cut_in: Option<Option<CutIn>>,
@@ -542,9 +545,10 @@ pub enum Command {
         /// The edits.
         edits: Vec<CaptionEdit>,
     },
-    /// `setCaptionLook`: a caption lane's look, and every title on it
-    /// restyled to it, each keeping its words, runs and timed words. None makes it a
-    /// plain lane and leaves the titles as they are.
+    /// `setCaptionLook`: a caption lane's look, and every caption on it
+    /// restyled to it, each keeping its words, runs and timed words. A
+    /// title of its own on the lane is left alone. None makes it a plain
+    /// lane and leaves the titles as they are.
     SetCaptionLook {
         /// The lane.
         lane: LaneId,

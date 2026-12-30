@@ -1179,6 +1179,7 @@
   "sysinfo.renderer": "رندرر",
   "sysinfo.toolchain": "زنجیره ابزار (Toolchain)",
   "textPanel.acrossLines": "در همهٔ خط‌ها",
+  "textPanel.applyToAllCaptions": "اعمال روی همهٔ زیرنویس‌ها",
   "textPanel.background": "پس‌زمینه",
   "textPanel.backgroundColor": "رنگ پس‌زمینه",
   "textPanel.backgroundOpacity": "شفافیت پس‌زمینه",

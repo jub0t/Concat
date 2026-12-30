@@ -303,6 +303,9 @@ pub fn caption_rows(model: &Model, sequence: SequenceId, lane: Option<LaneId>) -
             let Content::Title(title) = &item.content else {
                 continue;
             };
+            if !model.is_caption(item) {
+                continue;
+            }
             let zero = (item.start.get() - item.offset.get()) as f64 / TICKS as f64;
             let words = word_spans(&title.content)
                 .into_iter()

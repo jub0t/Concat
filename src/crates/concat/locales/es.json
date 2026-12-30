@@ -1179,6 +1179,7 @@
   "sysinfo.renderer": "Renderizador",
   "sysinfo.toolchain": "Herramientas de compilación",
   "textPanel.acrossLines": "A lo largo de todas las líneas",
+  "textPanel.applyToAllCaptions": "Aplicar a todos los subtítulos",
   "textPanel.background": "Fondo",
   "textPanel.backgroundColor": "Color de fondo",
   "textPanel.backgroundOpacity": "Opacidad del fondo",

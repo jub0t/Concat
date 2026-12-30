@@ -155,6 +155,7 @@ impl Ed<'_> {
         let name = first_line(&title.content);
         let mut item = Item::new(lane, start, len, Content::Title(title));
         item.name = name;
+        item.own_title = true;
         if let Some(y) = offset_y.filter(|y| y.is_finite()) {
             item.picture.offset_y.value = y.clamp(-3.0, 3.0);
         }

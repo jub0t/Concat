@@ -1179,6 +1179,7 @@
   "sysinfo.renderer": "渲染器",
   "sysinfo.toolchain": "工具链",
   "textPanel.acrossLines": "跨所有行",
+  "textPanel.applyToAllCaptions": "应用到所有字幕",
   "textPanel.background": "背景",
   "textPanel.backgroundColor": "背景颜色",
   "textPanel.backgroundOpacity": "背景不透明度",

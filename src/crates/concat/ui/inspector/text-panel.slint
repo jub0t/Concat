@@ -11,6 +11,7 @@ import { Select } from "../primitives/select.slint";
 import { FontPicker } from "font-picker.slint";
 import { NumberField } from "../primitives/number-field.slint";
 import { Button } from "../primitives/modal.slint";
+import { CaptionList } from "../dialogs/captions.slint";
 import {
     ColourField, HelpButton, InspectorFmt, Param, ParamFormat, SwitchRow,
 } from "controls.slint";
@@ -438,6 +439,17 @@ export component TextPanel inherits VerticalLayout {
                 label: I18n.t("textPanel.useForNewTitles");
                 ghost: true;
                 clicked => { root.set-default(); }
+            }
+        }
+
+        // A caption's style is its own until it is given to the rest.
+        if CaptionList.on-caption: Row {
+            label: "";
+            label-width: root.label-w;
+            Button {
+                label: I18n.t("textPanel.applyToAllCaptions");
+                ghost: true;
+                clicked => { CaptionList.style-all(); }
             }
         }
 
