@@ -23,6 +23,12 @@ fn main() {
         .define("BUNGEE_SELF_TEST", Some("0"))
         .define("eigen_assert", Some("BUNGEE_ASSERT1"))
         .define("EIGEN_DONT_PARALLELIZE", Some("1"))
+        // Eigen under a name of its own. ONNX Runtime, linked statically,
+        // brings an Eigen built with other settings, and the linker keeps
+        // one copy of each inline function the two share: memory taken by
+        // one's allocator was given back through the other's, and closing
+        // a sped-up clip's sound corrupted the heap.
+        .define("Eigen", Some("ConcatStretchEigen"))
         .define("BUNGEE_VERSION", Some("\"61f52bf\""))
         // Signed overflow wraps, as Bungee's CMake asks of GCC and Clang.
         .flag_if_supported("-fwrapv")
