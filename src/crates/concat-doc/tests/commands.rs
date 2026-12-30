@@ -2402,7 +2402,7 @@ fn transform_holds_its_numbers() {
         Command::SetClipTransform {
             item: one,
             offset_x: Some(5.0),
-            offset_y: None,
+            offset_y: Some(-1000.0),
             rotation: Some(270.0),
             scale: Some(20.0),
             stretch_x: None,
@@ -2410,7 +2410,8 @@ fn transform_holds_its_numbers() {
         },
     );
     let p = item(&h, one).picture;
-    assert_eq!(p.offset_x.value, 3.0);
+    assert_eq!(p.offset_x.value, 5.0, "a large picture goes a long way");
+    assert_eq!(p.offset_y.value, -100.0);
     assert_eq!(p.rotation.value, -90.0);
     assert_eq!(p.scale.value, 8.0);
     assert_eq!(p.stretch_y.value, 0.1);

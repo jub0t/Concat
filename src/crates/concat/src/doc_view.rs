@@ -1113,6 +1113,30 @@ pub fn param_key_places(effect: &Effect) -> impl Iterator<Item = Tick> + '_ {
         .flat_map(|param| param.keys.iter().map(|key| key.at))
 }
 
+/// How far a clip's position goes from the centre each way, in frames: a
+/// whole frame for a picture at its own size, and for one drawn larger as
+/// far as takes it right out of the frame. Held to one frame whatever the
+/// size, a picture past 300% could not be moved to show its own edges.
+/// The largest size its keys ever give it counts, so a ride has one range.
+pub fn reach(clip: &Item) -> f64 {
+    let largest = |property| {
+        let held = animated(clip, property);
+        held.keys
+            .iter()
+            .map(|key| key.value)
+            .reduce(f64::max)
+            .unwrap_or(held.value)
+    };
+    let size = largest(KeyProperty::Scale)
+        * largest(KeyProperty::StretchX).max(largest(KeyProperty::StretchY));
+    let turn = animated(clip, KeyProperty::Rotation);
+    let turned = turn.value != 0.0 || turn.is_keyed();
+    // Turned, a wide picture's length lies along the frame's short side:
+    // twice covers any turn in a 16:9 frame, either way up.
+    let size = if turned { size * 2.0 } else { size };
+    ((size + 1.0) / 2.0).max(1.0)
+}
+
 /// An ease from its four numbers as a curve editor hands them: the
 /// times held from 0 to 1, what is not a number the straight line's.
 pub fn ease_of([x1, y1, x2, y2]: [f64; 4]) -> Ease {

@@ -201,8 +201,14 @@ fn set_field(clip: &mut Item, kind: Kind, field: ClipField, value: f64, at: Tick
         ClipField::StretchY => {
             write_keyable(clip, KeyProperty::StretchY, value.clamp(0.1, 10.0), at)
         }
-        ClipField::OffsetX => write_keyable(clip, KeyProperty::OffsetX, value.clamp(-1.0, 1.0), at),
-        ClipField::OffsetY => write_keyable(clip, KeyProperty::OffsetY, value.clamp(-1.0, 1.0), at),
+        ClipField::OffsetX => {
+            let reach = doc_view::reach(clip);
+            write_keyable(clip, KeyProperty::OffsetX, value.clamp(-reach, reach), at)
+        }
+        ClipField::OffsetY => {
+            let reach = doc_view::reach(clip);
+            write_keyable(clip, KeyProperty::OffsetY, value.clamp(-reach, reach), at)
+        }
         ClipField::Rotation => {
             write_keyable(clip, KeyProperty::Rotation, value.clamp(-180.0, 180.0), at)
         }

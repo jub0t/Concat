@@ -2017,10 +2017,13 @@ fn model_value(property: KeyProperty, knob: f64) -> f64 {
 
 /// The range a keyable knob runs over, in the knob's units: what the
 /// curve view's height spans. The same numbers as the inspector's rows.
-fn knob_range(property: KeyProperty) -> (f64, f64) {
+fn knob_range(clip: &Item, property: KeyProperty) -> (f64, f64) {
     match property {
         KeyProperty::Scale => (0.05, 8.0),
-        KeyProperty::OffsetX | KeyProperty::OffsetY => (-1.0, 1.0),
+        KeyProperty::OffsetX | KeyProperty::OffsetY => {
+            let reach = doc_view::reach(clip);
+            (-reach, reach)
+        }
         KeyProperty::Rotation => (-180.0, 180.0),
         KeyProperty::StretchX | KeyProperty::StretchY => (0.1, 4.0),
         KeyProperty::Opacity => (0.0, 1.0),
@@ -4186,6 +4189,25 @@ mod tests {
         );
     }
 
+    /// A picture can always be moved right out of the frame: one frame at
+    /// its own size, further the larger it is drawn, by its keys as by its
+    /// value.
+    #[test]
+    fn a_larger_picture_is_moved_further() {
+        let (_, _, mut clip) = placed(MediaKind::Video);
+        assert_eq!(doc_view::reach(&clip), 1.0);
+        clip.picture.scale.value = 0.2;
+        assert_eq!(doc_view::reach(&clip), 1.0, "never less than a frame");
+        clip.picture.scale.value = 5.0;
+        assert_eq!(doc_view::reach(&clip), 3.0);
+        assert_eq!(knob_range(&clip, KeyProperty::OffsetX), (-3.0, 3.0));
+        clip.picture.scale.value = 1.0;
+        for (at, value) in [(0.0, 1.0), (5.0, 7.0), (10.0, 2.0)] {
+            doc_view::set_key(&mut clip.picture.scale.keys, tick(at), value, Ease::LINEAR);
+        }
+        assert_eq!(doc_view::reach(&clip), 4.0, "the largest its keys give it");
+    }
+
     /// Each key's ease is shaped as a gesture of its own: under one name
     /// for them all, easing a key put the last one eased back as it was.
     #[test]
@@ -4273,11 +4295,11 @@ mod tests {
                 Studio::key_property_of(key_field_of(property)),
                 Some(property)
             );
-            let (low, high) = knob_range(property);
+            let (low, high) = knob_range(&before, property);
             assert!(low < high, "{property:?}");
         }
         assert_eq!(
-            knob_range(KeyProperty::StretchY),
+            knob_range(&before, KeyProperty::StretchY),
             (0.1, 4.0),
             "the inspector's"
         );

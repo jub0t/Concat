@@ -882,10 +882,14 @@ impl Studio {
                     }
                 }
                 for origin in origins {
-                    let (x, y) = (
-                        (origin.offset_x + dx).clamp(-1.0, 1.0),
-                        (origin.offset_y + dy).clamp(-1.0, 1.0),
-                    );
+                    // One already further out than its size now lets it go is
+                    // not pulled back in by being touched.
+                    let reach = self.clip(&origin.clip).map_or(1.0, doc_view::reach);
+                    let held = |from: f64, by: f64| {
+                        let limit = reach.max(from.abs());
+                        (from + by).clamp(-limit, limit)
+                    };
+                    let (x, y) = (held(origin.offset_x, dx), held(origin.offset_y, dy));
                     self.echo_edit(&origin.clip, |clip| {
                         let at = at_playhead(clip, playhead);
                         write_number(clip, KeyProperty::OffsetX, x, at);

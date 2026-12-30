@@ -429,6 +429,9 @@ export struct SelectedClipData {
 
     // transform — video and stills
     scale: float,
+    /// How far the position goes each way, in frames: 1, and more for a
+    /// picture drawn larger than the frame.
+    reach: float,
     offset-x: float,
     offset-y: float,
     rotation: float,

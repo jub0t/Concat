@@ -295,6 +295,7 @@ impl Studio {
         // Height rows would key something nothing draws, so they are left
         // out unless keys already sit on them to be taken off.
         let pulled = matches!(self.kind(clip), Kind::Video | Kind::Image | Kind::Shape);
+        let reach = doc_view::reach(clip);
         let mut rows = Vec::new();
         for property in doc_view::KEY_PROPERTIES {
             let held = doc_view::animated(clip, property);
@@ -318,8 +319,8 @@ impl Studio {
                     ),
                     KeyProperty::OffsetX => (
                         t("common.positionX"),
-                        -1.0,
-                        1.0,
+                        -reach,
+                        reach,
                         0.005,
                         0.0,
                         ParamFormat::Centred,
@@ -328,8 +329,8 @@ impl Studio {
                     ),
                     KeyProperty::OffsetY => (
                         t("common.positionY"),
-                        -1.0,
-                        1.0,
+                        -reach,
+                        reach,
                         0.005,
                         0.0,
                         ParamFormat::Centred,
@@ -609,7 +610,7 @@ impl Studio {
             };
             let value = match value {
                 Some(value) => {
-                    let (minimum, maximum) = knob_range(property);
+                    let (minimum, maximum) = knob_range(clip, property);
                     model_value(property, value(minimum, maximum))
                 }
                 None => key.value,
@@ -1300,6 +1301,7 @@ impl Studio {
                 .map(|cut| doc_view::len_secs(cut.len) as f32)
                 .unwrap_or(0.5),
             scale: shown(clip, KeyProperty::Scale, at) as f32,
+            reach: doc_view::reach(clip) as f32,
             offset_x: shown(clip, KeyProperty::OffsetX, at) as f32,
             offset_y: shown(clip, KeyProperty::OffsetY, at) as f32,
             rotation: shown(clip, KeyProperty::Rotation, at) as f32,

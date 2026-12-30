@@ -1661,8 +1661,8 @@ export component VideoPanel inherits VerticalLayout {
                 keyable: true;
                 field: ClipField.offset-x;
                 value <=> root.offset-x;
-                minimum: -1;
-                maximum: 1;
+                minimum: -Math.max(1, root.selected.reach);
+                maximum: Math.max(1, root.selected.reach);
                 step: 0.005;
                 default-value: 0;
                 fmt: ParamFormat.centred;
@@ -1676,8 +1676,8 @@ export component VideoPanel inherits VerticalLayout {
                 keyable: true;
                 field: ClipField.offset-y;
                 value <=> root.offset-y;
-                minimum: -1;
-                maximum: 1;
+                minimum: -Math.max(1, root.selected.reach);
+                maximum: Math.max(1, root.selected.reach);
                 step: 0.005;
                 default-value: 0;
                 fmt: ParamFormat.centred;
