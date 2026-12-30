@@ -29,6 +29,176 @@ import { Tip } from "../primitives/tooltip.slint";
 import { ClipField } from "../timeline/model.slint";
 import { KeyCluster, Rail } from "controls.slint";
 
+component TickLabel inherits Text {
+    color: Theme.fg-muted;
+    font-family: Theme.font-technical;
+    font-size: Theme.fs-xs;
+}
+
+export struct CompressorSettings {
+    threshold: float,
+    ratio: float,
+    makeup: float,
+}
+
+/// Both cards plot decibels. The compressor reads input level across,
+/// the equalizer three decades of frequency. Bypass shows the dry line.
+export component AudioGraph inherits Rectangle {
+    in property <bool> compressor;
+    in property <CompressorSettings> settings;
+    in property <string> response;
+    in property <bool> enabled;
+
+    height: root.compressor ? 164px : 120px;
+
+    Rectangle {
+        x: Theme.pad;
+        width: root.width - 2 * Theme.pad;
+        background: Theme.well;
+        border-color: Theme.line;
+        border-width: 1px;
+        border-radius: Theme.r-sm;
+
+        plot := Rectangle {
+            x: 38px;
+            y: root.compressor ? 22px : 10px;
+            width: parent.width - self.x - 14px;
+            height: parent.height - 2 * self.y - 12px;
+
+            property <float> top-db: root.compressor ? 24 : 12;
+            property <float> range: root.compressor ? 84 : 36;
+            property <[float]> ticks: root.compressor
+                ? [-60, -48, -36, -24, -12, 0]
+                : [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
+
+            for tick[i] in plot.ticks: Rectangle {
+                x: plot.width * (root.compressor ? (60 + tick) / 60 : Math.log(tick / 20, 1000));
+                width: 1px;
+                height: plot.height;
+                background: Theme.line;
+                property <string> label: root.compressor ? "\{tick}"
+                    : ["20 Hz", "", "100", "", "", "1k", "", "5k", "", "20k"][i];
+                opacity: self.label == "" ? 0.5 : 1;
+                if self.label != "": TickLabel {
+                    x: -self.preferred-width / 2;
+                    y: plot.height + 3px;
+                    text: parent.label;
+                }
+            }
+            for i in (root.compressor ? 8 : 7): Rectangle {
+                property <int> db: plot.top-db - i * (root.compressor ? 12 : 6);
+                y: plot.height * (plot.top-db - self.db) / plot.range;
+                width: plot.width;
+                height: 1px;
+                background: self.db == 0 ? Theme.line-strong : Theme.line;
+                if Math.mod(self.db, 12) == 0: TickLabel {
+                    x: -self.preferred-width - 6px;
+                    y: -self.preferred-height / 2;
+                    text: !root.compressor && parent.db == 0 ? "0 dB"
+                        : parent.db > 0 ? "+\{parent.db}" : "\{parent.db}";
+                }
+            }
+            if root.compressor: Text {
+                y: plot.height + 16px;
+                width: plot.width;
+                height: 14px;
+                horizontal-alignment: center;
+                text: I18n.t("clipInspector.compressorInput");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-xs;
+            }
+            if root.compressor: Text {
+                y: -19px;
+                width: plot.width;
+                height: 14px;
+                horizontal-alignment: center;
+                text: I18n.t("clipInspector.compressorOutput");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-xs;
+            }
+
+            // FFmpeg's knee=2 joins the two slopes over ±10 log10(2) dB.
+            // Their intersection is the control point of the quadratic.
+            property <float> knee: 3.0103;
+            property <float> tx: 60 + root.settings.threshold;
+            property <float> ty: 24 - root.settings.threshold - root.settings.makeup;
+            property <float> slope: 1 / max(1, root.settings.ratio);
+            if root.compressor: Path {
+                width: plot.width;
+                height: plot.height;
+                viewbox-width: 60;
+                viewbox-height: plot.range;
+                fit: fill;
+                commands: "M0 84L60 24";
+                stroke: root.enabled ? Theme.line-strong : Theme.fg-muted;
+                stroke-width: root.enabled ? 1px : 2px;
+            }
+            if root.compressor && root.enabled: Rectangle {
+                x: plot.width * plot.tx / 60;
+                width: 1px;
+                height: plot.height;
+                background: Theme.fg-muted.with-alpha(0.5);
+            }
+            Rectangle {
+                clip: true;
+                if !root.compressor: Path {
+                    width: plot.width;
+                    height: plot.height;
+                    viewbox-width: 1;
+                    viewbox-height: plot.range;
+                    fit: fill;
+                    commands: root.response + "L1 12H0Z";
+                    fill: Theme.accent.with-alpha(0.15);
+                }
+                if !root.compressor: Path {
+                    width: plot.width;
+                    height: plot.height;
+                    viewbox-width: 1;
+                    viewbox-height: plot.range;
+                    fit: fill;
+                    commands: root.response;
+                    fill: Colors.transparent;
+                    stroke: root.enabled ? Theme.accent : Theme.fg-muted;
+                    stroke-width: 2px;
+                }
+                // Extend past both edges for thresholds at the limits.
+                if root.compressor && root.enabled: Path {
+                    width: plot.width;
+                    height: plot.height;
+                    viewbox-width: 60;
+                    viewbox-height: plot.range;
+                    fit: fill;
+                    fill: Colors.transparent;
+                    stroke: Theme.accent;
+                    stroke-width: 2px;
+                    MoveTo { x: -plot.knee; y: 84 + plot.knee - root.settings.makeup; }
+                    LineTo { x: plot.tx - plot.knee; y: plot.ty + plot.knee; }
+                    QuadraticTo {
+                        control-x: plot.tx;
+                        control-y: plot.ty;
+                        x: plot.tx + plot.knee;
+                        y: plot.ty - plot.knee * plot.slope;
+                    }
+                    LineTo {
+                        x: 60 + plot.knee;
+                        y: plot.ty - (60 + plot.knee - plot.tx) * plot.slope;
+                    }
+                }
+            }
+            if root.compressor && root.enabled: Rectangle {
+                x: plot.width * plot.tx / 60 - self.width / 2;
+                y: plot.height * (plot.ty + plot.knee * (1 - plot.slope) / 4) / plot.range - self.height / 2;
+                width: 7px;
+                height: 7px;
+                border-radius: 4px;
+                border-width: 1px;
+                border-color: Theme.well;
+                background: Theme.accent;
+            }
+        }
+    }
+}
+
 /// A square mark that is pressed: the mute beside a level.
 component MuteButton inherits Rectangle {
     in property <bool> muted;

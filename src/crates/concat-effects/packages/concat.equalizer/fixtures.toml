@@ -1,0 +1,18 @@
+[[case]]
+name = "default"
+chain = "aformat=sample_rates=48000:sample_fmts=dblp,biquad=a0=1+tan(PI*20/48000):a1=tan(PI*20/48000)-1:b0=1:b1=-1:enable=0,highpass=f=20:p=2:w=0.70710678:enable=0,highpass=f=20:p=2:w=1.30656296:enable=0,highpass=f=20:p=2:w=0.89997622:enable=0,highpass=f=20:p=2:w=2.56291545:enable=0,biquad=a0=1+tan(PI*20000/48000):a1=tan(PI*20000/48000)-1:b0=tan(PI*20000/48000):b1=tan(PI*20000/48000):enable=0,lowpass=f=20000:p=2:w=0.70710678:enable=0,lowpass=f=20000:p=2:w=1.30656296:enable=0,lowpass=f=20000:p=2:w=0.89997622:enable=0,lowpass=f=20000:p=2:w=2.56291545:enable=0,equalizer=f=1000:t=q:w=1.00:g=0:enable=0"
+
+[[case]]
+name = "minimum"
+at = "min"
+chain = "aformat=sample_rates=48000:sample_fmts=dblp,biquad=a0=1+tan(PI*20/48000):a1=tan(PI*20/48000)-1:b0=1:b1=-1:enable=0,highpass=f=20:p=2:w=0.70710678:enable=0,highpass=f=20:p=2:w=1.30656296:enable=0,highpass=f=20:p=2:w=0.89997622:enable=0,highpass=f=20:p=2:w=2.56291545:enable=0,biquad=a0=1+tan(PI*1000/48000):a1=tan(PI*1000/48000)-1:b0=tan(PI*1000/48000):b1=tan(PI*1000/48000):enable=1,lowpass=f=1000:p=2:w=0.70710678:enable=0,lowpass=f=1000:p=2:w=1.30656296:enable=0,lowpass=f=1000:p=2:w=0.89997622:enable=0,lowpass=f=1000:p=2:w=2.56291545:enable=0,equalizer=f=100:t=q:w=0.10:g=-12:enable=1"
+
+[[case]]
+name = "maximum"
+at = "max"
+chain = "aformat=sample_rates=48000:sample_fmts=dblp,biquad=a0=1+tan(PI*2000/48000):a1=tan(PI*2000/48000)-1:b0=1:b1=-1:enable=0,highpass=f=2000:p=2:w=0.50979558:enable=1,highpass=f=2000:p=2:w=0.60134489:enable=1,highpass=f=2000:p=2:w=0.89997622:enable=1,highpass=f=2000:p=2:w=2.56291545:enable=1,biquad=a0=1+tan(PI*20000/48000):a1=tan(PI*20000/48000)-1:b0=tan(PI*20000/48000):b1=tan(PI*20000/48000):enable=0,lowpass=f=20000:p=2:w=0.70710678:enable=0,lowpass=f=20000:p=2:w=1.30656296:enable=0,lowpass=f=20000:p=2:w=0.89997622:enable=0,lowpass=f=20000:p=2:w=2.56291545:enable=0,equalizer=f=10000:t=q:w=20.00:g=12:enable=1"
+
+[[case]]
+name = "18 dB/oct high-pass and 24 dB/oct low-pass"
+params = { highpass = 200, high_slope = 18, lowpass = 8000, low_slope = 24, mid = 2000, gain = 6, q = 3.25 }
+chain = "aformat=sample_rates=48000:sample_fmts=dblp,biquad=a0=1+tan(PI*200/48000):a1=tan(PI*200/48000)-1:b0=1:b1=-1:enable=1,highpass=f=200:p=2:w=1.00000000:enable=1,highpass=f=200:p=2:w=1.30656296:enable=0,highpass=f=200:p=2:w=0.89997622:enable=0,highpass=f=200:p=2:w=2.56291545:enable=0,biquad=a0=1+tan(PI*8000/48000):a1=tan(PI*8000/48000)-1:b0=tan(PI*8000/48000):b1=tan(PI*8000/48000):enable=0,lowpass=f=8000:p=2:w=0.54119610:enable=1,lowpass=f=8000:p=2:w=1.30656296:enable=1,lowpass=f=8000:p=2:w=0.89997622:enable=0,lowpass=f=8000:p=2:w=2.56291545:enable=0,equalizer=f=2000:t=q:w=3.25:g=6:enable=1"

@@ -1,0 +1,18 @@
+[[case]]
+name = "default"
+chain = "acompressor=threshold=-18dB:ratio=3.0:attack=10.0:release=120:makeup=0dB:knee=2:link=maximum:detection=rms"
+
+[[case]]
+name = "minimum"
+at = "min"
+chain = "acompressor=threshold=-60dB:ratio=1.0:attack=0.1:release=10:makeup=0dB:knee=2:link=maximum:detection=rms"
+
+[[case]]
+name = "maximum"
+at = "max"
+chain = "acompressor=threshold=0dB:ratio=20.0:attack=100.0:release=1000:makeup=24dB:knee=2:link=maximum:detection=rms"
+
+[[case]]
+name = "fast attack with makeup gain"
+params = { threshold = -24.5, ratio = 4.5, attack = 2.5, release = 250, makeup = 4.5 }
+chain = "acompressor=threshold=-24.5dB:ratio=4.5:attack=2.5:release=250:makeup=4.5dB:knee=2:link=maximum:detection=rms"
