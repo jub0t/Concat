@@ -579,16 +579,103 @@ impl Studio {
             self.notify(&tf("studio.timelineNowHdr", &[&name]), false);
         }
     }
+}
 
+/// Idle debounce delay before autosave fires after the last edit.
+pub(crate) const AUTOSAVE_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// Maximum wait ceiling before autosave fires even under continuous editing.
+pub(crate) const AUTOSAVE_MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(18);
+
+/// Tracks monotonic edit vs saved revisions and enforces both idle debounce
+/// and a max-wait ceiling so continuous editing never starves autosave.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct SaveState {
+    /// Monotonic revision bumped on every edit.
+    pub(crate) edit_revision: u64,
+    /// Highest revision confirmed written to disk.
+    pub(crate) saved_revision: u64,
+    /// Timestamp of the oldest unsaved edit while dirty.
+    pub(crate) dirty_since: Option<std::time::Instant>,
+    /// Revision currently queued/running on the save lane, if any.
+    pub(crate) in_flight: Option<u64>,
+}
+
+impl SaveState {
+    /// True when edits exist that have not yet been confirmed on disk.
+    pub(crate) fn is_dirty(&self) -> bool {
+        self.edit_revision > self.saved_revision
+    }
+
+    /// Resets tracking after opening or releasing a project.
+    pub(crate) fn reset(&mut self) {
+        self.edit_revision = 0;
+        self.saved_revision = 0;
+        self.dirty_since = None;
+        self.in_flight = None;
+    }
+
+    /// Records a new edit at `now` and returns how long to wait before saving.
+    ///
+    /// Waits [`AUTOSAVE_DEBOUNCE`] after the edit, capped so the age of the
+    /// oldest unsaved edit never exceeds [`AUTOSAVE_MAX_WAIT`].
+    pub(crate) fn mark_dirty(&mut self, now: std::time::Instant) -> std::time::Duration {
+        self.edit_revision = self.edit_revision.saturating_add(1);
+        let since = *self.dirty_since.get_or_insert(now);
+        let elapsed = now.saturating_duration_since(since);
+        let remaining_ceiling = AUTOSAVE_MAX_WAIT.saturating_sub(elapsed);
+        AUTOSAVE_DEBOUNCE.min(remaining_ceiling)
+    }
+
+    /// Captures the current revision for an outgoing save without clearing dirty.
+    pub(crate) fn begin_save(&mut self) -> u64 {
+        let rev = self.edit_revision;
+        self.in_flight = Some(rev);
+        rev
+    }
+
+    /// Marks `revision` as confirmed written to disk. Newer edits that arrived
+    /// while the save was in flight keep the project dirty.
+    pub(crate) fn mark_saved(&mut self, revision: u64, now: std::time::Instant) {
+        if self.in_flight == Some(revision) {
+            self.in_flight = None;
+        }
+        if revision > self.saved_revision {
+            self.saved_revision = revision.min(self.edit_revision);
+        }
+        self.dirty_since = self.is_dirty().then_some(now);
+    }
+
+    /// Marks a superseded save finished without advancing `saved_revision`
+    /// (a newer save owns that advancement).
+    pub(crate) fn mark_superseded(&mut self, revision: u64) {
+        if self.in_flight == Some(revision) {
+            self.in_flight = None;
+        }
+    }
+
+    /// Records that saving `revision` failed. `saved_revision` does not move,
+    /// so the project remains dirty (`edit_revision > saved_revision`).
+    pub(crate) fn mark_save_failed(&mut self, revision: u64, now: std::time::Instant) {
+        if self.in_flight == Some(revision) {
+            self.in_flight = None;
+        }
+        if self.is_dirty() && self.dirty_since.is_none() {
+            self.dirty_since = Some(now);
+        }
+    }
+}
+
+impl Studio {
     /// The bookkeeping every change to the edit needs: the caches that
     /// follow the document, the autosave, the monitor and the mix.
     fn after_change(&mut self) {
-        self.dirty = true;
+        let delay = self.save_state.mark_dirty(std::time::Instant::now());
         self.revision += 1;
         self.assign_media_rows();
         let survivors: HashSet<String> = self.clips().into_iter().map(|(id, _)| id).collect();
         self.selection.retain(|id| survivors.contains(id));
-        self.schedule_autosave();
+        self.schedule_autosave(delay);
         self.sync_audio();
         self.request_media_art();
         self.request_preview();
@@ -657,19 +744,43 @@ impl Studio {
         echo.items.update(id, change).is_ok()
     }
 
-    fn schedule_autosave(&mut self) {
-        // A second and a half after the last change, not after the first:
-        // a drag that commits ten edits saves once.
-        self.autosave.start(
-            slint::TimerMode::SingleShot,
-            std::time::Duration::from_millis(1500),
-            || {
+    fn schedule_autosave(&mut self, delay: std::time::Duration) {
+        // Max-wait ceiling reached: dispatch immediately if no save is already
+        // in flight so continuous editing never starves autosave.
+        if delay.is_zero() {
+            if self.save_state.in_flight.is_none() {
+                self.save(false);
+                return;
+            }
+            self.autosave
+                .start(slint::TimerMode::SingleShot, AUTOSAVE_DEBOUNCE, || {
+                    crate::host::Shell::with(|shell, app| {
+                        shell.studio.borrow_mut().save(false);
+                        shell.studio.borrow().publish_status(&app);
+                    });
+                });
+            return;
+        }
+        // Debounce after the last change, capped by AUTOSAVE_MAX_WAIT since the
+        // oldest unsaved edit.
+        self.autosave
+            .start(slint::TimerMode::SingleShot, delay, || {
                 crate::host::Shell::with(|shell, app| {
                     shell.studio.borrow_mut().save(false);
                     shell.studio.borrow().publish_status(&app);
                 });
-            },
-        );
+            });
+    }
+
+    /// Saves a self-contained copy of the currently open project to `dest`
+    /// without changing the open session's folder, lock, or unsaved state.
+    #[allow(dead_code)]
+    pub fn save_copy_to(&self, dest: &std::path::Path) -> Result<std::path::PathBuf, String> {
+        let session = self
+            .session
+            .as_ref()
+            .ok_or_else(|| "no project is open".to_owned())?;
+        concat_host::session::save_copy_to(session, dest)
     }
 
     /// Writes the document, on the save lane. `announce` says so on
@@ -680,6 +791,9 @@ impl Studio {
     /// a thread of its own, so a save never waits behind an export or an
     /// analysis, and a save still waiting when the next is asked for is
     /// replaced by it - see `host::spawn_save`.
+    ///
+    /// `saved_revision` only advances once the disk write confirms success;
+    /// while in flight or after a failure, the project honestly remains dirty.
     pub fn save(&mut self, announce: bool) {
         let Some(session) = self.session.as_mut() else {
             return;
@@ -688,41 +802,60 @@ impl Studio {
         // The write order is captured with the snapshot, not later when a
         // write starts: an older snapshot that lands late is passed over.
         let pending = session.prepare_save(None);
+        let saving_revision = self.save_state.begin_save();
         let path = pending.folder.to_string_lossy().into_owned();
-        self.dirty = false;
         let name = self.project_name.clone();
         let began = std::time::Instant::now();
         crate::host::spawn_save(
             path,
             announce,
-            move || concat_host::session::write_save(&pending),
+            move || concat_host::session::write_save_checked(&pending),
             move |studio, _, _, result, announce| match result {
-                Ok(_) if announce => {
-                    log::info!(
-                        "project: saved {name} in {}",
-                        concat_log::span(began.elapsed())
-                    );
-                    studio.notify(&t("studio.projectSaved"), false);
+                Ok(concat_host::projects::Saved::Written) => {
+                    studio
+                        .save_state
+                        .mark_saved(saving_revision, std::time::Instant::now());
+                    if announce {
+                        log::info!(
+                            "project: saved {name} in {}",
+                            concat_log::span(began.elapsed())
+                        );
+                        studio.notify(&t("studio.projectSaved"), false);
+                    } else {
+                        log::debug!(
+                            "project: autosaved {name} in {}",
+                            concat_log::span(began.elapsed())
+                        );
+                    }
                 }
-                Ok(_) => log::debug!(
-                    "project: autosaved {name} in {}",
-                    concat_log::span(began.elapsed())
-                ),
-                // The project stays marked as changed, so the next edit's
-                // autosave and the next Save both try again.
+                Ok(concat_host::projects::Saved::Superseded) => {
+                    studio.save_state.mark_superseded(saving_revision);
+                    log::debug!("project: save snapshot for {name} was superseded by a newer save");
+                    if announce {
+                        studio.notify(&t("studio.projectSaved"), false);
+                    }
+                }
+                // The project stays marked as changed (edit_revision > saved_revision),
+                // so the next edit's autosave and the next Save both try again.
                 Err(error) if announce => {
+                    let message = error.to_string();
                     log::error!(
-                        "project: saving {name} failed: {error}; it stays marked unsaved and the next edit or Save tries again"
+                        "project: saving {name} failed: {message}; it stays marked unsaved and the next edit or Save tries again"
                     );
-                    studio.dirty = true;
-                    studio.notify(&tf("studio.couldNotSave", &[&error]), true);
+                    studio
+                        .save_state
+                        .mark_save_failed(saving_revision, std::time::Instant::now());
+                    studio.notify(&tf("studio.couldNotSave", &[&message]), true);
                 }
                 Err(error) => {
+                    let message = error.to_string();
                     log::warn!(
-                        "project: autosaving {name} failed: {error}; it stays marked unsaved and the next edit or Save tries again"
+                        "project: autosaving {name} failed: {message}; it stays marked unsaved and the next edit or Save tries again"
                     );
-                    studio.dirty = true;
-                    studio.notify(&tf("studio.couldNotSave", &[&error]), true);
+                    studio
+                        .save_state
+                        .mark_save_failed(saving_revision, std::time::Instant::now());
+                    studio.notify(&tf("studio.couldNotSave", &[&message]), true);
                 }
             },
             |studio, app, _| studio.publish_status(app),
@@ -812,4 +945,94 @@ fn on_step(time: f32, rate: concat_doc::Rate, every: i64) -> Option<f32> {
     } else {
         shown
     })
+}
+
+#[cfg(test)]
+mod save_state_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn scenario_d4_continuous_edits_fire_at_max_wait_ceiling() {
+        let mut state = SaveState::default();
+        let origin = Instant::now();
+        let edit_interval = Duration::from_millis(500);
+        let mut timer_due: Option<Instant> = None;
+        let mut autosaves_fired = 0usize;
+        let mut first_fire_elapsed: Option<Duration> = None;
+
+        for step in 0..=50 {
+            let now = origin + edit_interval * step;
+            if timer_due.is_some_and(|due| now >= due) {
+                let rev = state.begin_save();
+                assert!(state.is_dirty(), "must stay dirty while save is in flight");
+                state.mark_saved(rev, now);
+                autosaves_fired += 1;
+                if first_fire_elapsed.is_none() {
+                    first_fire_elapsed = Some(now.duration_since(origin));
+                }
+            }
+            let delay = state.mark_dirty(now);
+            if delay.is_zero() {
+                let rev = state.begin_save();
+                assert!(state.is_dirty(), "must stay dirty while save is in flight");
+                state.mark_saved(rev, now);
+                autosaves_fired += 1;
+                if first_fire_elapsed.is_none() {
+                    first_fire_elapsed = Some(now.duration_since(origin));
+                }
+                timer_due = None;
+            } else {
+                timer_due = Some(now + delay);
+            }
+        }
+
+        println!(
+            "D4_AFTER_RESULT autosaves_during_25s={autosaves_fired} first_fire_ms={} dirty_after_edits={}",
+            first_fire_elapsed.expect("must fire").as_millis(),
+            state.is_dirty()
+        );
+        assert!(
+            autosaves_fired >= 1,
+            "continuous edits must trigger autosave"
+        );
+        assert_eq!(first_fire_elapsed, Some(AUTOSAVE_MAX_WAIT));
+    }
+
+    #[test]
+    fn failed_save_and_concurrent_edit_preserve_dirty_revision() {
+        let mut state = SaveState::default();
+        let t0 = Instant::now();
+        state.mark_dirty(t0);
+        assert!(state.is_dirty());
+
+        let rev1 = state.begin_save();
+        assert_eq!(rev1, 1);
+        assert!(state.is_dirty(), "no optimistic dirty clear before write");
+
+        state.mark_save_failed(rev1, t0 + Duration::from_secs(1));
+        assert!(state.is_dirty());
+        assert!(state.edit_revision > state.saved_revision);
+        assert_eq!(state.in_flight, None);
+
+        // Retry save while another edit arrives concurrently.
+        let rev2 = state.begin_save();
+        assert_eq!(rev2, 1);
+        state.mark_dirty(t0 + Duration::from_secs(2));
+        assert_eq!(state.edit_revision, 2);
+
+        state.mark_saved(rev2, t0 + Duration::from_secs(3));
+        assert_eq!(state.saved_revision, 1);
+        assert!(
+            state.is_dirty(),
+            "edit arriving during save must remain dirty"
+        );
+        assert!(state.dirty_since.is_some());
+
+        // Final save catches up completely.
+        let rev3 = state.begin_save();
+        state.mark_saved(rev3, t0 + Duration::from_secs(4));
+        assert!(!state.is_dirty());
+        assert_eq!(state.dirty_since, None);
+    }
 }

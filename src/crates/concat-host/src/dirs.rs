@@ -128,11 +128,23 @@ impl AppDirs {
     pub fn library(&self) -> PathBuf {
         self.data.clone()
     }
+
+    /// Off-project rolling backups of open/saved projects, one subdirectory
+    /// per project id.
+    pub fn backups(&self) -> PathBuf {
+        self.data.join("backups")
+    }
+
+    /// Emergency recovery snapshots written when an open project's folder
+    /// vanishes before a save can land.
+    pub fn recovery(&self) -> PathBuf {
+        self.data.join("recovery")
+    }
 }
 
 /// The folders under `data`, each named where it is made: models, caches
 /// and logs. What is not listed is the settings', and stays in `config`.
-const DATA_FOLDERS: [&str; 10] = [
+const DATA_FOLDERS: [&str; 12] = [
     "cutout-models",  // concat-vision, models.rs
     "whisper-models", // concat-speech, transcribe.rs
     "tts-models",     // concat-speech, tts.rs
@@ -143,6 +155,8 @@ const DATA_FOLDERS: [&str; 10] = [
     "audio",          // sounds.rs: the Audio page's own sounds; see `library`
     "voices",         // voices.rs: saved cloned voices; see `library`
     "sounds",         // sounds.rs: Concat's sounds, downloaded on first use
+    "backups",        // projects.rs: off-project rolling project backups
+    "recovery",       // projects.rs: emergency snapshots when a project folder vanishes
 ];
 
 /// Moves what an older build kept under `from` - Windows kept models and

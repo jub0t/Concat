@@ -16,10 +16,11 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use concat_doc::save::SaveError;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 const MANIFEST: &str = "concat.json";
 /// The manifest's earlier names, newest first. Projects created before a
@@ -86,6 +87,158 @@ pub struct ProjectInfo {
     pub opened_at: u64,
 }
 
+/// Maximum number of rolling backup snapshots retained per project under
+/// `AppDirs::data/backups/<project-id>/`.
+pub const MAX_BACKUPS_PER_PROJECT: usize = 20;
+
+/// Minimum elapsed time between automatic rolling backup snapshots of the same
+/// project unless forced (e.g. first save or emergency recovery).
+pub const BACKUP_INTERVAL: Duration = Duration::from_secs(60);
+
+/// Metadata for a single off-project backup snapshot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BackupInfo {
+    /// Stable project identifier owning this backup folder.
+    pub project_id: String,
+    /// Full path to the `.concat` snapshot file.
+    pub path: PathBuf,
+    /// Creation timestamp extracted from the snapshot filename, in ms since epoch.
+    pub created_at_ms: u64,
+    /// Snapshot size on disk in bytes.
+    pub size_bytes: u64,
+}
+
+/// Sidecar metadata stored in `AppDirs::data/backups/<project-id>/meta.json` so
+/// [`restore_backup`] can rebuild `concat.json` even if the original project
+/// folder was completely deleted.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupMeta {
+    /// Stable project identifier.
+    pub project_id: String,
+    /// Last known project display name.
+    pub name: String,
+    /// Original project folder path when the backup was written.
+    pub original_path: String,
+    /// Output frame width in pixels.
+    pub width: u32,
+    /// Output frame height in pixels.
+    pub height: u32,
+    /// Frame rate numerator.
+    pub rate_num: i64,
+    /// Frame rate denominator.
+    pub rate_den: i64,
+    /// Canvas background color as RGBA bytes.
+    #[serde(
+        default = "opaque_black",
+        deserialize_with = "concat_export::rgba::array"
+    )]
+    pub canvas: [u8; 4],
+    /// Lowercase hex SHA-256 of the most recently written snapshot bytes, used
+    /// to skip duplicate backups without re-reading the snapshot file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_sha256: Option<String>,
+}
+
+/// Structured error returned when saving a project document fails.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProjectSaveError {
+    /// The project directory no longer exists. No ghost folder was recreated;
+    /// an emergency snapshot was written to `recovery_path` when possible.
+    FolderVanished {
+        /// The missing project directory.
+        folder: PathBuf,
+        /// Path of the emergency recovery snapshot, if writing it succeeded.
+        recovery_path: Option<PathBuf>,
+        /// Error message if writing the emergency recovery snapshot failed.
+        recovery_error: Option<String>,
+    },
+    /// Any other failure while writing the document or manifest.
+    Io(String),
+}
+
+impl std::fmt::Display for ProjectSaveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ProjectSaveError::FolderVanished {
+                folder,
+                recovery_path: Some(path),
+                ..
+            } => write!(
+                f,
+                "project folder {} no longer exists; emergency recovery snapshot saved to {}",
+                folder.display(),
+                path.display()
+            ),
+            ProjectSaveError::FolderVanished {
+                folder,
+                recovery_path: None,
+                recovery_error: Some(err),
+            } => write!(
+                f,
+                "project folder {} no longer exists and emergency recovery failed: {err}",
+                folder.display()
+            ),
+            ProjectSaveError::FolderVanished {
+                folder,
+                recovery_path: None,
+                recovery_error: None,
+            } => write!(f, "project folder {} no longer exists", folder.display()),
+            ProjectSaveError::Io(message) => f.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for ProjectSaveError {}
+
+/// Evidence that `project.concat` vanished from an existing project rather
+/// than belonging to a brand-new empty folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MissingDocumentError {
+    /// The project folder whose `project.concat` is missing.
+    pub folder: PathBuf,
+    /// Concrete backup or recovery files discovered for this project.
+    pub sources: Vec<PathBuf>,
+    /// Existing project artifacts (such as `media/` or `cache/`) indicating
+    /// the folder is not newly created.
+    pub artifacts: Vec<String>,
+}
+
+impl MissingDocumentError {
+    /// True when any recovery source or prior project artifact was found.
+    pub fn is_empty(&self) -> bool {
+        self.sources.is_empty() && self.artifacts.is_empty()
+    }
+}
+
+impl std::fmt::Display for MissingDocumentError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "project.concat is missing in {}; refusing to open an empty timeline",
+            self.folder.display()
+        )?;
+        if !self.sources.is_empty() {
+            let list: Vec<String> = self
+                .sources
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect();
+            write!(f, " (recovery sources available: {})", list.join(", "))?;
+        }
+        if !self.artifacts.is_empty() {
+            write!(
+                f,
+                " (existing project artifacts: {})",
+                self.artifacts.join(", ")
+            )?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for MissingDocumentError {}
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Manifest {
@@ -94,6 +247,9 @@ struct Manifest {
     #[serde(alias = "wolfcut")]
     concat: String,
     name: String,
+    /// Stable identifier used for off-project backups and emergency recovery.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    project_id: Option<String>,
     video: Video,
     /// Everything else in the file is ignored when reading settings for the
     /// recents list. `flatten` keeps it from being dropped on a rewrite.
@@ -168,6 +324,7 @@ pub fn create(
     let document = Manifest {
         concat: env!("CARGO_PKG_VERSION").to_owned(),
         name: name.to_owned(),
+        project_id: Some(project_id_for(&root, name)),
         video: Video {
             width,
             height,
@@ -376,13 +533,71 @@ pub fn save_document_ordered(
     document: &concat_doc::Document<concat_doc::model::Model>,
     ticket: Ticket,
 ) -> Result<Saved, String> {
-    std::fs::create_dir_all(root)
-        .map_err(|error| format!("could not create {}: {error}", root.display()))?;
+    save_document_ordered_checked(
+        root,
+        document_file,
+        name,
+        frame,
+        document,
+        ticket,
+        None,
+        None,
+    )
+    .map_err(|error| error.to_string())
+}
+
+/// [`save_document_ordered`] with vanished-folder protection, emergency
+/// recovery snapshot writing, and optional off-project rolling backups.
+///
+/// Unlike legacy saves, this never recreates a deleted project directory with
+/// `create_dir_all`. If `root` is no longer a directory on disk, it writes an
+/// atomic emergency snapshot under `data_dir/recovery/` (when `data_dir` is
+/// supplied) and returns [`ProjectSaveError::FolderVanished`].
+#[allow(clippy::too_many_arguments)]
+pub fn save_document_ordered_checked(
+    root: &Path,
+    document_file: &Path,
+    name: &str,
+    frame: &concat_doc::model::Frame,
+    document: &concat_doc::Document<concat_doc::model::Model>,
+    ticket: Ticket,
+    data_dir: Option<&Path>,
+    project_id: Option<&str>,
+) -> Result<Saved, ProjectSaveError> {
+    let resolved_id = project_id
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| resolve_project_id(root, name));
+
+    if !root.is_dir() {
+        let (recovery_path, recovery_error) = match data_dir {
+            Some(dir) => {
+                let encoded_doc = concat_doc::file::write(document);
+                match write_emergency_recovery(dir, &resolved_id, encoded_doc.as_bytes()) {
+                    Ok(path) => (Some(path), None),
+                    Err(error) => (None, Some(error)),
+                }
+            }
+            None => (None, None),
+        };
+        return Err(ProjectSaveError::FolderVanished {
+            folder: root.to_path_buf(),
+            recovery_path,
+            recovery_error,
+        });
+    }
+
     let order = write_order(root);
     let Some(mut turn) = order.turn(ticket) else {
         return Ok(Saved::Superseded);
     };
-    let saved = concat_doc::save::save_document(document_file, document);
+
+    // Serialize once when we also need the bytes for a rolling backup.
+    let serialized = data_dir.map(|_| concat_doc::file::write(document));
+    let saved = match serialized.as_deref() {
+        Some(text) => concat_doc::save::save(document_file, text.as_bytes()),
+        None => concat_doc::save::save_document(document_file, document),
+    };
     // On the disk now, in place or waiting beside it for the next open: an
     // older capture written after it would put an older edit back, so it
     // is the newest written whatever the rest of this save does.
@@ -392,11 +607,21 @@ pub fn save_document_ordered(
     ) {
         turn.landed();
     }
-    saved.map_err(|error| format!("could not save {}: {error}", document_file.display()))?;
+    saved.map_err(|error| {
+        ProjectSaveError::Io(format!(
+            "could not save {}: {error}",
+            document_file.display()
+        ))
+    })?;
     let canvas = frame.canvas;
+    // Preserve an existing projectId inside the manifest when present; leave
+    // legacy manifests without one untouched.
+    let manifest_file = manifest_path(root);
+    let existing_project_id = read_project_id_from_file(&manifest_file);
     let manifest = Manifest {
         concat: env!("CARGO_PKG_VERSION").to_owned(),
         name: name.to_owned(),
+        project_id: existing_project_id,
         video: Video {
             width: frame.width.get(),
             height: frame.height.get(),
@@ -407,14 +632,415 @@ pub fn save_document_ordered(
         rest: serde_json::Map::new(),
     };
     let encoded = serde_json::to_vec_pretty(&manifest)
-        .map_err(|error| format!("could not encode the manifest: {error}"))?;
+        .map_err(|error| ProjectSaveError::Io(format!("could not encode the manifest: {error}")))?;
     // Rewritten only when it says something new: most saves change the
     // edit and not the name.
-    let current = std::fs::read(manifest_path(root)).ok();
+    let current = std::fs::read(&manifest_file).ok();
     if current.as_deref() != Some(encoded.as_slice()) {
-        replace_whole(&manifest_path(root), &encoded)?;
+        replace_whole(&manifest_file, &encoded).map_err(ProjectSaveError::Io)?;
+    }
+    if let (Some(dir), Some(text)) = (data_dir, serialized.as_deref()) {
+        let meta = BackupMeta {
+            project_id: resolved_id.clone(),
+            name: name.to_owned(),
+            original_path: root.to_string_lossy().into_owned(),
+            width: frame.width.get(),
+            height: frame.height.get(),
+            rate_num: i64::from(frame.rate.num()),
+            rate_den: i64::from(frame.rate.den()),
+            canvas: [canvas.r, canvas.g, canvas.b, canvas.a],
+            last_sha256: None,
+        };
+        if let Err(error) = write_backup(
+            dir,
+            &resolved_id,
+            text.as_bytes(),
+            Some(&meta),
+            BACKUP_INTERVAL,
+            MAX_BACKUPS_PER_PROJECT,
+        ) {
+            log::warn!("project: writing rolling backup failed: {error}");
+        }
     }
     Ok(Saved::Written)
+}
+
+// ── off-project rolling backups & recovery ──
+
+/// Monotonic per-process counter disambiguating backup/recovery filenames
+/// written within the same millisecond.
+static BACKUP_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Returns a stable identifier derived from `name` (sanitized slug) and a
+/// SHA-256 prefix of `root`'s normalized path.
+pub fn project_id_for(root: &Path, name: &str) -> String {
+    let mut slug = String::new();
+    let mut last_dash = false;
+    for ch in name.trim().chars() {
+        if slug.len() >= 32 {
+            break;
+        }
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch.to_ascii_lowercase());
+            last_dash = false;
+        } else if !last_dash && !slug.is_empty() {
+            slug.push('-');
+            last_dash = true;
+        }
+    }
+    let slug = slug.trim_end_matches('-');
+    let slug = if slug.is_empty() { "project" } else { slug };
+
+    let identity = folder_identity(root);
+    let mut hasher = Sha256::new();
+    hasher.update(identity.to_string_lossy().as_bytes());
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(16);
+    for byte in &digest[..8] {
+        use std::fmt::Write as _;
+        let _ = write!(hex, "{byte:02x}");
+    }
+    format!("{slug}-{hex}")
+}
+
+fn read_project_id_from_file(manifest_file: &Path) -> Option<String> {
+    let bytes = std::fs::read(manifest_file).ok()?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    value
+        .get("projectId")
+        .and_then(serde_json::Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+}
+
+/// Reads the persisted `projectId` from `root`'s manifest if present.
+pub fn read_project_id(root: &Path) -> Option<String> {
+    read_project_id_from_file(&manifest_path(root))
+}
+
+/// Returns the persisted `projectId` from `root`'s manifest when present, or
+/// computes a deterministic fallback via [`project_id_for`].
+pub fn resolve_project_id(root: &Path, name: &str) -> String {
+    read_project_id(root).unwrap_or_else(|| project_id_for(root, name))
+}
+
+fn sanitize_id_component(id: &str) -> String {
+    let cleaned: String = id
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'))
+        .take(64)
+        .collect();
+    if cleaned.is_empty() {
+        "project".to_owned()
+    } else {
+        cleaned
+    }
+}
+
+/// Directory holding rolling backups for `project_id` under `data_dir`.
+pub fn backups_dir(data_dir: &Path, project_id: &str) -> PathBuf {
+    data_dir
+        .join("backups")
+        .join(sanitize_id_component(project_id))
+}
+
+/// Directory holding emergency recovery snapshots under `data_dir`.
+pub fn recovery_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("recovery")
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut hex = String::with_capacity(64);
+    for byte in digest {
+        use std::fmt::Write as _;
+        let _ = write!(hex, "{byte:02x}");
+    }
+    hex
+}
+
+fn read_backup_meta(dir: &Path) -> Option<BackupMeta> {
+    let bytes = std::fs::read(dir.join("meta.json")).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn parse_backup_timestamp(file_name: &str) -> Option<u64> {
+    let stem = file_name.strip_suffix(".concat")?;
+    let millis_part = stem.split('-').next()?;
+    millis_part.parse::<u64>().ok()
+}
+
+/// Writes an atomic rolling backup snapshot under
+/// `data_dir/backups/<project_id>/<timestamp>-<seq>.concat` and prunes old
+/// snapshots so at most `max_keep` remain.
+///
+/// Returns `Ok(None)` when skipped due to `min_interval` throttling (once at
+/// least one backup exists) or when `bytes` is identical to the latest backup.
+pub fn write_backup(
+    data_dir: &Path,
+    project_id: &str,
+    bytes: &[u8],
+    meta: Option<&BackupMeta>,
+    min_interval: Duration,
+    max_keep: usize,
+) -> Result<Option<PathBuf>, String> {
+    let id = sanitize_id_component(project_id);
+    let dir = backups_dir(data_dir, &id);
+    let existing = list_backups(data_dir, &id);
+    let now_ms = now_millis();
+
+    if let Some(newest) = existing.first() {
+        let min_ms = min_interval.as_millis() as u64;
+        if min_ms > 0 && now_ms.saturating_sub(newest.created_at_ms) < min_ms {
+            return Ok(None);
+        }
+        let digest = sha256_hex(bytes);
+        if let Some(prev_meta) = read_backup_meta(&dir)
+            && prev_meta.last_sha256.as_deref() == Some(digest.as_str())
+        {
+            return Ok(None);
+        }
+        if newest.size_bytes == bytes.len() as u64
+            && std::fs::read(&newest.path).ok().as_deref() == Some(bytes)
+        {
+            return Ok(None);
+        }
+    }
+
+    std::fs::create_dir_all(&dir)
+        .map_err(|error| format!("could not create backup dir {}: {error}", dir.display()))?;
+
+    let seq = BACKUP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let target = dir.join(format!("{now_ms:013}-{seq:06}.concat"));
+    replace_whole(&target, bytes)?;
+
+    if let Some(meta) = meta {
+        let mut updated = meta.clone();
+        updated.project_id = id.clone();
+        updated.last_sha256 = Some(sha256_hex(bytes));
+        if let Ok(encoded) = serde_json::to_vec_pretty(&updated) {
+            let _ = replace_whole(&dir.join("meta.json"), &encoded);
+        }
+    }
+
+    if max_keep > 0 {
+        let all = list_backups(data_dir, &id);
+        for old in all.into_iter().skip(max_keep) {
+            let _ = std::fs::remove_file(&old.path);
+        }
+    }
+    Ok(Some(target))
+}
+
+/// Writes an atomic emergency recovery snapshot under
+/// `data_dir/recovery/<project_id>-<timestamp>-<seq>.concat`.
+pub fn write_emergency_recovery(
+    data_dir: &Path,
+    project_id: &str,
+    bytes: &[u8],
+) -> Result<PathBuf, String> {
+    let dir = recovery_dir(data_dir);
+    std::fs::create_dir_all(&dir)
+        .map_err(|error| format!("could not create recovery dir {}: {error}", dir.display()))?;
+    let id = sanitize_id_component(project_id);
+    let now_ms = now_millis();
+    let seq = BACKUP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let target = dir.join(format!("{id}-{now_ms:013}-{seq:06}.concat"));
+    replace_whole(&target, bytes)?;
+    Ok(target)
+}
+
+/// Lists off-project rolling backups for `project_id`, newest first.
+pub fn list_backups(data_dir: &Path, project_id: &str) -> Vec<BackupInfo> {
+    let id = sanitize_id_component(project_id);
+    let dir = backups_dir(data_dir, &id);
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut items: Vec<(String, BackupInfo)> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let file_name = entry.file_name().to_string_lossy().into_owned();
+            if !file_name.ends_with(".concat") || file_name.contains(".saving") {
+                return None;
+            }
+            let created_at_ms = parse_backup_timestamp(&file_name)?;
+            let meta = entry.metadata().ok()?;
+            if !meta.is_file() {
+                return None;
+            }
+            Some((
+                file_name,
+                BackupInfo {
+                    project_id: id.clone(),
+                    path: entry.path(),
+                    created_at_ms,
+                    size_bytes: meta.len(),
+                },
+            ))
+        })
+        .collect();
+    items.sort_by(|a, b| b.0.cmp(&a.0));
+    items.into_iter().map(|(_, info)| info).collect()
+}
+
+/// Restores a backup or emergency recovery `.concat` snapshot into `dest_dir`.
+///
+/// Validates the snapshot before creating or modifying anything in `dest_dir`.
+/// If `meta.json` sits beside `backup_path`, its project name, id, and frame
+/// settings are restored into `concat.json`; otherwise frame settings are
+/// derived from the document's showing sequence (or default 1920x1080@30fps).
+pub fn restore_backup(
+    backup_path: &Path,
+    dest_dir: &Path,
+    fallback_name: Option<&str>,
+) -> Result<ProjectInfo, String> {
+    let bytes = std::fs::read(backup_path)
+        .map_err(|error| format!("could not read backup {}: {error}", backup_path.display()))?;
+    let opened = concat_doc::file::read(&bytes)
+        .map_err(|error| format!("backup {} is invalid: {error}", backup_path.display()))?;
+
+    let sidecar = backup_path.parent().and_then(read_backup_meta);
+    let doc_frame = opened
+        .document
+        .view
+        .showing
+        .and_then(|seq| opened.document.sequences.get(seq))
+        .or_else(|| opened.document.sequences.iter().next().map(|(_, seq)| seq))
+        .map(|seq| &seq.frame);
+
+    let (name, width, height, rate_num, rate_den, canvas, project_id) = match sidecar {
+        Some(meta) => (
+            meta.name,
+            meta.width,
+            meta.height,
+            meta.rate_num,
+            meta.rate_den,
+            meta.canvas,
+            Some(meta.project_id),
+        ),
+        None => {
+            let inferred_name = fallback_name
+                .map(str::to_owned)
+                .or_else(|| {
+                    dest_dir
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                })
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "Restored project".to_owned());
+            let (width, height, rate_num, rate_den, canvas) = match doc_frame {
+                Some(frame) => (
+                    frame.width.get(),
+                    frame.height.get(),
+                    i64::from(frame.rate.num()),
+                    i64::from(frame.rate.den()),
+                    [
+                        frame.canvas.r,
+                        frame.canvas.g,
+                        frame.canvas.b,
+                        frame.canvas.a,
+                    ],
+                ),
+                None => (1920, 1080, 30, 1, opaque_black()),
+            };
+            (
+                inferred_name,
+                width,
+                height,
+                rate_num,
+                rate_den,
+                canvas,
+                None,
+            )
+        }
+    };
+
+    std::fs::create_dir_all(dest_dir)
+        .map_err(|error| format!("could not create {}: {error}", dest_dir.display()))?;
+    let doc_target = crate::session::document_path(dest_dir);
+    concat_doc::save::save(&doc_target, &bytes)
+        .map_err(|error| format!("could not restore {}: {error}", doc_target.display()))?;
+
+    let manifest = Manifest {
+        concat: env!("CARGO_PKG_VERSION").to_owned(),
+        name: name.clone(),
+        project_id: Some(project_id.unwrap_or_else(|| project_id_for(dest_dir, &name))),
+        video: Video {
+            width,
+            height,
+            rate_num,
+            rate_den,
+            canvas,
+        },
+        rest: serde_json::Map::new(),
+    };
+    let encoded = serde_json::to_vec_pretty(&manifest)
+        .map_err(|error| format!("could not encode restored manifest: {error}"))?;
+    replace_whole(&manifest_path(dest_dir), &encoded)?;
+
+    Ok(ProjectInfo {
+        path: dest_dir.to_string_lossy().into_owned(),
+        name,
+        width,
+        height,
+        rate_num,
+        rate_den,
+        canvas,
+        opened_at: now_millis(),
+    })
+}
+
+/// Checks for recovery sources and prior project artifacts when
+/// `project.concat` is missing from `root`.
+pub fn missing_document_sources(
+    root: &Path,
+    data_dir: Option<&Path>,
+    project_id: Option<&str>,
+) -> MissingDocumentError {
+    let mut sources = Vec::new();
+    let mut artifacts = Vec::new();
+
+    let doc_file = crate::session::document_path(root);
+    let prev = concat_doc::save::companion(&doc_file, ".prev");
+    if prev.is_file() {
+        sources.push(prev);
+    }
+    let opened = crate::session::opened_copy_path(root);
+    if opened.is_file() {
+        sources.push(opened);
+    }
+    if let Some(dir) = data_dir {
+        let id = project_id
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .or_else(|| read_project_id(root))
+            .unwrap_or_else(|| project_id_for(root, "project"));
+        for backup in list_backups(dir, &id) {
+            sources.push(backup.path);
+        }
+    }
+
+    for folder in ["media", "cache", "audio"] {
+        if root.join(folder).is_dir() {
+            artifacts.push(format!("{folder}/"));
+        }
+    }
+    let earlier = earlier_copy_path(root);
+    if earlier.is_file() {
+        artifacts.push(
+            earlier
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "concat.earlier.json".to_owned()),
+        );
+    }
+
+    MissingDocumentError {
+        folder: root.to_path_buf(),
+        sources,
+        artifacts,
+    }
 }
 
 // ── the write order ──
@@ -606,7 +1232,7 @@ static TEMPORARIES: AtomicU64 = AtomicU64::new(0);
 /// `target` is at every moment the old file or the new one. For the
 /// manifest and the small files kept beside a project or in the
 /// configuration folder; the document has its own, in `concat_doc::save`.
-fn replace_whole(target: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn replace_whole(target: &Path, bytes: &[u8]) -> Result<(), String> {
     let mut temporary = Temporary::create(target)?;
     temporary.fill(bytes)?;
     temporary.put_in_place(target)

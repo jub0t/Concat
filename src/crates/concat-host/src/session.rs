@@ -130,6 +130,11 @@ pub struct Change {
 pub struct PendingSave {
     /// The project folder.
     pub folder: PathBuf,
+    /// Stable project identifier for off-project backups and emergency recovery.
+    pub project_id: String,
+    /// Optional app data directory where rolling backups and emergency recovery
+    /// snapshots are stored.
+    pub data_dir: Option<PathBuf>,
     /// The project's name, for the manifest.
     pub name: String,
     /// The frame the manifest records, the showing timeline's.
@@ -146,6 +151,10 @@ pub struct PendingSave {
 pub struct Session {
     /// The project folder.
     path: String,
+    /// Stable project identifier for off-project backups and emergency recovery.
+    project_id: String,
+    /// Optional app data directory for rolling backups and emergency recovery.
+    data_dir: Option<PathBuf>,
     /// The manifest's settings; the name may change under a save.
     settings: ProjectSettings,
     /// The document and its steps.
@@ -172,27 +181,66 @@ impl Session {
     /// project: one timeline in `settings.frame`, four lanes. A document
     /// that is there opens through [`concat_doc::save::open`] (a save left
     /// waiting beside it is taken up first); what it sets aside or puts
-    /// right is in [`Session::notes`]. A project of an earlier Concat is
-    /// made into a document and saved as one (see the module's docs); what
-    /// that carried over approximately is in [`Session::imported`]. A
-    /// document that cannot be read, or an earlier project that cannot be
-    /// imported, is an error: answering with an empty project would let the
-    /// next save replace the edit.
+    /// right is in [`Session::notes`]. Only after `open` succeeds is
+    /// `project.opened.concat` updated atomically. If `project.concat` is
+    /// missing while recovery copies or project artifacts exist, opening
+    /// fails instead of silently creating an empty timeline. A project of
+    /// an earlier Concat is made into a document and saved as one (see the
+    /// module's docs); what that carried over approximately is in
+    /// [`Session::imported`]. A document that cannot be read, or an earlier
+    /// project that cannot be imported, is an error: answering with an
+    /// empty project would let the next save replace the edit.
     pub fn open(path: &str, settings: ProjectSettings) -> Result<Session, String> {
+        Self::open_with_data_dir(path, settings, None)
+    }
+
+    /// Opens a project folder with off-project backup and emergency recovery
+    /// storage under `dirs.data`.
+    pub fn open_with_dirs(
+        path: &str,
+        settings: ProjectSettings,
+        dirs: &crate::dirs::AppDirs,
+    ) -> Result<Session, String> {
+        Self::open_with_data_dir(path, settings, Some(&dirs.data))
+    }
+
+    fn open_with_data_dir(
+        path: &str,
+        settings: ProjectSettings,
+        data_dir: Option<&Path>,
+    ) -> Result<Session, String> {
         let root = Path::new(path);
         let file = document_path(root);
+        let project_id = projects::resolve_project_id(root, &settings.name);
         let mut imported = None;
         let (document, notes) = if file.is_file() || concat_doc::save::pending(&file).is_some() {
-            // The file as this open found it, kept before any save of this
-            // run can replace it.
-            if file.is_file()
-                && let Err(error) = std::fs::copy(&file, opened_copy_path(root))
-            {
-                log::warn!(
-                    "project: keeping a copy of the document as opened failed: {error}; it opens all the same"
-                );
-            }
+            // Validate and open BEFORE touching project.opened.concat so a
+            // corrupt project.concat never destroys the last known-good copy.
+            let had_pending = concat_doc::save::pending(&file).is_some();
             let opened = concat_doc::save::open(&file).map_err(|error| error.to_string())?;
+            if file.is_file() {
+                match std::fs::read(&file) {
+                    Ok(bytes) => {
+                        // If a waiting .new file existed and could not be adopted,
+                        // `file` itself may be corrupt; only overwrite the opened
+                        // copy with verified bytes.
+                        let verified = !had_pending || concat_doc::file::read(&bytes).is_ok();
+                        if verified
+                            && let Err(error) =
+                                projects::replace_whole(&opened_copy_path(root), &bytes)
+                        {
+                            log::warn!(
+                                "project: keeping a copy of the document as opened failed: {error}; it opens all the same"
+                            );
+                        }
+                    }
+                    Err(error) => {
+                        log::warn!(
+                            "project: reading the opened document for its copy failed: {error}; it opens all the same"
+                        );
+                    }
+                }
+            }
             (opened.document, opened.notes)
         } else {
             match projects::read_document_as_stored(path)? {
@@ -201,8 +249,17 @@ impl Session {
                     imported = Some(notes);
                     (document, Vec::new())
                 }
-                // A manifest and no document: a project made moments ago.
-                Some(_) | None => (fresh(&settings.frame)?, Vec::new()),
+                // A manifest with no document: refuse to silently open a blank
+                // timeline if recovery copies, off-project rolling backups, or
+                // prior project artifacts exist.
+                Some(_) | None => {
+                    let missing =
+                        projects::missing_document_sources(root, data_dir, Some(&project_id));
+                    if !missing.is_empty() {
+                        return Err(missing.to_string());
+                    }
+                    (fresh(&settings.frame)?, Vec::new())
+                }
             }
         };
         if !notes.is_empty() {
@@ -215,8 +272,10 @@ impl Session {
             }
         }
         let (document, upgraded) = upgrade_links(document);
-        Ok(Session {
+        let session = Session {
             path: path.to_owned(),
+            project_id,
+            data_dir: data_dir.map(Path::to_path_buf),
             settings,
             history: History::new(document, Budget::default()),
             notes,
@@ -224,7 +283,36 @@ impl Session {
             upgraded,
             selection: Vec::new(),
             gesture: 0,
-        })
+        };
+        if let Some(dir) = data_dir
+            && file.is_file()
+        {
+            let frame = session.frame();
+            let canvas = frame.canvas;
+            let meta = projects::BackupMeta {
+                project_id: session.project_id.clone(),
+                name: session.settings.name.clone(),
+                original_path: session.path.clone(),
+                width: frame.width.get(),
+                height: frame.height.get(),
+                rate_num: i64::from(frame.rate.num()),
+                rate_den: i64::from(frame.rate.den()),
+                canvas: [canvas.r, canvas.g, canvas.b, canvas.a],
+                last_sha256: None,
+            };
+            let encoded = concat_doc::file::write(&session.document());
+            if let Err(error) = projects::write_backup(
+                dir,
+                &session.project_id,
+                encoded.as_bytes(),
+                Some(&meta),
+                Duration::ZERO,
+                projects::MAX_BACKUPS_PER_PROJECT,
+            ) {
+                log::warn!("project: writing open backup failed: {error}");
+            }
+        }
+        Ok(session)
     }
 
     /// What making this project's document from an earlier Concat's
@@ -239,6 +327,21 @@ impl Session {
     /// Opens the project a [`projects::ProjectInfo`] describes.
     pub fn open_info(info: &projects::ProjectInfo) -> Result<Session, String> {
         Session::open(&info.path, settings_of(info)?)
+    }
+
+    /// Opens the project a [`projects::ProjectInfo`] describes with rolling
+    /// backups and emergency recovery under `dirs.data`.
+    pub fn open_info_with_dirs(
+        info: &projects::ProjectInfo,
+        dirs: &crate::dirs::AppDirs,
+    ) -> Result<Session, String> {
+        Session::open_with_dirs(&info.path, settings_of(info)?, dirs)
+    }
+
+    /// The stable project identifier used for off-project backups and
+    /// emergency recovery.
+    pub fn project_id(&self) -> &str {
+        &self.project_id
     }
 
     /// What this open set aside or put right, in plain words: parts a later
@@ -450,6 +553,8 @@ impl Session {
         }
         PendingSave {
             folder: PathBuf::from(&self.path),
+            project_id: self.project_id.clone(),
+            data_dir: self.data_dir.clone(),
             name: self.settings.name.clone(),
             frame: self.frame(),
             document: self.document(),
@@ -462,6 +567,16 @@ impl Session {
     pub fn save(&mut self, name: Option<&str>) -> Result<(), String> {
         let pending = self.prepare_save(name);
         write_save(&pending)
+    }
+
+    /// Writes the document with structured error reporting (distinguishing a
+    /// vanished project directory from other I/O failures).
+    pub fn save_checked(
+        &mut self,
+        name: Option<&str>,
+    ) -> Result<projects::Saved, projects::ProjectSaveError> {
+        let pending = self.prepare_save(name);
+        write_save_checked(&pending)
     }
 
     /// The sequence showing, flattened into what the renderer draws: what
@@ -481,22 +596,95 @@ impl Session {
 /// through [`concat_doc::save::save_document`], then the manifest. A
 /// snapshot older than one already written is skipped.
 pub fn write_save(pending: &PendingSave) -> Result<(), String> {
-    projects::save_document_ordered(
+    write_save_checked(pending)
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+/// [`write_save`] returning the structured [`projects::Saved`] outcome and
+/// [`projects::ProjectSaveError`] (so callers can distinguish a vanished
+/// project folder and inspect the emergency recovery path).
+pub fn write_save_checked(
+    pending: &PendingSave,
+) -> Result<projects::Saved, projects::ProjectSaveError> {
+    let saved = projects::save_document_ordered_checked(
         &pending.folder,
         &document_path(&pending.folder),
         &pending.name,
         &pending.frame,
         &pending.document,
         pending.ticket,
+        pending.data_dir.as_deref(),
+        Some(&pending.project_id),
     )?;
     // The effects it uses, kept with it: after the document, so a save
     // that failed keeps nothing it does not name.
+    if saved == projects::Saved::Written {
+        crate::carried::carry(
+            &pending.folder,
+            &pending.document.packages(),
+            concat_effects::Catalogue::builtin(),
+        );
+    }
+    Ok(saved)
+}
+
+/// Saves a self-contained copy of `session` (document, manifest, and carried
+/// effects) to `dest` without changing the open session's folder, write order,
+/// or lock.
+///
+/// Refuses to overwrite the open session's own directory, an existing regular
+/// file, or another existing Concat project.
+pub fn save_copy_to(session: &Session, dest: &Path) -> Result<PathBuf, String> {
+    let open_root = Path::new(session.path());
+    let same_dir = match (
+        std::fs::canonicalize(open_root),
+        std::fs::canonicalize(dest),
+    ) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => dest == open_root,
+    };
+    if same_dir {
+        return Err("cannot save a copy over the currently open project folder".to_owned());
+    }
+    if dest.exists() && !dest.is_dir() {
+        return Err(format!("destination {} is not a folder", dest.display()));
+    }
+    if dest.is_dir() && projects::is_project(dest) {
+        return Err(format!(
+            "a Concat project already exists at {}",
+            dest.display()
+        ));
+    }
+    std::fs::create_dir_all(dest)
+        .map_err(|error| format!("could not create {}: {error}", dest.display()))?;
+    let document = session.document();
+    let doc_file = document_path(dest);
+    concat_doc::save::save_document(&doc_file, &document)
+        .map_err(|error| format!("could not save {}: {error}", doc_file.display()))?;
+    let frame = session.frame();
+    let canvas = frame.canvas;
+    let manifest = serde_json::json!({
+        "concat": env!("CARGO_PKG_VERSION"),
+        "name": session.name(),
+        "projectId": projects::project_id_for(dest, session.name()),
+        "video": {
+            "width": frame.width.get(),
+            "height": frame.height.get(),
+            "rateNum": i64::from(frame.rate.num()),
+            "rateDen": i64::from(frame.rate.den()),
+            "canvas": format!("#{:02x}{:02x}{:02x}{:02x}", canvas.r, canvas.g, canvas.b, canvas.a),
+        }
+    });
+    let encoded = serde_json::to_vec_pretty(&manifest)
+        .map_err(|error| format!("could not encode manifest: {error}"))?;
+    projects::replace_whole(&projects::manifest_path(dest), &encoded)?;
     crate::carried::carry(
-        &pending.folder,
-        &pending.document.packages(),
+        dest,
+        &document.packages(),
         concat_effects::Catalogue::builtin(),
     );
-    Ok(())
+    Ok(dest.to_path_buf())
 }
 
 /// Where the copy of the document as it was last opened is kept, beside
@@ -924,5 +1112,134 @@ mod tests {
             std::fs::read(&file).expect("reads"),
             br#"{"concat-project":1,"items":{"#
         );
+    }
+
+    #[test]
+    fn corrupt_project_concat_never_overwrites_valid_opened_copy() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let info = made(scratch.path());
+        let root = Path::new(&info.path);
+        let mut session = Session::open_info(&info).expect("opens");
+        session
+            .apply(&Command::AddTrack { bottom: false })
+            .expect("edit");
+        session.save(None).expect("saves valid");
+        drop(session);
+
+        // Valid reopen populates project.opened.concat.
+        drop(Session::open_info(&info).expect("reopens valid"));
+        let opened = opened_copy_path(root);
+        let valid_bytes = std::fs::read(&opened).expect("reads opened copy");
+        assert!(concat_doc::file::read(&valid_bytes).is_ok());
+
+        // Corrupt project.concat and attempt to reopen.
+        std::fs::write(document_path(root), b"{not valid json").expect("corrupts");
+        assert!(Session::open_info(&info).is_err());
+        assert_eq!(
+            std::fs::read(&opened).expect("reads opened copy after"),
+            valid_bytes,
+            "valid project.opened.concat must stay intact"
+        );
+    }
+
+    #[test]
+    fn missing_project_concat_refuses_silent_wipe_when_recovery_sources_exist() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let dirs = crate::dirs::AppDirs::under(&scratch.path().join("app-data"));
+        let info = made(scratch.path());
+        let root = Path::new(&info.path);
+        let mut session = Session::open_info_with_dirs(&info, &dirs).expect("opens fresh");
+        session
+            .apply(&Command::AddTrack { bottom: false })
+            .expect("edit 1");
+        session.save(None).expect("save 1");
+        session
+            .apply(&Command::AddTrack { bottom: false })
+            .expect("edit 2");
+        session.save(None).expect("save 2");
+        let id = session.project_id().to_owned();
+        drop(session);
+
+        // Deleting project.concat while .prev and backups exist must fail loudly.
+        std::fs::remove_file(document_path(root)).expect("deletes document");
+        let err = match Session::open_info_with_dirs(&info, &dirs) {
+            Ok(_) => panic!("must refuse silent wipe"),
+            Err(e) => e,
+        };
+        assert!(err.contains("project.concat is missing"), "{err}");
+        assert!(
+            err.contains("project.concat.prev"),
+            "error should list .prev source: {err}"
+        );
+        assert!(
+            !projects::list_backups(&dirs.data, &id).is_empty(),
+            "off-project backup should exist"
+        );
+    }
+
+    #[test]
+    fn missing_project_concat_with_media_dir_refuses_silent_wipe() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let info = made(scratch.path());
+        let root = Path::new(&info.path);
+        std::fs::create_dir_all(root.join("media")).expect("creates media dir");
+        let err = match Session::open_info(&info) {
+            Ok(_) => panic!("must refuse silent wipe"),
+            Err(e) => e,
+        };
+        assert!(err.contains("media/"), "{err}");
+    }
+
+    #[test]
+    fn save_copy_to_creates_independent_valid_project_copy() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let info = made(scratch.path());
+        let mut session = Session::open_info(&info).expect("opens");
+        session
+            .apply(&Command::AddTrack { bottom: false })
+            .expect("adds track");
+        let expected_lanes = session.document().lanes.len();
+        let copy_dest = scratch.path().join("MyCopy");
+        let written = save_copy_to(&session, &copy_dest).expect("save copy");
+        assert_eq!(written, copy_dest);
+
+        // Saving over the open project or another existing project is refused.
+        assert!(save_copy_to(&session, Path::new(&info.path)).is_err());
+        assert!(save_copy_to(&session, &copy_dest).is_err());
+
+        let reopened = Session::open_info(
+            &projects::open(&copy_dest.to_string_lossy()).expect("open copy info"),
+        )
+        .expect("reopens copy");
+        assert_eq!(reopened.document().lanes.len(), expected_lanes);
+    }
+
+    #[test]
+    fn restore_backup_recovers_after_full_project_deletion() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let dirs = crate::dirs::AppDirs::under(&scratch.path().join("app-data"));
+        let info = made(scratch.path());
+        let root = Path::new(&info.path);
+        let mut session = Session::open_info_with_dirs(&info, &dirs).expect("opens");
+        session
+            .apply(&Command::AddTrack { bottom: false })
+            .expect("adds lane");
+        session.save(None).expect("saves");
+        let expected_lanes = session.document().lanes.len();
+        let project_id = session.project_id().to_owned();
+        drop(session);
+
+        // Completely delete the original project directory.
+        std::fs::remove_dir_all(root).expect("deletes entire project");
+        assert!(!root.exists());
+
+        let backups = projects::list_backups(&dirs.data, &project_id);
+        assert!(!backups.is_empty(), "backup should exist off-project");
+        let restored_dir = scratch.path().join("Restored");
+        let restored_info =
+            projects::restore_backup(&backups[0].path, &restored_dir, None).expect("restores");
+        assert_eq!(restored_info.name, "Fresh");
+        let reopened = Session::open_info(&restored_info).expect("reopens restored");
+        assert_eq!(reopened.document().lanes.len(), expected_lanes);
     }
 }

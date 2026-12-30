@@ -1120,8 +1120,9 @@ pub struct Studio {
     /// The session's document as of its last change, taken once per change
     /// so every reader has it by reference; empty when nothing is open.
     document: Document<Doc>,
-    /// Unsaved changes, and the timer that writes them.
-    dirty: bool,
+    /// Monotonic edit vs saved revision tracking and autosave ceiling state,
+    /// plus the timer that schedules autosave writes.
+    save_state: edit::SaveState,
     autosave: slint::Timer,
     /// The user's saved template bundles, loaded at startup and after saves.
     saved_templates: Vec<concat_host::templates::TemplateInfo>,
@@ -3194,7 +3195,7 @@ impl Studio {
             session: None,
             echo: None,
             document: Document::default(),
-            dirty: false,
+            save_state: edit::SaveState::default(),
             autosave: slint::Timer::default(),
             saved_templates,
             media: crate::panes::media_bin::MediaBin::default(),

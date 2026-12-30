@@ -149,9 +149,15 @@ impl Drop for ProjectLock {
     /// The file goes first, then the lock with the handle: a process that
     /// opened the file in between finds it gone once it has the lock, and
     /// starts over on a new one.
+    ///
+    /// Only remove the lock file if the path still refers to the exact
+    /// inode/file this process opened, so moving or recreating the project
+    /// folder never unlinks another process's lock.
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
         if let Some(file) = self.file.take() {
+            if same_file(&file, &self.path) {
+                let _ = std::fs::remove_file(&self.path);
+            }
             unlock(&file);
         }
     }
@@ -231,12 +237,15 @@ fn owner_in(file: &mut File) -> Owner {
     }
 }
 
-/// Whether `path` is still the file `file` has open.
+/// Whether `path` is still the file `file` has open. Uses `symlink_metadata`
+/// so a symlink planted over the lock path never matches the held inode.
 #[cfg(unix)]
 fn same_file(file: &File, path: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
-    match (file.metadata(), std::fs::metadata(path)) {
-        (Ok(held), Ok(named)) => held.dev() == named.dev() && held.ino() == named.ino(),
+    match (file.metadata(), std::fs::symlink_metadata(path)) {
+        (Ok(held), Ok(named)) => {
+            named.file_type().is_file() && held.dev() == named.dev() && held.ino() == named.ino()
+        }
         _ => false,
     }
 }
@@ -360,5 +369,29 @@ mod tests {
         );
         assert!(project.join("footage.mp4").exists());
         assert_eq!(std::fs::read_to_string(&victim).expect("there"), "mine");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dropping_a_lock_never_unlinks_a_foreign_lock_after_folder_replacement() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let project = scratch.path().join("project");
+        let moved = scratch.path().join("moved");
+        std::fs::create_dir_all(&project).expect("create project");
+        let lock = ProjectLock::acquire(&project, "window").expect("acquire original");
+
+        // Move the original folder away and recreate a new folder with another
+        // process's lock file at the same path.
+        std::fs::rename(&project, &moved).expect("move project");
+        std::fs::create_dir_all(&project).expect("recreate project");
+        let foreign_lock = project.join(FILE);
+        let marker = "99999\nother\n42\n";
+        std::fs::write(&foreign_lock, marker).expect("write foreign lock");
+
+        drop(lock);
+        assert_eq!(
+            std::fs::read_to_string(&foreign_lock).expect("foreign lock stays"),
+            marker
+        );
     }
 }
