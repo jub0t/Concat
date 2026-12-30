@@ -2081,15 +2081,17 @@ impl Studio {
         sync(&models.speaker_details, self.speech.speaker_detail_rows());
         sync(&models.speech_languages, self.speech.language_rows());
         sync(&models.speaker_avatars, self.speech.speaker_avatar_rows());
-        sync(&models.speech_samples, self.speech.sample_rows(self));
-        sync(
-            &models.speech_sample_waves,
-            self.speech.sample_wave_rows(self),
-        );
-        sync(
-            &models.speech_sample_details,
-            self.speech.sample_detail_rows(self),
-        );
+        if self.speech.open || self.dock.contains(crate::ui::PaneKind::Speech) {
+            sync(&models.speech_samples, self.speech.sample_rows(self));
+            sync(
+                &models.speech_sample_waves,
+                self.speech.sample_wave_rows(self),
+            );
+            sync(
+                &models.speech_sample_details,
+                self.speech.sample_detail_rows(self),
+            );
+        }
         app.global::<crate::ui::Speech>()
             .set_data(self.speech.data(self));
         app.set_new_voice(self.speech.new_voice_data());
