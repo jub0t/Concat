@@ -45,9 +45,8 @@ pub struct TitleClip {
     /// The painted block's size in frame pixels, for an outline on a monitor.
     pub block: (u32, u32),
     /// Where that block's centre is, as an offset in frame pixels from the
-    /// clip's own centre: zero for a centred title, half a block to the
-    /// right for a left-aligned one, whose block starts at the clip's
-    /// position. See `concat_text::Align`.
+    /// clip's own centre: zero for a title, whichever way its lines are
+    /// aligned.
     pub offset: (i32, i32),
     /// The pixels, when the title was painted in memory rather than to
     /// disk: what the monitor is to hold under `clip.path`, a name no file
@@ -1423,8 +1422,9 @@ fn key_of(faces: &[u8], painting: Painting<'_>, width: u32, height: u32) -> u64 
     // shadows and trim. 8: the style is the document's own, written out.
     // 9: a run can have a box behind it, and a title its spoken word.
     // 10: every word has a look by its time, a run an opacity, and the
-    // sidecar the spoken word's box.
-    bytes.extend_from_slice(&10u32.to_le_bytes());
+    // sidecar the spoken word's box. 11: a block stays centred whichever way
+    // its lines are aligned.
+    bytes.extend_from_slice(&11u32.to_le_bytes());
     crate::media::fnv1a(&bytes)
 }
 

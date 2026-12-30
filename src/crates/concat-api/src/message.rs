@@ -819,8 +819,8 @@ pub struct ClipBounds {
     /// The block's height, a fraction of the frame's height.
     pub height: f64,
     /// Where the block's centre sits from the clip's position, a fraction
-    /// of the frame's width: zero for a centred title, half a block for
-    /// one aligned left. It scales and turns with the clip.
+    /// of the frame's width: zero for a title, whichever way its lines are
+    /// aligned. It scales and turns with the clip.
     pub offset_x: f64,
     /// The same down the frame, a fraction of its height.
     pub offset_y: f64,

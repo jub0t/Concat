@@ -24,15 +24,9 @@
 //! by how much, for the compositor to draw it at one pixel to one rather
 //! than fit it into the frame.
 //!
-//! Where the block sits on that canvas is the alignment's to say. A centred
-//! title has its block centred, so the clip's position is the block's middle.
-//! A left-aligned one has its block's left edge on the canvas's centre, a
-//! right-aligned one its right edge: the position is the edge the words are
-//! aligned to, and typing more grows the block *away* from that edge rather
-//! than out from the middle - which is what left and right mean everywhere
-//! else, and what a title that keeps its left margin while its words change
-//! needs. [`Rendered`] reports where the block landed so a monitor can draw
-//! its outline there.
+//! The block is centred on that canvas, so the clip's position is the block's
+//! middle. Alignment says where each line sits inside the block, and never
+//! moves the block: a title set to the left stays where it was put.
 //!
 //! Sizes in the style are fractions of the frame's height, as the document
 //! stores them, so a title looks the same at 720p and 4K. Everything here
@@ -244,12 +238,10 @@ pub struct Rendered {
     /// The painted block's height, on the same terms.
     pub block_height: u32,
     /// Where the block's centre is, as an offset from the canvas's centre in
-    /// pixels, x to the right. Zero for a centred title; half the block's
-    /// width for a left-aligned one, whose block starts at the centre; minus
-    /// that for a right-aligned one. An outline goes here, not on the clip.
+    /// pixels, x to the right. Always zero for now: the block is centred
+    /// whichever way its lines are aligned.
     pub block_dx: i32,
-    /// The vertical half of `block_dx`, y down. Always zero for now: the
-    /// block is centred vertically whatever the alignment.
+    /// The vertical half of `block_dx`, y down.
     pub block_dy: i32,
     /// Every word's box on the canvas, in reading order - a byproduct of
     /// layout this crate already does, kept for a caller that wants to
@@ -1796,17 +1788,12 @@ fn laid<R>(
     // Where a line may run to. A sized box wraps at its own width. Without
     // one the words would be set on one line however long, and the canvas
     // is the frame: whatever ran past its edge was never drawn, so a long
-    // title lost its end. They wrap at the frame's edge instead - the
-    // whole width for a centred block, half of it for one anchored at the
-    // centre and growing one way - less the plate's air on either side.
+    // title lost its end. They wrap at the frame's width instead, less the
+    // plate's air on either side.
     let wrap_w = if max_w > 0.0 {
         max_w
     } else {
-        let room = match style.align {
-            Align::Center => width as f32,
-            Align::Left | Align::Right => width as f32 / 2.0,
-        };
-        (room - 2.0 * pad_x).max(em)
+        (width as f32 - 2.0 * pad_x).max(em)
     };
 
     // Shape every line with the pen at the origin; placement comes after,
@@ -1869,8 +1856,6 @@ struct Placing {
     outer_left: f32,
     outer_w: f32,
     outer_h: f32,
-    /// The block's centre from the frame's, across.
-    block_dx: i32,
     align: Align,
 }
 
@@ -1936,25 +1921,13 @@ fn placing(style: &TitleStyle, width: u32, laid: &Laid<'_>) -> Placing {
     };
     let outer_w = box_w + 2.0 * pad_x;
     let outer_h = box_h + 2.0 * pad_y;
-    // The anchor is the canvas's centre - where the clip's position lands -
-    // and the alignment says which edge of the block sits on it, plate and
-    // all. Growing words then push the far edge and leave the anchored one
-    // where it is.
-    let anchor_x = width as f32 / 2.0;
-    let outer_left = match style.align {
-        // A box wider than the half the anchored edge leaves would run
-        // off the canvas and its far end was never drawn: a left-aligned
-        // caption came out cut where a centred one did not. It slides back
-        // in instead, as far as the canvas allows; one that fits stays on
-        // its anchor.
-        Align::Left => anchor_x.min(width as f32 - outer_w).max(0.0),
-        Align::Center => anchor_x - outer_w / 2.0,
-        Align::Right => (anchor_x - outer_w).max(0.0).min(width as f32 - outer_w),
-    };
+    // The block sits centred where the clip's position lands, whichever way
+    // its lines are aligned: alignment moves the lines inside the box and
+    // never the box.
+    let outer_left = (width as f32 - outer_w) / 2.0;
     let left = outer_left + pad_x;
     // The words are centred in a box taller than they are.
     let top = (frame_h - outer_h) / 2.0 + pad_y + (box_h - words_h) / 2.0;
-    let block_dx = (outer_left + outer_w / 2.0 - anchor_x).round() as i32;
     Placing {
         left,
         box_w,
@@ -1963,7 +1936,6 @@ fn placing(style: &TitleStyle, width: u32, laid: &Laid<'_>) -> Placing {
         outer_left,
         outer_w,
         outer_h,
-        block_dx,
         align: style.align,
     }
 }
@@ -2013,7 +1985,6 @@ fn paint_laid(
         outer_left,
         outer_w,
         outer_h,
-        block_dx,
         ..
     } = placing;
 
@@ -2465,7 +2436,7 @@ fn paint_laid(
 
     Ok((
         canvas,
-        (outer_w.round() as u32, outer_h.round() as u32, block_dx, 0),
+        (outer_w.round() as u32, outer_h.round() as u32, 0, 0),
         word_rects,
         run_rects,
     ))
@@ -2962,8 +2933,8 @@ mod tests {
     }
 
     /// A title with no box of its own wraps at the frame's edge rather than
-    /// running off it: the block is never wider than the frame, and a block
-    /// anchored at the centre and growing one way never wider than half.
+    /// running off it: the block is never wider than the frame, and wraps
+    /// alike whichever way its lines are aligned.
     #[test]
     fn a_title_without_a_box_wraps_at_the_frames_edge() {
         let fonts = Fonts::new();
@@ -2980,7 +2951,8 @@ mod tests {
         let mut left = style(long);
         left.align = Align::Left;
         let left = render(&fonts, &left, 640, 360).expect("renders");
-        assert!(left.block_width <= 320, "{}", left.block_width);
+        assert_eq!(left.block_width, centred.block_width);
+        assert_eq!(left.block_height, centred.block_height);
         // The plate's air counts: the plate stays on the canvas too.
         let mut plated = style(long);
         plated.background = "#000000".to_owned();
@@ -3185,25 +3157,33 @@ mod tests {
         );
     }
 
-    /// A left-aligned box keeps its left edge on the anchor whatever its
-    /// width, and a right-aligned one its right edge: sizing the box must
-    /// not walk the words.
+    /// Alignment moves the lines inside the box and leaves the box where it
+    /// is: sized by hand or by the words, with a plate or without.
     #[test]
-    fn a_sized_box_keeps_its_anchored_edge() {
+    fn alignment_moves_the_lines_and_never_the_box() {
         let fonts = Fonts::new();
-        for (align, dx) in [(Align::Left, 160), (Align::Right, -160)] {
-            let mut sized = style("hi");
-            sized.align = align;
-            sized.max_width = 0.5;
-            sized.shadow = false;
-            let rendered = render(&fonts, &sized, 640, 360).expect("renders");
-            assert_eq!(rendered.block_width, 320);
-            assert_eq!(rendered.block_dx, dx, "{align:?}");
-            let (left, right) = painted_span(&rendered.png);
-            match align {
-                Align::Left => assert!(left >= 320 && right < 640, "{left}..{right}"),
-                _ => assert!(right <= 320 && left > 0, "{left}..{right}"),
+        // Told apart by its plate, which is the box.
+        for max_width in [0.0, 0.6] {
+            let mut title = style("a much longer line\nhi");
+            title.shadow = false;
+            title.background = "#2040a0".to_owned();
+            title.max_width = max_width;
+            let [left, centre, right] = [Align::Left, Align::Center, Align::Right].map(|align| {
+                title.align = align;
+                render(&fonts, &title, 640, 360).expect("renders")
+            });
+            for out in [&left, &right] {
+                assert_eq!(painted_span(&out.png), painted_span(&centre.png));
+                assert_eq!(painted_rows(&out.png), painted_rows(&centre.png));
+                assert_eq!(
+                    (out.block_width, out.block_height, out.block_dx),
+                    (centre.block_width, centre.block_height, 0)
+                );
             }
+            // The short line runs to one side, the middle, the other.
+            let short = |out: &Rendered| out.words.last().expect("a word").x;
+            assert!(short(&left) < short(&centre), "{max_width}");
+            assert!(short(&centre) < short(&right), "{max_width}");
         }
     }
 
@@ -3309,60 +3289,8 @@ mod tests {
         assert!(boxes.is_empty(), "drawn as boxes:\n{}", boxes.join("\n"));
     }
 
-    /// Left-aligned words start at the anchor and run right; right-aligned
-    /// ones end there; centred ones straddle it. Growing the words moves
-    /// only the far edge.
-    #[test]
-    fn alignment_anchors_the_block_on_its_edge() {
-        let fonts = Fonts::new();
-        let (width, height) = (640, 360);
-        let centre = width / 2;
-        // The shadow reaches a hair past the words to the right and below;
-        // this is that hair, generously.
-        let slack = 4;
-
-        let mut left = style("Hello");
-        left.align = Align::Left;
-        left.shadow = false;
-        let out = render(&fonts, &left, width, height).expect("renders");
-        let (first, _) = painted_span(&out.png);
-        assert!(
-            first + slack >= centre,
-            "left-aligned words start at {first}, left of the anchor"
-        );
-        assert!(out.block_dx > 0);
-        assert!((out.block_dx as u32).abs_diff(out.block_width / 2) <= 1);
-        // More words: the left edge stays, the block grows rightwards.
-        let mut longer = left.clone();
-        longer.content = "Hello there".to_owned();
-        let more = render(&fonts, &longer, width, height).expect("renders");
-        let (again, _) = painted_span(&more.png);
-        assert!(
-            again.abs_diff(first) <= 1,
-            "the left edge moved from {first} to {again}"
-        );
-        assert!(more.block_width > out.block_width);
-
-        let mut right = style("Hello");
-        right.align = Align::Right;
-        right.shadow = false;
-        let out = render(&fonts, &right, width, height).expect("renders");
-        let (_, last) = painted_span(&out.png);
-        assert!(
-            last <= centre + slack,
-            "right-aligned words end at {last}, right of the anchor"
-        );
-        assert!(out.block_dx < 0);
-
-        let out = render(&fonts, &style("Hello"), width, height).expect("renders");
-        let (first, last) = painted_span(&out.png);
-        assert!(first < centre && last > centre);
-        assert_eq!(out.block_dx, 0);
-    }
-
-    /// A sized box wider than half the canvas, aligned to an edge, would
-    /// start at the anchor and run off the canvas: its words were cut where
-    /// a centred one's were not. It slides back in whole.
+    /// A sized box wider than half the canvas is whole on it, whichever way
+    /// its lines are aligned.
     #[test]
     fn a_wide_box_aligned_to_an_edge_stays_on_the_canvas() {
         let fonts = Fonts::new();
