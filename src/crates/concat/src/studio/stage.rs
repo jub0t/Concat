@@ -21,6 +21,74 @@ fn write_number(clip: &mut Item, property: KeyProperty, value: f64, at: Tick) {
     doc_view::write_at(doc_view::animated_mut(clip, property), value, at);
 }
 
+/// Keep the live preview to the one box being dragged. On release, copy
+/// just the changed dimension to the other titles selected on its lane,
+/// including those away from the playhead.
+/// https://github.com/jub0t/Concat/issues/1160
+fn sized_titles(
+    before: &Doc,
+    echo: &mut Doc,
+    clip: String,
+    mut selected: Vec<String>,
+) -> Vec<String> {
+    let Some(at) = selected.iter().position(|id| *id == clip) else {
+        // A mixed selection has no common inspector. The grip still works.
+        return vec![clip];
+    };
+    let Some(held) = doc_view::item_by(echo, &clip) else {
+        return vec![clip];
+    };
+    let (Some(was), Some(now)) = (
+        doc_view::item_by(before, &clip).and_then(doc_view::title),
+        doc_view::title(held),
+    ) else {
+        return vec![clip];
+    };
+    let lane = held.lane;
+    let width = (was.max_width != now.max_width).then_some(now.max_width);
+    let height = (was.max_height != now.max_height).then_some(now.max_height);
+    if width.is_none() && height.is_none() {
+        return vec![clip];
+    }
+    selected.swap(0, at);
+    selected.retain(|id| doc_view::item_by(echo, id).is_some_and(|item| item.lane == lane));
+    for id in selected.iter().skip(1).filter_map(|id| doc_view::parse(id)) {
+        let _ = echo.items.update(id, |item| {
+            let Some(title) = doc_view::title_mut(item) else {
+                return;
+            };
+            if let Some(width) = width {
+                title.max_width = width;
+            }
+            if let Some(height) = height {
+                title.max_height = height;
+            }
+        });
+    }
+    selected
+}
+
+/// A whole caption lane moved or resized together sets the look for new
+/// captions too. Setting it restyles every caption, so a resize must not
+/// do so if their fonts, the other dimension or any other style differs.
+fn stage_lane_look(before: &Doc, echo: &Doc, touched: &[String], sizing: bool) -> Option<Command> {
+    let lane = doc_view::item_by(echo, touched.first()?)?.lane;
+    let look = doc_view::lane(before, lane)?.captions.as_ref()?;
+    let next = text::lane_look_after(echo, lane, touched, look)?;
+    if sizing
+        && touched
+            .iter()
+            .filter_map(|id| doc_view::item_by(echo, id).and_then(doc_view::title))
+            .any(|title| model::CaptionLook::of(title, next.offset_y) != next)
+    {
+        return None;
+    }
+    Some(Command::SetCaptionLook {
+        lane,
+        look: Some(next),
+    })
+}
+
 /// A shape a crop frame can be held to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum CropShape {
@@ -726,16 +794,18 @@ impl Studio {
             // its glyphs are; see `Gesture::TextWidth`.
             Gesture::TextWidth {
                 clip: id.to_owned(),
+                selected: self.edit_targets(),
                 centre,
-                rotation,
+                rotation: footprint.rotation,
             }
         } else if (grip == 5 || grip == 7) && kind == Kind::Text {
             // And the top and bottom grips size its box, never its glyphs.
             // https://github.com/jub0t/Concat/issues/119
             Gesture::TextHeight {
                 clip: id.to_owned(),
+                selected: self.edit_targets(),
                 centre,
-                rotation,
+                rotation: footprint.rotation,
             }
         } else if grip >= 5 {
             // 5 top, 6 right, 7 bottom, 8 left: the pointer's offset from
@@ -988,6 +1058,7 @@ impl Studio {
                 clip,
                 centre,
                 rotation,
+                ..
             } => {
                 let dx = x * f64::from(width) - centre.0;
                 let dy = y * f64::from(height) - centre.1;
@@ -1053,6 +1124,7 @@ impl Studio {
                 clip,
                 centre,
                 rotation,
+                ..
             } => {
                 let dx = x * f64::from(width) - centre.0;
                 let dy = y * f64::from(height) - centre.1;
@@ -1148,6 +1220,10 @@ impl Studio {
             .then(|| self.stroke_overlay())
             .filter(|(path, _, _)| !path.is_empty());
         let gesture = std::mem::replace(&mut self.gesture, Gesture::None);
+        let sizing = matches!(
+            gesture,
+            Gesture::TextWidth { .. } | Gesture::TextHeight { .. }
+        );
         let touched: Vec<String> = match gesture {
             Gesture::StageMove { origins, .. } => {
                 origins.into_iter().map(|origin| origin.clip).collect()
@@ -1156,9 +1232,14 @@ impl Studio {
             | Gesture::StageRotate { clip, .. }
             | Gesture::StageStretch { clip, .. }
             | Gesture::StageCrop { clip, .. }
-            | Gesture::StageMask { clip, .. }
-            | Gesture::TextWidth { clip, .. }
-            | Gesture::TextHeight { clip, .. } => vec![clip],
+            | Gesture::StageMask { clip, .. } => vec![clip],
+            Gesture::TextWidth { clip, selected, .. }
+            | Gesture::TextHeight { clip, selected, .. } => {
+                let Some(echo) = self.echo.as_mut() else {
+                    return;
+                };
+                sized_titles(&self.document, echo, clip, selected)
+            }
             Gesture::Paint {
                 clip,
                 tool,
@@ -1197,21 +1278,7 @@ impl Studio {
             return;
         };
         let mut commands = Vec::new();
-        // Every caption of a lane dragged together: the lane's place
-        // follows, so captions laid on it later land where these now sit.
-        let lane_look = touched
-            .first()
-            .and_then(|first| doc_view::item_by(&echo, first))
-            .and_then(|after| {
-                let look = doc_view::lane(self.committed(), after.lane)?
-                    .captions
-                    .as_ref()?;
-                let next = text::lane_look_after(&echo, after.lane, &touched, look)?;
-                Some(Command::SetCaptionLook {
-                    lane: after.lane,
-                    look: Some(next),
-                })
-            });
+        let lane_look = stage_lane_look(self.committed(), &echo, &touched, sizing);
         for id in touched {
             let (Some(item), Some(after), Some(before)) = (
                 doc_view::parse::<ItemId>(&id),
@@ -1312,5 +1379,98 @@ impl Studio {
                 self.apply(Command::Batch { commands });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::doc_view::bench::Bench;
+
+    fn add(bench: &mut Bench, lane: LaneId, at: f64, words: &str) -> ItemId {
+        bench
+            .apply(&Command::AddTextClip {
+                start: doc_view::tick(at),
+                len: Some(doc_view::len(1.0)),
+                lane: Some(lane),
+                above: false,
+                offset_y: None,
+                title: Some(Title {
+                    content: words.into(),
+                    max_width: 0.6 + at / 100.0,
+                    max_height: 0.2 + at / 100.0,
+                    ..Title::default()
+                }),
+            })
+            .created
+            .and_then(|id| id.typed())
+            .expect("the title")
+    }
+
+    #[test]
+    fn a_grip_sizes_only_that_side_of_the_selected_title_boxes_on_its_lane() {
+        let mut bench = Bench::new();
+        let lane = bench.main_lane();
+        let other = bench.lane(0);
+        let first = add(&mut bench, lane, 0.0, "One");
+        let held = add(&mut bench, lane, 2.0, "Two");
+        let left = add(&mut bench, lane, 4.0, "Three");
+        let elsewhere = add(&mut bench, other, 1.0, "Four");
+        let selected = [first, held, elsewhere].map(|id| id.to_string());
+        for width in [true, false] {
+            let mut echo = bench.doc().clone();
+            let change = |item: &mut Item| {
+                let title = doc_view::title_mut(item).unwrap();
+                if width {
+                    title.max_width = 0.5;
+                } else {
+                    title.max_height = 0.3;
+                }
+            };
+            echo.items.update(held, change).unwrap();
+            let touched = sized_titles(bench.doc(), &mut echo, held.to_string(), selected.to_vec());
+            assert_eq!(touched, [held.to_string(), first.to_string()]);
+            for id in [held, first, left, elsewhere] {
+                let mut expected = doc_view::item(bench.doc(), id).unwrap().clone();
+                if id == held || id == first {
+                    change(&mut expected);
+                }
+                assert_eq!(doc_view::item(&echo, id), Some(&expected));
+            }
+        }
+        // A press and release with no drag must not copy the held box.
+        let mut echo = bench.doc().clone();
+        sized_titles(bench.doc(), &mut echo, held.to_string(), selected.to_vec());
+        assert_eq!(echo.items, bench.doc().items);
+    }
+
+    #[test]
+    fn a_whole_lane_resized_together_keeps_its_captions_individual_styles() {
+        let mut bench = Bench::new();
+        let lane = bench.main_lane();
+        let first = add(&mut bench, lane, 0.0, "One");
+        let held = add(&mut bench, lane, 2.0, "Two");
+        bench.apply(&Command::SetCaptionLook {
+            lane,
+            look: Some(model::CaptionLook::default()),
+        });
+        let mut echo = bench.doc().clone();
+        echo.items
+            .update(held, |item| {
+                doc_view::title_mut(item).unwrap().max_width = 0.5;
+            })
+            .unwrap();
+        let ids = vec![first.to_string(), held.to_string()];
+        let touched = sized_titles(bench.doc(), &mut echo, held.to_string(), ids);
+        assert!(matches!(
+            stage_lane_look(bench.doc(), &echo, &touched, true),
+            Some(Command::SetCaptionLook { look: Some(look), .. }) if look.title.max_width == 0.5
+        ));
+        echo.items
+            .update(first, |item| {
+                doc_view::title_mut(item).unwrap().italic = true;
+            })
+            .unwrap();
+        assert!(stage_lane_look(bench.doc(), &echo, &touched, true).is_none());
     }
 }
