@@ -4186,6 +4186,23 @@ mod tests {
         );
     }
 
+    /// Each key's ease is shaped as a gesture of its own: under one name
+    /// for them all, easing a key put the last one eased back as it was.
+    #[test]
+    fn every_key_is_eased_on_its_own() {
+        use super::{ClipField, keyframes::ease_gesture};
+        let (_, id, _) = placed(MediaKind::Video);
+        let first = ease_gesture(id, ClipField::Scale, "", tick(1.0));
+        assert_eq!(first, ease_gesture(id, ClipField::Scale, "", tick(1.0)));
+        for other in [
+            ease_gesture(id, ClipField::Scale, "", tick(2.0)),
+            ease_gesture(id, ClipField::Rotation, "", tick(1.0)),
+            ease_gesture(id, ClipField::Scale, "tint", tick(1.0)),
+        ] {
+            assert_ne!(first, other);
+        }
+    }
+
     /// Width and height key the way scale does: a knob on an unkeyed pull
     /// sets its value, and once it carries keys the knob writes a key
     /// that the commit carries, while the other axis is left as it was.

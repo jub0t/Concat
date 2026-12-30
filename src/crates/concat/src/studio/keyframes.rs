@@ -21,6 +21,12 @@ fn key_here(keys: &[Key<f64>], at: Tick) -> Option<&Key<f64>> {
     doc_view::key_near(keys, at)
 }
 
+/// The name of the gesture that shapes one key's ease: the clip's, the
+/// row's and the key's own.
+pub(super) fn ease_gesture(item: ItemId, field: ClipField, param: &str, at: Tick) -> String {
+    format!("ease:{item}:{field:?}:{param}:{at:?}")
+}
+
 impl Studio {
     // ── keyframes ──
 
@@ -770,6 +776,10 @@ impl Studio {
         };
         let ease = doc_view::ease_of(ease.map(f64::from));
         let at = doc_view::at_share(clip, f64::from(at));
+        // Named for the key as well as the ease: a move of a gesture takes
+        // the place of the one before it, so two keys eased one after the
+        // other under one name left only the second eased.
+        let gesture = ease_gesture(item, field, param, at);
         if let Some(number) = masks::mask_number_of(field).filter(|_| !param.is_empty()) {
             let Some(mask) = doc_view::masks(&clip.masks)
                 .into_iter()
@@ -791,7 +801,7 @@ impl Studio {
                 value: key.value,
                 ease,
             };
-            self.apply_within("ease", command);
+            self.apply_knob(gesture, command);
             return;
         }
         let command = if param.is_empty() {
@@ -835,7 +845,7 @@ impl Studio {
                 Command::Batch { commands }
             }
         };
-        self.apply_within("ease", command);
+        self.apply_knob(gesture, command);
     }
 
     /// Moves the playhead to the nearest key behind (-1) or ahead (+1) on

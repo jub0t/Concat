@@ -855,6 +855,61 @@ mod tests {
         assert!(session.undo().is_none());
     }
 
+    /// Two keys eased one after the other both keep their ease, when each
+    /// is a gesture of its own; under one name the second took the place
+    /// of the first, which went back to what it was.
+    #[test]
+    fn easing_one_key_leaves_the_ease_of_another() {
+        use crate::test_doc::at;
+        use concat_doc::commands::KeyProperty;
+        use concat_doc::model::{Ease, ItemId};
+        let scratch = tempfile::tempdir().expect("scratch");
+        let mut session = Session::open_info(&made(scratch.path())).expect("opens");
+        let added = session
+            .apply(&Command::AddTextClip {
+                start: at(0.0),
+                len: None,
+                lane: None,
+                above: true,
+                offset_y: None,
+                title: None,
+            })
+            .expect("adds a title");
+        let created = added.applied.created.expect("a title");
+        let item: ItemId = created.typed().expect("an item");
+        let key = |seconds: f64, ease: Ease| Command::SetClipKey {
+            item,
+            property: KeyProperty::Scale,
+            at: at(seconds),
+            value: 1.0 + seconds,
+            ease,
+        };
+        for seconds in [0.0, 1.0, 2.0] {
+            session.apply(&key(seconds, Ease::LINEAR)).expect("keys");
+        }
+        let soft = Ease::Bezier {
+            x1: 0.42,
+            y1: 0.0,
+            x2: 1.0,
+            y2: 1.0,
+        };
+        let eases = |session: &Session| -> Vec<Ease> {
+            let document = session.document();
+            let held = document.items.get(item).expect("the title");
+            let keys = &held.picture.scale.keys;
+            keys.iter().map(|key| key.ease.clone()).collect()
+        };
+        for (name, seconds) in [("ease:1", 1.0), ("ease:2", 2.0)] {
+            session.end_gesture();
+            session
+                .apply_within(name, &key(seconds, soft.clone()))
+                .expect("eases");
+        }
+        assert_eq!(eases(&session)[1..], [soft.clone(), soft.clone()]);
+        session.undo().expect("a step each");
+        assert_eq!(eases(&session)[1..], [soft, Ease::LINEAR]);
+    }
+
     /// Parts of a step build on one another: every lane added is there, a
     /// refused part leaves the ones before it, a later part can change
     /// what an earlier one made, and one undo takes back the lot (#1159).
