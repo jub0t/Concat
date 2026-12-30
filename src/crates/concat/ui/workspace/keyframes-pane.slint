@@ -23,12 +23,12 @@ import { ClipField, ClipKeyData, Keyframes, SelectedClipData } from "../timeline
 import { Pane, PaneHeader } from "pane.slint";
 import { PaneKind, PaneSwitcher } from "pane-switcher.slint";
 
-/// One key on a row: where in the clip, its value as a fraction of the
-/// knob's range, and the ease into it from the key behind.
+/// One key on a row: where in the clip, its value as a fraction of what
+/// the curve view shows, and the ease into it from the key behind.
 export struct KeyMarkData {
     at: float,
     here: bool,
-    /// The value, `0..1` of the row's range, 1 at the top.
+    /// The value, `0..1` from the row's `low` to its `high`, 1 at the top.
     value: float,
     ease-x1: float,
     ease-y1: float,
@@ -56,6 +56,11 @@ export struct KeyRowData {
     fmt: ParamFormat,
     unit: string,
     unit-scale: float,
+    /// The values at the bottom and the top of the curve view: what the
+    /// keys and their handles need, not the knob's whole range, so a small
+    /// move is a curve and not a flat line.
+    low: float,
+    high: float,
     /// The ride over the clip as a path in the unit square: time across,
     /// value up, the way the curve view draws it.
     curve: string,
@@ -74,8 +79,8 @@ export global KeyEditor {
     callback jump(at: float);
     /// Move the key at `from` to `to`, keeping its value and ease.
     callback move-key(field: ClipField, param: string, from: float, to: float);
-    /// Move the key at `from` to `to` and give it `value`, a fraction of
-    /// the row's range, keeping its ease: a drag in the curve view.
+    /// Move the key at `from` to `to` and give it `value`, in the
+    /// knob's own units, keeping its ease: a drag in the curve view.
     callback drag-key(field: ClipField, param: string, from: float, to: float, value: float);
     /// Set the ease into the key at `at`.
     callback set-ease(field: ClipField, param: string, at: float, x1: float, y1: float, x2: float, y2: float);
@@ -155,8 +160,10 @@ component KeyDiamond inherits TouchArea {
 
     moved => {
         if (self.pressed) {
+            // From where it is drawn, not from the key: the pointer is
+            // read against the diamond, which has moved with it.
+            self.drag-to = Math.max(0, Math.min(1, self.shown-at + (self.mouse-x - self.pressed-x) / root.scale));
             self.dragging = true;
-            self.drag-to = Math.max(0, Math.min(1, root.at + (self.mouse-x - self.pressed-x) / root.scale));
         }
     }
     pointer-event(event) => {
@@ -183,10 +190,16 @@ component KeyHandle inherits TouchArea {
 
     property <float> drag-at: root.at;
     property <float> drag-value: root.value;
-    property <bool> dragging;
+    out property <bool> dragging;
+    /// Where the dot is drawn: the key, or the drag in progress.
+    out property <float> shown-at: self.dragging ? self.drag-at : root.at;
+    out property <float> shown-value: self.dragging ? self.drag-value : root.value;
+    /// The dot is being dragged, and is now here; or has been let go.
+    callback dragged();
+    callback dropped();
 
-    x: (self.dragging ? self.drag-at : root.at) * root.plot-w - 7px;
-    y: (1 - (self.dragging ? self.drag-value : root.value)) * root.plot-h - 7px;
+    x: self.shown-at * root.plot-w - 7px;
+    y: (1 - self.shown-value) * root.plot-h - 7px;
     width: 14px;
     height: 14px;
     mouse-cursor: move;
@@ -204,13 +217,18 @@ component KeyHandle inherits TouchArea {
 
     moved => {
         if (self.pressed) {
+            // From where it is drawn: see KeyDiamond.
+            self.drag-at = Math.max(0, Math.min(1, self.shown-at + (self.mouse-x - self.pressed-x) / root.plot-w));
+            self.drag-value = Math.max(0, Math.min(1, self.shown-value - (self.mouse-y - self.pressed-y) / root.plot-h));
             self.dragging = true;
-            self.drag-at = Math.max(0, Math.min(1, root.at + (self.mouse-x - self.pressed-x) / root.plot-w));
-            self.drag-value = Math.max(0, Math.min(1, root.value - (self.mouse-y - self.pressed-y) / root.plot-h));
+            root.dragged();
         }
     }
     pointer-event(event) => {
         if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+            // Before the move is made: making it draws every key anew,
+            // this one among them.
+            root.dropped();
             if (self.dragging && (Math.abs(self.drag-at - root.at) > 0.002
                     || Math.abs(self.drag-value - root.value) > 0.002)) {
                 root.key-moved(self.drag-at, self.drag-value);
@@ -233,13 +251,19 @@ component EaseHandle inherits TouchArea {
     in property <float> anchor-y;
     in property <length> plot-w;
     in property <length> plot-h;
+    /// The segment's ends, which the handle's time stays between.
+    in property <float> from-x;
+    in property <float> to-x;
     callback handle-moved(px: float, py: float);
+    /// The handle is being dragged, or has been let go.
+    callback dragged();
+    callback dropped();
 
     property <float> drag-x: root.px;
     property <float> drag-y: root.py;
-    property <bool> dragging;
-    property <float> shown-x: self.dragging ? self.drag-x : root.px;
-    property <float> shown-y: self.dragging ? self.drag-y : root.py;
+    out property <bool> dragging;
+    out property <float> shown-x: self.dragging ? self.drag-x : root.px;
+    out property <float> shown-y: self.dragging ? self.drag-y : root.py;
 
     x: self.shown-x * root.plot-w - 6px;
     y: (1 - self.shown-y) * root.plot-h - 6px;
@@ -258,13 +282,16 @@ component EaseHandle inherits TouchArea {
 
     moved => {
         if (self.pressed) {
+            // From where it is drawn: see KeyDiamond.
+            self.drag-x = Math.max(root.from-x, Math.min(root.to-x, self.shown-x + (self.mouse-x - self.pressed-x) / root.plot-w));
+            self.drag-y = Math.max(0, Math.min(1, self.shown-y - (self.mouse-y - self.pressed-y) / root.plot-h));
             self.dragging = true;
-            self.drag-x = root.px + (self.mouse-x - self.pressed-x) / root.plot-w;
-            self.drag-y = root.py - (self.mouse-y - self.pressed-y) / root.plot-h;
+            root.dragged();
         }
     }
     pointer-event(event) => {
         if (event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel) {
+            root.dropped();
             if (self.dragging) { root.handle-moved(self.drag-x, self.drag-y); }
             self.dragging = false;
         }
@@ -548,11 +575,22 @@ export component KeyframesPane inherits Pane {
                 }
 
                 // ── the curves ──────────────────────────────────────────
-                if root.view == 1: Rectangle {
+                if root.view == 1: curves := Rectangle {
                     x: plot.lane-x;
                     y: root.ruler-h + plot.inset;
                     width: plot.lane-w;
                     height: plot.plot-h;
+
+                    /// The key being dragged and where it is now; -1 when
+                    /// none is. The segments either side of it follow it.
+                    property <int> moving: -1;
+                    property <float> moving-at;
+                    property <float> moving-value;
+                    /// The segment whose ease is being dragged, or -1.
+                    property <int> bending: -1;
+                    /// New keys end a drag that was never let go of.
+                    property <[KeyMarkData]> keys: root.focus-row.keys;
+                    changed keys => { self.moving = -1; self.bending = -1; }
 
                     // The grid: quarters each way.
                     for step in 5: Rectangle {
@@ -569,12 +607,12 @@ export component KeyframesPane inherits Pane {
                     }
                     Text {
                         x: 4px; y: 2px;
-                        text: InspectorFmt.format(root.focus-row.fmt, root.focus-row.maximum);
+                        text: InspectorFmt.format(root.focus-row.fmt, root.focus-row.high);
                         color: Theme.fg-dim; font-size: Theme.fs-xs;
                     }
                     Text {
                         x: 4px; y: parent.height - self.height - 2px;
-                        text: InspectorFmt.format(root.focus-row.fmt, root.focus-row.minimum);
+                        text: InspectorFmt.format(root.focus-row.fmt, root.focus-row.low);
                         color: Theme.fg-dim; font-size: Theme.fs-xs;
                     }
 
@@ -590,7 +628,8 @@ export component KeyframesPane inherits Pane {
                         fill: Colors.transparent;
                         stroke: Theme.accent;
                         stroke-width: index == root.shown ? 2px : 1px;
-                        opacity: index == root.shown ? 1 : 0.25;
+                        // Faint under a drag, which draws its own.
+                        opacity: index == root.shown && curves.moving < 0 && curves.bending < 0 ? 1 : 0.25;
                         visible: row.state.keyed;
                     }
 
@@ -598,22 +637,39 @@ export component KeyframesPane inherits Pane {
                     // from each end of every segment.
                     for key[k] in root.focus-row.keys: Rectangle {
                         visible: key.eased && k > 0;
-                        property <float> ax: root.focus-row.keys[Math.max(0, k - 1)].at;
-                        property <float> ay: root.focus-row.keys[Math.max(0, k - 1)].value;
-                        property <float> span-x: key.at - self.ax;
-                        property <float> span-y: key.value - self.ay;
+                        property <float> ax: curves.moving == k - 1 ? curves.moving-at : root.focus-row.keys[Math.max(0, k - 1)].at;
+                        property <float> ay: curves.moving == k - 1 ? curves.moving-value : root.focus-row.keys[Math.max(0, k - 1)].value;
+                        property <float> bx: curves.moving == k ? curves.moving-at : key.at;
+                        property <float> by: curves.moving == k ? curves.moving-value : key.value;
+                        property <float> span-x: self.bx - self.ax;
+                        property <float> span-y: self.by - self.ay;
                         x: 0; y: 0;
                         width: parent.width; height: parent.height;
 
                         Path {
                             x: 0; y: 0; width: parent.width; height: parent.height;
                             viewbox-width: 1; viewbox-height: 1; fit: fill;
-                            commands: "M \{parent.ax} \{1 - parent.ay} L \{parent.ax + key.ease-x1 * parent.span-x} \{1 - (parent.ay + key.ease-y1 * parent.span-y)} M \{key.at} \{1 - key.value} L \{parent.ax + key.ease-x2 * parent.span-x} \{1 - (parent.ay + key.ease-y2 * parent.span-y)}";
+                            commands: "M \{parent.ax} \{1 - parent.ay} L \{out-handle.shown-x} \{1 - out-handle.shown-y} M \{parent.bx} \{1 - parent.by} L \{in-handle.shown-x} \{1 - in-handle.shown-y}";
                             fill: Colors.transparent;
                             stroke: Theme.fg-dim;
                             stroke-width: 1px;
                         }
-                        EaseHandle {
+                        // The segment as the drag has it, until it is let go
+                        // and the row's own curve is drawn again.
+                        Path {
+                            visible: out-handle.dragging || in-handle.dragging
+                                || curves.moving == k || (curves.moving >= 0 && curves.moving == k - 1);
+                            x: 0; y: 0; width: parent.width; height: parent.height;
+                            viewbox-width: 1; viewbox-height: 1; fit: fill;
+                            commands: "M \{parent.ax} \{1 - parent.ay} C \{out-handle.shown-x} \{1 - out-handle.shown-y} \{in-handle.shown-x} \{1 - in-handle.shown-y} \{parent.bx} \{1 - parent.by}";
+                            fill: Colors.transparent;
+                            stroke: Theme.accent;
+                            stroke-width: 2px;
+                        }
+                        out-handle := EaseHandle {
+                            from-x: parent.ax; to-x: parent.bx;
+                            dragged => { curves.bending = k; }
+                            dropped => { curves.bending = -1; }
                             px: parent.ax + key.ease-x1 * parent.span-x;
                             py: parent.ay + key.ease-y1 * parent.span-y;
                             anchor-x: parent.ax; anchor-y: parent.ay;
@@ -625,10 +681,13 @@ export component KeyframesPane inherits Pane {
                                     key.ease-x2, key.ease-y2);
                             }
                         }
-                        EaseHandle {
+                        in-handle := EaseHandle {
+                            from-x: parent.ax; to-x: parent.bx;
+                            dragged => { curves.bending = k; }
+                            dropped => { curves.bending = -1; }
                             px: parent.ax + key.ease-x2 * parent.span-x;
                             py: parent.ay + key.ease-y2 * parent.span-y;
-                            anchor-x: key.at; anchor-y: key.value;
+                            anchor-x: parent.bx; anchor-y: parent.by;
                             plot-w: parent.width; plot-h: parent.height;
                             handle-moved(px, py) => {
                                 KeyEditor.set-ease(root.focus-row.field, root.focus-row.param, key.at,
@@ -641,14 +700,23 @@ export component KeyframesPane inherits Pane {
 
                     // The active row's keys as handles, dragged in both
                     // axes.
-                    for key in root.focus-row.keys: KeyHandle {
+                    for key[k] in root.focus-row.keys: KeyHandle {
                         at: key.at;
                         value: key.value;
                         here: key.here;
                         plot-w: parent.width;
                         plot-h: parent.height;
                         jump => { KeyEditor.jump(key.at); }
-                        key-moved(to, value) => { KeyEditor.drag-key(root.focus-row.field, root.focus-row.param, key.at, to, value); }
+                        dragged => {
+                            curves.moving-at = self.shown-at;
+                            curves.moving-value = self.shown-value;
+                            curves.moving = k;
+                        }
+                        dropped => { curves.moving = -1; }
+                        key-moved(to, value) => {
+                            KeyEditor.drag-key(root.focus-row.field, root.focus-row.param, key.at, to,
+                                root.focus-row.low + value * (root.focus-row.high - root.focus-row.low));
+                        }
                     }
                 }
 

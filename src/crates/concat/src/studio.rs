@@ -4203,6 +4203,36 @@ mod tests {
         }
     }
 
+    /// The curve view shows the keys' own span with air around it, not the
+    /// knob's whole range; keys at one value have room about them, and an
+    /// ease that overshoots keeps its handle in sight.
+    #[test]
+    fn the_curve_view_fits_its_keys() {
+        use super::keyframes::graph_span;
+        let keys = |values: &[f64], ease: Ease| -> Vec<_> {
+            values
+                .iter()
+                .enumerate()
+                .map(|(index, value)| (tick(index as f64), *value, ease.clone()))
+                .collect()
+        };
+        let (low, high) = graph_span(&keys(&[1.0, 2.0], Ease::LINEAR), 0.0, 8.0);
+        assert!((low - 0.85).abs() < 1e-9 && (high - 2.15).abs() < 1e-9);
+        let (low, high) = graph_span(&keys(&[1.0, 1.0], Ease::LINEAR), 0.0, 8.0);
+        assert!(low < 0.6 && high > 1.4, "{low} {high}");
+        let (low, high) = graph_span(&keys(&[0.0, 1.0], Ease::LINEAR), 0.0, 1.0);
+        assert_eq!((low, high), (0.0, 1.0), "no further than the knob");
+        let over = Ease::Bezier {
+            x1: 0.3,
+            y1: 0.0,
+            x2: 0.6,
+            y2: 1.5,
+        };
+        let (_, high) = graph_span(&keys(&[0.0, 1.0], over), 0.0, 1.0);
+        assert_eq!(high, 1.5);
+        assert_eq!(graph_span(&[], -1.0, 1.0), (-1.0, 1.0));
+    }
+
     /// Width and height key the way scale does: a knob on an unkeyed pull
     /// sets its value, and once it carries keys the knob writes a key
     /// that the commit carries, while the other axis is left as it was.
