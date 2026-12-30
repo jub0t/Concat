@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "Un livello tratta tutto ciò che ha sotto per tutta la sua durata. Accorcialo sulla timeline per cambiare ciò che copre.",
   "clipInspector.liftsSpeechOutMix": "Fa emergere la voce dal mix: un po' di presenza, un po' di controllo.",
   "clipInspector.lighten": "Schiarisci",
+  "clipInspector.liveMotionBlur": "Sfocatura di movimento dinamica",
   "clipInspector.maxZoom": "Zoom massimo",
   "clipInspector.measuringShake": "Misurazione del tremolio… {0}%",
   "clipInspector.moveDown": "Sposta {0} in basso",

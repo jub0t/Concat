@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "圖層在其持續期間處理其下方的所有內容。在時間軸上修剪它即可改變覆蓋範圍。",
   "clipInspector.liftsSpeechOutMix": "讓語音從混音中突顯出來：多一點臨場感，多一點控制。",
   "clipInspector.lighten": "變亮",
+  "clipInspector.liveMotionBlur": "動態移動模糊",
   "clipInspector.maxZoom": "最大縮放",
   "clipInspector.measuringShake": "正在測量晃動… {0}%",
   "clipInspector.moveDown": "將 {0} 下移",

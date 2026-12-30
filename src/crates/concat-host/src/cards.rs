@@ -289,6 +289,27 @@ impl Painter {
                 let mut picture = PlannedLayer::picture(detached_clip(), subject);
                 picture.track = 1;
                 picture.effects = vec![pass.clone()];
+                // Give the temporal blur a preceding frame from a short
+                // horizontal pan. A single still has no motion to show.
+                if card.id == "concat.live-motion-blur" {
+                    let mut earlier = (*self.still).clone();
+                    for y in 0..height {
+                        for x in 0..width {
+                            let from = (x + 16).min(width - 1);
+                            if let Some(pixel) = self.still.pixel(from, y) {
+                                earlier.set_pixel(x, y, pixel);
+                            }
+                        }
+                    }
+                    let mut previous = picture.clone();
+                    previous.source = Some(Arc::new(earlier));
+                    self.compositor.render(&FramePlan {
+                        time: Rational::approximate(card.moment - 1.0 / 30.0)
+                            .ok_or("invalid preview time")?,
+                        layers: vec![previous],
+                        ..FramePlan::empty(width, height)
+                    });
+                }
                 self.compositor.render(&FramePlan {
                     time: moment,
                     layers: vec![ground, picture],

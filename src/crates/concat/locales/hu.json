@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "A réteg mindenre hat, ami alatta van, amíg tart. Vágd meg az idővonalon, hogy módosítsd, mit fed le.",
   "clipInspector.liftsSpeechOutMix": "Kiemeli a beszédet a keverékből: egy kis jelenlét, egy kis kontroll.",
   "clipInspector.lighten": "Világosítás",
+  "clipInspector.liveMotionBlur": "Dinamikus mozgáselmosás",
   "clipInspector.maxZoom": "Max. nagyítás",
   "clipInspector.measuringShake": "A remegés mérése… {0}%",
   "clipInspector.moveDown": "{0} mozgatása lefelé",

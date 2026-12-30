@@ -1358,6 +1358,7 @@ pub struct WgpuCompositor {
     pool_textures: usize,
     /// Composites drawn so far; see [`PooledTexture::drawn`].
     composites: u64,
+    motion: HashMap<(MotionSource, usize), MotionHistory>,
     /// Frames uploaded so far: what a cache hit does not add to.
     uploads: u64,
     used: HashMap<(u32, u32), usize>,
@@ -2316,6 +2317,7 @@ impl WgpuCompositor {
             pressure_seen: crate::memory::pressure(),
             pool_textures: 0,
             composites: 0,
+            motion: HashMap::new(),
             uploads: 0,
             used: HashMap::new(),
             target: None,
@@ -2563,6 +2565,7 @@ impl WgpuCompositor {
         self.see_through = plan.see_through();
         self.used.values_mut().for_each(|used| *used = 0);
         self.composites += 1;
+        self.motion.retain(|_, h| h.used + 1 == self.composites);
         let (width, height) = (plan.width, plan.height);
         let seconds = plan.seconds();
         let mut treatments: Vec<&PlannedTreatment> = plan.treatments.iter().collect();
@@ -2592,8 +2595,11 @@ impl WgpuCompositor {
                 height,
                 below,
                 &treatment.effects,
-                seconds,
-                treatment.start as f32,
+                (seconds, treatment.start as f32),
+                Some(MotionSource::Treatment(
+                    treatment.track,
+                    treatment.start.to_bits(),
+                )),
             );
             ground = Some(if strength >= 1.0 {
                 treated
@@ -2653,8 +2659,8 @@ impl WgpuCompositor {
                 geometry.fitted.1,
                 made,
                 &layer.effects,
-                seconds,
-                clip_start,
+                (seconds, clip_start),
+                Some(MotionSource::Clip(layer.clip)),
             );
             (
                 geometry.fitted,
@@ -2670,8 +2676,8 @@ impl WgpuCompositor {
                     source.height(),
                     index,
                     &layer.effects,
-                    seconds,
-                    clip_start,
+                    (seconds, clip_start),
+                    Some(MotionSource::Clip(layer.clip)),
                 );
             }
             (
@@ -3040,7 +3046,7 @@ impl WgpuCompositor {
         self.used.values_mut().for_each(|used| *used = 0);
         self.composites += 1;
         let source = self.filled(side, colour);
-        let drawn = self.run_passes(side, side, source, passes, seconds, seconds);
+        let drawn = self.run_passes(side, side, source, passes, (seconds, seconds), None);
         self.middle_of(side, drawn)
     }
 
@@ -4307,14 +4313,14 @@ impl WgpuCompositor {
         height: u32,
         source: usize,
         passes: &[ShaderPass],
-        time: f32,
-        clip_start: f32,
+        (time, clip_start): (f32, f32),
+        stream: Option<MotionSource>,
     ) -> usize {
         let mut current = source;
         let mut turns: [Option<usize>; 2] = [None, None];
         let mut drawn = 0;
         let mut spare: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
-        for pass in passes {
+        for (slot, pass) in passes.iter().enumerate() {
             // A pass the driver refused does not take a turn, so the next
             // one never draws into the texture it reads.
             let target = match turns[drawn % 2] {
@@ -4333,11 +4339,32 @@ impl WgpuCompositor {
                 continue;
             }
             if !pass.stages.is_empty() {
+                // Only the built-in blur's first two stages are temporal.
+                // Trials and single-picture probes use its still fallback.
+                let history = stream
+                    .filter(|_| {
+                        pass.key.starts_with("concat.live-motion-blur@1#")
+                            && pass.stages.len() == 3
+                            && pass.stages[0].entry == "fs_motion_now"
+                            && pass.stages[1].entry == "fs_motion_before"
+                            && pass.stages[0].shrink == [4, 4]
+                            && pass.stages[1].shrink == [4, 4]
+                    })
+                    .map(|id| {
+                        let h = self.motion.entry((id, slot)).or_default();
+                        h.advance(
+                            &self.device,
+                            self.work,
+                            (width, height),
+                            time,
+                            self.composites,
+                        )
+                    });
                 self.run_stages(
                     (width, height),
                     (current, target),
                     pass,
-                    [time, time - clip_start],
+                    ([time, time - clip_start], history),
                     (lut_id, reveal_id),
                     &mut spare,
                 );
@@ -4416,22 +4443,32 @@ impl WgpuCompositor {
         (width, height): (u32, u32),
         (layer, into): (usize, usize),
         pass: &ShaderPass,
-        [time, clip_time]: [f32; 2],
+        ([time, clip_time], history): ([f32; 2], Option<MotionViews>),
         (lut_id, reveal_id): (u64, u64),
         spare: &mut HashMap<(u32, u32), Vec<usize>>,
     ) {
-        let pictures: Vec<((u32, u32), usize)> = pass
-            .stages
-            .iter()
-            .map(|stage| {
-                let size = stage.size(width, height);
-                let index = spare
-                    .get_mut(&size)
-                    .and_then(Vec::pop)
-                    .unwrap_or_else(|| self.claim(size.0, size.1));
-                (size, index)
-            })
-            .collect();
+        // Temporal targets already own their views. On the first frame
+        // bind the current guide twice so the motion field is zero.
+        let mut picture_views = Vec::with_capacity(pass.stages.len());
+        let temporal = history.is_some();
+        if let Some(history) = history {
+            let previous = history.previous.unwrap_or_else(|| history.current.clone());
+            picture_views.extend([history.current, previous]);
+        }
+        let mut pictures = Vec::new();
+        for stage in &pass.stages[picture_views.len()..] {
+            let size = stage.size(width, height);
+            let index = spare
+                .get_mut(&size)
+                .and_then(Vec::pop)
+                .unwrap_or_else(|| self.claim(size.0, size.1));
+            pictures.push((size, index));
+            picture_views.push(
+                self.pool[&size][index]
+                    .texture
+                    .create_view(&Default::default()),
+            );
+        }
         let shader = &self.shaders[&pass.key];
         // Every pass of the package reads the same frame block: the layer's
         // size - what a knob in pixels is measured against - whatever the
@@ -4457,17 +4494,16 @@ impl WgpuCompositor {
         };
         let layer_view = view_of((width, height), layer);
         let into_view = view_of((width, height), into);
-        let picture_views: Vec<wgpu::TextureView> = pictures
-            .iter()
-            .map(|&(size, index)| view_of(size, index))
-            .collect();
-        let layout = &self.pictures_layouts[&pictures.len()];
+        let layout = &self.pictures_layouts[&picture_views.len()];
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("concat passes"),
             });
-        for stage in 0..=pictures.len() {
+        for stage in 0..=picture_views.len() {
+            if stage == 1 && temporal {
+                continue;
+            }
             let entries: Vec<wgpu::BindGroupEntry> =
                 [
                     wgpu::BindGroupEntry {
@@ -5469,6 +5505,73 @@ impl WgpuCompositor {
         }
         self.planes = Some((width, height, chroma, textures.clone()));
         textures
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum MotionSource {
+    Clip(concat_core::timeline::ClipId),
+    Treatment(usize, u64),
+}
+
+#[derive(Default)]
+struct MotionHistory {
+    used: u64,
+    time: f32,
+    size: (u32, u32),
+    current: Option<wgpu::TextureView>,
+    previous: Option<wgpu::TextureView>,
+}
+
+struct MotionViews {
+    current: wgpu::TextureView,
+    previous: Option<wgpu::TextureView>,
+}
+
+impl MotionHistory {
+    // Alternate two small GPU targets. Repainting a paused frame must
+    // preserve its reference, while a jump must not streak across a cut.
+    fn advance(
+        &mut self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        size: (u32, u32),
+        time: f32,
+        serial: u64,
+    ) -> MotionViews {
+        let dt = time - self.time;
+        if self.size != size || !(0.0..=0.125).contains(&dt) {
+            self.current = None;
+            self.previous = None;
+        } else if dt > 0.0 {
+            std::mem::swap(&mut self.current, &mut self.previous);
+        }
+        self.size = size;
+        self.time = time;
+        self.used = serial;
+        let view = self.current.get_or_insert_with(|| {
+            device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("concat motion guide"),
+                    size: wgpu::Extent3d {
+                        width: size.0.div_ceil(4),
+                        height: size.1.div_ceil(4),
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING
+                        | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                })
+                .create_view(&Default::default())
+        });
+        MotionViews {
+            current: view.clone(),
+            previous: self.previous.clone(),
+        }
     }
 }
 

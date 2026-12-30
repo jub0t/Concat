@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "图层在其持续期间处理其下方的所有内容。在时间线上修剪它即可改变覆盖范围。",
   "clipInspector.liftsSpeechOutMix": "让语音从混音中突显出来：多一点临场感，多一点控制。",
   "clipInspector.lighten": "变亮",
+  "clipInspector.liveMotionBlur": "动态运动模糊",
   "clipInspector.maxZoom": "最大缩放",
   "clipInspector.measuringShake": "正在测量抖动… {0}%",
   "clipInspector.moveDown": "将 {0} 下移",

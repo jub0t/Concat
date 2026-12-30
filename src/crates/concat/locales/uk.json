@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "Шар впливає на все під ним, доки триває. Обріжте його на часовій шкалі, щоб змінити, що він охоплює.",
   "clipInspector.liftsSpeechOutMix": "Виділяє мовлення з міксу: трохи присутності, трохи контролю.",
   "clipInspector.lighten": "Освітлення",
+  "clipInspector.liveMotionBlur": "Динамічне розмиття в русі",
   "clipInspector.maxZoom": "Макс. збільшення",
   "clipInspector.measuringShake": "Вимірювання тремтіння… {0}%",
   "clipInspector.moveDown": "Перемістити {0} нижче",

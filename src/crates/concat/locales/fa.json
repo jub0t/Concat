@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "یک Layer تا زمانی که اجرا می‌شود روی همه چیزهای زیر خودش اثر می‌گذارد. برای تغییر محدوده اثر، آن را روی تایم‌لاین، برش کنید.",
   "clipInspector.liftsSpeechOutMix": "گفتار را در میکس جلوتر می‌آورد؛ کمی Presence و کمی Control.",
   "clipInspector.lighten": "روشن‌تر",
+  "clipInspector.liveMotionBlur": "تاری حرکت پویا",
   "clipInspector.maxZoom": "حداکثر بزرگنمایی",
   "clipInspector.measuringShake": "در حال اندازه‌گیری لرزش… {0}%",
   "clipInspector.moveDown": "انتقال {0} به پایین",

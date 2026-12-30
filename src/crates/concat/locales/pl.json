@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "Warstwa działa na wszystko pod nią, dopóki trwa. Przytnij ją na osi czasu, aby zmienić to, co obejmuje.",
   "clipInspector.liftsSpeechOutMix": "Wydobywa mowę z miksu: trochę obecności, trochę kontroli.",
   "clipInspector.lighten": "Jaśniej",
+  "clipInspector.liveMotionBlur": "Dynamiczne rozmycie ruchu",
   "clipInspector.maxZoom": "Maks. powiększenie",
   "clipInspector.measuringShake": "Mierzenie drgań… {0}%",
   "clipInspector.moveDown": "Przesuń w dół: {0}",

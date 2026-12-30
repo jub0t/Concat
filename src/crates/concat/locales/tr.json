@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "Bir katman sürdüğü sürece altındaki her şeyi işler. Kapsadığı alanı değiştirmek için zaman çizelgesinde kırpın.",
   "clipInspector.liftsSpeechOutMix": "Konuşmayı miksin önüne çıkarır: biraz varlık, biraz kontrol.",
   "clipInspector.lighten": "Açıklaştır",
+  "clipInspector.liveMotionBlur": "Dinamik hareket bulanıklığı",
   "clipInspector.maxZoom": "En fazla yakınlaştırma",
   "clipInspector.measuringShake": "Titreme ölçülüyor… %{0}",
   "clipInspector.moveDown": "{0} aşağı taşı",

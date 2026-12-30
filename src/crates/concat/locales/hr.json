@@ -160,6 +160,7 @@
   "clipInspector.layerTreatsEverythingUnder": "Sloj obrađuje sve ispod sebe dok traje. Skratite ga na vremenskoj liniji da promijenite što pokriva.",
   "clipInspector.liftsSpeechOutMix": "Izdiže govor iz miksa: malo prisutnosti, malo kontrole.",
   "clipInspector.lighten": "Posvijetli",
+  "clipInspector.liveMotionBlur": "Dinamičko zamućenje pokreta",
   "clipInspector.maxZoom": "Maks. uvećanje",
   "clipInspector.measuringShake": "Mjerenje podrhtavanja… {0}%",
   "clipInspector.moveDown": "Pomakni {0} dolje",
