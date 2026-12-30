@@ -1070,6 +1070,8 @@
   "studio.customPackagesDidNot": "{0} egyéni csomag nem töltődött be; az első: {1}",
   "studio.deleteClip": "Klip törlése",
   "studio.deleteClips": "{0} klip törlése",
+  "studio.deleteTemplateMessage": "A(z) „{0}” és a benne mentett fájlok törlődnek. Ez nem vonható vissza.",
+  "studio.deleteTemplateTitle": "Törlöd a sablont?",
   "studio.detachAlready": "Ennek a klipnek a hangja már le van választva.",
   "studio.detachAudio": "Hang leválasztása",
   "studio.detachNoSound": "Ennek a klipnek nincs leválasztható hangja.",

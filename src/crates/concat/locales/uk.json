@@ -1070,6 +1070,8 @@
   "studio.customPackagesDidNot": "Не завантажено власних пакетів: {0}; перший: {1}",
   "studio.deleteClip": "Видалити кліп",
   "studio.deleteClips": "Видалити кліпи ({0})",
+  "studio.deleteTemplateMessage": "«{0}» і збережені в ньому файли буде видалено. Цю дію не можна скасувати.",
+  "studio.deleteTemplateTitle": "Видалити шаблон?",
   "studio.detachAlready": "Аудіо цього кліпу вже від’єднано.",
   "studio.detachAudio": "Від’єднати аудіо",
   "studio.detachNoSound": "У цього кліпу немає аудіо для від’єднання.",

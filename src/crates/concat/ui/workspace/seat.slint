@@ -188,6 +188,7 @@ export component Seat inherits Rectangle {
             apply-audio(id) => { Editor.library-apply-audio(id); }
             save-template => { Editor.library-save-template(); }
             use-template(path) => { Editor.library-use-template(path); }
+            delete-template(path) => { Editor.library-delete-template(path); }
             import-lut => { Editor.library-import-lut(); }
             add-adjustment(label) => { Editor.library-add-adjustment(label); }
             apply-lut(id, label) => { Editor.library-apply-lut(id, label); }

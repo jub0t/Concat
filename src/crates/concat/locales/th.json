@@ -1070,6 +1070,8 @@
   "studio.customPackagesDidNot": "แพ็กเกจกำหนดเอง {0} รายการโหลดไม่สำเร็จ รายการแรก: {1}",
   "studio.deleteClip": "ลบคลิป",
   "studio.deleteClips": "ลบ {0} คลิป",
+  "studio.deleteTemplateMessage": "“{0}” และไฟล์ที่บันทึกไว้ในเทมเพลตจะถูกลบ คุณเลิกทำไม่ได้",
+  "studio.deleteTemplateTitle": "ลบเทมเพลตไหม",
   "studio.detachAlready": "เสียงของคลิปนี้ถูกแยกออกแล้ว",
   "studio.detachAudio": "แยกเสียง",
   "studio.detachNoSound": "คลิปนี้ไม่มีเสียงให้แยก",

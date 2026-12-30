@@ -1070,6 +1070,8 @@
   "studio.customPackagesDidNot": "{0} prilagođenih paketa nije se učitalo; prvi: {1}",
   "studio.deleteClip": "Obriši klip",
   "studio.deleteClips": "Obriši {0} klipova",
+  "studio.deleteTemplateMessage": "“{0}” i datoteke spremljene u njemu bit će izbrisani. To ne možeš poništiti.",
+  "studio.deleteTemplateTitle": "Izbrisati predložak?",
   "studio.detachAlready": "Zvuk ovog isječka već je odvojen.",
   "studio.detachAudio": "Odvoji zvuk",
   "studio.detachNoSound": "Ovaj isječak nema zvuka koji bi se mogao odvojiti.",

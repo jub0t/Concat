@@ -134,6 +134,7 @@ impl Studio {
                     crate::panes::account::AccountMsg::SignOutConfirmed,
                 ));
             }
+            Some(Confirm::DeleteTemplate { path, .. }) => self.delete_template(&path),
             Some(Confirm::QuitWithoutSaving { .. }) => {
                 crate::closing("by Quit without saving");
                 log::warn!(
@@ -200,6 +201,13 @@ impl Studio {
                 message: t("account.signOutMessage").into(),
                 action: t("account.signOut").into(),
                 glyph: crate::ui::Glyph::LogOut,
+                ..Default::default()
+            },
+            Confirm::DeleteTemplate { name, .. } => crate::ui::ConfirmData {
+                open: true,
+                title: t("studio.deleteTemplateTitle").into(),
+                message: tf("studio.deleteTemplateMessage", &[name]).into(),
+                action: t("common.delete").into(),
                 ..Default::default()
             },
             Confirm::StopServerJobs { jobs } => crate::ui::ConfirmData {

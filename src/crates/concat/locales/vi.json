@@ -1070,6 +1070,8 @@
   "studio.customPackagesDidNot": "{0} gói tùy chỉnh không tải được; gói đầu tiên: {1}",
   "studio.deleteClip": "Xóa clip",
   "studio.deleteClips": "Xóa {0} clip",
+  "studio.deleteTemplateMessage": "“{0}” và các tệp đã lưu trong đó sẽ bị xóa. Bạn không thể hoàn tác.",
+  "studio.deleteTemplateTitle": "Xóa mẫu?",
   "studio.detachAlready": "Âm thanh của clip này đã được tách.",
   "studio.detachAudio": "Tách âm thanh",
   "studio.detachNoSound": "Clip này không có âm thanh để tách.",

@@ -1070,6 +1070,8 @@
   "studio.customPackagesDidNot": "لم تُحمَّل {0} من الحزم المخصّصة؛ الأولى: {1}",
   "studio.deleteClip": "حذف المقطع",
   "studio.deleteClips": "حذف {0} مقاطع",
+  "studio.deleteTemplateMessage": "سيُحذف «{0}» والملفات المحفوظة فيه. لا يمكنك التراجع عن ذلك.",
+  "studio.deleteTemplateTitle": "حذف القالب؟",
   "studio.detachAlready": "صوت هذا المقطع منفصل بالفعل.",
   "studio.detachAudio": "فصل الصوت",
   "studio.detachNoSound": "لا يحتوي هذا المقطع على صوت لفصله.",

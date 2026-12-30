@@ -1070,6 +1070,8 @@
   "studio.customPackagesDidNot": "{0} कस्टम पैकेज लोड नहीं हुए; पहला: {1}",
   "studio.deleteClip": "क्लिप मिटाएं",
   "studio.deleteClips": "{0} क्लिप मिटाएं",
+  "studio.deleteTemplateMessage": "“{0}” और इसमें सेव की गई फ़ाइलें मिटा दी जाएंगी। आप इसे पहले जैसा नहीं कर सकते।",
+  "studio.deleteTemplateTitle": "टेम्पलेट मिटाएं?",
   "studio.detachAlready": "इस क्लिप का ऑडियो पहले से अलग है।",
   "studio.detachAudio": "ऑडियो अलग करें",
   "studio.detachNoSound": "इस क्लिप में अलग करने के लिए कोई ऑडियो नहीं है।",

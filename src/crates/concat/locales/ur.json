@@ -1070,6 +1070,8 @@
   "studio.customPackagesDidNot": "{0} حسبِ منشا پیکج لوڈ نہیں ہوئے؛ پہلا: {1}",
   "studio.deleteClip": "کلپ حذف کریں",
   "studio.deleteClips": "{0} کلپس حذف کریں",
+  "studio.deleteTemplateMessage": "«{0}» اور اس میں محفوظ فائلیں حذف ہو جائیں گی۔ آپ اسے واپس نہیں لے سکتے۔",
+  "studio.deleteTemplateTitle": "ٹیمپلیٹ حذف کریں؟",
   "studio.detachAlready": "اس کلپ کا آڈیو پہلے ہی الگ ہے۔",
   "studio.detachAudio": "آڈیو الگ کریں",
   "studio.detachNoSound": "اس کلپ میں الگ کرنے کے لیے کوئی آڈیو نہیں۔",

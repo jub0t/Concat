@@ -3080,6 +3080,9 @@ pub enum Confirm {
     StopServerJobs { jobs: usize },
     /// Signing out of the Hub.
     SignOut,
+    /// Deleting the saved template in the folder `path`, called `name`,
+    /// with the files it was saved with.
+    DeleteTemplate { path: String, name: String },
 }
 
 /// One clip on the clipboard: the clip as it was when copied, the place

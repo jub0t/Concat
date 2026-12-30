@@ -1070,6 +1070,8 @@
   "studio.customPackagesDidNot": "{0}টি কাস্টম প্যাকেজ লোড হয়নি; প্রথমটি: {1}",
   "studio.deleteClip": "ক্লিপ মুছুন",
   "studio.deleteClips": "{0}টি ক্লিপ মুছুন",
+  "studio.deleteTemplateMessage": "“{0}” ও এতে সেভ করা ফাইলগুলো মুছে যাবে। এটি আনডু করা যায় না।",
+  "studio.deleteTemplateTitle": "টেমপ্লেট মুছবেন?",
   "studio.detachAlready": "এই ক্লিপের অডিও আগেই আলাদা করা হয়েছে।",
   "studio.detachAudio": "অডিও আলাদা করুন",
   "studio.detachNoSound": "এই ক্লিপে আলাদা করার মতো কোনো অডিও নেই।",

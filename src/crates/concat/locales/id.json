@@ -1070,6 +1070,8 @@
   "studio.customPackagesDidNot": "{0} paket kustom gagal dimuat; yang pertama: {1}",
   "studio.deleteClip": "Hapus klip",
   "studio.deleteClips": "Hapus {0} klip",
+  "studio.deleteTemplateMessage": "“{0}” beserta file yang disimpan di dalamnya akan dihapus. Anda tidak dapat mengurungkannya.",
+  "studio.deleteTemplateTitle": "Hapus template?",
   "studio.detachAlready": "Audio klip ini sudah dilepas.",
   "studio.detachAudio": "Lepas audio",
   "studio.detachNoSound": "Klip ini tidak punya audio untuk dilepas.",

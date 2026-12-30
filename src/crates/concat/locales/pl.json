@@ -1070,6 +1070,8 @@
   "studio.customPackagesDidNot": "Niewczytane własne pakiety: {0}; pierwszy: {1}",
   "studio.deleteClip": "Usuń klip",
   "studio.deleteClips": "Usuń klipy ({0})",
+  "studio.deleteTemplateMessage": "„{0}” i zapisane w nim pliki zostaną usunięte. Nie można tego cofnąć.",
+  "studio.deleteTemplateTitle": "Usunąć szablon?",
   "studio.detachAlready": "Dźwięk tego klipu jest już odłączony.",
   "studio.detachAudio": "Odłącz dźwięk",
   "studio.detachNoSound": "Ten klip nie ma dźwięku do odłączenia.",

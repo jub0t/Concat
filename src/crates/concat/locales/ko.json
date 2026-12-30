@@ -1070,6 +1070,8 @@
   "studio.customPackagesDidNot": "사용자 지정 패키지 {0}개를 불러오지 못했습니다. 첫 번째: {1}",
   "studio.deleteClip": "클립 삭제",
   "studio.deleteClips": "클립 {0}개 삭제",
+  "studio.deleteTemplateMessage": "“{0}”와(과) 그 안에 저장된 파일이 삭제됩니다. 실행 취소할 수 없습니다.",
+  "studio.deleteTemplateTitle": "템플릿을 삭제할까요?",
   "studio.detachAlready": "이 클립의 오디오는 이미 분리되어 있습니다.",
   "studio.detachAudio": "오디오 분리",
   "studio.detachNoSound": "이 클립에는 분리할 오디오가 없습니다.",

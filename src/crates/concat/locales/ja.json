@@ -1070,6 +1070,8 @@
   "studio.customPackagesDidNot": "{0} 個のカスタムパッケージを読み込めませんでした。最初のもの: {1}",
   "studio.deleteClip": "クリップを削除",
   "studio.deleteClips": "{0} 個のクリップを削除",
+  "studio.deleteTemplateMessage": "「{0}」とその中に保存されたファイルが削除されます。元に戻せません。",
+  "studio.deleteTemplateTitle": "テンプレートを削除しますか?",
   "studio.detachAlready": "このクリップの音声はすでに分離されています。",
   "studio.detachAudio": "音声を分離",
   "studio.detachNoSound": "このクリップには分離できる音声がありません。",

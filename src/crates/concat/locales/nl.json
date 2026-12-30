@@ -1070,6 +1070,8 @@
   "studio.customPackagesDidNot": "{0} eigen pakketten zijn niet geladen; het eerste: {1}",
   "studio.deleteClip": "Clip verwijderen",
   "studio.deleteClips": "{0} clips verwijderen",
+  "studio.deleteTemplateMessage": "‘{0}’ en de bestanden die erin zijn opgeslagen worden verwijderd. Je kunt dit niet ongedaan maken.",
+  "studio.deleteTemplateTitle": "Sjabloon verwijderen?",
   "studio.detachAlready": "De audio van deze clip is al losgekoppeld.",
   "studio.detachAudio": "Audio loskoppelen",
   "studio.detachNoSound": "Deze clip heeft geen audio om los te koppelen.",

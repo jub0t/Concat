@@ -487,6 +487,30 @@ mod tests {
         assert_eq!(slots[1].media_id, b.to_string());
     }
 
+    /// Deleting takes the one template and its files, and only ever a
+    /// template: not the shelf, not a folder beside it, not one gone.
+    #[test]
+    fn deleting_takes_one_template_and_nothing_else() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let config = scratch.path().join("config");
+        let (doc, _, _) = template_document();
+        let kept = save(&config, &doc.0, &hd(), "", "Kept").expect("saves");
+        let gone = save(&config, &doc.0, &hd(), "", "Gone").expect("saves");
+        let beside = scratch.path().join("beside");
+        std::fs::create_dir_all(&beside).expect("a folder");
+        std::fs::write(beside.join(MANIFEST), b"{}").expect("writes");
+
+        delete(&config, &gone.path).expect("deletes");
+        assert!(!Path::new(&gone.path).exists());
+        let left: Vec<String> = list(&config).into_iter().map(|held| held.name).collect();
+        assert_eq!(left, ["Kept"]);
+        assert!(delete(&config, &gone.path).is_err(), "gone already");
+        assert!(delete(&config, &beside.to_string_lossy()).is_err());
+        assert!(delete(&config, &templates_dir(&config).to_string_lossy()).is_err());
+        assert!(beside.exists() && Path::new(&kept.path).exists());
+        save(&config, &doc.0, &hd(), "", "Gone").expect("its name is free again");
+    }
+
     #[test]
     fn saving_packs_a_bundle_and_instantiating_fills_it() {
         let scratch = tempfile::tempdir().expect("scratch");

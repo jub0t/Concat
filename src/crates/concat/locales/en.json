@@ -1070,6 +1070,8 @@
   "studio.customPackagesDidNot": "{0} custom packages did not load; the first: {1}",
   "studio.deleteClip": "Delete clip",
   "studio.deleteClips": "Delete {0} clips",
+  "studio.deleteTemplateMessage": "“{0}” and the files saved in it will be deleted. You can't undo this.",
+  "studio.deleteTemplateTitle": "Delete template?",
   "studio.detachAlready": "This clip's audio is already detached.",
   "studio.detachAudio": "Detach audio",
   "studio.detachNoSound": "This clip has no audio to detach.",

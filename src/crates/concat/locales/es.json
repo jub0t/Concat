@@ -1070,6 +1070,8 @@
   "studio.customPackagesDidNot": "{0} paquetes personalizados no se cargaron; el primero: {1}",
   "studio.deleteClip": "Eliminar clip",
   "studio.deleteClips": "Eliminar {0} clips",
+  "studio.deleteTemplateMessage": "Se eliminarán «{0}» y los archivos guardados en ella. No puedes deshacerlo.",
+  "studio.deleteTemplateTitle": "¿Eliminar la plantilla?",
   "studio.detachAlready": "El audio de este clip ya está separado.",
   "studio.detachAudio": "Separar audio",
   "studio.detachNoSound": "Este clip no tiene audio que separar.",

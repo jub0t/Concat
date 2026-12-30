@@ -1070,6 +1070,8 @@
   "studio.customPackagesDidNot": "{0} חבילות מותאמות לא נטענו; הראשונה: {1}",
   "studio.deleteClip": "מחיקת הקליפ",
   "studio.deleteClips": "מחיקת {0} קליפים",
+  "studio.deleteTemplateMessage": "״{0}״ והקבצים ששמורים בה יימחקו. אי אפשר לבטל את הפעולה.",
+  "studio.deleteTemplateTitle": "למחוק את התבנית?",
   "studio.detachAlready": "השמע של הקליפ הזה כבר מנותק.",
   "studio.detachAudio": "ניתוק השמע",
   "studio.detachNoSound": "לקליפ הזה אין שמע לנתק.",

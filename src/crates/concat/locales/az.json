@@ -1070,6 +1070,8 @@
   "studio.customPackagesDidNot": "{0} fərdi paket yüklənmədi; birincisi: {1}",
   "studio.deleteClip": "Klipi sil",
   "studio.deleteClips": "{0} klipi sil",
+  "studio.deleteTemplateMessage": "“{0}” və onda saxlanılan fayllar silinəcək. Bunu geri ala bilməzsiniz.",
+  "studio.deleteTemplateTitle": "Şablon silinsin?",
   "studio.detachAlready": "Bu klipin səsi artıq ayrılıb.",
   "studio.detachAudio": "Səsi ayır",
   "studio.detachNoSound": "Bu klipdə ayırmaq üçün səs yoxdur.",

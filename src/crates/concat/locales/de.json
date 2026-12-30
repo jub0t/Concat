@@ -1070,6 +1070,8 @@
   "studio.customPackagesDidNot": "{0} eigene Pakete wurden nicht geladen; das erste: {1}",
   "studio.deleteClip": "Clip löschen",
   "studio.deleteClips": "{0} Clips löschen",
+  "studio.deleteTemplateMessage": "„{0}“ und die darin gespeicherten Dateien werden gelöscht. Du kannst das nicht rückgängig machen.",
+  "studio.deleteTemplateTitle": "Vorlage löschen?",
   "studio.detachAlready": "Das Audio dieses Clips ist bereits getrennt.",
   "studio.detachAudio": "Audio trennen",
   "studio.detachNoSound": "Dieser Clip hat kein Audio, das sich trennen ließe.",
