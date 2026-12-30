@@ -3,6 +3,7 @@ format = 2
 [effect]
 id = "concat.shake"
 name = "Shake"
+version = 2
 kind = "effect"
 category = "Shake"
 order = 4

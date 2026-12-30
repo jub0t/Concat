@@ -3,6 +3,7 @@ format = 2
 [effect]
 id = "concat.prism-shake"
 name = "Prism Shake"
+version = 2
 kind = "effect"
 category = "Shake"
 order = 7

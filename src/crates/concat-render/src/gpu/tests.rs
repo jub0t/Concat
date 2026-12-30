@@ -1072,6 +1072,50 @@ fn every_shader_package_draws_a_4k_frame_within_its_budget() {
     );
 }
 
+/// A shake moves the picture and leaves its size alone: a ramp is as
+/// steep under every one of them as it is bare, whenever it is looked at.
+/// Each used to enlarge the picture for as long as it was on it, so that
+/// no move showed an edge: a tenth of it cropped away by an Impact that
+/// had long since settled.
+#[test]
+fn a_shake_never_enlarges_the_picture() {
+    let Some(mut gpu) = gpu() else { return };
+    let (width, height) = (256, 144);
+    let ramp = |out: &Frame| {
+        let at = |x: u32| f64::from(out.pixels()[((height / 2 * width + x) * 4) as usize]);
+        at(width * 3 / 4) - at(width / 4)
+    };
+    let bare = ramp(&gpu.render(&plan(width, height, vec![layer(gradient(width, height))])));
+    assert!(bare > 60.0, "the picture is a ramp: {bare}");
+    let catalogue = concat_effects::Catalogue::builtin();
+    for id in ["shake", "impact", "beat-shake", "prism-shake"] {
+        let package = catalogue
+            .get(&format!("concat.{id}"))
+            .expect("a built-in shake");
+        // Without the zoom a hit is asked for by name.
+        let set = BTreeMap::from([("punch".to_owned(), 0.0)]);
+        let pass = package.shader().expect("a shader").pass(
+            &package.resolve(&set),
+            &package.manifest.params,
+            1.0,
+            None,
+            None,
+        );
+        for time in [0.21, 0.4, 1.3, 5.0] {
+            let mut shaken = layer(gradient(width, height));
+            shaken.effects = vec![pass.clone()];
+            let mut p = plan(width, height, vec![shaken]);
+            p.time = concat_core::time::Rational::approximate(time).expect("a rational");
+            let steep = ramp(&gpu.render(&p)) / bare;
+            assert!(
+                (steep - 1.0).abs() < 0.025,
+                "{id} at {time} s draws the picture {:.3} times its size",
+                1.0 / steep
+            );
+        }
+    }
+}
+
 /// A pass reads how long its own clip has been on screen through
 /// `frame.clip_time` - the gap between the frame's own time and where the
 /// clip begins on the timeline, not the timeline's absolute clock. A

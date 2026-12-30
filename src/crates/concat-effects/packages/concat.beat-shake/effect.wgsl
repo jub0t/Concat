@@ -7,7 +7,9 @@
 
 struct Params { bpm: f32, amount: f32, length: f32, punch: f32, blur: f32 }
 
-// A point folded back into the picture, as a mirror at each edge would.
+// A point folded back into the picture, as a mirror at each edge would. It
+// is what fills the sliver a move uncovers: the picture is never enlarged
+// to hide one, which cropped it for as long as the effect was on it.
 fn fold(uv: vec2<f32>) -> vec2<f32> {
     let m = abs(uv - 2.0 * floor(uv * 0.5 + vec2<f32>(0.5)));
     return clamp(m, vec2<f32>(0.0), vec2<f32>(1.0));
@@ -20,14 +22,6 @@ fn through(uv: vec2<f32>, offset: vec2<f32>, angle: f32, zoom: f32) -> vec2<f32>
     let turn = vec2<f32>(cos(angle), sin(angle));
     let back = vec2<f32>(turn.x * d.x + turn.y * d.y, turn.x * d.y - turn.y * d.x) / zoom;
     return fold(back / frame.size + vec2<f32>(0.5));
-}
-
-// How much the frame must be enlarged so a move of `reach` frame heights
-// and a turn of `tilt` radians never shows its edge.
-fn cover(reach: f32, tilt: f32) -> f32 {
-    let wide = max(frame.size.x / frame.size.y, frame.size.y / frame.size.x);
-    let turned = cos(tilt) + sin(tilt) * wide;
-    return turned * (1.0 + 2.0 * reach);
 }
 
 // Smooth noise in -1..1: a value at every whole number of `t`, eased
@@ -53,7 +47,7 @@ fn camera(uv: vec2<f32>, shutter: f32) -> vec2<f32> {
     let offset = vec2<f32>(cos(a), sin(a)) * 0.045 * amount * decay * ring;
     let angle = 0.02 * amount * decay * ring * select(1.0, -1.0, hash(vec2<f32>(n, 13.0), 3.0) > 0.5);
     let zoom = 1.0 + 0.2 * clamp(params.punch, 0.0, 100.0) / 100.0 * exp(-4.0 * since / length);
-    return through(uv, offset, angle, zoom * cover(0.045 * amount, 0.02 * amount));
+    return through(uv, offset, angle, zoom);
 }
 
 // Instants the shutter is open for, averaged: a fast move smears along
