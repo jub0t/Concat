@@ -58,6 +58,7 @@ ArchitecturesInstallIn64BitMode={#Arch}
 ; administrator to install a video editor into one's own account.
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
+ChangesAssociations=yes
 ; Follow Windows' display language when the setup speaks it, and ask only
 ; when it does not.
 ShowLanguageDialog=auto
@@ -114,6 +115,22 @@ Name: "{autoprograms}\Concat"; Filename: "{app}\concat.exe"; IconFilename: "{app
 ; it turns off Settings > General > Draw on the GPU, which that window hides.
 Name: "{autoprograms}\Concat (safe graphics)"; Filename: "{app}\concat.exe"; Parameters: "--software"; IconFilename: "{app}\concat.ico"
 Name: "{autodesktop}\Concat"; Filename: "{app}\concat.exe"; IconFilename: "{app}\concat.ico"; Tasks: desktopicon
+
+[Registry]
+; Add an editing verb, not a default player association. The selected
+; video is handed to the same quick-edit path as the launch screen's drop.
+; Register common extensions as well: an installed player may not expose
+; the shared video verb. Keep this list in step with concat.wxs.
+#define VideoTypeCount 21
+#dim VideoTypes[VideoTypeCount] {"video", ".mp4", ".m4v", ".mkv", ".mov", ".avi", ".webm", ".wmv", ".mpeg", ".mpg", ".m2v", ".ts", ".mts", ".m2ts", ".flv", ".3gp", ".3g2", ".ogv", ".vob", ".asf", ".mxf"}
+#define VideoTypeIndex 0
+#sub AddVideoVerb
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\{#VideoTypes[VideoTypeIndex]}\shell\Concat.Edit"; ValueType: string; ValueData: "Edit with Concat"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\{#VideoTypes[VideoTypeIndex]}\shell\Concat.Edit"; ValueName: "Icon"; ValueType: string; ValueData: "{app}\concat.ico"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\{#VideoTypes[VideoTypeIndex]}\shell\Concat.Edit"; ValueName: "MultiSelectModel"; ValueType: string; ValueData: "Single"
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\{#VideoTypes[VideoTypeIndex]}\shell\Concat.Edit\command"; ValueType: string; ValueData: """{app}\concat.exe"" --edit ""%1"""
+#endsub
+#for {VideoTypeIndex = 0; VideoTypeIndex < VideoTypeCount; VideoTypeIndex++} AddVideoVerb
 
 [Run]
 Filename: "{app}\concat.exe"; Description: "{cm:LaunchProgram,Concat}"; Flags: nowait postinstall skipifsilent
