@@ -120,7 +120,14 @@ impl Book {
                 status.stage = Some(stage.clone());
                 status.fraction = f64::from(*fraction).clamp(0.0, 1.0);
             }
-            Event::CaptionsDone { .. } | Event::ModelsDone { .. } => {
+            Event::CaptionsDone { segments, .. } => {
+                status.state = JobState::Done;
+                status.fraction = 1.0;
+                // Kept with the job, so a caller following by status
+                // hears what the event's listeners heard.
+                status.segments = Some(segments.clone());
+            }
+            Event::ModelsDone { .. } => {
                 status.state = JobState::Done;
                 status.fraction = 1.0;
             }
