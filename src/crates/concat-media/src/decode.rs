@@ -1777,7 +1777,10 @@ mod tests {
     /// frame, and a seek lands where the caller meant.
     #[test]
     fn a_stream_that_starts_late_is_read_from_its_first_frame() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/starts-at-1.4s.ts");
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/fixtures/starts-at-1.4s.mpegts"
+        );
         let mut decoder = Decoder::open(path, &DecodeOptions::default()).expect("opens");
         let first = decoder.next_frame().expect("decodes").expect("a frame");
         assert_eq!((first.width(), first.height()), (64, 64));

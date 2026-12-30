@@ -507,6 +507,7 @@ export component Seat inherits Rectangle {
             menu-height: Editor.menu-height;
             menu-token: Editor.menu-token;
             clip-context(id) => { Editor.clip-context(id); }
+            gap-context(at, y) => { Editor.gap-context(at, y); }
             menu-selected(id) => { Editor.menu-selected(id); }
             band-selected(a, b, c, d, additive) => { Editor.band-selected(a, b, c, d, additive); }
             scrolled(seconds) => { Editor.scrolled(seconds); }
