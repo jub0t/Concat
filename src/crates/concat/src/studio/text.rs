@@ -493,9 +493,9 @@ pub(super) fn lane_look_after(
 #[cfg(test)]
 mod tests {
     use concat_doc::commands::{Command, Cue, ItemPatch};
-    use concat_doc::model::{CaptionLook, Color, ItemId, LaneId, Title};
+    use concat_doc::model::{CaptionLook, Color, ItemId, LaneId, TimedWord, Title};
 
-    use super::lane_look_after;
+    use super::{clip_edit_commands, lane_look_after};
     use crate::doc_view::{self, bench::Bench, dur, tick};
 
     /// Two captions on a lane, with a title typed by hand beside them.
@@ -569,5 +569,98 @@ mod tests {
         paint(&mut bench, b, red);
         let next = after(&bench, &both).expect("both in one style");
         assert_eq!(next.title.color, red);
+    }
+
+    /// Captions made from speech, moved together, stay where they were put:
+    /// all of them or some, to one height or each by as much. Their timed
+    /// words once told the lane's look apart from their own, and the lane
+    /// put every one of them back.
+    /// https://github.com/jub0t/Concat/issues/1120
+    #[test]
+    fn captions_moved_together_stay_where_they_are_put() {
+        let mut bench = Bench::new();
+        let cue = |at: f64| Cue {
+            start: tick(at),
+            len: concat_doc::TickLen::new(dur(1.0).get()).expect("a length"),
+            words: "said".into(),
+            times: vec![TimedWord {
+                start: 0.0,
+                end: 0.4,
+                from: 0,
+                to: 4,
+                ..TimedWord::default()
+            }],
+            heard: None,
+        };
+        let look = CaptionLook {
+            offset_y: 0.35,
+            ..CaptionLook::default()
+        };
+        bench.apply(&Command::PlaceCaptions {
+            cues: vec![cue(0.0), cue(2.0), cue(4.0)],
+            look,
+            lane: None,
+        });
+        let lane = doc_view::lanes(bench.doc())
+            .into_iter()
+            .find(|lane| {
+                doc_view::lane(bench.doc(), *lane).is_some_and(|lane| lane.captions.is_some())
+            })
+            .expect("a caption lane");
+        let on: Vec<ItemId> = doc_view::on_lane(bench.doc(), lane)
+            .map(|(id, _)| id)
+            .collect();
+        let heights = |bench: &Bench| -> Vec<f64> {
+            on.iter()
+                .map(|id| {
+                    let item = doc_view::item(bench.doc(), *id).expect("there");
+                    item.picture.offset_y.value
+                })
+                .collect()
+        };
+        // What `commit_now` lands for captions an echo has moved.
+        let land = |bench: &mut Bench, moved: &[(ItemId, f64)]| {
+            let mut echo = Bench {
+                document: bench.document.clone(),
+            };
+            for (item, offset_y) in moved {
+                echo.apply(&Command::SetClipTransform {
+                    item: *item,
+                    scale: None,
+                    offset_x: None,
+                    offset_y: Some(*offset_y),
+                    rotation: None,
+                    stretch_x: None,
+                    stretch_y: None,
+                });
+            }
+            let ids: Vec<String> = moved.iter().map(|(id, _)| id.to_string()).collect();
+            let mut commands: Vec<Command> = moved
+                .iter()
+                .flat_map(|(id, _)| {
+                    let before = doc_view::item(bench.doc(), *id).expect("there");
+                    let after = doc_view::item(echo.doc(), *id).expect("there");
+                    clip_edit_commands(*id, before, after, true)
+                })
+                .collect();
+            let held = doc_view::lane(bench.doc(), lane)
+                .and_then(|lane| lane.captions.clone())
+                .expect("a look");
+            if let Some(next) = lane_look_after(echo.doc(), lane, &ids, &held) {
+                commands.push(Command::SetCaptionLook {
+                    lane,
+                    look: Some(next),
+                });
+            }
+            bench.apply(&Command::Batch { commands });
+        };
+
+        assert_eq!(heights(&bench), [0.35, 0.35, 0.35]);
+        land(&mut bench, &[(on[0], -0.2), (on[1], -0.2), (on[2], -0.2)]);
+        assert_eq!(heights(&bench), [-0.2, -0.2, -0.2], "all, to one height");
+        land(&mut bench, &[(on[0], 0.1), (on[1], 0.1)]);
+        assert_eq!(heights(&bench), [0.1, 0.1, -0.2], "two of three");
+        land(&mut bench, &[(on[0], 0.2), (on[1], 0.2), (on[2], -0.1)]);
+        assert_eq!(heights(&bench), [0.2, 0.2, -0.1], "each by as much");
     }
 }
