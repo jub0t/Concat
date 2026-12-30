@@ -82,6 +82,8 @@ pub enum Action {
     Mask,
     /// `preview.frame`, as an image.
     PreviewFrame,
+    /// `media.filmstrip`, as an image.
+    Filmstrip,
 }
 
 /// How a reply is shown to the agent.
@@ -257,6 +259,23 @@ pub fn catalogue() -> Vec<Tool> {
             Summary,
         )
         .idempotent(),
+        Tool {
+            name: "media_filmstrip",
+            title: "Filmstrip of a video file",
+            description: "A horizontal strip of `count` frames (1-60) from a video `file` (an absolute path) at `height` pixels (16-240), evenly across `from`..`to` seconds (the whole file when absent), returned as one image so you can inspect source footage without placing it on the timeline.",
+            read_only: true,
+            destructive: false,
+            idempotent: true,
+            action: Action::Filmstrip,
+        },
+        method(
+            "media_peaks",
+            "Audio loudness peaks",
+            "The loudness outline of a media `file`'s sound: `min` (-1..0) and `max` (0..1) sample peaks at `perSecond` slices a second (20 by default; lower values such as 2-5 keep output compact for long files) for locating speech, silence or beats without decoding audio. Optional `stream` picks an audio stream index; optional `path` caches the outline in an open project folder.",
+            "media.peaks",
+            Raw,
+        )
+        .reading(),
         method(
             "edit_apply",
             "Apply an edit",
@@ -670,6 +689,7 @@ fn input_schema(schemas: &Schemas, tool: &Tool) -> Option<Value> {
             Some(schema)
         }
         Action::PreviewFrame => schemas.method("preview.frame"),
+        Action::Filmstrip => schemas.method("media.filmstrip"),
         Action::Mask => {
             let update = schemas.command("updateClip")?;
             let mut masks = update
@@ -780,6 +800,7 @@ fn run(tool: &Tool, arguments: Value, context: Context<'_>) -> Result<Outcome, A
         }
         Action::ExportWait => export_wait(arguments, backend, context.cancelled, context.progress),
         Action::PreviewFrame => preview(arguments, backend),
+        Action::Filmstrip => filmstrip(arguments, backend),
         Action::Mask => {
             let result = backend.call(mask(arguments)?)?;
             Ok(Outcome::json(summary::view(&result)))
@@ -1004,6 +1025,44 @@ fn preview(mut arguments: Value, backend: &mut dyn Backend) -> Result<Outcome, A
     })
 }
 
+/// `media_filmstrip`: the contact strip as an image.
+fn filmstrip(arguments: Value, backend: &mut dyn Backend) -> Result<Outcome, ApiError> {
+    let count = arguments
+        .get("count")
+        .and_then(Value::as_u64)
+        .map(|count| count.clamp(1, 60));
+    let result = backend.call(request("media.filmstrip", arguments)?)?;
+    let Some(png) = result.get("png").and_then(Value::as_str) else {
+        return Ok(Outcome::json(result));
+    };
+    let label = match count {
+        Some(1) => format!(
+            "Filmstrip of 1 frame, {}×{}.",
+            result["width"], result["height"]
+        ),
+        Some(count) => format!(
+            "Filmstrip of {count} frames, {}×{}.",
+            result["width"], result["height"]
+        ),
+        None => format!("Filmstrip, {}×{}.", result["width"], result["height"]),
+    };
+    let mut structured = json!({
+        "width": result["width"],
+        "height": result["height"],
+    });
+    if let Some(count) = count {
+        structured["count"] = json!(count);
+    }
+    Ok(Outcome {
+        content: vec![
+            json!({ "type": "image", "data": png, "mimeType": "image/png" }),
+            json!({ "type": "text", "text": label }),
+        ],
+        structured: Some(structured),
+        is_error: false,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1031,6 +1090,14 @@ mod tests {
             (
                 "media_import",
                 json!({ "path": "/tmp/Cut", "file": "/tmp/a.mp4" }),
+            ),
+            (
+                "media_filmstrip",
+                json!({ "file": "/tmp/a.mp4", "from": 0.0, "to": 5.0, "count": 4, "height": 90 }),
+            ),
+            (
+                "media_peaks",
+                json!({ "file": "/tmp/a.mp4", "perSecond": 10.0 }),
             ),
             (
                 "edit_apply",
@@ -1212,6 +1279,7 @@ mod tests {
                     request("export.status", sample)
                 }
                 Action::PreviewFrame => request("preview.frame", sample.clone()),
+                Action::Filmstrip => request("media.filmstrip", sample.clone()),
                 Action::Mask => mask(sample.clone()),
             };
             let built = built.unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -1353,5 +1421,48 @@ mod tests {
             ]);
             assert_eq!(figures(&heard), [99.9, 100.0], "{ended}");
         }
+    }
+
+    #[test]
+    fn filmstrip_returns_an_image_block_and_clamps_count() {
+        let reply = json!({
+            "width": 320,
+            "height": 64,
+            "png": "iVBORw0KGgo",
+        });
+        let mut backend = Replay {
+            statuses: vec![reply.clone()],
+            next: 0,
+        };
+        let many = filmstrip(
+            json!({ "file": "/tmp/a.mp4", "count": 99, "height": 64 }),
+            &mut backend,
+        )
+        .expect("filmstrip");
+        assert!(!many.is_error);
+        assert_eq!(
+            many.content[0],
+            json!({ "type": "image", "data": "iVBORw0KGgo", "mimeType": "image/png" })
+        );
+        assert_eq!(many.content[1]["type"], "text");
+        assert_eq!(many.content[1]["text"], "Filmstrip of 60 frames, 320×64.");
+        let structured = many.structured.expect("structured");
+        assert_eq!(
+            structured,
+            json!({ "width": 320, "height": 64, "count": 60 })
+        );
+        assert!(structured.get("png").is_none());
+
+        let mut backend = Replay {
+            statuses: vec![reply],
+            next: 0,
+        };
+        let one = filmstrip(
+            json!({ "file": "/tmp/a.mp4", "count": 1, "height": 64 }),
+            &mut backend,
+        )
+        .expect("filmstrip");
+        assert_eq!(one.content[1]["text"], "Filmstrip of 1 frame, 320×64.");
+        assert_eq!(one.structured.expect("structured")["count"], 1);
     }
 }
