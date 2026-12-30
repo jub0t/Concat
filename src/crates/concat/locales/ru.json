@@ -680,6 +680,7 @@
   "previewPane.exitFullScreen": "Выйти из полноэкранного режима",
   "previewPane.fitFramePane": "Вписать кадр в панель",
   "previewPane.fullScreen": "Просмотр во весь экран",
+  "previewPane.grabFrame": "Быстро сохранить кадр",
   "previewPane.half": "Половина",
   "previewPane.lookPreview": "Предпросмотр · дважды щёлкните карточку, чтобы добавить",
   "previewPane.nextFrame": "Следующий кадр",

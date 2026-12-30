@@ -680,6 +680,7 @@
   "previewPane.exitFullScreen": "Quitter le plein écran",
   "previewPane.fitFramePane": "Ajuster l'image au panneau",
   "previewPane.fullScreen": "Aperçu en plein écran",
+  "previewPane.grabFrame": "Enregistrer rapidement l’image vidéo",
   "previewPane.half": "Moitié",
   "previewPane.lookPreview": "Aperçu · double-cliquez sur la carte pour l’ajouter",
   "previewPane.nextFrame": "Image suivante",

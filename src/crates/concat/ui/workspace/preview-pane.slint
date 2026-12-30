@@ -921,9 +921,9 @@ export component PreviewPane inherits Rectangle {
     /// Whether a point off the frame, in fractions of it, is on a picture
     /// that a press there would take.
     pure callback stage-hit(x: float, y: float) -> bool;
-    /// The picture's right-click menu chose Save Video Frame As.
-    /// https://github.com/jub0t/Concat/issues/238
-    callback save-frame();
+    in property <string> keys-save-frame;
+    in property <string> keys-grab-frame;
+    callback frame-action(action: string);
     /// Bumped on every right-click on the picture; opens `frame-menu`.
     property <int> frame-token;
     callback stage-grip-pressed(id: string, grip: int, x: float, y: float);
@@ -1576,7 +1576,7 @@ export component PreviewPane inherits Rectangle {
         }
     }
 
-    // The picture's right-click menu: one row, hosted here so its surface
+    // The picture's right-click menu, hosted here so its surface
     // is the whole pane rather than the picture it was opened over.
     // https://github.com/jub0t/Concat/issues/238
     frame-menu := ContextMenu {
@@ -1590,19 +1590,26 @@ export component PreviewPane inherits Rectangle {
                 label: I18n.t("previewPane.saveFrameAs"),
                 kind: MenuRow.action,
                 glyph: Glyph.image,
-                shortcut: "",
-                enabled: true,
+                shortcut: root.keys-save-frame,
+                enabled: root.source-name == "",
+                danger: false,
+                checkable: false,
+                checked: false,
+            },
+            {
+                id: "grab-frame",
+                label: I18n.t("previewPane.grabFrame"),
+                kind: MenuRow.action,
+                glyph: Glyph.image,
+                shortcut: root.keys-grab-frame,
+                enabled: root.source-name == "",
                 danger: false,
                 checkable: false,
                 checked: false,
             },
         ];
-        menu-height: MenuMetrics.action + MenuMetrics.padding;
+        menu-height: 2 * MenuMetrics.action + MenuMetrics.padding;
         token: root.frame-token;
-        selected(id) => {
-            if (id == "save-frame") {
-                root.save-frame();
-            }
-        }
+        selected(id) => { root.frame-action(id); }
     }
 }

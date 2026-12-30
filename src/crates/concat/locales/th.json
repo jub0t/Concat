@@ -680,6 +680,7 @@
   "previewPane.exitFullScreen": "ออกจากโหมดเต็มจอ",
   "previewPane.fitFramePane": "ปรับเฟรมให้พอดีแผง",
   "previewPane.fullScreen": "แสดงตัวอย่างเต็มจอ",
+  "previewPane.grabFrame": "บันทึกเฟรมวิดีโออย่างรวดเร็ว",
   "previewPane.half": "ครึ่ง",
   "previewPane.lookPreview": "ดูตัวอย่าง · ดับเบิลคลิกที่การ์ดเพื่อเพิ่ม",
   "previewPane.nextFrame": "เฟรมถัดไป",

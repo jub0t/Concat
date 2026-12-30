@@ -15,6 +15,8 @@ impl Studio {
     pub fn shortcut(&mut self, action: &str) {
         log::debug!("shortcut: {action}");
         match action {
+            "save-frame" => self.save_frame(false),
+            "grab-frame" => self.save_frame(true),
             // The selected clips when there are any, as the tray's button
             // and the menu split: the chord cut every track under the
             // playhead whatever was selected, titles and music with it.

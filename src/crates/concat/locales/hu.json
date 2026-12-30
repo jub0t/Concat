@@ -680,6 +680,7 @@
   "previewPane.exitFullScreen": "Kilépés a teljes képernyőből",
   "previewPane.fitFramePane": "Képkocka igazítása a panelhez",
   "previewPane.fullScreen": "Teljes képernyős előnézet",
+  "previewPane.grabFrame": "Videóképkocka gyors mentése",
   "previewPane.half": "Fél",
   "previewPane.lookPreview": "Előnézet · dupla kattintás a kártyán a hozzáadáshoz",
   "previewPane.nextFrame": "Következő képkocka",

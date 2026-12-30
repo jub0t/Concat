@@ -31,6 +31,9 @@ concurrency:
   group: ci-${{ inputs.ref || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
 jobs:
   # The checks that need no libraries, in a job of their own: a string
   # slip or an unformatted line fails here in a minute, and no longer

@@ -680,6 +680,7 @@
   "previewPane.exitFullScreen": "退出全屏",
   "previewPane.fitFramePane": "使画面适合面板",
   "previewPane.fullScreen": "全屏预览",
+  "previewPane.grabFrame": "快速保存视频帧",
   "previewPane.half": "一半",
   "previewPane.lookPreview": "预览 · 双击卡片即可添加",
   "previewPane.nextFrame": "下一帧",

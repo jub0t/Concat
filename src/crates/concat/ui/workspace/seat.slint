@@ -270,7 +270,9 @@ export component Seat inherits Rectangle {
             }
             stage-dragged(x, y, snap) => { Editor.stage-dragged(x, y, snap); }
             stage-released => { Editor.stage-released(); }
-            save-frame => { Editor.save-frame(); }
+            keys-save-frame: Editor.keys-save-frame;
+            keys-grab-frame: Editor.keys-grab-frame;
+            frame-action(action) => { Editor.shortcut(action); }
         }
 
     if root.kind == PaneKind.inspector: ConfigPane {

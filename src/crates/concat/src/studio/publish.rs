@@ -64,6 +64,8 @@ impl Studio {
         editor.set_keys_delete_right(hint("delete-right").into());
         editor.set_keys_pan(hint("pan").into());
         editor.set_keys_preview_axis(hint("preview-axis").into());
+        editor.set_keys_save_frame(hint("save-frame").into());
+        editor.set_keys_grab_frame(hint("grab-frame").into());
         self.publish_lanes(app, models);
         self.publish_chrome(app, models);
         self.publish_dock(app, models);
