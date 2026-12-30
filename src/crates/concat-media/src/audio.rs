@@ -1578,7 +1578,9 @@ struct Feed<'a> {
     path: &'a Path,
     next: Option<ffmpeg::Packet>,
     done: bool,
-    /// When the packet last written stops showing, in seconds.
+    /// When the last shown of the packets written stops showing, in
+    /// seconds. Not the last written: a picture coded out of order ends on
+    /// one shown before others already written.
     end: Rational,
 }
 
@@ -1647,7 +1649,7 @@ impl<'a> Feed<'a> {
         if let Some(ticks) = packet.pts().or(packet.dts())
             && let Some(end) = ffi::seconds(ticks + packet.duration(), self.from)
         {
-            self.end = end;
+            self.end = self.end.max(end);
         }
         packet.set_stream(self.stream);
         packet.rescale_ts(self.from, self.to);
@@ -1987,6 +1989,63 @@ mod tests {
             counts[1] > 150,
             "the sound is there too, not {} packets",
             counts[1]
+        );
+    }
+
+    /// A picture coded out of order ends on a packet shown before others
+    /// already written, and that packet's end was taken for the picture's:
+    /// the sound's last packets were dropped, up to 53 ms of every export.
+    #[test]
+    fn the_mux_keeps_the_sound_to_the_last_frame_of_a_picture_coded_out_of_order() {
+        use crate::{EncodeOptions, Encoder, FrameSink};
+        use concat_core::frame::Frame;
+        use concat_core::time::FrameRate;
+
+        let dir = std::env::temp_dir().join(format!("concat-mux-order-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let (video, audio) = (dir.join("picture.mp4"), dir.join("sound.m4a"));
+        let output = dir.join("joined.mp4");
+
+        let mut encoder = Encoder::create(
+            &video,
+            320,
+            180,
+            FrameRate::THIRTY,
+            &EncodeOptions::default(),
+        )
+        .expect("the linked FFmpeg encodes h264");
+        let frame = Frame::black(320, 180);
+        for _ in 0..60 {
+            encoder.write_frame(&frame).expect("writes");
+        }
+        encoder.finish().expect("finishes");
+        // Closed before the folder goes: Windows removes no open file.
+        drop(encoder);
+        silent_aac(&audio, 2.0);
+        mux(&video, &audio, &output).expect("muxes");
+
+        // When each stream's last shown packet ends, in seconds.
+        let mut ends = [0.0f64; 2];
+        {
+            let mut input = ffmpeg::format::input(&output).expect("opens");
+            for item in input.packets() {
+                let (stream, packet) = item.expect("reads");
+                let end = packet.pts().expect("a stamp") + packet.duration();
+                let end = end as f64 * f64::from(stream.time_base());
+                ends[stream.index()] = ends[stream.index()].max(end);
+            }
+        }
+        std::fs::remove_dir_all(&dir).expect("removes test files");
+        assert!(
+            (ends[0] - 2.0).abs() < 1e-6,
+            "the picture ends at {}",
+            ends[0]
+        );
+        assert!(
+            ends[1] >= ends[0],
+            "the sound ends at {} under a picture that ends at {}",
+            ends[1],
+            ends[0]
         );
     }
 
