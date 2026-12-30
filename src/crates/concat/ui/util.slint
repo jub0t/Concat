@@ -55,14 +55,17 @@ export global Fmt {
     // disagrees with its own frame field near the boundaries. NDF runs
     // slightly behind the clock at NTSC rates; that is the standard trade.
     public pure function frames-timecode(seconds: float, rate: float) -> string {
-        return Fmt.pad2(Math.floor(Fmt.total-frames(seconds, rate) / Math.round(rate) / 3600))
-            + ":" + Fmt.pad2(Math.mod(Math.floor(Fmt.total-frames(seconds, rate) / Math.round(rate) / 60), 60))
-            + ":" + Fmt.pad2(Math.mod(Math.floor(Fmt.total-frames(seconds, rate) / Math.round(rate)), 60))
-            + ":" + Fmt.pad2(Math.mod(Fmt.total-frames(seconds, rate), Math.round(rate)));
+        return Fmt.timecode-at-frame(Math.floor(Math.max(0, seconds) * rate), rate);
     }
 
-    pure function total-frames(seconds: float, rate: float) -> int {
-        return Math.floor(Math.max(0, seconds) * rate);
+    // The preview already has a frame number. Going through seconds and
+    // back can round it down a frame (63 at 30 fps, for example).
+    public pure function timecode-at-frame(frames: int, rate: float) -> string {
+        let fps = Math.round(rate);
+        return Fmt.pad2(Math.floor(frames / fps / 3600))
+            + ":" + Fmt.pad2(Math.mod(Math.floor(frames / fps / 60), 60))
+            + ":" + Fmt.pad2(Math.mod(Math.floor(frames / fps), 60))
+            + ":" + Fmt.pad2(Math.mod(frames, fps));
     }
 
     public pure function decibels(v: float) -> string {
@@ -81,10 +84,9 @@ export global Fmt {
     // ticks" rather than dividing by it.
     pure callback tick-interval(seconds-per-pixel: float) -> float;
 
-    // hh:mm:ss:ff -> frames. The monitor counts in frames, so its field parses
-    // in frames; `parse-timecode` above stops at seconds and would drop the
-    // one field that makes a monitor a monitor. Rust, for want of split().
-    pure callback parse-frames(text: string, rate: float) -> float;
+    // The monitor takes a timecode or a signed frame offset from the
+    // current frame. The In/Out fields use parse-timecode above.
+    pure callback parse-frames(text: string, rate: float, current: float) -> float;
 }
 
 export global Curves {

@@ -49,10 +49,37 @@ pub fn parse_timecode(text: &str) -> f32 {
         .sum()
 }
 
+/// A signed frame count moves from the playhead ("+10", "-10f") or from
+/// the timecode written before it ("00:00:01:00+10f").
+pub fn parse_frames(text: &str, rate: f32, current: f32) -> f32 {
+    let text = text.trim();
+    let Some(at) = text.find(['+', '-']) else {
+        return absolute_frames(text, rate);
+    };
+    let (base, offset) = text.split_at(at);
+    let Ok(offset) = offset.strip_suffix('f').unwrap_or(offset).parse::<i32>() else {
+        return current;
+    };
+    let from = if base.is_empty() {
+        current
+    } else {
+        // A bad base must not silently turn into an offset from zero.
+        if base.matches(':').count() > 3
+            || !base
+                .split(':')
+                .all(|part| part.trim().parse::<u32>().is_ok())
+        {
+            return current;
+        }
+        absolute_frames(base, rate)
+    };
+    (from + offset as f32).max(0.0)
+}
+
 /// "hh:mm:ss:ff" -> frames. Short forms count from the right, so "12" is
 /// twelve frames and "3:00" is three seconds — which is how anyone types into
 /// a timecode field that is already showing them the shape.
-pub fn parse_frames(text: &str, rate: f32) -> f32 {
+fn absolute_frames(text: &str, rate: f32) -> f32 {
     let fps = rate.round().max(1.0);
     let parts: Vec<f32> = text
         .split(':')
@@ -384,6 +411,43 @@ pub fn hex_rgba(colour: slint::Color) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signed_frame_counts_move_from_the_playhead() {
+        for (text, frame) in [("+10", 70.0), ("+10f", 70.0), ("-10", 50.0), ("-10f", 50.0)] {
+            assert_eq!(parse_frames(text, 30.0, 60.0), frame, "{text}");
+        }
+        assert_eq!(parse_frames("-10", 30.0, 3.0), 0.0);
+        assert_eq!(parse_frames("+10", 29.97, 1795.0), 1805.0);
+    }
+
+    #[test]
+    fn a_typed_timecode_supplies_its_own_starting_frame() {
+        assert_eq!(parse_frames("00:00:01:00+10f", 30.0, 60.0), 40.0);
+        assert_eq!(parse_frames("00:00:01:00-10", 30.0, 60.0), 20.0);
+        assert_eq!(parse_frames("00:00:59:29+1", 29.97, 60.0), 1800.0);
+        assert_eq!(parse_frames("1:00-1f", 23.976, 60.0), 23.0);
+        assert_eq!(parse_frames("12", 30.0, 60.0), 12.0);
+        assert_eq!(parse_frames("3:00", 30.0, 60.0), 90.0);
+        assert_eq!(parse_frames("01:02:03:04", 29.97, 60.0), 111694.0);
+    }
+
+    #[test]
+    fn an_invalid_frame_offset_leaves_the_playhead_in_place() {
+        for text in [
+            "+",
+            "-f",
+            "+1.5",
+            "+10ff",
+            "--2",
+            "1:00+2-3",
+            "bad+10",
+            "1::00-1",
+            "+99999999999",
+        ] {
+            assert_eq!(parse_frames(text, 30.0, 60.0), 60.0, "{text}");
+        }
+    }
 
     #[test]
     fn a_typed_colour_is_read_in_every_length_and_refused_otherwise() {
