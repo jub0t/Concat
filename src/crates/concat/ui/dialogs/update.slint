@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Glyph } from "../icons.slint";
+import { ActionPair, Button, Modal, Progress } from "../primitives/modal.slint";
+
+/// A newer release, offered as Concat starts. Rust finds it and fills this.
+export struct UpdateSheetData {
+    open: bool,
+    /// "Concat 0.2.16"
+    name: string,
+    /// "You have Concat 0.2.15."
+    standing: string,
+    /// What the release is about, in a sentence, and what is new in it, a
+    /// few words each. Either may be missing.
+    summary: string,
+    news: [string],
+    /// Installing closes Concat, the project saved first. Not so where the
+    /// package is handed to the system's own installer.
+    closes: bool,
+    installing: bool,
+    progress: float,
+    transferred: string,
+}
+
+export component UpdateDialog inherits Modal {
+    in property <UpdateSheetData> data;
+
+    callback later();
+    callback notes();
+    callback install();
+    callback cancel();
+
+    open: root.data.open;
+    title: I18n.t("update.title");
+    glyph: Glyph.import;
+    surface-width: 440px;
+    // A download runs until it is done or cancelled by its own button.
+    dismissable: !root.data.installing;
+
+    closed => { root.later(); }
+
+    changed open => {
+        if (root.open) {
+            keys.focus();
+        }
+    }
+
+    // Escape puts it off. Return does nothing: the sheet comes up by
+    // itself, over a key that was meant for something else.
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                if (!root.data.installing) {
+                    root.later();
+                }
+                return accept;
+            }
+            reject
+        }
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 14px;
+
+            VerticalLayout {
+                spacing: 4px;
+
+                Text {
+                    text: root.data.name;
+                    color: Theme.fg;
+                    font-size: 20px;
+                    font-weight: Theme.weight-title;
+                }
+
+                Text {
+                    text: root.data.standing;
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs;
+                    wrap: word-wrap;
+                }
+            }
+
+            if root.data.summary != "": Text {
+                text: root.data.summary;
+                color: Theme.fg;
+                font-size: Theme.fs-prose;
+                wrap: word-wrap;
+            }
+
+            if root.data.news.length > 0: VerticalLayout {
+                spacing: 6px;
+
+                for line in root.data.news: HorizontalLayout {
+                    spacing: 8px;
+
+                    Rectangle {
+                        width: 4px;
+
+                        Rectangle {
+                            y: 7px;
+                            width: 4px;
+                            height: 4px;
+                            border-radius: 2px;
+                            background: Theme.fg-dim;
+                        }
+                    }
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: line;
+                        color: Theme.fg;
+                        font-size: Theme.fs-prose;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
+            if root.data.closes && !root.data.installing: Text {
+                text: I18n.t("update.closes");
+                color: Theme.fg-muted;
+                font-size: Theme.fs;
+                wrap: word-wrap;
+            }
+
+            if root.data.installing: VerticalLayout {
+                spacing: 6px;
+
+                Progress { value: root.data.progress; live: true; }
+
+                Text {
+                    text: root.data.transferred;
+                    color: Theme.fg-muted;
+                    font-family: Theme.font-technical;
+                    font-size: Theme.fs-sm;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                Button {
+                    label: I18n.t("update.notes");
+                    ghost: true;
+                    away: true;
+                    clicked => { root.notes(); }
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                if !root.data.installing: ActionPair {
+                    cancel-label: I18n.t("settings.restartLater");
+                    action-label: I18n.t("update.now");
+                    cancel => { root.later(); }
+                    act => { root.install(); }
+                }
+
+                if root.data.installing: Button {
+                    label: I18n.t("common.cancel");
+                    clicked => { root.cancel(); }
+                }
+            }
+        }
+    }
+}

@@ -1990,6 +1990,12 @@ impl Studio {
             same_relink,
             |data| app.set_relink(data),
         );
+        set_changed(
+            app.get_update(),
+            self.update.data(self),
+            same_update,
+            |data| app.set_update(data),
+        );
         app.set_confirm(self.confirm_data());
 
         // The speech sheets, and the lists they choose from.

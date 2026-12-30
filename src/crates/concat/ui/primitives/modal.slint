@@ -400,6 +400,9 @@ export component Button inherits Rectangle {
     /// sits beside a field and says what it does with its mark: the eye
     /// that shows a token. The label is not drawn; it is the tooltip.
     in property <bool> square;
+    /// Opens a page in the browser: the arrow out of the window follows the
+    /// words, as it does on the start screen's links.
+    in property <bool> away;
 
     callback clicked();
 
@@ -418,7 +421,7 @@ export component Button inherits Rectangle {
     // result is a loop.
     min-width: root.block ? 0px
         : root.square ? (root.large ? 34px : 28px)
-        : text.preferred-width + root.mark + root.gap + (root.large ? 32px : 24px);
+        : text.preferred-width + root.mark + root.gap + (root.away ? 18px : 0px) + (root.large ? 32px : 24px);
     max-width: root.square ? (root.large ? 34px : 28px) : 100000px;
     border-radius: Theme.r;
     opacity: root.enabled ? 1.0 : 0.45;
@@ -461,6 +464,19 @@ export component Button inherits Rectangle {
             font-size: root.large ? Theme.fs-lg : Theme.fs;
             font-weight: Theme.weight-title;
             vertical-alignment: center;
+        }
+
+        if root.away: HorizontalLayout {
+            padding-left: 6px - root.gap;
+
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    glyph: Glyph.arrow-up-right;
+                    size: 12px;
+                    tint: root.ink;
+                }
+            }
         }
     }
 

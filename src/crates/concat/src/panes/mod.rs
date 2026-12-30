@@ -29,6 +29,7 @@ pub mod speech;
 pub mod start;
 pub mod timeline;
 pub mod transcript;
+pub mod update;
 pub mod voiceover;
 
 /// One thing that happened, to one pane.
@@ -62,6 +63,8 @@ pub enum Msg {
     Transcript(transcript::TranscriptMsg),
     /// To the account: who is signed in to the Hub.
     Account(account::AccountMsg),
+    /// To the window that offers a newer release as Concat starts.
+    Update(update::UpdateMsg),
 }
 
 /// What a message says in the log: the activity trail of what the person
@@ -93,6 +96,8 @@ pub fn activity(msg: &Msg) -> Option<Activity> {
         // Who signed in is nothing the log needs; the host says that it
         // happened.
         | Msg::Account(account::AccountMsg::Progress(..) | account::AccountMsg::Recalled(_))
+        // It says what it found itself.
+        | Msg::Update(update::UpdateMsg::Launched | update::UpdateMsg::Listed(..))
         | Msg::Export(ExportMsg::Progress { .. })
         | Msg::Captions(CaptionsMsg::Progress(_))
         | Msg::Speech(SpeechMsg::Progress(_))

@@ -603,6 +603,11 @@ impl Studio {
                 pane.update(msg, self);
                 self.account = pane;
             }
+            crate::panes::Msg::Update(msg) => {
+                let mut pane = std::mem::take(&mut self.update);
+                pane.update(msg, self);
+                self.update = pane;
+            }
             crate::panes::Msg::Relink(msg) => {
                 let mut pane = std::mem::take(&mut self.relink);
                 pane.update(msg, self);

@@ -332,6 +332,16 @@ impl PlayheadStep {
     }
 }
 
+/// A release somebody was offered and said Later to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdatePutOff {
+    /// Its number, `0.2.16`.
+    pub version: String,
+    /// When, in seconds since 1970.
+    pub at: u64,
+}
+
 /// Remembered preferences.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -414,6 +424,12 @@ pub struct Preferences {
     /// the Hub; see concat_host::packs. `None` is on. Off, no request is
     /// made and the shelves keep the packs they already have.
     pub library_sync: Option<bool>,
+    /// Whether a launch asks GitHub for a newer release, to offer it; see
+    /// `panes::update`. `None` is on. Read it through
+    /// [`Preferences::checks_for_updates`].
+    pub update_check: Option<bool>,
+    /// The release last put off, and when.
+    pub update_put_off: Option<UpdatePutOff>,
     /// Drawing in software: the window and the compositor on the
     /// platform's software rasteriser (WARP, lavapipe) instead of the GPU,
     /// as the person chose by turning Hardware acceleration off in
@@ -607,6 +623,11 @@ impl Preferences {
     /// `playhead_step`.
     pub fn playhead_step(&self) -> PlayheadStep {
         self.playhead_step.unwrap_or_default()
+    }
+
+    /// Whether a launch looks for a newer release; see `update_check`.
+    pub fn checks_for_updates(&self) -> bool {
+        self.update_check.unwrap_or(true)
     }
 
     /// Whether the library's packs are fetched; see `library_sync`.

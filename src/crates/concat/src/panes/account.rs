@@ -271,6 +271,11 @@ impl AccountPane {
         });
     }
 
+    /// Whether the sign-in sheet is up.
+    pub fn open(&self) -> bool {
+        self.open
+    }
+
     pub fn signed_in(&self) -> bool {
         self.person.is_some()
     }

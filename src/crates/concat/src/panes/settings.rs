@@ -68,6 +68,9 @@ pub enum SettingsMsg {
     /// The library switch: whether new effects, filters and transitions
     /// are fetched at start; see `Preferences::library_sync`.
     LibraryChanged(bool),
+    /// The Version page's switch: whether a launch looks for a newer
+    /// release; see `Preferences::update_check`.
+    UpdateCheckChanged(bool),
     /// The remember-layout switch: whether a launch opens on the last
     /// session's panels and window size.
     RememberLayoutChanged(bool),
@@ -465,6 +468,11 @@ impl SettingsPane {
                 // On, what the library holds now arrives without a restart.
                 studio.sync_library();
             }
+            SettingsMsg::UpdateCheckChanged(on) => {
+                log::info!("settings: Check for updates at start {}", on_off(on));
+                studio.prefs.update_check = Some(on);
+                studio.prefs.save(&studio.host.dirs);
+            }
             SettingsMsg::RememberLayoutChanged(on) => {
                 log::info!("settings: Remember layout {}", on_off(on));
                 studio.prefs.remember_layout = Some(on);
@@ -667,22 +675,7 @@ impl SettingsPane {
             SettingsMsg::UpdatesFetched(result) => {
                 self.checking = false;
                 match result {
-                    Ok(releases) => {
-                        self.checked = true;
-                        let current = Version::current();
-                        self.update_status = match updates::standing(current, &releases) {
-                            Standing::Latest => tf("settings.upToDate", &[&current]),
-                            Standing::Behind(newer) => {
-                                tf("settings.updateAvailable", &[&newer, &current])
-                            }
-                            Standing::Ahead => tf("settings.aheadOfReleases", &[&current]),
-                            Standing::NoReleases => t("settings.noReleasesYet"),
-                        };
-                        // The list starts on its newest release, which is
-                        // the one most people opened the page for.
-                        self.version_choice = 0;
-                        self.releases = releases;
-                    }
+                    Ok(releases) => self.know_releases(releases),
                     Err(error) => self.update_status = tf("settings.couldNotCheck", &[&error]),
                 }
             }
@@ -699,6 +692,9 @@ impl SettingsPane {
             }
             SettingsMsg::InstallFinished { version, result } => {
                 self.install = None;
+                if result.is_ok() {
+                    studio.handle(Msg::Update(crate::panes::update::UpdateMsg::Done));
+                }
                 match result {
                     Ok(Installed::InstallerRunning) => {
                         log::info!(
@@ -733,6 +729,68 @@ impl SettingsPane {
                     }
                 }
             }
+        }
+    }
+
+    /// Takes the releases as GitHub listed them: the Version page lists
+    /// them and says where this build sits among them.
+    pub fn know_releases(&mut self, releases: Vec<Release>) {
+        self.checked = true;
+        let current = Version::current();
+        self.update_status = match updates::standing(current, &releases) {
+            Standing::Latest => tf("settings.upToDate", &[&current]),
+            Standing::Behind(newer) => tf("settings.updateAvailable", &[&newer, &current]),
+            Standing::Ahead => tf("settings.aheadOfReleases", &[&current]),
+            Standing::NoReleases => t("settings.noReleasesYet"),
+        };
+        // The list starts on its newest release, which is the one most
+        // people opened the page for.
+        self.version_choice = 0;
+        self.releases = releases;
+    }
+
+    /// Makes `version` the one a switch is to, when it is on the list.
+    pub fn choose_release(&mut self, version: Version) -> bool {
+        let place = self
+            .releases
+            .iter()
+            .position(|release| release.version == version);
+        if let Some(place) = place {
+            self.version_choice = place;
+        }
+        place.is_some()
+    }
+
+    /// Whether a switch is in flight.
+    pub fn installing(&self) -> bool {
+        self.install.is_some()
+    }
+
+    /// The switch in flight as it is shown: whether there is one, how far
+    /// its download is, and that in words.
+    pub fn install_shown(&self) -> (bool, f32, String) {
+        match self.install {
+            Some((fetched, total)) if total > 0.0 => (
+                true,
+                (fetched / total).min(1.0),
+                tf(
+                    "settings.mbOfMb",
+                    &[&format!("{fetched:.0}"), &format!("{total:.0}")],
+                ),
+            ),
+            Some(_) => (
+                true,
+                0.0,
+                tf(
+                    "settings.downloadingVersion",
+                    &[&self
+                        .releases
+                        .get(self.version_choice)
+                        .map(|release| release.version.to_string())
+                        .unwrap_or_default()],
+                ),
+            ),
+            None => (false, 0.0, String::new()),
         }
     }
 
@@ -1265,6 +1323,7 @@ impl SettingsPane {
         };
         let server_host = self.server_draft.host(applied);
         let server_notes = self.server_draft.notes(applied);
+        let (installing, install_progress, install_transferred) = self.install_shown();
         SettingsData {
             open: self.open,
             tab: self.tab,
@@ -1303,6 +1362,7 @@ impl SettingsPane {
             )),
             scale_by_environment: platform::ui_scale_by_environment(),
             library: studio.prefs.syncs_library(),
+            update_check: studio.prefs.checks_for_updates(),
             remember_layout: studio.prefs.remembers_layout(),
             gpu: !studio.prefs.draws_in_software(),
             gpu_switchable: cfg!(any(windows, target_os = "linux", target_os = "macos")),
@@ -1342,27 +1402,9 @@ impl SettingsPane {
             update_status: self.update_status.as_str().into(),
             checking: self.checking,
             version_choice: self.version_choice as i32,
-            installing: self.install.is_some(),
-            install_progress: match self.install {
-                Some((fetched, total)) if total > 0.0 => (fetched / total).min(1.0),
-                _ => 0.0,
-            },
-            install_transferred: match self.install {
-                Some((fetched, total)) if total > 0.0 => tf(
-                    "settings.mbOfMb",
-                    &[&format!("{fetched:.0}"), &format!("{total:.0}")],
-                ),
-                Some(_) => tf(
-                    "settings.downloadingVersion",
-                    &[&self
-                        .releases
-                        .get(self.version_choice)
-                        .map(|release| release.version.to_string())
-                        .unwrap_or_default()],
-                ),
-                None => String::new(),
-            }
-            .into(),
+            installing,
+            install_progress,
+            install_transferred: install_transferred.into(),
             can_install: self.install.is_none()
                 && !self.releases.is_empty()
                 && updates::installed_as().is_ok(),

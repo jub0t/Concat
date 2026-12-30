@@ -1076,6 +1076,7 @@ same_with_models! {
     same_export: crate::ui::ExportData => resolutions, rates, rate_details;
     same_settings: crate::ui::SettingsData => shortcuts;
     same_relink: crate::ui::RelinkData => items;
+    same_update: crate::ui::UpdateSheetData => news;
     same_start: crate::ui::StartData => rate_options;
     same_captions: crate::ui::CaptionsSheetData => sources;
 }
@@ -1392,6 +1393,8 @@ pub struct Studio {
     pub voiceover: crate::panes::voiceover::VoiceoverPane,
     /// Who is signed in to the Hub, and the sheet that signs someone in.
     pub account: crate::panes::account::AccountPane,
+    /// The newer release on offer, if one is.
+    pub update: crate::panes::update::UpdatePane,
     /// Every speaker the voice engine offers, in its own order.
     /// The looks the Text page offers; see `presets`.
     pub text_presets: Vec<TextPreset>,
@@ -3292,6 +3295,7 @@ impl Studio {
             meters: crate::meters::MeterFeed::default(),
             voiceover: crate::panes::voiceover::VoiceoverPane::default(),
             account: crate::panes::account::AccountPane::default(),
+            update: crate::panes::update::UpdatePane::default(),
             text_presets,
             text_shelf: text_shelf::TextShelf::default(),
             listed: listed::Listed::default(),
