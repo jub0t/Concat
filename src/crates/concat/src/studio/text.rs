@@ -55,12 +55,39 @@ impl Studio {
     /// Font files the user picked: each is copied to the app's own folder,
     /// so it is there next session and for every project, and registered
     /// on this project; the selected title is set in the first of them.
+    /// Every file is handled on its own: one that cannot be read or parsed
+    /// is reported and skipped, never allowed to bring the window down.
     pub fn import_fonts(&mut self, paths: Vec<std::path::PathBuf>) {
         log::debug!("fonts: importing {} file(s)", paths.len());
         let mut first: Option<String> = None;
         for path in paths {
-            let families = concat_text::families_in(&path);
             let file_name = crate::studio::file_name_of(&path.to_string_lossy());
+            // Guard before touching the disk: skip anything that is not an
+            // existing, readable file with a font-like extension. A missing
+            // or unreadable file must never take the window down with it.
+            if !path.is_file() {
+                log::warn!("fonts: {file_name} is not a readable file; it is not imported");
+                self.notify(&tf("studio.notAFont", &[&path.display()]), true);
+                continue;
+            }
+            let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
+                log::warn!("fonts: {file_name} has no extension; it is not imported");
+                self.notify(&tf("studio.notAFont", &[&path.display()]), true);
+                continue;
+            };
+            if !matches!(ext.to_ascii_lowercase().as_str(), "ttf" | "otf" | "ttc") {
+                log::warn!("fonts: {file_name} is not a font file; it is not imported");
+                self.notify(&tf("studio.notAFont", &[&path.display()]), true);
+                continue;
+            }
+            // Open the file for reading first, so an unreadable or locked
+            // file is reported here instead of deeper in the font parser.
+            if std::fs::File::open(&path).is_err() {
+                log::warn!("fonts: {file_name} cannot be opened for reading; it is not imported");
+                self.notify(&tf("studio.notAFont", &[&path.display()]), true);
+                continue;
+            }
+            let families = concat_text::families_in(&path);
             if families.is_empty() {
                 log::warn!(
                     "fonts: {file_name} was picked as a font and holds none; it is not imported"
