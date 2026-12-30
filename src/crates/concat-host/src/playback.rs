@@ -382,6 +382,7 @@ impl Pcm {
 
     /// One sample as a float in [-1, 1]. Out of range reads are silence,
     /// before the first frame as after the last.
+    #[cfg(test)]
     fn sample(&self, frame: i64, channel: usize) -> f32 {
         let Ok(frame) = u64::try_from(frame) else {
             return 0.0;
@@ -392,6 +393,22 @@ impl Pcm {
         let at = self.start + (frame as usize * 2 + channel) * 2;
         let raw = i16::from_le_bytes([self.map[at], self.map[at + 1]]);
         f32::from(raw) / 32768.0
+    }
+
+    /// One stereo frame as floats in [-1, 1] with a single bounds check.
+    /// Out of range reads are silence, before the first frame as after the last.
+    #[inline]
+    fn stereo(&self, frame: i64) -> (f32, f32) {
+        let Ok(frame) = u64::try_from(frame) else {
+            return (0.0, 0.0);
+        };
+        if frame >= self.frames {
+            return (0.0, 0.0);
+        }
+        let at = self.start + frame as usize * 4;
+        let left = i16::from_le_bytes([self.map[at], self.map[at + 1]]);
+        let right = i16::from_le_bytes([self.map[at + 2], self.map[at + 3]]);
+        (f32::from(left) / 32768.0, f32::from(right) / 32768.0)
     }
 
     /// The bytes of `count` frames from `from`, as many as there are.
@@ -1679,6 +1696,179 @@ fn build_stream(
     }
 }
 
+/// Number of output frames per gain-envelope sub-block.
+const MIX_SUB_BLOCK: usize = 64;
+
+/// Mixes one output callback buffer from `clips` using a pre-allocated
+/// `active` scratch vector (zero heap allocations inside the callback).
+///
+/// Active clips overlapping `[position, position + total_frames * step)` are
+/// filtered once per callback. Each clip's gain envelope is evaluated per
+/// `MIX_SUB_BLOCK`-frame sub-block with linear ramp interpolation, falling
+/// back to per-sample `gain_at` only if a `covered` boundary lands strictly
+/// inside that sub-block. When `sample_rate == PCM_RATE`, sample indexing
+/// uses integer offsets instead of per-sample `local * PCM_RATE` floors.
+#[allow(clippy::too_many_arguments)]
+fn mix_frames<T>(
+    data: &mut [T],
+    channels: usize,
+    sample_rate: u32,
+    step: f64,
+    clips: &[ActiveClip],
+    active: &mut Vec<usize>,
+    position: &mut f64,
+    silent: bool,
+) -> (f32, f32)
+where
+    T: cpal::SizedSample + cpal::FromSample<f32>,
+{
+    let total_frames = data.len().checked_div(channels).unwrap_or(0);
+    if total_frames == 0 {
+        return (0.0, 0.0);
+    }
+
+    let buf_start = *position;
+    let buf_end = buf_start + total_frames as f64 * step;
+    active.clear();
+    for (idx, clip) in clips.iter().enumerate() {
+        if clip.start < buf_end && clip.start + clip.duration > buf_start {
+            // Avoid growing the scratch Vec inside the real-time callback if
+            // more than its pre-reserved capacity ever overlaps at once.
+            if active.len() < active.capacity() {
+                active.push(idx);
+            }
+        }
+    }
+
+    let exact_48k = sample_rate == PCM_RATE;
+    let mut loudest_left = 0.0f32;
+    let mut loudest_right = 0.0f32;
+    let mut mix_l = [0.0f32; MIX_SUB_BLOCK];
+    let mut mix_r = [0.0f32; MIX_SUB_BLOCK];
+
+    let mut frame_offset = 0usize;
+    while frame_offset < total_frames {
+        let block_len = (total_frames - frame_offset).min(MIX_SUB_BLOCK);
+        let block_start = buf_start + frame_offset as f64 * step;
+        let block_end = block_start + block_len as f64 * step;
+
+        let out_l = &mut mix_l[..block_len];
+        let out_r = &mut mix_r[..block_len];
+        if silent || active.is_empty() {
+            out_l.fill(0.0);
+            out_r.fill(0.0);
+        } else {
+            out_l.fill(0.0);
+            out_r.fill(0.0);
+            for &idx in active.iter() {
+                let clip = &clips[idx];
+                if clip.start >= block_end || clip.start + clip.duration <= block_start {
+                    continue;
+                }
+                let local_start = block_start - clip.start;
+                let local_end = block_end - clip.start;
+                let has_inner_boundary = clip.covered.iter().any(|&(from, to)| {
+                    (from > block_start && from < block_end) || (to > block_start && to < block_end)
+                });
+                let pcm = &clip.pcm;
+
+                if has_inner_boundary || local_start < 0.0 || local_end > clip.duration {
+                    for j in 0..block_len {
+                        let local = local_start + j as f64 * step;
+                        if local < 0.0 || local >= clip.duration {
+                            continue;
+                        }
+                        let gain = gain_at(clip, local);
+                        if gain <= 0.0 {
+                            continue;
+                        }
+                        let read = local * f64::from(PCM_RATE);
+                        let floor_r = read.floor();
+                        let index = floor_r as i64 + clip.lead;
+                        let frac = (read - floor_r) as f32;
+                        let (l0, r0) = pcm.stereo(index);
+                        let (l1, r1) = if frac == 0.0 {
+                            (l0, r0)
+                        } else {
+                            pcm.stereo(index + 1)
+                        };
+                        out_l[j] += gain * (l0 * (1.0 - frac) + l1 * frac);
+                        out_r[j] += gain * (r0 * (1.0 - frac) + r1 * frac);
+                    }
+                    continue;
+                }
+
+                let g0 = gain_at(clip, local_start);
+                let g1 = gain_at(clip, local_end);
+                if g0 <= 0.0 && g1 <= 0.0 {
+                    continue;
+                }
+                let gain_step = (g1 - g0) / block_len as f32;
+                let mut gain = g0;
+
+                if exact_48k {
+                    let read0 = local_start * f64::from(PCM_RATE);
+                    let floor0 = read0.floor();
+                    let base = floor0 as i64 + clip.lead;
+                    let frac = (read0 - floor0) as f32;
+                    if frac < 1e-5 {
+                        for j in 0..block_len {
+                            let (l, r) = pcm.stereo(base + j as i64);
+                            out_l[j] += gain * l;
+                            out_r[j] += gain * r;
+                            gain += gain_step;
+                        }
+                    } else {
+                        let inv_frac = 1.0 - frac;
+                        for j in 0..block_len {
+                            let index = base + j as i64;
+                            let (l0, r0) = pcm.stereo(index);
+                            let (l1, r1) = pcm.stereo(index + 1);
+                            out_l[j] += gain * (l0 * inv_frac + l1 * frac);
+                            out_r[j] += gain * (r0 * inv_frac + r1 * frac);
+                            gain += gain_step;
+                        }
+                    }
+                } else {
+                    for j in 0..block_len {
+                        let local = local_start + j as f64 * step;
+                        let read = local * f64::from(PCM_RATE);
+                        let floor_r = read.floor();
+                        let index = floor_r as i64 + clip.lead;
+                        let frac = (read - floor_r) as f32;
+                        let (l0, r0) = pcm.stereo(index);
+                        let (l1, r1) = pcm.stereo(index + 1);
+                        out_l[j] += gain * (l0 * (1.0 - frac) + l1 * frac);
+                        out_r[j] += gain * (r0 * (1.0 - frac) + r1 * frac);
+                        gain += gain_step;
+                    }
+                }
+            }
+        }
+
+        let slice = &mut data[frame_offset * channels..(frame_offset + block_len) * channels];
+        for (j, frame) in slice.chunks_exact_mut(channels).enumerate() {
+            let left = out_l[j];
+            let right = out_r[j];
+            loudest_left = loudest_left.max(left.abs());
+            loudest_right = loudest_right.max(right.abs());
+            // Hard limit. A mix of boosted clips can exceed full
+            // scale; wrapping would be far worse than flattening.
+            frame[0] = T::from_sample(left.clamp(-1.0, 1.0));
+            if channels > 1 {
+                frame[1] = T::from_sample(right.clamp(-1.0, 1.0));
+            }
+            for extra in frame.iter_mut().skip(2) {
+                *extra = T::from_sample(0.0);
+            }
+        }
+        frame_offset += block_len;
+    }
+
+    *position = buf_end;
+    (loudest_left, loudest_right)
+}
+
 fn stream_for<T>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
@@ -1693,11 +1883,14 @@ where
     use cpal::traits::{DeviceTrait, StreamTrait};
 
     let channels = config.channels as usize;
-    let step = 1.0 / f64::from(config.sample_rate);
+    let sample_rate = config.sample_rate;
+    let step = 1.0 / f64::from(sample_rate);
 
     // Seed from the world as it is, not from zero: a stream rebuilt mid-
     // playback resumes the same clips at the shared clock's position.
     let mut clips: Vec<ActiveClip> = locked(last_active).clone();
+    // Pre-allocated outside the real-time callback so mixing never allocates.
+    let mut active_scratch: Vec<usize> = Vec::with_capacity(clips.len().max(64));
     let mut playing = shared.playing.load(Ordering::Relaxed);
     let mut position = shared.position();
     // Where the last Play or seek put the playhead: the clock holds there
@@ -1722,7 +1915,12 @@ where
                 if let Ok(receiver) = rx.try_lock() {
                     while let Ok(message) = receiver.try_recv() {
                         match message {
-                            Msg::SetClips(next) => clips = next,
+                            Msg::SetClips(next) => {
+                                if next.len() > active_scratch.capacity() {
+                                    active_scratch.reserve(next.len() - active_scratch.capacity());
+                                }
+                                clips = next;
+                            }
                             Msg::Play(at) => {
                                 position = at;
                                 floor = at;
@@ -1752,54 +1950,16 @@ where
 
                 let silent = shared.muted.load(Ordering::Relaxed);
                 let begun = position;
-                let (mut loudest_left, mut loudest_right) = (0.0f32, 0.0f32);
-                for frame in data.chunks_mut(channels) {
-                    let mut left = 0.0f32;
-                    let mut right = 0.0f32;
-
-                    for clip in &clips {
-                        let local = position - clip.start;
-                        if local < 0.0 || local >= clip.duration {
-                            continue;
-                        }
-                        let gain = gain_at(clip, local);
-                        if gain <= 0.0 {
-                            continue;
-                        }
-
-                        // Linear interpolation across the 48k source grid -
-                        // exact when the device runs at 48k, inaudibly close
-                        // when it does not.
-                        let read = local * f64::from(PCM_RATE);
-                        let index = read.floor() as i64 + clip.lead;
-                        let fraction = (read - read.floor()) as f32;
-                        let pcm = &clip.pcm;
-                        left += gain
-                            * (pcm.sample(index, 0) * (1.0 - fraction)
-                                + pcm.sample(index + 1, 0) * fraction);
-                        right += gain
-                            * (pcm.sample(index, 1) * (1.0 - fraction)
-                                + pcm.sample(index + 1, 1) * fraction);
-                    }
-
-                    if silent {
-                        left = 0.0;
-                        right = 0.0;
-                    }
-                    loudest_left = loudest_left.max(left.abs());
-                    loudest_right = loudest_right.max(right.abs());
-                    // Hard limit. A mix of boosted clips can exceed full
-                    // scale; wrapping would be far worse than flattening.
-                    frame[0] = T::from_sample(left.clamp(-1.0, 1.0));
-                    if channels > 1 {
-                        frame[1] = T::from_sample(right.clamp(-1.0, 1.0));
-                    }
-                    for extra in frame.iter_mut().skip(2) {
-                        *extra = T::from_sample(0.0);
-                    }
-
-                    position += step;
-                }
+                let (loudest_left, loudest_right) = mix_frames(
+                    data,
+                    channels,
+                    sample_rate,
+                    step,
+                    &clips,
+                    &mut active_scratch,
+                    &mut position,
+                    silent,
+                );
 
                 // One writer, so a load and a store keep the larger without
                 // a compare loop; the meters' swap may land between them and
@@ -2557,5 +2717,122 @@ mod tests {
         assert!(sweep_plan(&directory.join("missing"), &live, 8).is_none());
 
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    fn make_test_wav(path: &std::path::Path, frames: usize) {
+        let data_bytes = (frames * 4) as u32;
+        let mut bytes = Vec::with_capacity(44 + data_bytes as usize);
+        bytes.extend_from_slice(b"RIFF");
+        bytes.extend_from_slice(&(36 + data_bytes).to_le_bytes());
+        bytes.extend_from_slice(b"WAVE");
+        bytes.extend_from_slice(b"fmt ");
+        bytes.extend_from_slice(&16u32.to_le_bytes());
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend_from_slice(&2u16.to_le_bytes());
+        bytes.extend_from_slice(&super::PCM_RATE.to_le_bytes());
+        bytes.extend_from_slice(&(super::PCM_RATE * 4).to_le_bytes());
+        bytes.extend_from_slice(&4u16.to_le_bytes());
+        bytes.extend_from_slice(&16u16.to_le_bytes());
+        bytes.extend_from_slice(b"data");
+        bytes.extend_from_slice(&data_bytes.to_le_bytes());
+        for i in 0..frames {
+            let s = ((i as f32 * 440.0 * std::f32::consts::TAU / super::PCM_RATE as f32).sin()
+                * 12000.0) as i16;
+            bytes.extend_from_slice(&s.to_le_bytes());
+            bytes.extend_from_slice(&(-s).to_le_bytes());
+        }
+        std::fs::write(path, bytes).expect("write wav");
+    }
+
+    #[test]
+    fn mix_frames_matches_reference_and_keeps_scratch_capacity() {
+        use super::{ActiveClip, Ease, Key, PCM_RATE, Pcm, Track, gain_at, mix_frames};
+        use std::sync::Arc;
+        let wav_path =
+            std::env::temp_dir().join(format!("concat-mix-reg-{}.wav", std::process::id()));
+        make_test_wav(&wav_path, PCM_RATE as usize);
+        let pcm = Arc::new(Pcm::open(&wav_path).expect("open wav"));
+        let clips = vec![
+            ActiveClip {
+                start: 0.0,
+                duration: 1.0,
+                volume: 0.6,
+                volume_curve: Track::new(vec![
+                    Key {
+                        at: 0.0,
+                        value: 0.2,
+                        ease: Ease::LINEAR,
+                    },
+                    Key {
+                        at: 1.0,
+                        value: 1.0,
+                        ease: Ease::LINEAR,
+                    },
+                ]),
+                fade_in: 0.01,
+                fade_out: 0.01,
+                pcm: Arc::clone(&pcm),
+                lead: 0,
+                covered: Arc::from([(0.0005, 0.002)]),
+            },
+            ActiveClip {
+                start: 0.0,
+                duration: 1.0,
+                volume: 0.4,
+                volume_curve: Track::new(Vec::new()),
+                fade_in: 0.0,
+                fade_out: 0.0,
+                pcm,
+                lead: 0,
+                covered: Arc::from([]),
+            },
+        ];
+        let step = 1.0 / f64::from(PCM_RATE);
+        let frames = 256usize;
+        let mut actual = vec![0.0f32; frames * 2];
+        let mut scratch = Vec::with_capacity(16);
+        let cap_before = scratch.capacity();
+        let mut pos = 0.0f64;
+        mix_frames(
+            &mut actual,
+            2,
+            PCM_RATE,
+            step,
+            &clips,
+            &mut scratch,
+            &mut pos,
+            false,
+        );
+        assert_eq!(scratch.capacity(), cap_before);
+
+        // Compare against per-sample reference mix.
+        let mut ref_pos = 0.0f64;
+        let mut max_err = 0.0f32;
+        for frame in actual.chunks_exact(2) {
+            let (mut l, mut r) = (0.0f32, 0.0f32);
+            for clip in &clips {
+                let local = ref_pos - clip.start;
+                if local < 0.0 || local >= clip.duration {
+                    continue;
+                }
+                let gain = gain_at(clip, local);
+                if gain <= 0.0 {
+                    continue;
+                }
+                let read = local * f64::from(PCM_RATE);
+                let idx = read.floor() as i64 + clip.lead;
+                let frac = (read - read.floor()) as f32;
+                l += gain
+                    * (clip.pcm.sample(idx, 0) * (1.0 - frac) + clip.pcm.sample(idx + 1, 0) * frac);
+                r += gain
+                    * (clip.pcm.sample(idx, 1) * (1.0 - frac) + clip.pcm.sample(idx + 1, 1) * frac);
+            }
+            max_err = max_err
+                .max((frame[0] - l.clamp(-1.0, 1.0)).abs())
+                .max((frame[1] - r.clamp(-1.0, 1.0)).abs());
+            ref_pos += step;
+        }
+        let _ = std::fs::remove_file(&wav_path);
+        assert!(max_err < 1e-3, "max error vs reference was {max_err}");
     }
 }

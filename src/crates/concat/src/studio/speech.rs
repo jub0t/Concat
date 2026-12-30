@@ -213,6 +213,7 @@ impl Studio {
         crate::host::on_ui(move |studio, _, _| {
             studio.text_presets = found;
             studio.installed_fonts = fonts;
+            studio.invalidate_fonts();
             studio.paint_text_cards();
         });
     }
@@ -316,6 +317,7 @@ impl Studio {
                 Ok(info) => {
                     studio.notify(&tf("studio.savedTemplate", &[&info.name]), false);
                     studio.saved_templates = templates::list(&studio.host.dirs.config);
+                    studio.templates_gen = studio.templates_gen.wrapping_add(1);
                 }
                 Err(error) => studio.notify(&error, true),
             },

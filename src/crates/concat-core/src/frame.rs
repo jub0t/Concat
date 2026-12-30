@@ -20,6 +20,7 @@
 //! through the frame pool, the plan and every cache for one reader.
 
 use std::fmt;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Bytes per pixel of an eight-bit frame, the format nearly everything uses.
@@ -73,7 +74,7 @@ fn mint() -> u64 {
 pub struct Frame {
     width: u32,
     height: u32,
-    pixels: Vec<u8>,
+    pixels: Arc<Vec<u8>>,
     /// Which picture this is; see [`Frame::id`].
     id: u64,
     /// Eight bits a channel, or sixteen for a deep frame.
@@ -83,13 +84,13 @@ pub struct Frame {
 }
 
 impl Clone for Frame {
-    /// A copy is a picture of its own: it may be changed next, and a
-    /// renderer holding the original must not take it for the copy.
+    /// A copy shares the underlying pixel buffer copy-on-write (detaching
+    /// only if either frame is mutated) and gets a fresh identity.
     fn clone(&self) -> Self {
         Self {
             width: self.width,
             height: self.height,
-            pixels: self.pixels.clone(),
+            pixels: Arc::clone(&self.pixels),
             id: mint(),
             depth: self.depth,
             signal: self.signal,
@@ -133,7 +134,7 @@ impl Frame {
         Self {
             width,
             height,
-            pixels,
+            pixels: Arc::new(pixels),
             id: mint(),
             depth: Depth::Eight,
             signal: Signal::Sdr,
@@ -145,7 +146,7 @@ impl Frame {
         Self {
             width,
             height,
-            pixels: vec![0u8; Self::byte_len(width, height)],
+            pixels: Arc::new(vec![0u8; Self::byte_len(width, height)]),
             id: mint(),
             depth: Depth::Eight,
             signal: Signal::Sdr,
@@ -160,7 +161,7 @@ impl Frame {
         (pixels.len() == Self::byte_len(width, height)).then_some(Self {
             width,
             height,
-            pixels,
+            pixels: Arc::new(pixels),
             id: mint(),
             depth: Depth::Eight,
             signal: Signal::Sdr,
@@ -173,7 +174,7 @@ impl Frame {
         (pixels.len() == Self::byte_len(width, height) * 2).then_some(Self {
             width,
             height,
-            pixels,
+            pixels: Arc::new(pixels),
             id: mint(),
             depth: Depth::Sixteen,
             signal,
@@ -222,13 +223,13 @@ impl Frame {
     /// written makes this a different picture from the one uploaded.
     pub fn pixels_mut(&mut self) -> &mut [u8] {
         self.id = mint();
-        &mut self.pixels
+        Arc::make_mut(&mut self.pixels).as_mut_slice()
     }
 
-    /// Consumes the frame and yields its buffer, so it can be handed to an
-    /// encoder without a copy.
+    /// Consumes the frame and yields its buffer, avoiding a copy when this
+    /// frame is the sole owner.
     pub fn into_pixels(self) -> Vec<u8> {
-        self.pixels
+        Arc::unwrap_or_clone(self.pixels)
     }
 
     /// Byte offset of the pixel at `(x, y)`, or `None` if out of bounds.
@@ -266,7 +267,8 @@ impl Frame {
     pub fn set_pixel(&mut self, x: u32, y: u32, rgba: [u8; 4]) {
         self.id = mint();
         if let Some(offset) = self.offset_of(x, y) {
-            self.pixels[offset..offset + BYTES_PER_PIXEL].copy_from_slice(&rgba);
+            Arc::make_mut(&mut self.pixels)[offset..offset + BYTES_PER_PIXEL]
+                .copy_from_slice(&rgba);
         }
     }
 
@@ -284,18 +286,18 @@ impl Frame {
         }
         let source_row = source.width as usize * 4;
         let target_row = width as usize * 4;
+        let dst = Arc::make_mut(&mut self.pixels);
         for row in 0..rows {
             let from = row * source_row;
             let to = (y as usize + row) * target_row + x as usize * 4;
-            self.pixels[to..to + columns * 4]
-                .copy_from_slice(&source.pixels[from..from + columns * 4]);
+            dst[to..to + columns * 4].copy_from_slice(&source.pixels[from..from + columns * 4]);
         }
     }
 
     /// Fills the whole frame with one colour.
     pub fn fill(&mut self, rgba: [u8; 4]) {
         self.id = mint();
-        for pixel in self.pixels.chunks_exact_mut(BYTES_PER_PIXEL) {
+        for pixel in Arc::make_mut(&mut self.pixels).chunks_exact_mut(BYTES_PER_PIXEL) {
             pixel.copy_from_slice(&rgba);
         }
     }
@@ -458,5 +460,17 @@ mod tests {
         let frame = Frame::black(5, 4);
         assert_eq!(frame.rows().count(), 4);
         assert!(frame.rows().all(|row| row.len() == 20));
+    }
+
+    #[test]
+    fn clone_shares_buffer_cow_and_detaches_on_write() {
+        let original = Frame::black(4, 4);
+        let mut copy = original.clone();
+        assert_ne!(original.id(), copy.id());
+        assert_eq!(original.pixels().as_ptr(), copy.pixels().as_ptr());
+        copy.pixels_mut()[0] = 200;
+        assert_ne!(original.pixels().as_ptr(), copy.pixels().as_ptr());
+        assert_eq!(original.pixel(0, 0), Some([0, 0, 0, 255]));
+        assert_eq!(copy.pixel(0, 0), Some([200, 0, 0, 255]));
     }
 }

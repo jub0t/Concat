@@ -500,12 +500,9 @@ pub fn spawn_in_project_publishing<T: Send + 'static>(
     });
 }
 
-/// [`spawn_in_project`] for the monitor's frames. While playback runs a
-/// frame arrives every few dozen milliseconds and changes nothing but the
-/// picture, so only the picture is published then; the transport's own
-/// tick publishes the lanes. Otherwise it is a full publish as usual, and
-/// so is a frame that raised a toast - a failed one says so at once, not
-/// when playback stops.
+/// [`spawn_in_project`] for the monitor's frames. A frame arriving changes
+/// nothing but the picture - and, when it failed, the toast - so only the
+/// picture (and status if toasted) is published, whether playing or paused.
 pub fn spawn_frame<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
     then: impl FnOnce(&mut Studio, &App, &Models, T) + Send + 'static,
@@ -524,11 +521,10 @@ pub fn spawn_frame<T: Send + 'static>(
                 then(studio, app, models, result);
                 noted.store(studio.toast.token != toast, Ordering::Relaxed);
             },
-            move |studio, app, models| {
-                if studio.playing && !toasted.load(Ordering::Relaxed) {
-                    studio.publish_frame(app);
-                } else {
-                    studio.publish(app, models);
+            move |studio, app, _models| {
+                studio.publish_frame(app);
+                if toasted.load(Ordering::Relaxed) {
+                    studio.publish_status(app);
                 }
             },
         );

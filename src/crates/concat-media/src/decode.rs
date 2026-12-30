@@ -739,6 +739,9 @@ pub struct Decoder {
     origin: Rational,
     /// The source frame the pacer is showing, and the one after it.
     current: Option<Source>,
+    /// The converted RGBA frame for `current`, cached across paced holds so
+    /// repeated output ticks avoid re-running the filtergraph/swscale.
+    converted: Option<Frame>,
     pending: Option<Source>,
     source_done: bool,
     produced: u64,
@@ -973,6 +976,7 @@ impl Decoder {
             tick: 0,
             origin: Rational::ZERO,
             current: None,
+            converted: None,
             pending: None,
             source_done: false,
             produced: 0,
@@ -1297,6 +1301,7 @@ impl Decoder {
         self.origin = to;
         self.tick = 0;
         self.current = None;
+        self.converted = None;
         self.pending = None;
         self.source_done = false;
         self.position = None;
@@ -1504,10 +1509,16 @@ impl Decoder {
         let row = width as usize * if deep.is_some() { 8 } else { 4 };
         let stride = filtered.stride(0);
         let data = filtered.data(0);
-        let mut pixels = Vec::with_capacity(row * height as usize);
-        for y in 0..height as usize {
-            pixels.extend_from_slice(&data[y * stride..y * stride + row]);
-        }
+        let total = row * height as usize;
+        let pixels = if stride == row {
+            data[..total].to_vec()
+        } else {
+            let mut pixels = Vec::with_capacity(total);
+            for y in 0..height as usize {
+                pixels.extend_from_slice(&data[y * stride..y * stride + row]);
+            }
+            pixels
+        };
         let frame = match deep {
             Some(signal) => Frame::from_rgba64(width, height, pixels, signal),
             None => Frame::from_rgba(width, height, pixels),
@@ -1593,6 +1604,7 @@ impl Decoder {
             self.convert(&source.frame)?
         };
         self.current = Some(source);
+        self.converted = None;
         Ok(Some(frame))
     }
 
@@ -1620,6 +1632,7 @@ impl Decoder {
         {
             if let Some(next) = self.pending.take() {
                 self.current = Some(next);
+                self.converted = None;
             }
             match self.next_source()? {
                 Some(source) => self.pending = Some(source),
@@ -1631,6 +1644,7 @@ impl Decoder {
             // sits after it, and shows from the first instant, as it would
             // through any player.
             self.current = self.pending.take();
+            self.converted = None;
         }
         let Some(current) = self.current.as_ref() else {
             return Ok(None);
@@ -1656,8 +1670,15 @@ impl Decoder {
         }
         self.position = Some(target);
         self.tick += 1;
-        let frame = share(&current.frame);
-        Ok(Some(self.convert(&frame)?))
+        let out = if let Some(cached) = self.converted.as_ref() {
+            cached.clone()
+        } else {
+            let frame = share(&current.frame);
+            let converted = self.convert(&frame)?;
+            self.converted = Some(converted.clone());
+            converted
+        };
+        Ok(Some(out))
     }
 }
 
@@ -3002,5 +3023,30 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         assert_eq!(frames.len(), 30);
         assert_ne!(decoder.hardware(), Some(absent));
+    }
+
+    #[test]
+    fn next_paced_caches_repeated_frames_and_invalidates_on_advance_and_seek() {
+        let path = grey_steps("paced-cache");
+        let options = DecodeOptions::default().at_rate(FrameRate::from_int(60));
+        let mut decoder = Decoder::open(&path, &options).expect("opens");
+        let first = decoder.next_frame().expect("frame 0").expect("some");
+        let second = decoder.next_frame().expect("frame 1").expect("some");
+        // 30 fps source sampled at 60 fps holds frame 0 on tick 1.
+        assert_ne!(first.id(), second.id());
+        assert_eq!(first.pixels().as_ptr(), second.pixels().as_ptr());
+        assert_eq!(first.pixels(), second.pixels());
+
+        // Advancing to the next source frame invalidates the cache.
+        let third = decoder.next_frame().expect("frame 2").expect("some");
+        assert_ne!(first.pixels().as_ptr(), third.pixels().as_ptr());
+        assert_ne!(first.pixels(), third.pixels());
+
+        // Seeking clears the cached converted frame.
+        decoder.seek(Rational::ZERO).expect("seek");
+        assert!(decoder.converted.is_none());
+        let rewound = decoder.next_frame().expect("rewound").expect("some");
+        assert_eq!(rewound.pixels(), first.pixels());
+        let _ = std::fs::remove_file(&path);
     }
 }

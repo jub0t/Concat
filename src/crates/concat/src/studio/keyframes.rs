@@ -165,7 +165,24 @@ impl Studio {
     /// along the clip - where, what value as a fraction of the knob's
     /// range, and the ease into it - what the knob is worth at the
     /// playhead, and the ride over the clip as a path for the curve view.
+    ///
+    /// Empty when the Keyframes pane is not docked.
+    #[cfg(test)]
     pub fn key_editor_rows(&self) -> Vec<KeyRowData> {
+        self.key_editor_rows_with(None, None)
+    }
+
+    /// [`Studio::key_editor_rows`], reusing precomputed `adjust_rows` and
+    /// `grading_rows` wheels when the caller (`publish_lanes`) already built
+    /// them for the inspector.
+    pub(super) fn key_editor_rows_with(
+        &self,
+        precomputed_adjust: Option<&[AppliedParamData]>,
+        precomputed_wheels: Option<&[WheelData]>,
+    ) -> Vec<KeyRowData> {
+        if !self.dock.contains(PaneKind::Keyframes) {
+            return Vec::new();
+        }
         let Some(clip) = self.sole_selection().and_then(|id| self.clip(&id)) else {
             return Vec::new();
         };
@@ -413,7 +430,15 @@ impl Studio {
         }
         if let Some(link) = adjust_link(clip) {
             let inside = self.key_point().map(|(_, at)| at);
-            for row in adjust_rows(&doc_view::chain(&clip.effects), inside) {
+            let owned_adjust;
+            let adjust_list = match precomputed_adjust {
+                Some(rows) => rows,
+                None => {
+                    owned_adjust = adjust_rows(&doc_view::chain(&clip.effects), inside);
+                    &owned_adjust
+                }
+            };
+            for row in adjust_list {
                 if !row.keyed {
                     continue;
                 }
@@ -452,43 +477,51 @@ impl Studio {
             }
             // A wheel that rides is one row, drawn from its master's keys;
             // its puck's keys sit at the same instants and move with them.
-            if let Some(package) = Catalogue::builtin().get(ADJUST_ID) {
-                let (wheels, _) = grading_rows(package, Some(link), -1, Some(inside));
-                for wheel in wheels.into_iter().filter(|wheel| wheel.keyed) {
-                    let [_, _, master] = grading::wheel_keys(&wheel.key);
-                    let keys = run_of(doc_view::param_keys(link, &master), &|value| value);
-                    let (minimum, maximum) = (f64::from(wheel.min), f64::from(wheel.max));
-                    let (marks, curve, ease_index) = marks_and_curve(&keys, &|value| {
-                        if maximum > minimum {
-                            (value - minimum) / (maximum - minimum)
-                        } else {
-                            0.5
-                        }
-                    });
-                    rows.push(KeyRowData {
+            let owned_wheels;
+            let wheel_list: &[WheelData] = match precomputed_wheels {
+                Some(wheels) => wheels,
+                None => match Catalogue::builtin().get(ADJUST_ID) {
+                    Some(package) => {
+                        owned_wheels = grading_rows(package, Some(link), -1, Some(inside)).0;
+                        &owned_wheels
+                    }
+                    None => &[],
+                },
+            };
+            for wheel in wheel_list.iter().filter(|wheel| wheel.keyed) {
+                let [_, _, master] = grading::wheel_keys(&wheel.key);
+                let keys = run_of(doc_view::param_keys(link, &master), &|value| value);
+                let (minimum, maximum) = (f64::from(wheel.min), f64::from(wheel.max));
+                let (marks, curve, ease_index) = marks_and_curve(&keys, &|value| {
+                    if maximum > minimum {
+                        (value - minimum) / (maximum - minimum)
+                    } else {
+                        0.5
+                    }
+                });
+                rows.push(KeyRowData {
+                    field: ClipField::Scale,
+                    param: master.as_str().into(),
+                    label: wheel.label.clone(),
+                    keys: marks,
+                    state: ClipKeyData {
                         field: ClipField::Scale,
-                        param: master.as_str().into(),
-                        label: wheel.label.clone(),
-                        keys: marks,
-                        state: ClipKeyData {
-                            field: ClipField::Scale,
-                            keyed: true,
-                            here: wheel.here,
-                            prev: wheel.prev,
-                            next: wheel.next,
-                        },
-                        value: wheel.master,
-                        minimum: wheel.min,
-                        maximum: wheel.max,
-                        step: 0.01,
-                        default_value: wheel.default_value,
-                        fmt: format_of(""),
-                        unit: SharedString::default(),
-                        unit_scale: 1.0,
-                        curve: curve.into(),
-                        ease_index,
-                    });
-                }
+                        keyed: true,
+                        here: wheel.here,
+                        prev: wheel.prev,
+                        next: wheel.next,
+                    },
+                    value: wheel.master,
+                    minimum: wheel.min,
+                    maximum: wheel.max,
+                    step: 0.01,
+                    default_value: wheel.default_value,
+                    fmt: format_of(""),
+                    unit: SharedString::default(),
+                    unit_scale: 1.0,
+                    curve: curve.into(),
+                    ease_index,
+                });
             }
         }
         rows
@@ -1146,11 +1179,15 @@ impl Studio {
         let at = doc_view::content_at(clip, doc_view::tick(f64::from(self.playhead)));
         let text = doc_view::title(clip).cloned().unwrap_or_default();
         // Where the family sits in the picker's list; none when nothing on
-        // this machine has it, which the picker shows in red.
-        let family_row = self
-            .font_families()
-            .iter()
-            .position(|family| family.eq_ignore_ascii_case(text.font_family.trim_matches('"')));
+        // this machine has it, which the picker shows in red. Only needed
+        // for titles.
+        let family_row = if self.kind(clip) == Kind::Text {
+            self.font_families()
+                .iter()
+                .position(|family| family.eq_ignore_ascii_case(text.font_family.trim_matches('"')))
+        } else {
+            None
+        };
         // Some words selected in the text box: the typography controls
         // style those words, so they show what the first of them wears -
         // a run's override where it has one, the title's look elsewhere.
@@ -2034,26 +2071,29 @@ impl Studio {
         }
         self.publish_transcript(app, models);
         // The captions' look: the caption styles as cards, built-in and
-        // installed, the same list the phone offers.
-        let styles = concat_host::caption_styles::all(&self.host.dirs);
-        let language = crate::i18n::current();
-        let cards: Vec<crate::ui::CaptionStyleCard> = {
-            let mut painted = self.captions.cards.borrow_mut();
-            styles
-                .iter()
-                .map(|style| {
-                    painted
-                        .entry(format!("{}|{language}", style.id))
-                        .or_insert_with(|| caption_style_card(self, style, &language))
-                        .clone()
-                })
-                .collect()
-        };
-        sync(&models.caption_cards, cards);
-        let picked = crate::panes::captions::caption_style_id(self);
-        let styles_global = app.global::<crate::ui::CaptionStyles>();
-        if styles_global.get_picked_id().as_str() != picked {
-            styles_global.set_picked_id(picked.into());
+        // installed, the same list the phone offers. Loaded only while the
+        // captions panel or sheet is open.
+        if self.captions.shown || self.captions.open {
+            let styles = concat_host::caption_styles::all(&self.host.dirs);
+            let language = crate::i18n::current();
+            let cards: Vec<crate::ui::CaptionStyleCard> = {
+                let mut painted = self.captions.cards.borrow_mut();
+                styles
+                    .iter()
+                    .map(|style| {
+                        painted
+                            .entry(format!("{}|{language}", style.id))
+                            .or_insert_with(|| caption_style_card(self, style, &language))
+                            .clone()
+                    })
+                    .collect()
+            };
+            sync(&models.caption_cards, cards);
+            let picked = crate::panes::captions::caption_style_id(self);
+            let styles_global = app.global::<crate::ui::CaptionStyles>();
+            if styles_global.get_picked_id().as_str() != picked {
+                styles_global.set_picked_id(picked.into());
+            }
         }
         let editor = app.global::<Editor>();
         set_changed(
@@ -2138,21 +2178,16 @@ impl Studio {
     /// missing. Separate from `publish` because it mutates.
     pub fn refresh_art(&mut self) {
         // Called after every callback, the pointer stream included. The
-        // scan over every media item - JPEGs read back,
-        // decodes queued - runs when the document, the screen or what is
-        // pending changed, and is one comparison otherwise. The lanes'
-        // cell strips follow the view, which moves on that stream, so
-        // they are asked for every time; that walk is hash lookups
-        // (audit 2026-09-23, #11).
+        // scans over media items and clip window strips run only when the
+        // document, the screen, or what is pending changed, and are one
+        // tuple comparison on scroll/zoom/hover ticks otherwise.
         let stamp = (
             self.revision,
             self.on_start,
             self.art_pending.len() + self.posters_pending.len(),
+            self.window_pending.len(),
         );
         if self.art_stamp == Some(stamp) {
-            if !self.on_start {
-                self.request_window_art();
-            }
             return;
         }
         self.art_stamp = Some(stamp);
@@ -2161,6 +2196,7 @@ impl Studio {
         } else {
             self.assign_media_rows();
             self.request_media_art();
+            self.request_window_art();
         }
     }
 
