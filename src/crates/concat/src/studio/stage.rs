@@ -6,12 +6,12 @@ use super::*;
 
 /// Where on its content time a clip is shown at the playhead, held to its
 /// window: where a keyed number is read and written.
-fn at_playhead(clip: &Item, playhead: f32) -> Tick {
+pub(super) fn at_playhead(clip: &Item, playhead: f32) -> Tick {
     doc_view::content_at(clip, doc_view::tick(f64::from(playhead)))
 }
 
 /// What one of a clip's numbers shows at `at`: its value, or its keys'.
-fn shown_at(clip: &Item, property: KeyProperty, at: Tick) -> f64 {
+pub(super) fn shown_at(clip: &Item, property: KeyProperty, at: Tick) -> f64 {
     doc_view::value_at(doc_view::animated(clip, property), at)
 }
 
@@ -66,7 +66,10 @@ impl Studio {
                 let id = doc_view::id_of(self.doc(), clip)?;
                 self.title_blocks.get(&id.to_string()).copied()
             })
-            .flatten();
+            .flatten()
+            // A title with no words paints no block; it still has a box, to
+            // be seen and typed in.
+            .filter(|(block, _)| *block != (0, 0));
         let (w, h) = if let Some(((bw, bh), _)) = painted {
             // The painter said how big the block came out.
             (
@@ -513,11 +516,16 @@ impl Studio {
             return;
         }
         let (x, y) = (f64::from(x), f64::from(y));
+        // On a title being typed in, a press is its caret's.
+        if self.typing_pressed(x, y, additive) {
+            return;
+        }
         // As on the lanes: what the inspector holds for the current
         // selection lands before the selection changes under it - and a
         // press on the floor, which clears it, is the commonest way out of
-        // a title's text field.
+        // a title's text field. Words selected in it are let go of too.
         self.flush_commit();
+        self.words = None;
         // A picture being cropped: a press on it slides it under its
         // frame. A press anywhere else is the way out of crop mode, and
         // then means what it always does.
@@ -606,11 +614,15 @@ impl Studio {
     }
 
     /// A double-click on the stage floor. The click before it selected
-    /// what is under the point; a title there, selected on its own, has
-    /// its words opened for typing in the inspector. Anything else, and a
-    /// brush or an eyedropper at work, is left as the two presses left it.
+    /// what is under the point; a title there, selected on its own, takes a
+    /// caret where it was pressed and is typed in on the picture, with the
+    /// inspector turned to its words. Anything else, and a brush or an
+    /// eyedropper at work, is left as the two presses left it.
     pub fn stage_double_pressed(&mut self, x: f32, y: f32) {
         if self.picking.is_some() || self.paint_target().is_some() {
+            return;
+        }
+        if self.typing_double_pressed(f64::from(x), f64::from(y)) {
             return;
         }
         let Some(id) = self.stage_hit(f64::from(x), f64::from(y)) else {
@@ -627,6 +639,7 @@ impl Studio {
             return;
         }
         self.words_edit = self.words_edit.wrapping_add(1);
+        self.begin_typing(&id, f64::from(x), f64::from(y));
     }
 
     /// Where a picture's bounds pull to on one axis. Every candidate is a
@@ -797,6 +810,11 @@ impl Studio {
             return;
         }
         let (x, y) = (f64::from(x), f64::from(y));
+        if matches!(gesture, Gesture::StageWords) {
+            self.gesture = gesture;
+            self.typing_dragged(x, y);
+            return;
+        }
         let (width, height) = self.output_size();
         let playhead = self.playhead;
         match &gesture {
@@ -1187,6 +1205,7 @@ impl Studio {
                 self.ensure_regions();
                 return;
             }
+            Gesture::StageWords => return,
             other => {
                 // Not ours to end; a lane gesture is still live.
                 self.gesture = other;

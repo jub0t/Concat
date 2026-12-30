@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah
+
+import { Theme } from "../theme/theme.slint";
+import { Editor } from "../editor.slint";
+
+/// A title's words being typed in on the picture, published by Rust (see
+/// concat's studio/typing.rs). Places and sizes are fractions of the frame.
+export struct StageTypingData {
+    live: bool,
+    /// Changes whenever the field is to take `text` and the selection, and
+    /// the keys with them.
+    token: int,
+    text: string,
+    /// The selection, as a TextInput counts it: bytes.
+    anchor: int,
+    cursor: int,
+    /// Nothing is selected, so there is a caret to draw: its middle and how
+    /// tall it is.
+    caret: bool,
+    caret-x: float,
+    caret-y: float,
+    caret-h: float,
+    /// The title's box and its turn, for the pointer over it.
+    cx: float,
+    cy: float,
+    w: float,
+    h: float,
+    rotation: float,
+}
+
+/// One box over selected characters, turned as the title is, or the rule
+/// under ones an input method is composing.
+export struct StageSpanData {
+    cx: float,
+    cy: float,
+    w: float,
+    h: float,
+    composing: bool,
+}
+
+export global StageTyping {
+    in property <StageTypingData> data;
+    in property <[StageSpanData]> spans;
+    /// The field has the keys: the caret blinks.
+    in-out property <bool> focused;
+
+    /// The words changed under a key, with the selection it left.
+    callback typed(text: string, anchor: int, cursor: int);
+    /// The selection moved without them.
+    callback moved(anchor: int, cursor: int);
+    /// What an input method is composing at the caret; empty when done.
+    callback composed(text: string);
+    /// Up and Down, and Home and End, by the lines as the title is wrapped.
+    callback line(by: int, extend: bool);
+    callback line-end(end: bool, extend: bool);
+    /// The field, last given `token`, no longer has the keys.
+    callback rested(token: int);
+    callback done();
+}
+
+/// The field behind the picture that the keys go to while a title is typed
+/// in. It draws nothing: the title is the picture's, and the caret and the
+/// selection are StageLetters'. It lies under the stage's floor, so a press
+/// is always the stage's, and where the caret is, so an input method's own
+/// window opens beside it.
+export component StageField inherits Rectangle {
+    /// What of the well the pane shows, in here: the frame may be zoomed
+    /// past it, and a caret run off the picture's edge. The field stays
+    /// inside, since one out of sight is taken the keys from.
+    in property <length> seen-x;
+    in property <length> seen-y;
+    in property <length> seen-w;
+    in property <length> seen-h;
+    background: transparent;
+
+    field := TextInput {
+        x: Math.max(root.seen-x + 1px, Math.min(root.seen-x + root.seen-w - 2px,
+            StageTyping.data.caret-x * root.width));
+        y: Math.max(root.seen-y + 1px, Math.min(root.seen-y + root.seen-h - 2px,
+            (StageTyping.data.caret-y + StageTyping.data.caret-h / 2) * root.height));
+        width: 1px;
+        height: 1px;
+        font-size: 1px;
+        single-line: false;
+        wrap: no-wrap;
+        text-cursor-width: 0px;
+        color: transparent;
+        selection-background-color: transparent;
+        selection-foreground-color: transparent;
+
+        property <int> token: StageTyping.data.token;
+        /// The token whose words the field holds.
+        property <int> held;
+        function take() {
+            self.held = StageTyping.data.token;
+            if (self.text != StageTyping.data.text) {
+                self.text = StageTyping.data.text;
+            }
+            self.focus();
+            // Said here too: a field made with the keys already its own does
+            // not see them come.
+            StageTyping.focused = true;
+            self.set-selection-offsets(StageTyping.data.anchor, StageTyping.data.cursor);
+        }
+        init => { self.take(); }
+        changed token => { self.take(); }
+
+        edited => {
+            StageTyping.typed(self.text, self.anchor-position-byte-offset,
+                self.cursor-position-byte-offset);
+        }
+        // Only its own moves: a field left collapses its selection, which
+        // is still the one the inspector styles.
+        function tell() {
+            if (self.has-focus) {
+                StageTyping.moved(self.anchor-position-byte-offset,
+                    self.cursor-position-byte-offset);
+            }
+        }
+        changed cursor-position-byte-offset => { self.tell(); }
+        changed anchor-position-byte-offset => { self.tell(); }
+        changed preedit-text => { StageTyping.composed(self.preedit-text); }
+        changed has-focus => {
+            StageTyping.focused = self.has-focus;
+            if (!self.has-focus) {
+                StageTyping.rested(self.held);
+            }
+        }
+
+        function finish() {
+            // The keyboard is the window's again before the field goes.
+            Editor.blur();
+            StageTyping.done();
+        }
+        key-pressed(event) => {
+            let plain = !event.modifiers.control && !event.modifiers.alt
+                && !event.modifiers.meta;
+            // The field's own lines are not the title's, which wraps where
+            // the painter wraps it.
+            if (event.text == Key.UpArrow && plain) {
+                StageTyping.line(-1, event.modifiers.shift);
+                return accept;
+            }
+            if (event.text == Key.DownArrow && plain) {
+                StageTyping.line(1, event.modifiers.shift);
+                return accept;
+            }
+            let mac-line = Platform.os == OperatingSystemType.macos
+                && event.modifiers.control && !event.modifiers.alt;
+            if ((event.text == Key.Home && plain) || (event.text == Key.LeftArrow && mac-line)) {
+                StageTyping.line-end(false, event.modifiers.shift);
+                return accept;
+            }
+            if ((event.text == Key.End && plain) || (event.text == Key.RightArrow && mac-line)) {
+                StageTyping.line-end(true, event.modifiers.shift);
+                return accept;
+            }
+            // Return is a new line, as in the inspector's box; with the
+            // command key it finishes, as Escape and Tab do.
+            if (event.text == Key.Escape || event.text == Key.Tab
+                || (event.text == Key.Return && event.modifiers.control)) {
+                self.finish();
+                return accept;
+            }
+            return reject;
+        }
+    }
+}
+
+/// The selection and the caret, over the picture and the size of it.
+export component StageLetters inherits Rectangle {
+    background: transparent;
+    property <angle> turn: StageTyping.data.rotation * 1deg;
+
+    for span in StageTyping.spans: Rectangle {
+        x: span.cx * root.width - self.width / 2;
+        y: span.cy * root.height - self.height / 2;
+        width: span.w * root.width;
+        height: span.h * root.height;
+        transform-rotation: root.turn;
+        background: span.composing ? transparent : Theme.accent.with-alpha(0.45);
+        if span.composing: Rectangle {
+            y: parent.height - self.height;
+            height: 1.5px;
+            background: Theme.accent;
+        }
+    }
+
+    // White in a dark edge: it is over a picture, which may be any colour.
+    if StageTyping.data.caret && StageTyping.focused: Rectangle {
+        x: StageTyping.data.caret-x * root.width - self.width / 2;
+        y: StageTyping.data.caret-y * root.height - self.height / 2;
+        width: 4px;
+        height: Math.max(8px, StageTyping.data.caret-h * root.height);
+        transform-rotation: root.turn;
+        background: #000000a0;
+        border-radius: 1px;
+
+        // Lit from the start again wherever it moves to.
+        property <bool> lit: true;
+        property <int> at: StageTyping.data.cursor;
+        changed at => {
+            self.lit = true;
+            blink.restart();
+        }
+        opacity: self.lit ? 1 : 0;
+        blink := Timer {
+            interval: 530ms;
+            running: true;
+            triggered => { lit = !lit; }
+        }
+        Rectangle {
+            x: 1px;
+            y: 1px;
+            width: 2px;
+            height: parent.height - 2px;
+            background: #ffffff;
+        }
+    }
+}

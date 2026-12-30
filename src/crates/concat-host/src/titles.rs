@@ -31,7 +31,7 @@ use concat_doc::model::{
     TextAlign, TextRun, Title, WordMotion, WordMotionKind, WordTime,
 };
 use concat_export::{ClipKind, ExportClip};
-use concat_text::{Align, Figure, Fonts, TitleRun, TitleStyle, WordRect};
+use concat_text::{Align, Figure, Fonts, Lettering, TitleRun, TitleStyle, WordRect};
 
 use crate::dirs::AppDirs;
 
@@ -380,6 +380,53 @@ impl Titles {
                 }
             }
         }
+    }
+
+    /// Where the letters of the title `id` stand `at` seconds into it, in a
+    /// `width` by `height` frame: what typing on the picture itself is done
+    /// against. Offsets are bytes into the words as they were typed,
+    /// whatever case they are painted in. None for an item that is no title
+    /// or a face that will not load.
+    pub fn lettering(
+        &self,
+        project: &Model,
+        id: ItemId,
+        at: f64,
+        width: u32,
+        height: u32,
+    ) -> Option<Lettering> {
+        let item = project.items.get(id)?;
+        let item = item.as_ref();
+        let Content::Title(title) = &item.content else {
+            return None;
+        };
+        // A word said may stand bigger than the rest, and moves them.
+        let length = concat_doc::TickDur::from(item.len).display_seconds();
+        let share = if length > 0.0 { at / length } else { 0.0 };
+        let said = word_parts(item, title, None)
+            .into_iter()
+            .rfind(|part| part.from <= share);
+        let style = match said {
+            Some(part) => {
+                let moment = Moment {
+                    word: part.index,
+                    layer: Layer::Whole,
+                    tint: None,
+                };
+                spoken_style(title, moment).0
+            }
+            None => title_style(title),
+        };
+        let mut fonts = self.fonts.lock().unwrap_or_else(|e| e.into_inner());
+        let fonts = self.fonts_for(project, &mut fonts);
+        let letters = concat_text::lettering(fonts, &style, width, height)
+            .map_err(|error| log::warn!("title {id}: {error}"))
+            .ok()?;
+        if style.content == title.content {
+            return Some(letters);
+        }
+        let typed = typed_bytes(title);
+        Some(letters.told_in(|byte| typed.get(byte).copied().unwrap_or(title.content.len())))
     }
 
     /// A text preset's card: its own words in its own look, painted as a
@@ -1591,6 +1638,27 @@ fn reveal_of(words: &[WordRect], width: u32, height: u32) -> Arc<RevealMap> {
 
 /// A colour as the painter reads it: `#rrggbb`, or `#rrggbbaa` when not
 /// opaque.
+/// For each byte of a title's words as painted, in its case, and one past
+/// the last, the byte of the typed words it came of.
+fn typed_bytes(title: &Title) -> Vec<usize> {
+    let (painted, starts) = title.cased();
+    let mut typed = Vec::with_capacity(painted.len() + 1);
+    let mut from = title.content.char_indices().map(|(at, _)| at).zip(&starts);
+    let mut now = from.next().map_or(0, |(at, _)| at);
+    let mut next = from.next();
+    for (count, ch) in painted.chars().enumerate() {
+        while let Some((at, start)) = next
+            && *start as usize <= count
+        {
+            now = at;
+            next = from.next();
+        }
+        typed.extend(std::iter::repeat_n(now, ch.len_utf8()));
+    }
+    typed.push(title.content.len());
+    typed
+}
+
 fn hex(color: Color) -> String {
     concat_export::rgba::to_hex([color.r, color.g, color.b, color.a])
 }
@@ -2213,6 +2281,83 @@ mod tests {
         assert_eq!(painted.content, "STRASSE ROT");
         assert_eq!((painted.runs[0].start, painted.runs[0].end), (8, 11));
         assert_eq!(painted.runs[0].color.as_deref(), Some("#ff0000"));
+        let _ = std::fs::remove_dir_all(dirs.data.parent().expect("a scratch root"));
+    }
+
+    /// The letters are told in the words as typed, whatever case they are
+    /// painted in: the sharp s painted "SS" is one character, two bytes.
+    #[test]
+    fn letters_are_counted_as_they_were_typed() {
+        let dirs = scratch("lettering");
+        let mut doc = Doc::new();
+        let content = "stra\u{df}e";
+        let id = doc.item(Command::AddTextClip {
+            start: at(0.0),
+            len: Some(long(3.0)),
+            lane: None,
+            above: false,
+            offset_y: None,
+            title: Some(Title {
+                content: content.into(),
+                case: TextCase::Upper,
+                ..Title::default()
+            }),
+        });
+        let letters = Titles::new(&dirs)
+            .lettering(doc.model(), id, 1.0, 640, 360)
+            .expect("laid out");
+        let cells: Vec<&str> = letters.lines[0]
+            .cells
+            .iter()
+            .map(|cell| &content[cell.start..cell.end])
+            .collect();
+        assert_eq!(cells, ["s", "t", "r", "a", "\u{df}", "e"]);
+        assert_eq!((letters.lines[0].start, letters.lines[0].end), (0, 7));
+        let _ = std::fs::remove_dir_all(dirs.data.parent().expect("a scratch root"));
+    }
+
+    /// A word standing bigger while it is said moves the letters after it,
+    /// and they are found where they are painted at that moment.
+    #[test]
+    fn letters_stand_where_the_word_being_said_puts_them() {
+        use concat_doc::model::{WordLook, WordLooks};
+        let dirs = scratch("lettering-said");
+        let mut doc = Doc::new();
+        let title = Title {
+            content: "one two".into(),
+            words: vec![timed(0.0, 0, 3), timed(1.0, 4, 7)],
+            word_looks: Some(Box::new(WordLooks {
+                spoken: WordLook {
+                    scale: Some(1.8),
+                    ..WordLook::default()
+                },
+                ..WordLooks::default()
+            })),
+            ..Title::default()
+        };
+        let id = doc.item(Command::AddTextClip {
+            start: at(5.0),
+            len: Some(long(2.0)),
+            lane: None,
+            above: false,
+            offset_y: None,
+            title: Some(title.clone()),
+        });
+        let titles = Titles::new(&dirs);
+        let fonts = Fonts::new();
+        for (into, word) in [(0.5, 0), (1.5, 1)] {
+            let letters = titles
+                .lettering(doc.model(), id, into, 640, 360)
+                .expect("laid out");
+            let (style, _) = spoken_style(&title, spoken_at(word, Layer::Whole));
+            let painted = concat_text::render_frame(&fonts, &style, 640, 360).expect("painted");
+            for (seen, (from, to)) in painted.words.iter().zip([(0, 3), (4, 7)]) {
+                let (left, _, right, _) = letters.boxes(from, to)[0];
+                let across = left + painted.width as f32 / 2.0;
+                assert!((across - seen.x as f32).abs() <= 1.0);
+                assert!((right - left - seen.width as f32).abs() <= 1.0);
+            }
+        }
         let _ = std::fs::remove_dir_all(dirs.data.parent().expect("a scratch root"));
     }
 

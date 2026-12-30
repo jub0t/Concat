@@ -12,6 +12,7 @@ import { Select } from "../primitives/select.slint";
 import { Pane, PaneHeader } from "pane.slint";
 import { PaneKind, PaneSwitcher } from "pane-switcher.slint";
 import { ClipKind, StageGuideData, StageItemData } from "../timeline/model.slint";
+import { StageField, StageLetters, StageTyping } from "stage-typing.slint";
 import { ContextMenu, MenuMetrics, MenuRow } from "../primitives/context-menu.slint";
 
 // The programme monitor: a header that says what the output is, a stage on a
@@ -717,6 +718,18 @@ component StageOverlay inherits Rectangle {
 
     background: transparent;
 
+    // Under the floor, so that no press is ever its own.
+    if StageTyping.data.live: StageField {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        seen-x: -root.x;
+        seen-y: -root.y;
+        seen-w: root.well-w;
+        seen-h: root.well-h;
+    }
+
     // The floor. Every press that no grip took lands here; Rust hit-tests
     // it against the pictures, rotation and stacking included. It is the
     // whole well, not the frame alone: off the frame a press on a picture
@@ -741,7 +754,23 @@ component StageOverlay inherits Rectangle {
         }
         property <bool> snap;
         mouse-cursor: self.panning ? MouseCursor.grabbing
-            : root.painting || root.picking ? MouseCursor.crosshair : MouseCursor.default;
+            : root.painting || root.picking ? MouseCursor.crosshair
+            : self.on-words() ? MouseCursor.text : MouseCursor.default;
+        // Over the title being typed in, whichever way it is turned.
+        pure function on-words() -> bool {
+            return StageTyping.data.live
+                && Math.abs(self.along(Math.cos(StageTyping.data.rotation * 1deg),
+                    Math.sin(StageTyping.data.rotation * 1deg)) / 1px)
+                    <= StageTyping.data.w * root.width / 2px
+                && Math.abs(self.along(-Math.sin(StageTyping.data.rotation * 1deg),
+                    Math.cos(StageTyping.data.rotation * 1deg)) / 1px)
+                    <= StageTyping.data.h * root.height / 2px;
+        }
+        /// The pointer from the title's middle, along the way (`c`, `s`).
+        pure function along(c: float, s: float) -> length {
+            return (self.x + self.mouse-x - StageTyping.data.cx * root.width) * c
+                + (self.y + self.mouse-y - StageTyping.data.cy * root.height) * s;
+        }
 
         pointer-event(event) => {
             // The right button opens the frame's menu and does nothing
@@ -828,6 +857,13 @@ component StageOverlay inherits Rectangle {
         stroke: root.stroke-erase ? #ff5a5a99 : Theme.accent.with-alpha(0.6);
         stroke-width: Math.max(2px, root.stroke-width * root.width);
         stroke-line-cap: round;
+    }
+
+    if StageTyping.data.live: StageLetters {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
     }
 
     for entry in root.items: Rectangle {

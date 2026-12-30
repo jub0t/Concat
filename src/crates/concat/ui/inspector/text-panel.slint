@@ -60,11 +60,6 @@ export component TextPanel inherits VerticalLayout {
     callback import-font();
     /// Keep this title's look for new titles and captions.
     callback set-default();
-    /// The words field is to take the caret - the title was double-clicked
-    /// on the stage - and `focus-taken` says that it has.
-    in property <bool> focus-wanted;
-    callback focus-taken();
-
     /// Several titles selected together: every knob writes to all of them
     /// and the words, each title's own, are not offered.
     /// https://github.com/jub0t/Concat/issues/224
@@ -96,6 +91,7 @@ export component TextPanel inherits VerticalLayout {
     property <float> last-h;
     property <float> offset-x;
     property <float> offset-y;
+    property <float> rotation;
     property <int> weight-index;
 
     property <[float]> weights: [400, 500, 600, 700];
@@ -119,6 +115,7 @@ export component TextPanel inherits VerticalLayout {
         root.h-mode = root.box-h > 0 ? 0 : 1;
         root.offset-x = root.selected.offset-x;
         root.offset-y = root.selected.offset-y;
+        root.rotation = root.selected.rotation;
         root.weight-index = root.selected.font-weight >= 700 ? 3
             : root.selected.font-weight >= 600 ? 2
             : root.selected.font-weight >= 500 ? 1 : 0;
@@ -184,18 +181,6 @@ export component TextPanel inherits VerticalLayout {
     // ── content ──────────────────────────────────────────────────────────
     if !root.batch: Section {
         first: true;
-        // The field cannot take the caret folded away.
-        property <bool> wanted: root.focus-wanted;
-        changed wanted => {
-            if (self.wanted) {
-                content.open = true;
-            }
-        }
-        init => {
-            if (root.focus-wanted) {
-                content.open = true;
-            }
-        }
         content := SectionHeader {
             title: I18n.t("textPanel.content");
             collapsible: true;
@@ -247,22 +232,6 @@ export component TextPanel inherits VerticalLayout {
                         self.clear-selection();
                     }
 
-                    // The title was double-clicked on the stage: the
-                    // caret goes after its last word, where typing carries
-                    // on, with no words picked out for the typography. The
-                    // offsets are held to the text's end.
-                    property <bool> wanted: root.focus-wanted;
-                    function take-caret() {
-                        if (self.wanted) {
-                            self.text = root.selected.content;
-                            self.focus();
-                            self.set-selection-offsets(1000000000, 1000000000);
-                            root.focus-taken();
-                        }
-                    }
-                    changed wanted => { self.take-caret(); }
-                    init => { self.take-caret(); }
-
                     // Words dragged over are the words the typography
                     // below styles. The selection is told while the box
                     // has focus, and held when it goes: reaching for the
@@ -286,8 +255,8 @@ export component TextPanel inherits VerticalLayout {
                             self.hold();
                         }
                     }
-                    // Let go of from outside - Whole title, an undo - the
-                    // highlight goes too.
+                    // Let go of from outside - a press anywhere but on a
+                    // control, an undo - the highlight goes too.
                     property <bool> styling: root.selected.styling-words;
                     changed styling => {
                         if (!self.styling && !self.has-focus) {
@@ -346,31 +315,15 @@ export component TextPanel inherits VerticalLayout {
                 }
             }
 
-            // What the typography below is aimed at, said where the words
-            // are selected: a person who dragged over a word should not
-            // have to guess whether the colour goes on it or on the lot.
-            HorizontalLayout {
+            // The selected words wear a look of their own: the way back to
+            // the title's.
+            if root.selected.styling-words && root.selected.words-styled: HorizontalLayout {
                 padding-top: 6px;
-                spacing: 6px;
-                Text {
-                    text: root.selected.styling-words
-                        ? I18n.t("textPanel.stylingWords")
-                        : I18n.t("textPanel.stylingTitle");
-                    color: root.selected.styling-words ? Theme.accent : Theme.fg-muted;
-                    font-size: Theme.fs-prose;
-                    wrap: word-wrap;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-                }
-                if root.selected.styling-words && root.selected.words-styled: Button {
+                alignment: end;
+                Button {
                     label: I18n.t("textPanel.resetWords");
                     ghost: true;
                     clicked => { root.reset-words(); }
-                }
-                if root.selected.styling-words: Button {
-                    label: I18n.t("textPanel.wholeTitle");
-                    ghost: true;
-                    clicked => { root.select-words(0, 0); }
                 }
             }
         }
@@ -390,24 +343,6 @@ export component TextPanel inherits VerticalLayout {
         }
 
         if typography.open: SectionBody {
-        // Folded away, the box above cannot show its selection; this says
-        // the controls here still style those words, and lets them go.
-        if root.selected.styling-words: HorizontalLayout {
-            padding-bottom: 4px;
-            spacing: 6px;
-            Text {
-                text: I18n.t("textPanel.stylingWords");
-                color: Theme.accent;
-                font-size: Theme.fs-sm;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-            }
-            Button {
-                label: I18n.t("textPanel.wholeTitle");
-                ghost: true;
-                clicked => { root.select-words(0, 0); }
-            }
-        }
         Row {
             label: I18n.t("textPanel.font");
             label-width: root.label-w;
@@ -428,16 +363,11 @@ export component TextPanel inherits VerticalLayout {
                 label: I18n.t("textPanel.importFont");
                 clicked => { root.import-font(); }
             }
-        }
-
-        // This look, kept: what new titles and generated captions start
-        // from. The words stay this title's own.
-        Row {
-            label: "";
-            label-width: root.label-w;
-            Button {
-                label: I18n.t("textPanel.useForNewTitles");
-                ghost: true;
+            // This look, kept: what new titles and generated captions start
+            // from. The words stay this title's own.
+            IconButton {
+                glyph: Glyph.save;
+                label: I18n.t("textPanel.saveAsDefault");
                 clicked => { root.set-default(); }
             }
         }
@@ -821,7 +751,7 @@ export component TextPanel inherits VerticalLayout {
     // ── position ─────────────────────────────────────────────────────────
     Section {
         position := SectionHeader {
-            title: I18n.t("textPanel.position");
+            title: I18n.t("clipInspector.transform");
             collapsible: true;
             summary: InspectorFmt.format(ParamFormat.centred, root.offset-x)
                 + " · " + InspectorFmt.format(ParamFormat.centred, root.offset-y);
@@ -830,6 +760,8 @@ export component TextPanel inherits VerticalLayout {
         if position.open: SectionBody {
         Param {
             label: I18n.t("textPanel.horizontal");
+            keyable: true;
+            field: ClipField.offset-x;
             value <=> root.offset-x;
             minimum: -0.5;
             maximum: 0.5;
@@ -843,6 +775,8 @@ export component TextPanel inherits VerticalLayout {
 
         Param {
             label: I18n.t("textPanel.vertical");
+            keyable: true;
+            field: ClipField.offset-y;
             value <=> root.offset-y;
             minimum: -0.5;
             maximum: 0.5;
@@ -852,6 +786,21 @@ export component TextPanel inherits VerticalLayout {
             unit: "%";
             unit-scale: 100;
             changed(v) => { root.set(ClipField.offset-y, v); root.commit(); }
+        }
+
+        Param {
+            label: I18n.t("common.rotation");
+            keyable: true;
+            field: ClipField.rotation;
+            dial: true;
+            value <=> root.rotation;
+            minimum: -180;
+            maximum: 180;
+            step: 1;
+            default-value: 0;
+            fmt: ParamFormat.degrees;
+            unit: "°";
+            changed(v) => { root.set(ClipField.rotation, v); root.commit(); }
         }
         }
     }

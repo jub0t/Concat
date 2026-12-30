@@ -688,6 +688,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         editor.set_clips(ModelRc::from(models.clips.clone()));
         editor.set_stage_items(ModelRc::from(models.stage.clone()));
         editor.set_stage_guides(ModelRc::from(models.guides.clone()));
+        app.global::<StageTyping>()
+            .set_spans(ModelRc::from(models.typing_spans.clone()));
         editor.set_media(ModelRc::from(models.media.clone()));
         editor.set_media_way(ModelRc::from(models.media_way.clone()));
         editor.set_video_effects(ModelRc::from(models.video_effects.clone()));
@@ -968,7 +970,11 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                         handle();
                     }
                     let handled = began.elapsed();
-                    shell.studio.borrow_mut().refresh_art();
+                    {
+                        let mut state = shell.studio.borrow_mut();
+                        state.settle_typing();
+                        state.refresh_art();
+                    }
                     let refreshed = began.elapsed();
                     shell.studio.borrow().$publish(&app, &shell.models);
                     let total = began.elapsed();
@@ -1775,6 +1781,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         state.clip_set_words(text.as_str(), caret);
     }));
     editor.on_clip_select_words(on_lanes!(|state, anchor: i32, cursor: i32| {
+        // The inspector's box has the words now, not the picture.
+        state.end_typing();
         state.select_words(anchor, cursor);
     }));
     editor.on_clip_reset_words(on_lanes!(|state| {
@@ -2210,6 +2218,35 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     editor.on_stage_released(on_window!(|state| {
         state.stage_released();
+        // A grip pulled while a title is typed in: the keys go back to it.
+        state.push_typing();
+    }));
+
+    // ── typing on the picture ──
+    let on_picture = app.global::<StageTyping>();
+    on_picture.on_typed(on_lanes!(|state,
+                                   text: SharedString,
+                                   anchor: i32,
+                                   cursor: i32| {
+        state.typed(text.as_str(), anchor, cursor);
+    }));
+    on_picture.on_moved(on_lanes!(|state, anchor: i32, cursor: i32| {
+        state.typing_moved(anchor, cursor);
+    }));
+    on_picture.on_composed(on_lanes!(|state, text: SharedString| {
+        state.typing_composed(text.as_str());
+    }));
+    on_picture.on_line(on_lanes!(|state, by: i32, extend: bool| {
+        state.typing_line(by, extend);
+    }));
+    on_picture.on_line_end(on_lanes!(|state, end: bool, extend: bool| {
+        state.typing_line_end(end, extend);
+    }));
+    on_picture.on_rested(on_window!(|state, token: i32| {
+        state.typing_rested(token);
+    }));
+    on_picture.on_done(on_window!(|state| {
+        state.end_typing();
     }));
 
     // ── the cutout ──

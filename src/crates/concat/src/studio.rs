@@ -96,6 +96,7 @@ mod text;
 mod text_shelf;
 mod toast;
 pub use toast::ToastState;
+mod typing;
 mod vision;
 mod voice;
 use slint::{Model, ModelRc, SharedString, VecModel};
@@ -628,6 +629,9 @@ pub enum Gesture {
         frame: MaskFrame,
         from: (f64, f64),
     },
+    /// A press held on the title being typed in: its selection reaches the
+    /// pointer; see typing.rs.
+    StageWords,
     /// A brush on the stage: the stroke so far, in source fractions for
     /// the command it becomes and in stage fractions for the line drawn
     /// under the pointer meanwhile.
@@ -789,6 +793,7 @@ pub struct Models {
     pub clips: Rc<VecModel<ClipData>>,
     pub stage: Rc<VecModel<StageItemData>>,
     pub guides: Rc<VecModel<StageGuideData>>,
+    pub typing_spans: Rc<VecModel<StageSpanData>>,
     pub media: Rc<VecModel<MediaItemData>>,
     pub media_way: Rc<VecModel<crate::ui::MediaCrumb>>,
     pub templates: Rc<VecModel<TemplateCardData>>,
@@ -919,6 +924,7 @@ impl Models {
             clips: Rc::new(VecModel::default()),
             stage: Rc::new(VecModel::default()),
             guides: Rc::new(VecModel::default()),
+            typing_spans: Rc::new(VecModel::default()),
             media: Rc::new(VecModel::default()),
             media_way: Rc::new(VecModel::default()),
             templates: Rc::new(VecModel::default()),
@@ -1257,8 +1263,10 @@ pub struct Studio {
     /// something is applied from the library; see `Editor.inspector-jump-token`.
     pub inspector_jump: (i32, &'static str, &'static str),
     /// Bumped when a title is double-clicked on the stage: the inspector
-    /// opens its words for typing. See `Editor.words-edit-token`.
+    /// turns to its words. See `Editor.words-edit-token`.
     pub words_edit: i32,
+    /// The title being typed in on the picture, while one is.
+    pub typing: typing::TypingState,
     /// The picture being cropped on the monitor, while one is: its grips
     /// trim, a drag inside slides it under its frame, and the whole of
     /// its source is outlined around it. It holds only while that clip is
@@ -3257,6 +3265,7 @@ impl Studio {
             stage_guides: Vec::new(),
             inspector_jump: (0, "", ""),
             words_edit: 0,
+            typing: typing::TypingState::default(),
             crop_mode: None,
             crop_shape: 0,
             media_jump: 0,

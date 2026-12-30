@@ -1690,6 +1690,7 @@ export component VideoPanel inherits VerticalLayout {
                 label: I18n.t("common.rotation");
                 keyable: true;
                 field: ClipField.rotation;
+                dial: true;
                 value <=> root.rotation;
                 minimum: -180;
                 maximum: 180;
@@ -2330,6 +2331,7 @@ export component VideoPanel inherits VerticalLayout {
                 label: I18n.t("common.rotation");
                 keyable: true;
                 field: ClipField.mask-rotation;
+                dial: true;
                 value <=> root.mask-rotation;
                 minimum: -180;
                 maximum: 180;

@@ -68,7 +68,9 @@ impl Studio {
         // Whatever the inspector still holds for the clip selected until
         // now lands before the selection moves: a commit flushed after the
         // change would look for it on the newly selected clip and lose it.
+        // Words selected in a title are let go of, on the same title too.
         self.flush_commit();
+        self.words = None;
         self.end_audition();
         self.media_focused = false;
         // A press on a transition's seam or handles selects the transition,
@@ -361,6 +363,7 @@ impl Studio {
             | Gesture::TextWidth { .. }
             | Gesture::TextHeight { .. }
             | Gesture::StageMask { .. }
+            | Gesture::StageWords
             | Gesture::Paint { .. } => {}
         }
         if let (Some(now), Gesture::Move { lifted, .. }) = (now_lifted, &mut gesture) {
@@ -476,6 +479,7 @@ impl Studio {
             | Gesture::TextWidth { .. }
             | Gesture::TextHeight { .. }
             | Gesture::StageMask { .. }
+            | Gesture::StageWords
             | Gesture::Paint { .. }) => {
                 self.echo = Some(echo);
                 self.gesture = other;

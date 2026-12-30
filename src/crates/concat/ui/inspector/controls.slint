@@ -409,6 +409,84 @@ export component HelpButton inherits Rectangle {
     }
 }
 
+/// A turn, set by turning: a dial whose hand points where the picture's own
+/// rotate handle does, straight up at nought. A drag turns it by as much as
+/// the pointer goes round, from wherever it was taken hold of; Shift holds
+/// it to steps of fifteen degrees, as it does on the picture. Double-click
+/// to put it back.
+export component TurnDial inherits Rectangle {
+    /// Clockwise degrees, from -180 to 180.
+    in-out property <float> value;
+    in property <float> default-value;
+    in property <bool> enabled: true;
+    callback changed(value: float);
+
+    width: 24px;
+    height: 24px;
+    border-radius: self.width / 2;
+    background: touch.pressed || touch.has-hover ? Theme.field : Theme.well;
+    border-width: 1px;
+    border-color: touch.pressed ? Theme.accent : Theme.line-strong;
+    opacity: root.enabled ? 1.0 : 0.45;
+
+    function settle(to: float) {
+        root.value = Math.round(to - 360 * Math.round(to / 360));
+        root.changed(root.value);
+    }
+
+    // The hand, from near the middle to near the edge, on the way it
+    // points: a bar laid half way along it and turned to lie on it.
+    Rectangle {
+        property <length> out: 6px;
+        x: (parent.width - self.width) / 2 + Math.sin(root.value * 1deg) * self.out;
+        y: (parent.height - self.height) / 2 - Math.cos(root.value * 1deg) * self.out;
+        width: 2px;
+        height: 7px;
+        border-radius: 1px;
+        background: Math.abs(root.value) > 0.01 ? Theme.accent : Theme.fg;
+        transform-rotation: root.value * 1deg;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: self.pressed ? grabbing : grab;
+        /// Where the pointer was last, round the middle, and how far the
+        /// drag has turned the value to, before it is held to steps.
+        property <float> last;
+        property <float> turned;
+        property <bool> steps;
+
+        pure function round() -> float {
+            return Math.atan2((self.mouse-y - root.height / 2) / 1px,
+                (self.mouse-x - root.width / 2) / 1px) / 1deg;
+        }
+        pointer-event(event) => {
+            self.steps = event.modifiers.shift;
+            if (event.kind == PointerEventKind.down
+                && event.button == PointerEventButton.left) {
+                Gesture.held(true);
+                self.last = self.round();
+                self.turned = root.value;
+            } else if (event.kind == PointerEventKind.up
+                || event.kind == PointerEventKind.cancel) {
+                Gesture.held(false);
+            }
+        }
+        moved => {
+            // Over the middle there is no way round to speak of.
+            if (Math.abs((self.mouse-x - root.width / 2) / 1px)
+                + Math.abs((self.mouse-y - root.height / 2) / 1px) < 3) {
+                return;
+            }
+            let step = self.round() - self.last;
+            self.turned += step - 360 * Math.round(step / 360);
+            self.last = self.round();
+            root.settle(self.steps ? Math.round(self.turned / 15) * 15 : self.turned);
+        }
+        double-clicked => { root.settle(root.default-value); }
+    }
+}
+
 // The inspector's repeating unit, on one line: label, a formatted readout
 // (the value in a unit you reason about — "none", "auto", "1.00x"), keys
 // and a raw number field, which scrubs on a drag. Keeping readout and field
@@ -449,6 +527,9 @@ export component Param inherits VerticalLayout {
     in property <string> help;
 
     callback changed(value: float);
+    /// The value is a turn, in degrees: a dial to turn it by, beside the
+    /// number.
+    in property <bool> dial: false;
     /// See NumberField: values a scrub of this row rests on.
     in property <bool> rests: false;
     pure callback rest(value: float) -> float;
@@ -517,6 +598,17 @@ export component Param inherits VerticalLayout {
                 return t.is-float() ? t.to-float() / root.unit-scale : root.value;
             }
             changed(v) => { root.changed(v); }
+        }
+
+        if root.dial: Rectangle { width: 8px; }
+        if root.dial: VerticalLayout {
+            alignment: center;
+            TurnDial {
+                value <=> root.value;
+                default-value: root.default-value;
+                enabled: root.enabled;
+                changed(v) => { root.changed(v); }
+            }
         }
 
         // After the number field: the cluster is about the value, and it

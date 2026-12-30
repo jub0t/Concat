@@ -32,6 +32,9 @@ export component Select inherits Rectangle {
     /// words of "Sort: Added" cost more room than they earn. Shorter than
     /// `options` is fine; a row past its end simply has none.
     in property <[Glyph]> icons;
+    /// Keep the words on the trigger, with the current option's mark before
+    /// them: for a select with a row to itself, where there is room for both.
+    in property <bool> worded;
     /// One avatar per option, in the same order: a round picture or a
     /// letter in a colour, before each row's words and before the
     /// trigger's - for a list of who, like voices, where a face or a
@@ -91,8 +94,11 @@ export component Select inherits Rectangle {
         ? root.options[root.current]
         : root.placeholder;
     /// the current option has a mark, so the trigger wears it instead of words
-    property <bool> marked: root.current >= 0 && root.current < root.icons.length;
+    property <bool> marked: !root.worded && root.current >= 0 && root.current < root.icons.length;
     property <Glyph> mark: root.marked ? root.icons[root.current] : Glyph.none;
+    /// what stands before the words, where the words show
+    property <Glyph> lead: root.worded && root.current >= 0 && root.current < root.icons.length
+        ? root.icons[root.current] : root.glyph;
     /// the mark on the trigger, at the size of the glyph it replaces
     property <length> mark-size: 14px;
     /// The current option has an avatar, which the trigger shows before
@@ -114,7 +120,7 @@ export component Select inherits Rectangle {
         + (root.marked
             ? root.mark-size
             : (root.snug ? shown.preferred-width : measure.preferred-width)
-                + (root.glyph != Glyph.none ? 12px + 6px : 0px)
+                + (root.lead != Glyph.none ? 12px + 6px : 0px)
                 + root.avatar-w);
 
     height: Theme.h;
@@ -180,9 +186,9 @@ export component Select inherits Rectangle {
         padding-right: 6px;
         spacing: 6px;
 
-        if root.glyph != Glyph.none && !root.marked: VerticalLayout {
+        if root.lead != Glyph.none && !root.marked: VerticalLayout {
             alignment: center;
-            Icon { glyph: root.glyph; size: 12px; tint: Theme.fg-dim; }
+            Icon { glyph: root.lead; size: 12px; tint: Theme.fg-dim; }
         }
 
         // A layout of its own rather than the mark on its own, so a marked

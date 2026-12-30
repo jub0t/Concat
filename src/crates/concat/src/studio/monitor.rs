@@ -145,6 +145,16 @@ impl Studio {
                 flat.highlighted = true;
             }
         }
+        // The title being typed in is drawn at rest, whatever it is
+        // animated to do here; see `typing_rests`.
+        if let Some(is_it) = self.typing_rests() {
+            for flat in own.get_or_insert_with(|| (*clips).clone()) {
+                if is_it(flat) {
+                    flat.motion = None;
+                    (flat.fade_in, flat.fade_out) = (0.0, 0.0);
+                }
+            }
+        }
         let clips = own.map(std::sync::Arc::new).unwrap_or(clips);
         let settings = session.frame();
         if !painted_all {

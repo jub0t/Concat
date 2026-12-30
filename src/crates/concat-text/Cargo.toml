@@ -26,6 +26,9 @@ unicode-bidi = "0.3"
 unicode-linebreak = "0.1"
 # A character's script, for the marks that belong with the one before.
 unicode-script = "0.5"
+# Where one character a person sees ends and the next starts, for a caret
+# that steps over an emoji whole, and where a word does.
+unicode-segmentation = "1"
 # Fill, stroke and anti-aliasing of those paths, and the PNG encoder.
 tiny-skia = { version = "0.12", features = ["png-format"] }
 # The titles' PNGs, written with its fast deflate: the one tiny-skia

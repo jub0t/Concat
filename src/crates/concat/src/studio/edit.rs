@@ -621,6 +621,7 @@ impl Studio {
         self.flush_commit();
         self.echo = None;
         self.words = None;
+        self.drop_typing();
         let selection = self.selected_ids();
         let change = self.session.as_mut().and_then(|session| {
             session.set_selection(selection);

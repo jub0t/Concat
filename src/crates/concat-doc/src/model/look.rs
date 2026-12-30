@@ -817,9 +817,26 @@ impl Title {
     /// run's ends count characters of what is painted, not of what was
     /// typed. A case this build does not know paints the words as typed.
     pub fn display(&self) -> (String, Vec<TextRun>) {
+        let (out, starts) = self.cased();
+        let count = starts.last().copied().unwrap_or(0);
+        let at = |i: u32| starts.get(i as usize).copied().unwrap_or(count);
+        let runs = self
+            .runs
+            .iter()
+            .map(|run| TextRun {
+                start: at(run.start),
+                end: at(run.end),
+                ..run.clone()
+            })
+            .filter(|run| run.end > run.start)
+            .collect();
+        (out, runs)
+    }
+
+    /// The words in the title's case, and where each typed character starts
+    /// among the painted ones, with one past the last.
+    pub fn cased(&self) -> (String, Vec<u32>) {
         let mut out = String::with_capacity(self.content.len());
-        // Where each typed character starts in what is painted, and one
-        // past the last.
         let mut starts: Vec<u32> = Vec::with_capacity(self.content.len() + 1);
         let mut count: u32 = 0;
         let mut sentence_start = true;
@@ -854,18 +871,7 @@ impl Title {
             }
         }
         starts.push(count);
-        let at = |i: u32| starts.get(i as usize).copied().unwrap_or(count);
-        let runs = self
-            .runs
-            .iter()
-            .map(|run| TextRun {
-                start: at(run.start),
-                end: at(run.end),
-                ..run.clone()
-            })
-            .filter(|run| run.end > run.start)
-            .collect();
-        (out, runs)
+        (out, starts)
     }
 }
 

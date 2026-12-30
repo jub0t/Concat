@@ -407,11 +407,15 @@ export component FillSection inherits Section {
 
     if header.open: SectionBody {
         Row {
-            SegmentedControl {
+            Select {
                 options: [
                     I18n.t("common.color"), I18n.t("shapePanel.gradient"),
                     I18n.t("textPanel.inTurn"), I18n.t("phoneCommon.none"),
                 ];
+                icons: [
+                    Glyph.fill-colour, Glyph.fill-gradient, Glyph.fill-turns, Glyph.fill-none,
+                ];
+                worded: true;
                 current: Look.fill == LookFill.blend ? 1 : Look.fill == LookFill.turns ? 2
                     : Look.fill == LookFill.open ? 3 : 0;
                 changed(index) => {
