@@ -414,6 +414,7 @@
   "mediaBin.newFolder": "新建文件夹",
   "mediaBin.nothingInFolder": "该文件夹中没有媒体。",
   "mediaBin.openFolder": "打开",
+  "mediaPane.added": "已添加",
   "mediaPane.adjustment": "调节",
   "mediaPane.adjustmentLayer": "调节图层",
   "mediaPane.adjustmentLayerHint": "在持续期间为其下方的所有内容调色。放置后设置颜色、添加滤镜或 LUT，再修剪到需要覆盖的范围。",

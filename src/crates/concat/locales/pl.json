@@ -414,6 +414,7 @@
   "mediaBin.newFolder": "Nowy folder",
   "mediaBin.nothingInFolder": "W tym folderze nie ma multimediów.",
   "mediaBin.openFolder": "Otwórz",
+  "mediaPane.added": "Dodano",
   "mediaPane.adjustment": "Korekta",
   "mediaPane.adjustmentLayer": "Warstwa korekcyjna",
   "mediaPane.adjustmentLayerHint": "Koryguje kolor wszystkiego pod nią, dopóki trwa. Umieść ją, ustaw kolor, dodaj filtry lub tablice LUT i przytnij do odcinka, który ma objąć.",

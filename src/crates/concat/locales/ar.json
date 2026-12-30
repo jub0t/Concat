@@ -414,6 +414,7 @@
   "mediaBin.newFolder": "مجلد جديد",
   "mediaBin.nothingInFolder": "لا توجد وسائط في هذا المجلد.",
   "mediaBin.openFolder": "فتح",
+  "mediaPane.added": "تمت الإضافة",
   "mediaPane.adjustment": "تعديل",
   "mediaPane.adjustmentLayer": "طبقة تعديل",
   "mediaPane.adjustmentLayerHint": "تعدّل ألوان كل ما تحتها طوال مدتها. ضعها، واضبط ألوانها، وأضف إليها مرشّحات أو جداول LUT، وقصّها على المدى الذي يجب أن تغطيه.",

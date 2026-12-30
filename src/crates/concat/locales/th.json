@@ -414,6 +414,7 @@
   "mediaBin.newFolder": "โฟลเดอร์ใหม่",
   "mediaBin.nothingInFolder": "ไม่มีสื่อในโฟลเดอร์นั้น",
   "mediaBin.openFolder": "เปิด",
+  "mediaPane.added": "เพิ่มแล้ว",
   "mediaPane.adjustment": "การปรับแต่ง",
   "mediaPane.adjustmentLayer": "เลเยอร์ปรับแต่ง",
   "mediaPane.adjustmentLayerHint": "ปรับสีทุกอย่างที่อยู่ข้างใต้ตลอดช่วงที่มันทำงาน วางลงไป ตั้งค่าสี เพิ่มฟิลเตอร์หรือ LUT แล้วทริมให้พอดีกับช่วงที่ต้องการ",

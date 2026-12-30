@@ -414,6 +414,7 @@
   "mediaBin.newFolder": "Nieuwe map",
   "mediaBin.nothingInFolder": "Er staan geen media in die map.",
   "mediaBin.openFolder": "Openen",
+  "mediaPane.added": "Toegevoegd",
   "mediaPane.adjustment": "Aanpassing",
   "mediaPane.adjustmentLayer": "Aanpassingslaag",
   "mediaPane.adjustmentLayerHint": "Corrigeert de kleur van alles eronder zolang hij loopt. Plaats hem, stel de kleur in, voeg filters of LUT's toe en kort hem in tot het stuk dat hij moet bedekken.",

@@ -414,6 +414,7 @@
   "mediaBin.newFolder": "Folder baru",
   "mediaBin.nothingInFolder": "Tidak ada media di folder itu.",
   "mediaBin.openFolder": "Buka",
+  "mediaPane.added": "Ditambahkan",
   "mediaPane.adjustment": "Penyesuaian",
   "mediaPane.adjustmentLayer": "Lapisan penyesuaian",
   "mediaPane.adjustmentLayerHint": "Mengubah warna semua yang ada di bawahnya selama ia berjalan. Letakkan, atur warnanya, tambahkan filter atau LUT, lalu potong sesuai rentang yang harus dicakupnya.",

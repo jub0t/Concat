@@ -414,6 +414,7 @@
   "mediaBin.newFolder": "Yeni klasör",
   "mediaBin.nothingInFolder": "O klasörde medya yok.",
   "mediaBin.openFolder": "Aç",
+  "mediaPane.added": "Eklendi",
   "mediaPane.adjustment": "Ayarlama",
   "mediaPane.adjustmentLayer": "Ayarlama katmanı",
   "mediaPane.adjustmentLayerHint": "Sürdüğü sürece altındaki her şeyin rengini düzeltir. Yerleştirin, rengini ayarlayın, filtre veya LUT ekleyin ve kapsaması gereken aralığa göre kırpın.",

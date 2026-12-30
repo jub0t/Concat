@@ -13,12 +13,13 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use concat_doc::commands::Command;
 use concat_doc::model::{self, Folder, FolderId, Media, MediaId, MediaOrigin, Model};
 use concat_host::media::{self, MediaSummary};
+use concat_media::Pyramid;
 
 use crate::doc_view;
 
@@ -647,7 +648,10 @@ impl MediaBin {
 
     /// The cards, as Slint shows them.
     pub fn rows(&self, studio: &Studio) -> Vec<MediaItemData> {
-        let doc = studio.committed();
+        self.rows_for(studio.committed(), &studio.peaks)
+    }
+
+    fn rows_for(&self, doc: &Model, peaks: &HashMap<String, Arc<Pyramid>>) -> Vec<MediaItemData> {
         let visible = self.visible(doc);
         // What each folder shown has in it: how many files, and a picture
         // of the first that has one.
@@ -688,9 +692,9 @@ impl MediaBin {
                 // each three quarters of its pitch, is what reads best at
                 // that size - fuller than a lane's candles, on purpose.
                 let duration = item.length.map_or(0.0, doc_view::len_secs) as f32;
-                let wave = match studio.peaks.get(&item.id) {
+                let wave = match peaks.get(&item.id) {
                     Some(peaks) if item.kind == model::MediaKind::Audio => {
-                        let drawn_from = std::sync::Arc::as_ptr(peaks) as usize;
+                        let drawn_from = Arc::as_ptr(peaks) as usize;
                         let mut waves = self.waves.borrow_mut();
                         match waves.get(&item.id) {
                             Some((from, span, path))
@@ -724,6 +728,7 @@ impl MediaBin {
                     thumbnail: self.thumbs.get(&item.id).cloned().unwrap_or_default(),
                     wave,
                     selected: self.selected.contains(&item.id),
+                    on_timeline: doc.items.index().using_media(item.media).next().is_some(),
                     ..Default::default()
                 }
             })
@@ -976,6 +981,69 @@ mod tests {
             bin.add(short, name, kind, None);
         }
         bin
+    }
+
+    #[test]
+    fn the_added_badge_follows_the_last_use_of_each_file() {
+        let mut bench = Bench::new();
+        let lane = bench.main_lane();
+        let video = bench.add_media("shot.mp4", Kind::Video, 2.0);
+        let audio = bench.add_media("music.wav", Kind::Audio, 2.0);
+        let still = bench.add_media("end.png", Kind::Image, 0.0);
+        let mut bin = MediaBin::default();
+        bin.assign_rows(bench.doc());
+        let badges = |doc: &Model| {
+            bin.rows_for(doc, &HashMap::new())
+                .into_iter()
+                .map(|row| row.on_timeline)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(badges(bench.doc()), [false, false, false]);
+        let first = bench.add_clip(video, lane, 0.0);
+        let second = bench.add_clip(video, lane, 2.0);
+        bench.add_clip(audio, lane, 4.0);
+        assert_eq!(badges(bench.doc()), [true, true, false]);
+        bench.apply(&Command::RemoveClips {
+            items: vec![first],
+            ripple: false,
+        });
+        assert_eq!(badges(bench.doc()), [true, true, false]);
+        let before = bench.document.clone();
+        bench.apply(&Command::RemoveClips {
+            items: vec![second],
+            ripple: false,
+        });
+        assert_eq!(badges(bench.doc()), [false, true, false]);
+        bench.add_clip(still, lane, 6.0);
+        assert_eq!(badges(bench.doc()), [false, true, true]);
+        // Undo presents an earlier snapshot to the very same bin.
+        assert_eq!(badges(&before), [true, true, false]);
+    }
+
+    #[test]
+    fn a_file_used_on_another_timeline_marks_its_card_but_not_its_folder() {
+        let mut bench = Bench::new();
+        let sequence = doc_view::showing(bench.doc()).expect("first timeline");
+        let file = bench.add_media("shot.mp4", Kind::Video, 2.0);
+        bench.add_clip(file, bench.main_lane(), 0.0);
+        bench.apply(&Command::AddFolder {
+            name: "Shoot".into(),
+            parent: None,
+            media: vec![file],
+            folders: Vec::new(),
+        });
+        bench.apply(&Command::AddTimeline);
+
+        let mut bin = MediaBin::default();
+        bin.assign_rows(bench.doc());
+        let peaks = HashMap::new();
+        let rows = bin.rows_for(bench.doc(), &peaks);
+        assert!(rows[0].folder && !rows[0].on_timeline);
+        // Filtering by kind shows the file inside the folder.
+        bin.filter = MediaFilter::Video;
+        assert!(bin.rows_for(bench.doc(), &peaks)[0].on_timeline);
+        bench.apply(&Command::RemoveTimeline { sequence });
+        assert!(!bin.rows_for(bench.doc(), &peaks)[0].on_timeline);
     }
 
     #[test]

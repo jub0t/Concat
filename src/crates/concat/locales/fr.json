@@ -414,6 +414,7 @@
   "mediaBin.newFolder": "Nouveau dossier",
   "mediaBin.nothingInFolder": "Il n’y a aucun média dans ce dossier.",
   "mediaBin.openFolder": "Ouvrir",
+  "mediaPane.added": "Ajouté",
   "mediaPane.adjustment": "Ajustement",
   "mediaPane.adjustmentLayer": "Calque d’ajustement",
   "mediaPane.adjustmentLayerHint": "Étalonne tout ce qui est en dessous tant qu’il dure. Placez-le, réglez sa couleur, ajoutez-lui des filtres ou des LUT, et rognez-le sur la portion qu’il doit couvrir.",

@@ -414,6 +414,7 @@
   "mediaBin.newFolder": "Új mappa",
   "mediaBin.nothingInFolder": "Nincs média abban a mappában.",
   "mediaBin.openFolder": "Megnyitás",
+  "mediaPane.added": "Hozzáadva",
   "mediaPane.adjustment": "Korrekció",
   "mediaPane.adjustmentLayer": "Korrekciós réteg",
   "mediaPane.adjustmentLayerHint": "Mindent színkorrigál, ami alatta van, amíg tart. Helyezd el, állítsd be a színét, adj hozzá szűrőket vagy LUT-okat, és vágd arra a szakaszra, amelyet le kell fednie.",
