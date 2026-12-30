@@ -240,12 +240,18 @@ impl AudioBus {
 /// four times the accuracy nobody can hear, at twice the length.
 const EASE_STEPS: usize = 12;
 
+/// How many samples a gain ride holds one gain for: five milliseconds.
+const RIDE_BLOCK: usize = 256;
+
 /// None when the track is empty and the scalar gain will do.
 ///
 /// The shape is `Track::value_at` written out: hold the first key's value
 /// before it, hold the last key's after it, and run straight between
-/// neighbours. Nested `if`s rather than anything cleverer, because that is
-/// what the expression language has.
+/// neighbours. The pieces are found by halves - `if(before the middle key,
+/// one half, the other)` - never one inside the next: FFmpeg reads an
+/// expression at most a hundred deep, and halves go only one deeper each
+/// time the keys double, so a ride of any length is read.
+/// https://github.com/jub0t/Concat/issues/1199
 ///
 /// Straight, and never eased, because an ease is a cubic bezier and solving
 /// one for y at a given x takes a loop the expression language does not
@@ -266,13 +272,13 @@ fn volume_expr(track: &Track, duration: f64) -> Option<String> {
     let gain = |value: f64| format!("{:.6}", value.max(0.0));
     let x = format!("(t/{duration:.6})");
 
-    // From the tail back: each step wraps what it has in "before this key,
-    // ride this segment".
-    let mut expr = gain(keys[keys.len() - 1].value);
-    for pair in keys.windows(2).rev() {
+    // Every piece of the ride with where it ends: the hold before the first
+    // key, then each run between neighbours. After the last it holds.
+    let mut pieces = vec![(first.at, gain(first.value))];
+    pieces.extend(keys.windows(2).map(|pair| {
         let (a, b) = (pair[0], pair[1]);
         let span = b.at - a.at;
-        let segment = if span <= 0.0 {
+        let run = if span <= 0.0 {
             gain(b.value)
         } else {
             format!(
@@ -282,13 +288,30 @@ fn volume_expr(track: &Track, duration: f64) -> Option<String> {
                 a.at
             )
         };
-        expr = format!("if(lte({x},{:.6}),{segment},{expr})", b.at);
+        (b.at, run)
+    }));
+    Some(piecewise(&x, &pieces, &gain(keys[keys.len() - 1].value)))
+}
+
+/// An expression that is the first of `pieces` whose end `x` has not
+/// passed, and `after` past them all, as a tree of halves.
+fn piecewise(x: &str, pieces: &[(f64, String)], after: &str) -> String {
+    let Some((end, piece)) = pieces.get(pieces.len() / 2) else {
+        return after.to_owned();
+    };
+    if let [_] = pieces {
+        return format!("if(lte({x},{end:.6}),{piece},{after})");
     }
-    Some(format!(
-        "if(lte({x},{:.6}),{},{expr})",
-        first.at,
-        gain(first.value)
-    ))
+    // The first half ends with the piece before the middle one, which is
+    // all that is left once `x` is short of that end.
+    let (before, rest) = pieces.split_at(pieces.len() / 2);
+    let (last, head) = before.split_last().expect("two pieces or more");
+    format!(
+        "if(lte({x},{:.6}),{},{})",
+        last.0,
+        piecewise(x, head, &last.1),
+        piecewise(x, rest, after)
+    )
 }
 
 /// Refuses a filter chain that could break out of its slot in the graph.
@@ -531,7 +554,12 @@ fn mix_graph_from(
             // `eval=frame` is what makes the expression a curve rather than
             // a number: without it `volume` evaluates once, at init, and a
             // ride would come out as whatever the gain was at t=0.
-            Some(expr) => stage.push_str(&format!(",volume=volume='{expr}':eval=frame")),
+            // Once a frame of sound is as often as it is read, and a file's
+            // frames run to a tenth of a second, which is a ride heard in
+            // steps: they are cut short first.
+            Some(expr) => stage.push_str(&format!(
+                ",asetnsamples=n={RIDE_BLOCK}:p=0,volume=volume='{expr}':eval=frame"
+            )),
             None if (clip.volume - 1.0).abs() > f64::EPSILON => {
                 stage.push_str(&format!(",volume={:.4}", clip.volume.max(0.0)));
             }
@@ -2618,6 +2646,64 @@ mod tests {
         let offset = (0.5 * f64::from(MIX_RATE)) as usize;
         let difference = worst(&treated[offset..], &window, 0.0, 3.0);
         assert!(difference <= 1, "the window differs by {difference}");
+    }
+
+    /// A gain ride of any number of eased keys exports, and is heard as it
+    /// was drawn: nine of them were once more than FFmpeg would read.
+    /// https://github.com/jub0t/Concat/issues/1199
+    #[test]
+    fn a_ride_of_hundreds_of_eased_keys_is_heard_as_drawn() {
+        use concat_core::animate::{Ease, Key};
+        let dir = std::env::temp_dir().join(format!("concat-ride-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let source = dir.join("tone.wav");
+        tone_wav(&source, 4.0);
+        let mut plain = clip("tone.wav");
+        plain.path = source;
+        plain.duration = 4.0;
+        let ride = |count: usize| {
+            let keys = (0..count)
+                .map(|index| {
+                    let at = index as f64 / (count - 1) as f64;
+                    Key {
+                        at,
+                        value: 0.5 + 0.4 * (at * std::f64::consts::TAU).sin(),
+                        ease: Ease::IN_OUT,
+                    }
+                })
+                .collect();
+            Track::new(keys)
+        };
+        let peak = |samples: &[i16], from: f64| {
+            let at = |seconds: f64| (seconds * f64::from(MIX_RATE)) as usize;
+            samples[at(from)..at(from + 0.05)]
+                .iter()
+                .map(|sample| f64::from(*sample).abs())
+                .fold(0.0, f64::max)
+        };
+        let whole = left(std::slice::from_ref(&plain), &[], 0.0, 4.0);
+        for count in [2, 3, 9, 10, 40, 400] {
+            let mut ridden = plain.clone();
+            ridden.volume_curve = ride(count);
+            let drawn = ridden.volume_curve.clone();
+            let heard = left(&[ridden], &[], 0.0, 4.0);
+            for step in 1..78 {
+                let from = f64::from(step) * 0.05;
+                let gain = peak(&heard, from) / peak(&whole, from);
+                // What the ride is over the stretch, and one block of sound
+                // before it: the gain is worked out once a block.
+                let around: Vec<f64> = (-1..=10)
+                    .map(|n| drawn.value_at((from + f64::from(n) * 0.0055) / 4.0, 1.0))
+                    .collect();
+                let low = around.iter().copied().fold(f64::MAX, f64::min);
+                let high = around.iter().copied().fold(f64::MIN, f64::max);
+                assert!(
+                    gain > low - 0.01 && gain < high + 0.01,
+                    "{count} keys at {from:.2} s: {gain:.3}, not {low:.3} to {high:.3}"
+                );
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A clip trimmed into a Program Stream mixes from its first sample,
