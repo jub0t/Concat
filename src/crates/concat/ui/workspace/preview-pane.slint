@@ -7,6 +7,7 @@ import { Fmt } from "../util.slint";
 import { Glyph, Icon } from "../icons.slint";
 import { IconButton } from "../primitives/panel.slint";
 import { Tip } from "../primitives/tooltip.slint";
+import { FramePath } from "../primitives/frame-path.slint";
 import { NumberField } from "../primitives/number-field.slint";
 import { Select } from "../primitives/select.slint";
 import { Pane, PaneHeader } from "pane.slint";
@@ -559,24 +560,20 @@ component MaskItem inherits Rectangle {
     background: transparent;
 
     // A dark line under a light one, so the outline reads over any picture.
-    Path {
+    FramePath {
         x: 0;
         y: 0;
         width: root.width;
         height: root.height;
-        viewbox-width: 1000;
-        viewbox-height: 1000;
         commands: root.item.mask-path;
         stroke: Theme.stage;
         stroke-width: 3px;
     }
-    Path {
+    FramePath {
         x: 0;
         y: 0;
         width: root.width;
         height: root.height;
-        viewbox-width: 1000;
-        viewbox-height: 1000;
         commands: root.item.mask-path;
         stroke: #ffffff;
         stroke-width: 1.25px;
@@ -817,17 +814,14 @@ component StageOverlay inherits Rectangle {
     // The stroke being painted, over everything else: the line the pointer
     // is drawing, translucent so the picture shows through it, in the
     // accent for a brush and in red for a tool that takes away.
-    if root.stroke-path != "": Path {
+    if root.stroke-path != "": FramePath {
         x: 0;
         y: 0;
         width: root.width;
         height: root.height;
-        viewbox-width: 1000;
-        viewbox-height: 1000;
         commands: root.stroke-path;
         stroke: root.stroke-erase ? #ff5a5a99 : Theme.accent.with-alpha(0.6);
         stroke-width: Math.max(2px, root.stroke-width * root.width);
-        stroke-line-cap: round;
     }
 
     for entry in root.items: Rectangle {

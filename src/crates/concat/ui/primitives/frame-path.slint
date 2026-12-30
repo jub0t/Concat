@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah
+
+// A line drawn over the whole of its box, from commands in thousandths of
+// the box's width across and of its height down: what a brush stroke and a
+// mask's outline are to the frame on the stage.
+//
+// A bare Path with a viewbox gets this wrong twice. It keeps the viewbox's
+// shape unless told to fill, so on any frame that is not square the line is
+// squeezed into a square in the middle. And it takes the stroke's width off
+// its box before it fits the viewbox to it, so a wide line still falls short
+// of the edges. The Path here is larger than the box by the width it loses,
+// and a point lands where it was asked for (#1001).
+export component FramePath inherits Rectangle {
+    in property <string> commands;
+    in property <brush> stroke;
+    in property <length> stroke-width;
+
+    background: transparent;
+
+    Path {
+        x: -root.stroke-width / 2;
+        y: -root.stroke-width / 2;
+        width: root.width + root.stroke-width;
+        height: root.height + root.stroke-width;
+        viewbox-width: 1000;
+        viewbox-height: 1000;
+        fit: fill;
+        commands: root.commands;
+        stroke: root.stroke;
+        stroke-width: root.stroke-width;
+        stroke-line-cap: round;
+    }
+}
