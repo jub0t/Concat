@@ -24,6 +24,95 @@ fn kind_now(plan: &DropPlan) -> ClipKind {
     }
 }
 
+/// One frame of the sequence showing, in seconds.
+fn frame_seconds(doc: &Doc) -> f64 {
+    1.0 / doc_view::rate(doc).max(1.0)
+}
+
+/// Use the same half frame and the same sum of seconds as the export's
+/// cut_under, even where adding the ticks first would change the answer.
+fn meets_cut(outgoing: &Item, cut: f64, frame: f64) -> bool {
+    (doc_view::start_s(outgoing) + doc_view::len_s(outgoing) - cut).abs() < frame / 2.0
+}
+
+/// Where a transition starts and how long it runs. Find the nearest cut
+/// within half its length, preferring the higher lane on a tie. A cut the
+/// selection named is already at the requested time (#1109).
+fn transition_span(doc: &Doc, lane: Option<LaneId>, at: f64, duration: f64) -> (f64, f64) {
+    let frame = frame_seconds(doc);
+    let shortest = doc_view::len_secs(concat_doc::commands::MIN_TRANSITION);
+    let duration = duration.max(shortest);
+    let mut reach = duration / 2.0;
+    let mut best = None;
+    let mut lower_target = lane;
+    for track in doc_view::lanes(doc).into_iter().rev() {
+        if lower_target == Some(track) {
+            lower_target = None;
+        }
+        if !doc_view::lane(doc, track).is_some_and(|lane| lane.visible) {
+            continue;
+        }
+        // Items on a lane are in time order and cannot overlap.
+        let mut previous = None;
+        for (_, incoming) in doc_view::on_lane(doc, track) {
+            let cut = doc_view::start_s(incoming);
+            if cut - at > reach {
+                break;
+            }
+            let Some(outgoing) = previous.replace(incoming) else {
+                continue;
+            };
+            let away = (cut - at).abs();
+            if away > reach
+                || (away == reach && best.is_some())
+                || !meets_cut(outgoing, cut, frame)
+                || !doc_view::kind(doc, outgoing).is_visual()
+                || !doc_view::kind(doc, incoming).is_visual()
+            {
+                continue;
+            }
+            // Near zero, shorten both sides together to keep the cut in
+            // the middle, where the export looks for it.
+            let len = duration.min(2.0 * cut).max(shortest);
+            let start = (cut - len / 2.0).max(0.0);
+            // A cut above a free drop lane cannot be seen by the
+            // transition. When the lane is taken the layer goes on top.
+            if lower_target.is_some_and(|lane| {
+                doc_view::is_free(doc, lane, doc_view::tick(start), doc_view::len(len), &[])
+            }) {
+                continue;
+            }
+            if away == 0.0 {
+                return (start, len);
+            }
+            best = Some((start, len));
+            reach = away;
+        }
+    }
+    best.unwrap_or((at.max(0.0), duration))
+}
+
+/// The span is final. Searching again from its left edge can snap a drop
+/// to a different cut than the one the ghost showed.
+fn transition_command(
+    doc: &Doc,
+    id: &str,
+    label: &str,
+    lane: Option<LaneId>,
+    start: f64,
+    duration: f64,
+) -> Command {
+    let (start, len) = (doc_view::tick(start), doc_view::len(duration));
+    let lane = lane.filter(|lane| doc_view::is_free(doc, *lane, start, len, &[]));
+    Command::AddTransitionClip {
+        start,
+        len: Some(len),
+        package: id.to_owned(),
+        name: label.to_owned(),
+        lane,
+    }
+}
+
 impl Studio {
     // ── placing things ──
 
@@ -142,22 +231,22 @@ impl Studio {
             return None;
         }
         plan.row = row.clamp(0, lanes - 1);
-        if self
-            .row_track(plan.row)
-            .is_none_or(|lane| self.lane_locked(lane))
-        {
+        let lane = self.row_track(plan.row)?;
+        if self.lane_locked(lane) {
             return None;
         }
         plan.start = self
             .snapped(seconds.max(0.0), 8.0 * self.lanes.seconds_per_pixel, "")
             .max(0.0);
-        // A transition near a cut is centred on it, as `place_transition`
-        // will lay it, so the ghost is where the clip lands.
         if plan.media.starts_with("transition:") {
-            let half = f64::from(plan.duration) / 2.0;
-            if let Some(cut) = self.nearest_cut(f64::from(plan.start), half) {
-                plan.start = (cut - half).max(0.0) as f32;
-            }
+            let (start, duration) = transition_span(
+                self.doc(),
+                Some(lane),
+                f64::from(plan.start),
+                f64::from(plan.duration),
+            );
+            plan.start = start as f32;
+            plan.duration = duration as f32;
         }
         Some(plan)
     }
@@ -226,13 +315,14 @@ impl Studio {
             return;
         }
         if let Some(transition) = plan.media.strip_prefix("transition:") {
-            let created = self.place_transition(
+            let created = self.apply_making(transition_command(
+                self.doc(),
                 transition,
                 &plan.label,
                 Some(lane),
                 f64::from(plan.start),
                 f64::from(plan.duration),
-            );
+            ));
             if let Some(id) = created {
                 self.selection = vec![id];
             }
@@ -302,13 +392,16 @@ impl Studio {
             return;
         }
         if let Some(transition) = plan.media.strip_prefix("transition:") {
-            let created = self.place_transition(
+            let (start, duration) =
+                transition_span(self.doc(), None, seconds, f64::from(plan.duration));
+            let created = self.apply_making(transition_command(
+                self.doc(),
                 transition,
                 &plan.label,
                 None,
-                seconds,
-                f64::from(plan.duration),
-            );
+                start,
+                duration,
+            ));
             if let Some(id) = created {
                 self.selection = vec![id];
             }
@@ -623,18 +716,11 @@ impl Studio {
     /// nothing is adjacent, which is when a transition has nothing to
     /// dissolve from.
     fn outgoing_of(&self, clip: &Item) -> Option<&Item> {
-        let frame = self.frame_seconds();
+        let frame = frame_seconds(self.doc());
         let start = doc_view::start_s(clip);
         doc_view::on_lane(self.doc(), clip.lane)
             .map(|(_, other)| other)
-            .find(|other| *other != clip && (doc_view::end_s(other) - start).abs() < frame / 2.0)
-    }
-
-    /// One frame of the sequence showing, in seconds - the tolerance the
-    /// export's own adjacency test uses, so a clip this call finds adjacent
-    /// is one the exporter will too.
-    fn frame_seconds(&self) -> f64 {
-        1.0 / doc_view::rate(self.doc()).max(1.0)
+            .find(|other| *other != clip && meets_cut(other, start, frame))
     }
 
     /// The duration a transition into `clip` can actually run at, in
@@ -644,7 +730,7 @@ impl Studio {
     /// render as nothing at all.
     pub fn transition_duration(&self, clip: &Item, requested: f64) -> Option<f64> {
         let outgoing = self.outgoing_of(clip)?;
-        let frame = self.frame_seconds();
+        let frame = frame_seconds(self.doc());
         let max_duration = doc_view::len_s(outgoing).min(doc_view::len_s(clip));
         if max_duration < frame {
             return None;
@@ -711,60 +797,11 @@ impl Studio {
             },
             Err(_) => playhead,
         };
-        if let Some(created) = self.place_transition(id, &label, None, at, duration) {
+        let (start, duration) = transition_span(self.doc(), None, at, duration);
+        let command = transition_command(self.doc(), id, &label, None, start, duration);
+        if let Some(created) = self.apply_making(command) {
             self.selection = vec![created];
         }
-    }
-
-    /// Lays the catalogue transition `id` as a clip `duration` seconds long
-    /// (#621): centred on the cut nearest `at` when one is within half its
-    /// length, from `at` over the shot there otherwise. On `lane` when that
-    /// lane is free over its span; over the picture otherwise, where a
-    /// layer goes, since a transition acts on what is beneath it.
-    fn place_transition(
-        &mut self,
-        id: &str,
-        label: &str,
-        lane: Option<LaneId>,
-        at: f64,
-        duration: f64,
-    ) -> Option<String> {
-        let shortest = doc_view::len_secs(concat_doc::commands::MIN_TRANSITION);
-        let duration = duration.max(shortest);
-        let start = match self.nearest_cut(at, duration / 2.0) {
-            Some(cut) => (cut - duration / 2.0).max(0.0),
-            None => at.max(0.0),
-        };
-        let (start, len) = (doc_view::tick(start), doc_view::len(duration));
-        let lane = lane.filter(|lane| doc_view::is_free(self.doc(), *lane, start, len, &[]));
-        self.apply_making(Command::AddTransitionClip {
-            start,
-            len: Some(len),
-            package: id.to_owned(),
-            name: label.to_owned(),
-            lane,
-        })
-    }
-
-    /// The cut nearest `at`, within `within` seconds: where a picture ends
-    /// and the next on its lane begins.
-    fn nearest_cut(&self, at: f64, within: f64) -> Option<f64> {
-        let clips = doc_view::items(self.doc());
-        clips
-            .iter()
-            .filter(|(id, incoming)| {
-                self.kind(incoming).is_visual()
-                    && clips.iter().any(|(other, outgoing)| {
-                        other != id
-                            && self.kind(outgoing).is_visual()
-                            && outgoing.lane == incoming.lane
-                            && (doc_view::end_s(outgoing) - doc_view::start_s(incoming)).abs()
-                                < 1e-3
-                    })
-            })
-            .map(|(_, clip)| doc_view::start_s(clip))
-            .filter(|cut| (cut - at).abs() <= within)
-            .min_by(|a, b| (a - at).abs().total_cmp(&(b - at).abs()))
     }
 
     /// The clip whose incoming transition is selected: the one picked on
@@ -884,6 +921,73 @@ impl Studio {
             self.chain_remove(true, row - 1000);
         } else {
             self.chain_remove(false, (row - 1).max(0));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::doc_view::bench::Bench;
+
+    #[test]
+    fn a_transition_finds_the_selected_cut_within_half_a_frame() {
+        let mut bench = Bench::new();
+        let lane = bench.main_lane();
+        let media = bench.add_media("take.mov", MediaKind::Video, 1.0);
+        bench.add_clip(media, lane, 0.0);
+        bench.add_clip(media, lane, 1.01);
+
+        // Ten milliseconds is less than half a frame at 30 fps, more at 60.
+        assert_eq!(transition_span(bench.doc(), None, 1.01, 1.0), (0.51, 1.0));
+        let mut frame = model::Frame::hd();
+        frame.rate = concat_doc::Rate::FPS_60;
+        bench.apply(&Command::SetTimelineVideo {
+            sequence: doc_view::showing(bench.doc()).expect("a timeline"),
+            frame,
+        });
+        assert_eq!(transition_span(bench.doc(), None, 1.01, 1.0), (1.01, 1.0));
+    }
+
+    #[test]
+    fn a_transition_drop_keeps_the_cut_its_ghost_showed() {
+        for rate in [concat_doc::Rate::FPS_30, concat_doc::Rate::FPS_60] {
+            let mut bench = Bench::new();
+            let mut frame = model::Frame::hd();
+            frame.rate = rate;
+            bench.apply(&Command::SetTimelineVideo {
+                sequence: doc_view::showing(bench.doc()).expect("a timeline"),
+                frame,
+            });
+            let lane = bench.main_lane();
+            let other = bench.lane(1);
+            let target = bench.lane(0);
+            let media = bench.add_media("take.mov", MediaKind::Video, 1.0);
+            bench.add_clip(media, lane, 0.5);
+            bench.add_clip(media, lane, 1.5);
+            bench.add_clip(media, other, 0.0);
+            bench.add_clip(media, other, 1.01);
+
+            // The cut on the other lane is near the ghost's left edge.
+            let (start, len) = transition_span(bench.doc(), Some(target), 1.5, 1.0);
+            assert_eq!((start, len), (1.0, 1.0));
+            let command = transition_command(
+                bench.doc(),
+                "concat.dissolve",
+                "Dissolve",
+                Some(target),
+                start,
+                len,
+            );
+            let made = bench
+                .apply(&command)
+                .created
+                .and_then(|id| id.typed())
+                .expect("a transition");
+            let placed = doc_view::item(bench.doc(), made).expect("on the timeline");
+            assert_eq!(placed.lane, target);
+            assert_eq!(placed.start, doc_view::tick(start));
+            assert_eq!(placed.len, doc_view::len(len));
         }
     }
 }
