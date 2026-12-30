@@ -486,6 +486,19 @@ impl Takes {
     }
 }
 
+/// Whether a stream that reports `error` is still running. Some of what a
+/// device reports is a gap or a slower start and not an end: a buffer
+/// that was missed, a thread not given priority, a stream the system
+/// moved to another device by itself. Taken for the end, a gap in the
+/// first moment of a take stopped every take on some Windows sound cards
+/// (#1107).
+pub(crate) fn carries_on(error: &cpal::Error) -> bool {
+    matches!(
+        error.kind(),
+        cpal::ErrorKind::Xrun | cpal::ErrorKind::RealtimeDenied | cpal::ErrorKind::DeviceChanged
+    )
+}
+
 /// The input stream for one sample format: each buffer mixed down to mono
 /// at the input gain, measured, and sent to the writer while a take is
 /// being written.
@@ -504,6 +517,7 @@ where
     let channels = usize::from(config.channels.max(1));
     let shared = Arc::clone(shared);
     let failed = Arc::clone(&shared);
+    let warned = AtomicBool::new(false);
     device
         .build_input_stream(
             *config,
@@ -518,6 +532,13 @@ where
                 }
             },
             move |error| {
+                if carries_on(&error) {
+                    // Said once: a machine that drops a buffer drops many.
+                    if !warned.swap(true, Ordering::Relaxed) {
+                        log::info!("microphone: {error} The recording carries on");
+                    }
+                    return;
+                }
                 log::warn!("microphone: {error}");
                 lock(&failed.failed)
                     .get_or_insert_with(|| format!("the microphone failed: {error}"));
@@ -768,6 +789,29 @@ mod tests {
 
     fn temp(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("concat-record-{name}-{}.wav", std::process::id()))
+    }
+
+    /// A gap in the sound is not the microphone going away; a device that
+    /// did go away is (#1107).
+    #[test]
+    fn a_missed_buffer_does_not_end_a_recording() {
+        use cpal::ErrorKind;
+        for kind in [
+            ErrorKind::Xrun,
+            ErrorKind::RealtimeDenied,
+            ErrorKind::DeviceChanged,
+        ] {
+            assert!(carries_on(&kind.into()), "{kind:?}");
+        }
+        for kind in [
+            ErrorKind::DeviceNotAvailable,
+            ErrorKind::StreamInvalidated,
+            ErrorKind::PermissionDenied,
+            ErrorKind::BackendError,
+            ErrorKind::Other,
+        ] {
+            assert!(!carries_on(&kind.into()), "{kind:?}");
+        }
     }
 
     #[test]
