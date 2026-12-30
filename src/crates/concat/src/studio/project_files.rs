@@ -634,6 +634,11 @@ impl Studio {
                 let mut pane = std::mem::take(&mut self.media);
                 pane.update(msg, self);
                 self.media = pane;
+                // An edit the bin made gave its new files their rows on the
+                // stand-in it left behind. Given again here, or a card just
+                // imported is published without one, and the lanes refuse a
+                // drag of it until something else publishes the bin.
+                self.assign_media_rows();
             }
             crate::panes::Msg::Monitor(msg) => {
                 let mut pane = std::mem::take(&mut self.monitor);
