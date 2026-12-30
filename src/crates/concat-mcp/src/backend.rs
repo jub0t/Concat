@@ -51,6 +51,8 @@ pub trait Backend: Send {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Mode {
     /// The window's server when it can be reached, this process otherwise.
+    /// If the window goes away while the server runs, the next call falls
+    /// back to this process.
     #[default]
     Auto,
     /// The window's server, or an error saying how to turn it on.
@@ -79,7 +81,7 @@ pub fn open(mode: Mode) -> Result<Box<dyn Backend>, String> {
         Mode::Headless => Ok(Box::new(Headless::start()?)),
         Mode::Window => Ok(Box::new(Window::find()?)),
         Mode::Auto => match Window::find() {
-            Ok(window) => Ok(Box::new(window)),
+            Ok(window) => Ok(Box::new(Auto::window(window))),
             Err(why) => {
                 eprintln!("concat mcp: working headless: {why}");
                 Ok(Box::new(Headless::start()?))
@@ -219,5 +221,77 @@ impl Backend for Headless {
     fn finish(&mut self) {
         self.stopper.cancel_all();
         self.api.finish();
+    }
+}
+
+/// Auto mode's backend: the window's server while it is there, and an API
+/// in this process once it is gone. The window closing takes its open
+/// projects with it, so the fallback starts with none; the agent opens
+/// them again.
+struct Auto {
+    window: Option<Window>,
+    headless: Option<Headless>,
+}
+
+impl Auto {
+    fn window(window: Window) -> Auto {
+        Auto {
+            window: Some(window),
+            headless: None,
+        }
+    }
+}
+
+impl Backend for Auto {
+    fn call(&mut self, request: Request) -> Result<Value, ApiError> {
+        if let Some(window) = self.window.as_mut() {
+            let retry = request.clone();
+            match window.call(request) {
+                Err(error)
+                    if error
+                        .message
+                        .starts_with("the connection to the Concat server") =>
+                {
+                    eprintln!(
+                        "concat mcp: the window is gone, working headless: {}",
+                        error.message
+                    );
+                    let mut headless = Headless::start().map_err(|why| {
+                        ApiError::failed(format!(
+                            "{} - and working headless failed: {why}",
+                            error.message
+                        ))
+                    })?;
+                    self.window = None;
+                    let outcome = headless.call(retry);
+                    self.headless = Some(headless);
+                    outcome
+                }
+                outcome => outcome,
+            }
+        } else if let Some(headless) = self.headless.as_mut() {
+            headless.call(request)
+        } else {
+            Err(ApiError::failed("no backend is open"))
+        }
+    }
+
+    fn describe(&self) -> Value {
+        if let Some(window) = self.window.as_ref() {
+            window.describe()
+        } else if let Some(headless) = self.headless.as_ref() {
+            headless.describe()
+        } else {
+            serde_json::json!({ "mode": "none" })
+        }
+    }
+
+    fn finish(&mut self) {
+        if let Some(window) = self.window.as_mut() {
+            window.finish();
+        }
+        if let Some(headless) = self.headless.as_mut() {
+            headless.finish();
+        }
     }
 }
