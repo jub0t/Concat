@@ -1001,6 +1001,18 @@ impl Transcriber {
         }
     }
 
+    /// Drops the loaded model if no transcription currently holds it.
+    /// Returns `true` when the slot was checked and cleared (or already
+    /// empty), and `false` when a job is active.
+    pub fn unload(&self) -> bool {
+        if let Ok(mut model) = self.model.try_lock() {
+            *model = None;
+            true
+        } else {
+            false
+        }
+    }
+
     /// Per-model state, for the settings panel.
     pub fn status(dirs: &AppDirs) -> Result<TranscriberStatus, String> {
         let dir = models_dir(dirs)?;

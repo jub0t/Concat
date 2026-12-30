@@ -3309,6 +3309,20 @@ impl WgpuCompositor {
             self.pool_bytes -= u64::from(key.0) * u64::from(key.1) * self.work_bytes();
             self.pool_textures -= 1;
         }
+        if keep == 0 {
+            self.pool.clear();
+            self.pool_bytes = 0;
+            self.pool_textures = 0;
+            self.used.clear();
+            self.idle.clear();
+            self.staging.clear();
+            self.deep_staging.clear();
+            self.stages = None;
+            self.luts.clear();
+            self.luts_drawn.clear();
+            self.reveals.clear();
+            self.reveals_drawn.clear();
+        }
     }
 
     /// The most the layer pool holds, in bytes; see [`pool_budget_for`].
@@ -4665,7 +4679,6 @@ impl WgpuCompositor {
         let (draws, vertices) = self.prepare(plan);
         self.write_vertices(&vertices);
         let (width, height) = (plan.width, plan.height);
-        self.target(width, height);
         let deep = self.delivering_deep();
         // The encoder's YUV where it was asked for and the frame can be:
         // eight bits, opaque, even on both sides.
@@ -4675,7 +4688,7 @@ impl WgpuCompositor {
         let shape = match yuv {
             Some(layout) => Shape::yuv(width, height, layout),
             None => {
-                let padded_row = self.current_target().padded_row;
+                let padded_row = self.target(width, height).padded_row;
                 Shape::rgba(
                     width,
                     height,

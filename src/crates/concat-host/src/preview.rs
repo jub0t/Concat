@@ -578,9 +578,10 @@ impl Monitor {
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
     }
 
-    /// Forgets every cached frame, reader and plan, for when the project
-    /// closes.
+    /// Forgets every cached frame, reader, prefetched playback frame,
+    /// plan, and GPU texture cache, for when the project closes.
     pub fn clear(&self) {
+        crate::scheduler().clear();
         self.pool.clear();
         *self
             .plan
@@ -590,5 +591,11 @@ impl Monitor {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clear();
+        #[cfg(feature = "gpu")]
+        if let Some(gpu) = self.gpu.as_ref() {
+            gpu.lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .shrink_pool(0.0);
+        }
     }
 }

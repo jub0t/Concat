@@ -3477,8 +3477,13 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                 return;
             }
             quiet.set((asked, true));
+            concat_host::scheduler().clear();
             pool.trim(IDLE_FRAMES);
-            Shell::with(|shell, _| shell.studio.borrow().host.monitor.shrink());
+            Shell::with(|shell, _| {
+                let studio = shell.studio.borrow();
+                studio.host.monitor.shrink();
+                studio.host.titles.trim();
+            });
             concat_host::memory::release_freed();
             log::debug!("memory: quiet, caches trimmed and freed memory returned");
         },

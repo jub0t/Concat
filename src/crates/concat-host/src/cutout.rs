@@ -25,7 +25,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use concat_core::Halt;
 use concat_core::time::{FrameRate, Rational};
@@ -75,7 +75,7 @@ pub struct Cutouts {
     gate: Arc<SingleFlight>,
     /// The app's data directory, where downloaded models live.
     data: PathBuf,
-    selfie: OnceLock<Result<Arc<Segmenter>, String>>,
+    selfie: Mutex<Option<Result<Arc<Segmenter>, String>>>,
     person: Mutex<Option<Arc<Segmenter>>>,
     object: Mutex<Option<Arc<Segmenter>>>,
 }
@@ -86,10 +86,35 @@ impl Cutouts {
         Cutouts {
             gate: Arc::new(SingleFlight::new()),
             data: data.to_path_buf(),
-            selfie: OnceLock::new(),
+            selfie: Mutex::new(None),
             person: Mutex::new(None),
             object: Mutex::new(None),
         }
+    }
+
+    /// Drops loaded segmentation models when no analysis is running.
+    /// Returns `true` when every slot was unloaded.
+    pub fn unload(&self) -> bool {
+        if self.is_busy() {
+            return false;
+        }
+        let mut all = true;
+        if let Ok(mut slot) = self.selfie.try_lock() {
+            *slot = None;
+        } else {
+            all = false;
+        }
+        if let Ok(mut slot) = self.person.try_lock() {
+            *slot = None;
+        } else {
+            all = false;
+        }
+        if let Ok(mut slot) = self.object.try_lock() {
+            *slot = None;
+        } else {
+            all = false;
+        }
+        all
     }
 
     /// Whether an analysis is running.
@@ -108,9 +133,16 @@ impl Cutouts {
     }
 
     fn selfie(&self) -> Result<Arc<Segmenter>, String> {
-        self.selfie
-            .get_or_init(|| Segmenter::selfie().map(Arc::new))
-            .clone()
+        let mut slot = self
+            .selfie
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(result) = slot.as_ref() {
+            return result.clone();
+        }
+        let loaded = Segmenter::selfie().map(Arc::new);
+        *slot = Some(loaded.clone());
+        loaded
     }
 
     /// The person or object model, fetched first when it is not on disk.

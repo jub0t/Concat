@@ -126,6 +126,26 @@ impl Brushes {
         self.gate.cancel();
     }
 
+    /// Drops the loaded brush model and cached frame embeddings when no job
+    /// is running. Returns `true` when unloaded.
+    pub fn unload(&self) -> bool {
+        if self.is_busy() {
+            return false;
+        }
+        let mut all = true;
+        if let Ok(mut brush) = self.brush.try_lock() {
+            *brush = None;
+        } else {
+            all = false;
+        }
+        if let Ok(mut embeddings) = self.embeddings.try_lock() {
+            embeddings.clear();
+        } else {
+            all = false;
+        }
+        all
+    }
+
     fn brush(
         &self,
         cancel: &AtomicBool,

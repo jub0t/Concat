@@ -109,8 +109,10 @@ struct Art {
     /// edges. See `concat_text::Rendered::overscan`.
     canvas: (u32, u32),
     /// The title's per-word reveal order, baked once here rather than on
-    /// every clip build - see `concat_core::RevealMap`.
-    reveal: Arc<RevealMap>,
+    /// every clip build - see `concat_core::RevealMap`. `None` for shapes
+    /// and titles with fewer than two words, whose reveal map would be all
+    /// zeros (identical to [`RevealMap::identity`]).
+    reveal: Option<Arc<RevealMap>>,
     /// The box round the spoken word, on the canvas, for a title painted
     /// while a word is said: what that word's move is about.
     focus: Option<WordRect>,
@@ -126,8 +128,8 @@ pub struct Titles {
     /// Where Concat keeps fonts on this computer; see [`Titles::font_at`].
     font_folders: [PathBuf; 2],
     loaded_files: Mutex<HashSet<String>>,
-    /// What is known to be on disk, by key.
-    memo: Mutex<HashMap<u64, Art>>,
+    /// What is known to be on disk, by key, bounded least-recently-used.
+    memo: Mutex<MemoCache>,
     /// Titles painted live, by key: every title on the timeline, and the
     /// most recently asked for of the rest, so a width dragged back and
     /// forth over the same values paints each once.
@@ -163,10 +165,97 @@ fn live_share(total: Option<u64>, part: u64, floor: usize) -> usize {
         .map_or(floor, |share| share.max(floor))
 }
 
+/// The most entries [`Titles::memo`] keeps in memory. Entries evicted from
+/// memory stay on disk with their sidecar and are reloaded on demand.
+const MEMO_MAX_ENTRIES: usize = 512;
+
+/// The most reveal-map bytes [`Titles::memo`] keeps in memory.
+const MEMO_MAX_BYTES: usize = 64 * 1024 * 1024;
+
+/// Bytes held by an optional reveal map.
+fn reveal_bytes(reveal: &Option<Arc<RevealMap>>) -> usize {
+    reveal.as_ref().map_or(0, |map| map.bytes())
+}
+
+/// Bounded LRU cache for disk-backed [`Art`] metadata and reveal maps.
+struct MemoCache {
+    entries: HashMap<u64, (Art, usize, u64)>,
+    tick: u64,
+    bytes: usize,
+    max_entries: usize,
+    max_bytes: usize,
+}
+
+impl MemoCache {
+    fn new(max_entries: usize, max_bytes: usize) -> Self {
+        Self {
+            entries: HashMap::new(),
+            tick: 0,
+            bytes: 0,
+            max_entries,
+            max_bytes,
+        }
+    }
+
+    fn contains_key(&self, key: &u64) -> bool {
+        self.entries.contains_key(key)
+    }
+
+    fn get(&mut self, key: &u64) -> Option<Art> {
+        self.tick += 1;
+        let tick = self.tick;
+        let (art, _, used) = self.entries.get_mut(key)?;
+        *used = tick;
+        Some(art.clone())
+    }
+
+    fn insert(&mut self, key: u64, art: Art) {
+        self.tick += 1;
+        let size = reveal_bytes(&art.reveal);
+        if let Some((_, old_size, _)) = self.entries.insert(key, (art, size, self.tick)) {
+            self.bytes -= old_size;
+        }
+        self.bytes += size;
+        self.shrink_to(self.max_entries, self.max_bytes);
+    }
+
+    fn shrink_to(&mut self, max_entries: usize, max_bytes: usize) {
+        while self.entries.len() > max_entries || self.bytes > max_bytes {
+            let Some(oldest) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, (_, _, used))| *used)
+                .map(|(key, _)| *key)
+            else {
+                break;
+            };
+            if let Some((_, size, _)) = self.entries.remove(&oldest) {
+                self.bytes -= size;
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.bytes = 0;
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    #[cfg(test)]
+    fn reveal_bytes(&self) -> usize {
+        self.entries.values().map(|(_, size, _)| *size).sum()
+    }
+}
+
 /// One live painting, and the pass that last asked for it.
 struct LivePainting {
     art: Art,
     held: Arc<SparseStill>,
+    bytes: usize,
     used: u64,
 }
 
@@ -228,14 +317,15 @@ impl LivePaintings {
     /// painted before it stay for the next pass, rather than each pushing
     /// out the one it will want next. The newest is always kept alone.
     fn keep(&mut self, key: u64, art: Art, held: Arc<SparseStill>) {
-        let size = held.bytes();
+        let size = held.bytes() + reveal_bytes(&art.reveal);
         let painting = LivePainting {
             art,
             held,
+            bytes: size,
             used: self.pass,
         };
         if let Some(old) = self.kept.insert(key, painting) {
-            self.bytes -= old.held.bytes();
+            self.bytes -= old.bytes;
         }
         self.bytes += size;
         while self.bytes > self.budget {
@@ -253,9 +343,27 @@ impl LivePaintings {
         }
     }
 
+    fn trim(&mut self) {
+        let pass = self.pass;
+        let stale: Vec<u64> = self
+            .kept
+            .iter()
+            .filter(|(_, painting)| painting.used < pass)
+            .map(|(key, _)| *key)
+            .collect();
+        for key in stale {
+            self.drop_key(key);
+        }
+    }
+
+    fn clear(&mut self) {
+        self.kept.clear();
+        self.bytes = 0;
+    }
+
     fn drop_key(&mut self, key: u64) {
         if let Some(gone) = self.kept.remove(&key) {
-            self.bytes -= gone.held.bytes();
+            self.bytes -= gone.bytes;
         }
     }
 }
@@ -274,13 +382,31 @@ impl Titles {
                 crate::packs::fonts(dirs),
             ],
             loaded_files: Mutex::new(HashSet::new()),
-            memo: Mutex::new(HashMap::new()),
+            memo: Mutex::new(MemoCache::new(MEMO_MAX_ENTRIES, MEMO_MAX_BYTES)),
             live: Mutex::new(LivePaintings::new(
                 live_share(crate::memory::total(), 32, LIVE_BYTES),
                 live_share(crate::memory::total(), 8, LIVE_CEILING),
             )),
             shown: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Trims cached title metadata and live paintings not used by the most
+    /// recent pass, leaving on-disk PNGs and sidecars untouched.
+    pub fn trim(&self) {
+        self.memo
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .shrink_to(MEMO_MAX_ENTRIES / 4, MEMO_MAX_BYTES / 4);
+        self.live.lock().unwrap_or_else(|e| e.into_inner()).trim();
+    }
+
+    /// Drops all in-memory title metadata, live paintings, and last-shown
+    /// placeholders, for when a project closes.
+    pub fn clear(&self) {
+        self.memo.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.live.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.shown.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
     /// Every text and shape clip on the active timeline, as an image clip
@@ -760,8 +886,9 @@ impl Titles {
                 media_height: Some(art.canvas.1),
                 overscan: overscan_of(art.canvas, width, height),
                 has_audio: Some(false),
-                // A shape has no words to reveal one at a time.
-                reveal_map: painting.text().map(|_| Arc::clone(&art.reveal)),
+                // A shape has no words to reveal one at a time, and titles
+                // with fewer than two words reveal identically everywhere.
+                reveal_map: painting.text().and_then(|_| art.reveal.clone()),
                 ..ExportClip::blank(ClipKind::Image, base.start, base.duration, index)
             };
             let item_seconds = whole.duration;
@@ -907,7 +1034,7 @@ impl Titles {
             .get(&key)
             && png.is_file()
         {
-            return Some((png, art.clone()));
+            return Some((png, art));
         }
         // On disk from an earlier session: the sidecar says how big the
         // block was and where, and which words it held, which the PNG
@@ -1556,7 +1683,7 @@ fn read_block(side: &Path, width: u32, height: u32) -> Option<Art> {
         ),
         offset: (offset("x"), offset("y")),
         canvas,
-        reveal: Arc::new(RevealMap::from_rects(canvas.0, canvas.1, &rects)),
+        reveal: RevealMap::from_words(canvas.0, canvas.1, &rects).map(Arc::new),
         focus: value
             .get("focus")
             .and_then(|v| v.as_array())
@@ -1581,12 +1708,14 @@ fn overscan_of(canvas: (u32, u32), width: u32, height: u32) -> f64 {
 
 /// A title's per-word reveal map, baked from the boxes its layout left
 /// behind - a byproduct `concat-text` already computed, not new work.
-fn reveal_of(words: &[WordRect], width: u32, height: u32) -> Arc<RevealMap> {
+/// Returns `None` when fewer than two words are present, since every pixel
+/// would otherwise be zero (matching [`RevealMap::identity`]).
+fn reveal_of(words: &[WordRect], width: u32, height: u32) -> Option<Arc<RevealMap>> {
     let rects: Vec<(i32, i32, u32, u32)> = words
         .iter()
         .map(|w| (w.x, w.y, w.width, w.height))
         .collect();
-    Arc::new(RevealMap::from_rects(width, height, &rects))
+    RevealMap::from_words(width, height, &rects).map(Arc::new)
 }
 
 /// A colour as the painter reads it: `#rrggbb`, or `#rrggbbaa` when not
@@ -2687,7 +2816,7 @@ mod tests {
             block: (1, 1),
             offset: (0, 0),
             canvas: (4, 4),
-            reveal: Arc::new(RevealMap::from_rects(1, 1, &[])),
+            reveal: None,
             focus: None,
         };
         let frame = || {
@@ -2730,6 +2859,64 @@ mod tests {
         assert_eq!(out[0].block, (126, 126), "35 % of 360, squared");
         assert!(out[0].clip.reveal_map.is_none());
         let _ = std::fs::remove_dir_all(dirs.data.parent().expect("a scratch root"));
+    }
+
+    #[test]
+    fn live_paintings_account_reveal_bytes_and_memo_evicts_lru() {
+        let reveal = Arc::new(RevealMap::from_rects(10, 10, &[(0, 0, 2, 2), (4, 0, 2, 2)]));
+        let art = Art {
+            block: (1, 1),
+            offset: (0, 0),
+            canvas: (10, 10),
+            reveal: Some(Arc::clone(&reveal)),
+            focus: None,
+        };
+        let frame = Arc::new(SparseStill {
+            canvas: (10, 10),
+            at: (0, 0),
+            block: Arc::new(Frame::transparent(2, 2)),
+        });
+        let expected_bytes = frame.bytes() + reveal.bytes();
+        let mut live = LivePaintings::new(expected_bytes * 2, expected_bytes * 3);
+        live.begin();
+        live.keep(1, art.clone(), Arc::clone(&frame));
+        assert_eq!(live.bytes, expected_bytes);
+        live.begin();
+        live.keep(2, art.clone(), Arc::clone(&frame));
+        live.trim();
+        assert!(live.get(1).is_none(), "stale pass entry trimmed");
+        assert!(live.get(2).is_some(), "current pass entry kept");
+        live.clear();
+        assert_eq!(live.bytes, 0);
+        assert!(live.kept.is_empty());
+
+        let mut memo = MemoCache::new(2, 250);
+        memo.insert(1, art.clone());
+        memo.insert(2, art.clone());
+        assert!(memo.get(&1).is_some());
+        memo.insert(3, art);
+        assert!(memo.contains_key(&1), "recently used stays");
+        assert!(!memo.contains_key(&2), "least recently used evicted");
+        assert_eq!(memo.len(), 2);
+        assert_eq!(memo.reveal_bytes(), 200);
+        memo.clear();
+        assert_eq!(memo.len(), 0);
+        assert_eq!(memo.reveal_bytes(), 0);
+
+        assert!(reveal_of(&[], 1920, 1080).is_none());
+        assert!(
+            reveal_of(
+                &[WordRect {
+                    x: 0,
+                    y: 0,
+                    width: 10,
+                    height: 10,
+                }],
+                1920,
+                1080,
+            )
+            .is_none()
+        );
     }
 }
 

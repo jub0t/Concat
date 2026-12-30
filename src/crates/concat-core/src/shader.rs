@@ -283,6 +283,23 @@ impl RevealMap {
         }
     }
 
+    /// Builds a reveal map only when two or more word boxes differ in
+    /// reveal order. Zero or one box produces an all-zero map identical to
+    /// [`RevealMap::identity`], so returning `None` avoids allocating a
+    /// full-canvas buffer.
+    pub fn from_words(
+        width: u32,
+        height: u32,
+        rects: &[(i32, i32, u32, u32)],
+    ) -> Option<RevealMap> {
+        (rects.len() >= 2).then(|| Self::from_rects(width, height, rects))
+    }
+
+    /// Bytes of pixel data held by this map.
+    pub fn bytes(&self) -> usize {
+        self.gray.len()
+    }
+
     /// The map that reveals everything from the first frame: what a pass
     /// without one binds, and a two-by-two texture, so the identity is
     /// almost free to keep resident.
@@ -380,5 +397,15 @@ mod tests {
     fn a_single_word_reveals_at_the_very_start() {
         let map = RevealMap::from_rects(4, 4, &[(0, 0, 2, 2)]);
         assert_eq!(map.gray[0], 0);
+    }
+
+    #[test]
+    fn from_words_skips_all_zero_maps() {
+        assert!(RevealMap::from_words(1920, 1080, &[]).is_none());
+        assert!(RevealMap::from_words(1920, 1080, &[(0, 0, 20, 20)]).is_none());
+        let map = RevealMap::from_words(10, 10, &[(0, 0, 2, 2), (4, 0, 2, 2)]).expect("two words");
+        assert_eq!(map.bytes(), 100);
+        assert_eq!(map.gray[0], 0);
+        assert_eq!(map.gray[4], 255);
     }
 }

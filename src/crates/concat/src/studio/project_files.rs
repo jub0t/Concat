@@ -482,6 +482,12 @@ impl Studio {
         self.art_failed.clear();
         self.art_stamp = None;
         self.window_failed.clear();
+        self.beats.clear();
+        self.beats_pending.clear();
+        self.beats_failed.clear();
+        self.title_blocks.clear();
+        self.settings_held = None;
+        self.media.reset();
         self.captions.running = false;
         self.transcript.forget();
         self.captions.pace = Default::default();
@@ -502,6 +508,12 @@ impl Studio {
             crate::panes::monitor::MonitorMsg::Closed,
         ));
         self.host.monitor.clear();
+        self.host.titles.clear();
+        self.host.transcriber.unload();
+        self.host.speech.unload();
+        self.host.cutouts.unload();
+        self.host.brushes.unload();
+        self.host.enhancers.unload();
         self.audition = None;
         self.revision += 1;
         self.flat = None;
