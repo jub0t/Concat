@@ -559,7 +559,7 @@ impl VoiceoverPane {
         log::info!("voice: recording a voiceover from {:.2} s", studio.playhead);
         self.error = None;
         self.told = false;
-        let start = f64::from(studio.playhead.max(0.0));
+        let start = studio.cursor_seconds();
         // The picture rolls under the words, without its sound unless the
         // panel says otherwise. At the end of the cut there is nothing to
         // roll, and the take just records.

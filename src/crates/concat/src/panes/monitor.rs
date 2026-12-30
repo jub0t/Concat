@@ -136,7 +136,7 @@ pub struct MonitorPane {
     cadence: Cadence,
     /// The instant last asked for, and when the playhead last moved: a
     /// move within [`SCRUB_GAP`] of the one before is a scrub.
-    moved: Option<(f32, std::time::Instant)>,
+    moved: Option<(f64, std::time::Instant)>,
     /// The picture on the monitor is only the nearest one at hand.
     inexact: bool,
     /// An exact frame is out on the [`Lane::Refine`] lane.
@@ -205,7 +205,7 @@ impl MonitorPane {
                 // Shown only where the playhead still is: a scrub that went
                 // on meanwhile has a nearer picture up already, of where it
                 // is now.
-                if (spec.time - f64::from(studio.preview_time())).abs() < 1e-6 {
+                if (spec.time - studio.preview_time()).abs() < 1e-6 {
                     self.show(result, spec, studio);
                 }
                 if self.wanted && !self.busy {
@@ -372,7 +372,7 @@ impl MonitorPane {
         let frame = doc_view::sequence(studio.doc())
             .map_or_else(Frame::hd, |sequence| sequence.frame.clone());
         let spec = FrameSpec {
-            time: f64::from(time),
+            time,
             width,
             height,
             moving,

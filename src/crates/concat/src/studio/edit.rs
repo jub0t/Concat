@@ -28,6 +28,7 @@ impl Studio {
             .session
             .as_ref()
             .map_or_else(Document::default, |session| session.document());
+        self.refresh_playback_end();
     }
 
     /// The item an id the panels hold names, on the document drawn.
@@ -805,11 +806,17 @@ fn on_step(time: f32, rate: concat_doc::Rate, every: i64) -> Option<f32> {
     } else {
         after
     };
-    let seconds = doc_view::secs(nearer);
+    Some(playhead_seconds(nearer))
+}
+
+/// The first playhead position at or after a tick, so the conversion to
+/// single precision cannot put a frame on the wrong side of a cut.
+pub(super) fn playhead_seconds(at: Tick) -> f32 {
+    let seconds = doc_view::secs(at);
     let shown = seconds as f32;
-    Some(if f64::from(shown) < seconds {
+    if f64::from(shown) < seconds {
         shown.next_up()
     } else {
         shown
-    })
+    }
 }

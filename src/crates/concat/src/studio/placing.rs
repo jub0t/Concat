@@ -296,7 +296,7 @@ impl Studio {
         }) {
             return;
         }
-        let seconds = f64::from(self.playhead.max(0.0));
+        let seconds = self.cursor_seconds();
         if let Some(card) = plan.media.strip_prefix("sound:") {
             self.place_card(card, None, seconds);
             return;

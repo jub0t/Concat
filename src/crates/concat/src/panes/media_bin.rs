@@ -370,7 +370,7 @@ impl MediaBin {
                 let media = self.files_of(studio.committed(), &self.selected);
                 // One after another on one lane, as one step - not each at
                 // the playhead on a lane of its own, which stacked them.
-                let start = doc_view::tick(f64::from(studio.playhead.max(0.0)));
+                let start = doc_view::tick(studio.cursor_seconds());
                 studio.apply(Command::AddClipsInSequence {
                     media,
                     lane: None,
