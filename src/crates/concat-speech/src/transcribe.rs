@@ -1006,17 +1006,20 @@ impl Transcriber {
         let dir = models_dir(dirs)?;
         Ok(TranscriberStatus {
             models_dir: dir.to_string_lossy().into_owned(),
-            models: KNOWN_MODELS
-                .iter()
-                .map(|model| ModelStatus {
+            // Put the fast model first. The settings sheet and both captions
+            // panes fall back to the first installed model, so this makes
+            // automatic captions use Parakeet instead of a slower Whisper
+            // model when the person has installed both.
+            models: fast_model_status(dirs)
+                .into_iter()
+                .chain(KNOWN_MODELS.iter().map(|model| ModelStatus {
                     id: model.id.to_owned(),
                     label: model.label.to_owned(),
                     blurb: model.blurb.to_owned(),
                     english_only: model.english_only,
                     size_bytes: model.approx_bytes,
                     downloaded: dir.join(format!("ggml-{}.bin", model.id)).is_file(),
-                })
-                .chain(fast_model_status(dirs))
+                }))
                 .collect(),
         })
     }
@@ -2220,6 +2223,11 @@ mod tests {
         assert_eq!(
             status.models.len(),
             KNOWN_MODELS.len() + usize::from(cfg!(feature = "parakeet"))
+        );
+        #[cfg(feature = "parakeet")]
+        assert_eq!(
+            status.models.first().map(|model| model.id.as_str()),
+            Some(crate::parakeet::ID)
         );
         assert!(status.models.iter().all(|model| !model.downloaded));
         let _ = std::fs::remove_dir_all(&scratch);
