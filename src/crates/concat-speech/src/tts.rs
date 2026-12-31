@@ -712,6 +712,24 @@ impl Speech {
         &self,
         dirs: &AppDirs,
         request: &SpeakRequest,
+        progress: impl FnMut(JobStage) + Send + 'static,
+    ) -> Result<SpeakResult, Halt> {
+        // In the log as well as handed back: a caller of the API hears of it
+        // in an event, and one that is not listening saw a reading start and
+        // nothing after it (#1152).
+        self.read_aloud(dirs, request, progress)
+            .inspect_err(|halt| {
+                if let Halt::Failed(why) = halt {
+                    log::error!("tts: the reading failed: {why}");
+                }
+            })
+    }
+
+    /// [`Self::speak`], its failures not yet in the log.
+    fn read_aloud(
+        &self,
+        dirs: &AppDirs,
+        request: &SpeakRequest,
         mut progress: impl FnMut(JobStage) + Send + 'static,
     ) -> Result<SpeakResult, Halt> {
         let job = self.gate.begin("speech generation")?;
@@ -749,6 +767,19 @@ impl Speech {
                 .into());
             }
             None => return Err(format!("unknown voice {}", request.voice).into()),
+        }
+        // Said here, not once the model has loaded to find it out.
+        #[cfg(feature = "kokoro")]
+        if let Some(voice) = crate::kokoro::voice(request.voice)
+            && !voice.language.readable()
+        {
+            return Err(format!(
+                "voice {} ({}) reads {}, which is not part of this build",
+                voice.id,
+                voice.name,
+                voice.language.code()
+            )
+            .into());
         }
         let speed = if request.speed.is_finite() {
             request.speed.clamp(0.5, 2.0)
@@ -1351,6 +1382,52 @@ mod tests {
                 .all(|piece| piece.chars().count() <= SYSTEM_PIECE)
         );
         assert_eq!(cut.concat().matches("Word.").count(), 2_000);
+    }
+
+    /// A voice in a language this build does not read is refused by name
+    /// before anything else is looked at. Voice 48, which reads Chinese and
+    /// is in no list, was turned down only once the whole model had loaded
+    /// (#1152).
+    #[cfg(feature = "kokoro")]
+    #[test]
+    fn a_voice_this_build_cannot_read_is_refused_before_the_model_loads() {
+        let data = std::env::temp_dir().join(format!("concat-tts-unread-{}", std::process::id()));
+        let dirs = AppDirs {
+            config: data.clone(),
+            data: data.clone(),
+        };
+        let said = |voice: i32| {
+            let request = SpeakRequest {
+                model_id: crate::kokoro::ID.to_owned(),
+                voice,
+                reference: None,
+                text: "hello, this is a test".to_owned(),
+                speed: 1.0,
+                project: data.to_string_lossy().into_owned(),
+            };
+            let stages = Arc::new(std::sync::Mutex::new(0));
+            let seen = Arc::clone(&stages);
+            let refused = Speech::default()
+                .speak(&dirs, &request, move |_| *seen.lock().expect("stages") += 1)
+                .expect_err("nothing is downloaded here");
+            assert_eq!(*stages.lock().expect("stages"), 0, "voice {voice}");
+            refused.to_string()
+        };
+        let listed = kokoro_voices();
+        for voice in crate::kokoro::VOICES {
+            let refused = said(voice.id);
+            if listed.iter().any(|offered| offered.id == voice.id) {
+                assert!(
+                    refused.contains("not downloaded"),
+                    "{}: {refused}",
+                    voice.name
+                );
+            } else {
+                assert!(refused.contains(voice.name), "{}: {refused}", voice.name);
+                assert!(refused.contains(voice.language.code()), "{refused}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&data);
     }
 
     /// The phone's voice told to stop is a cancel; its engine failing on a
