@@ -46,7 +46,17 @@ Choose explicitly with `--mcp window` (fail rather than run on its own) or `--mc
 
 Either way the agent writes files - projects, exports, frames - only under your home folder. Set `CONCAT_MCP_ROOTS` (a path list, `:`-separated, `;` on Windows) to allow other folders in headless mode.
 
-The agent edits projects of its own; it does not edit the project open in the window while you watch. That ("live mode") is planned in [#337](https://github.com/jub0t/Concat/issues/337).
+### Live mode: the project on screen
+
+By default the agent edits projects of its own, never the one open in the window. To let it edit that one while you watch ([#337](https://github.com/jub0t/Concat/issues/337)), turn on **Settings > Automation > Let scripts edit the project that's open** (it needs **Scripts and apps** on, and works only through the window, not headless). Then:
+
+- `project_open` on the window's project succeeds, and every edit runs in the window as a step of its history: you see it land, and you can undo it.
+- The agent's `edit_undo` / `edit_redo` take back only its own steps. If your edit came after its last one, its undo is refused rather than undoing your work.
+- An agent's edit never interrupts what you are doing: a drag in progress keeps going, and your selection stays.
+- A bar at the bottom of the window says an agent is editing, with **Stop**. Stop turns the switch off, so the agent's next call is refused; you keep working either way.
+- `project_save` saves as the window does; renaming is refused (rename it in the window). `project_close` leaves the project open in the window and clears the bar, as does the agent disconnecting.
+
+`concat_version` lists `project.live` among its capabilities when the server can do this.
 
 ## What the agent can do
 

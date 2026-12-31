@@ -614,6 +614,77 @@ impl Studio {
         self.transcript = pane;
     }
 
+    /// A script's edit to the project on screen ("live mode", #337; see
+    /// `crate::live`): a step of the window's history marked as the
+    /// script's, with the window's bookkeeping. Unlike the person's own
+    /// edit it leaves their gesture alone - a drag in progress keeps its
+    /// echo, and the edit shows once the drag lets go - and leaves the
+    /// selection where it is. A refusal is the script's to hear, not a
+    /// notice.
+    pub(crate) fn script_apply(&mut self, command: Command) -> Result<concat_api::Lent, String> {
+        let words = command_words(&command);
+        let chosen = matches!(command, Command::SetTimelineVideo { .. });
+        let before = colour_of_showing(&self.document);
+        let selection = self.selected_ids();
+        let session = self.session.as_mut().ok_or("no project is open")?;
+        session.set_selection(selection);
+        let change = match session.apply_from(concat_host::session::SCRIPT, &command) {
+            Ok(change) => change,
+            Err(error) => {
+                log::warn!("edit: {words}, from a script, was refused: {error}; nothing changed");
+                return Err(error);
+            }
+        };
+        log::info!("edit: {words} (from a script)");
+        if change.changes.is_some() {
+            self.refresh_document();
+            self.after_change();
+            if !chosen {
+                let after = colour_of_showing(&self.document);
+                self.tell_of_hdr(&before, &after);
+            }
+        }
+        self.script_lent(change.applied.created)
+    }
+
+    /// A script's undo, or its redo when `back` is false: only a step of
+    /// its own, never one the person made after it.
+    pub(crate) fn script_step(&mut self, back: bool) -> Result<concat_api::Lent, String> {
+        let selection = self.selected_ids();
+        let session = self.session.as_mut().ok_or("no project is open")?;
+        session.set_selection(selection);
+        let script = concat_host::session::SCRIPT;
+        let stepped = if back {
+            session.undo_from(script)
+        } else {
+            session.redo_from(script)
+        }?;
+        if stepped.is_some() {
+            Asked::log(format_args!(
+                "edit: {} (from a script)",
+                if back { "Undo" } else { "Redo" }
+            ));
+            self.refresh_document();
+            self.after_change();
+        }
+        self.script_lent(None)
+    }
+
+    /// The window's session as a script's call left it.
+    pub(crate) fn script_lent(
+        &self,
+        created: Option<concat_doc::AnyId>,
+    ) -> Result<concat_api::Lent, String> {
+        let session = self.session.as_ref().ok_or("no project is open")?;
+        let script = concat_host::session::SCRIPT;
+        Ok(concat_api::Lent {
+            session: session.snapshot(),
+            can_undo: session.can_undo_from(script),
+            can_redo: session.can_redo_from(script),
+            created,
+        })
+    }
+
     pub fn undo(&mut self) {
         self.step_history(true);
     }

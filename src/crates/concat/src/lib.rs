@@ -42,6 +42,7 @@ mod grading;
 mod host;
 mod i18n;
 mod keymap;
+mod live;
 mod meters;
 mod motion_tiles;
 mod platform;
@@ -2887,6 +2888,12 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     app.on_settings_server_token_generated(on_window!(|state| {
         state.handle(Msg::Settings(SettingsMsg::ServerTokenGenerated));
+    }));
+    app.on_settings_server_live_changed(on_window!(|state, on: bool| {
+        state.handle(Msg::Settings(SettingsMsg::ServerLiveChanged(on)));
+    }));
+    app.on_script_bar_stop(on_window!(|state| {
+        state.handle(Msg::Settings(SettingsMsg::ServerLiveChanged(false)));
     }));
     app.on_settings_server_apply(on_window!(|state| {
         state.handle(Msg::Settings(SettingsMsg::ServerApply { stop_jobs: false }));

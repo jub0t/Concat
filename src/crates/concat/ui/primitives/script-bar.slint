@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah and Concat contributors
+
+import { Theme } from "../theme/theme.slint";
+import { I18n } from "../i18n.slint";
+
+/// A script is editing the project on screen ("live mode", #337): which
+/// project, in a sentence.
+export struct ScriptBarData {
+    open: bool,
+    message: string,
+}
+
+/// The bar over the editor while a script edits the project on screen. It
+/// covers nothing and takes no keys: the person works on beside the script,
+/// and Stop turns the Automation page's live switch off, so the script's
+/// next call is refused.
+export component ScriptBar inherits Rectangle {
+    in property <ScriptBarData> data;
+    callback stop();
+
+    visible: root.data.open;
+    width: row.preferred-width;
+    height: 32px;
+    border-radius: Theme.r-lg;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.line-strong;
+    drop-shadow-blur: 12px;
+    drop-shadow-offset-y: 2px;
+    drop-shadow-color: Theme.dark ? #00000066 : #00000024;
+
+    row := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 4px;
+        spacing: 8px;
+        alignment: start;
+
+        // A dot in the accent, so the bar reads as something happening.
+        Rectangle {
+            width: 8px;
+            height: 8px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            background: Theme.accent;
+        }
+
+        Text {
+            vertical-alignment: center;
+            text: root.data.message;
+            color: Theme.fg;
+            font-size: Theme.fs-sm;
+        }
+
+        stop-button := Rectangle {
+            width: word.preferred-width + 16px;
+            height: 24px;
+            y: (parent.height - self.height) / 2;
+            border-radius: Theme.r-sm;
+            background: touch.has-hover ? Theme.field : transparent;
+
+            word := Text {
+                x: 8px;
+                y: (parent.height - self.height) / 2;
+                text: I18n.t("studio.scriptBarStop");
+                color: touch.has-hover ? Theme.fg : Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                font-weight: Theme.weight-title;
+            }
+
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.stop(); }
+            }
+        }
+    }
+}
