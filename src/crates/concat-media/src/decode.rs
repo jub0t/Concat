@@ -35,6 +35,7 @@ use ffmpeg_the_third::format::{self, Pixel};
 use ffmpeg_the_third::util::frame::video::Video;
 
 use crate::error::{Error, Result};
+use crate::exif::Turn;
 use crate::feed;
 use crate::ffi;
 use crate::hardware::{self, Device, HwDevice, HwPolicy, Seat};
@@ -697,7 +698,7 @@ pub struct Decoder {
     /// its own first frame, in step with its sound. See `ffi::origin`.
     start: Rational,
     decoder: decoder::Video,
-    rotation: i64,
+    turn: Turn,
     options: DecodeOptions,
     width: u32,
     height: u32,
@@ -771,7 +772,7 @@ impl Decoder {
         let stream_index = stream.index();
         let time_base = stream.time_base();
         let start = ffi::origin(&input);
-        let rotation = ffi::rotation(&stream);
+        let turn = ffi::turn(&stream, path);
         // Wide pixels are shown square: see `ffi::sample_aspect`.
         let aspect = ffi::sample_aspect(&stream);
         let coded = {
@@ -940,7 +941,7 @@ impl Decoder {
 
         let (width, height) = match options.size {
             Some(size) => size,
-            None => ffi::displayed(coded.0, coded.1, aspect, rotation),
+            None => ffi::displayed(coded.0, coded.1, aspect, turn.degrees),
         };
         if width == 0 || height == 0 {
             return Err(Error::Probe {
@@ -956,7 +957,7 @@ impl Decoder {
             time_base,
             start,
             decoder,
-            rotation,
+            turn,
             options: options.clone(),
             width,
             height,
@@ -1546,19 +1547,23 @@ impl Decoder {
             )
             .map_err(|error| ffi::fail_said("buffer sink", &self.path, error))?;
         // The picture's own size, as it stands once turned.
-        let shown = if self.rotation.rem_euclid(180) == 90 {
+        let shown = if self.turn.degrees.rem_euclid(180) == 90 {
             (height, width)
         } else {
             (width, height)
         };
-        let spec = video_filter(
-            self.rotation,
+        let mut spec = video_filter(
+            self.turn.degrees,
             &self.options,
             self.width,
             self.height,
             Some(&self.color),
             shown != (self.width, self.height),
         );
+        // A picture stored mirrored is set right before it is turned.
+        if self.turn.mirrored {
+            spec.insert_str(0, "hflip,");
+        }
         graph
             .output("in", 0)
             .and_then(|parser| parser.input("out", 0))
@@ -1978,6 +1983,83 @@ mod tests {
                 assert_eq!(&out.data(0)[..3], &[want; 3], "{width}x{height}, {level}");
             }
         }
+    }
+
+    /// A photo is shown the way its EXIF says, and probed at that shape:
+    /// a phone's portrait JPEG came in on its side (#1161).
+    #[test]
+    fn a_photo_is_turned_the_way_its_exif_says() {
+        const R: [u8; 3] = [255, 0, 0];
+        const G: [u8; 3] = [0, 255, 0];
+        const B: [u8; 3] = [0, 0, 255];
+        const W: [u8; 3] = [255, 255, 255];
+        let (width, height) = (64_u32, 32_u32);
+        // Stored as red, green over blue, white: a colour to a quarter.
+        let mut pixels = Vec::new();
+        for y in 0..height {
+            for x in 0..width {
+                let [r, g, b] =
+                    [[R, G], [B, W]][usize::from(y >= height / 2)][usize::from(x >= width / 2)];
+                pixels.extend([r, g, b, 255]);
+            }
+        }
+        let stored = Frame::from_rgba(width, height, pixels).expect("a picture");
+        let jpeg = crate::encode::jpeg(&stored, 2).expect("a jpeg");
+        let path = std::env::temp_dir().join(format!("concat-exif-{}.jpg", std::process::id()));
+
+        // Shown as: top left, top right, bottom left, bottom right.
+        for (orientation, quarters) in [
+            (1, [R, G, B, W]),
+            (2, [G, R, W, B]),
+            (3, [W, B, G, R]),
+            (4, [B, W, R, G]),
+            (5, [R, B, G, W]),
+            (6, [B, R, W, G]),
+            (7, [W, G, B, R]),
+            (8, [G, W, R, B]),
+        ] {
+            let tagged = crate::exif::tests::tagged(&jpeg, orientation, true);
+            std::fs::write(&path, tagged).expect("writes");
+            let (wide, tall) = if orientation >= 5 {
+                (height, width)
+            } else {
+                (width, height)
+            };
+            let video = crate::probe(&path)
+                .expect("probes")
+                .video
+                .expect("a picture");
+            assert_eq!((video.width, video.height), (wide, tall), "{orientation}");
+
+            let mut decoder = Decoder::open(&path, &DecodeOptions::default()).expect("opens");
+            let frame = decoder.next_frame().expect("decodes").expect("a picture");
+            assert_eq!(
+                (frame.width(), frame.height()),
+                (wide, tall),
+                "{orientation}"
+            );
+            let at = |x: u32, y: u32| {
+                let start = ((y * wide + x) * 4) as usize;
+                &frame.pixels()[start..start + 3]
+            };
+            let (left, right) = (wide / 4, wide * 3 / 4);
+            let (top, bottom) = (tall / 4, tall * 3 / 4);
+            let shown = [
+                at(left, top),
+                at(right, top),
+                at(left, bottom),
+                at(right, bottom),
+            ];
+            for (quarter, (got, want)) in shown.iter().zip(quarters).enumerate() {
+                assert!(
+                    got.iter()
+                        .zip(want)
+                        .all(|(got, want)| got.abs_diff(want) < 24),
+                    "orientation {orientation}, quarter {quarter}: {got:?}, not {want:?}"
+                );
+            }
+        }
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

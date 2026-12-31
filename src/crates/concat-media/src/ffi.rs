@@ -14,6 +14,7 @@ use ffmpeg_the_third as ffmpeg;
 use libc::{c_char, c_int, c_void};
 
 use crate::error::Error;
+use crate::exif::Turn;
 
 /// Names the channels of a decoded frame whose file did not. A WAV
 /// without a channel mask decodes as "2 channels" in no order, and every
@@ -534,6 +535,20 @@ pub(crate) fn rotation(stream: &ffmpeg::format::stream::Stream<'_>) -> i64 {
             .and_then(|value| value.parse::<f64>().ok())
     });
     degrees.map_or(0, |angle| (angle.round() as i64).rem_euclid(360))
+}
+
+/// The turn that brings the pictures of `stream`, in the file at `path`,
+/// upright: the stream's own [`rotation`], or, for a JPEG whose stream
+/// says nothing, what its EXIF asks for; see [`crate::exif`].
+pub(crate) fn turn(stream: &ffmpeg::format::stream::Stream<'_>, path: &Path) -> Turn {
+    let degrees = rotation(stream);
+    if degrees == 0 && stream.parameters().id() == ffmpeg::codec::Id::MJPEG {
+        return crate::exif::turn(path);
+    }
+    Turn {
+        mirrored: false,
+        degrees,
+    }
 }
 
 /// The filters that turn a decoded frame the way its rotation asks - the
