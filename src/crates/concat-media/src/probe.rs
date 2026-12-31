@@ -204,7 +204,7 @@ fn video_stream(
         width,
         height,
         ffi::sample_aspect(stream),
-        ffi::rotation(stream),
+        ffi::turn(stream, path).degrees,
     );
 
     let frame_rate = pick_rate(rational(stream.avg_frame_rate()), rational(stream.rate()))
