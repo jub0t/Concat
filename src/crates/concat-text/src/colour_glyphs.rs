@@ -99,18 +99,22 @@ pub(crate) fn font_colour(fill: Color) -> RgbaColor {
 
 /// Which face a kept picture came from: where its bytes are, which the
 /// [`crate::Fonts`] that keeps the pictures holds open for as long as it
-/// lives, and the face's place in its collection.
+/// lives, the face's place in its collection, and where on its weight axis
+/// a variable font is set.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct FaceKey {
     bytes: usize,
     index: u32,
+    /// The weight's bits, which compare and hash where a float does not.
+    weight: Option<u32>,
 }
 
 impl FaceKey {
-    pub(crate) fn of(data: &[u8], index: u32) -> FaceKey {
+    pub(crate) fn of(data: &[u8], index: u32, weight: Option<f32>) -> FaceKey {
         FaceKey {
             bytes: data.as_ptr() as usize,
             index,
+            weight: weight.map(f32::to_bits),
         }
     }
 }

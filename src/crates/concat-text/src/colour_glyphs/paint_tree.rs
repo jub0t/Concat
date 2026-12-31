@@ -130,6 +130,7 @@ impl<'a> Painter<'a> for Solids<'_, 'a> {
         let mut outliner = Outliner {
             builder: &mut builder,
             scale: self.scale,
+            lean: 0.0,
             x: self.pen.0,
             y: self.pen.1,
         };

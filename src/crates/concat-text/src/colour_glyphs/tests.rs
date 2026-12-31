@@ -714,7 +714,7 @@ fn kept_pictures_are_bounded_by_bytes() {
     let each = 32 * 32 * 4 + super::ENTRY_BYTES;
     let pictures = Pictures::holding(each * 10);
     let key = |glyph: u16| Key::Strike {
-        face: super::FaceKey::of(&[], 0),
+        face: super::FaceKey::of(&[], 0, None),
         glyph,
         ppem: 32,
     };
