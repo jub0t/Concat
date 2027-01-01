@@ -383,8 +383,8 @@ const BUNDLED: [&[u8]; 5] = [
 /// weights a title wants. The text presets are built on them. Each is
 /// under the SIL Open Font License, Permanent Marker and Kosugi Maru
 /// under Apache 2.0; the licences are beside the files in fonts/. Pixelify
-/// Sans and Google Sans Code are variable fonts, drawn at their default
-/// (regular) weight: fontdb sets no variation axes. Kosugi Maru carries
+/// Sans and Google Sans Code are variable fonts, set at the weight asked
+/// for along their weight axis; see [`Cut`]. Kosugi Maru carries
 /// Japanese, Secular One and Rubik Scribble Hebrew. The window registers the
 /// same bytes for its preset cards (concat's fonts.rs).
 pub const BASE_FONTS: [&[u8]; 41] = [
@@ -654,6 +654,57 @@ impl Fonts {
             .ok_or(Error::NoFont)
     }
 
+    /// The face for one look of a title, and what the look asks of it that
+    /// the file does not give by itself.
+    ///
+    /// [`Fonts::pick_face`] puts slant before weight, so a family with a
+    /// bold and an italic but no bold italic - most of them, the bundled
+    /// ones included - answered bold italic with its thin italic. Bold is
+    /// kept there instead, and the bold upright leans, as a browser has it.
+    /// https://github.com/jub0t/Concat/issues/1077
+    fn cut(&self, cache: &mut Cache, family: &str, look: &Look) -> Result<Cut, Error> {
+        let mut id = self.pick_face(family, look.weight, look.italic)?;
+        let mut axis = self.weight_axis(cache, id);
+        if look.italic && look.weight >= BOLD && !self.is_bold(id, axis) {
+            let upright = self.pick_face(family, look.weight, false)?;
+            let upright_axis = self.weight_axis(cache, upright);
+            if self.is_bold(upright, upright_axis) {
+                (id, axis) = (upright, upright_axis);
+            }
+        }
+        let upright = self
+            .db
+            .face(id)
+            .is_some_and(|info| info.style == fontdb::Style::Normal);
+        Ok(Cut {
+            id,
+            weight: axis.map(|(min, max)| (look.weight as f32).clamp(min, max)),
+            leans: look.italic && upright,
+        })
+    }
+
+    /// The lightest and heaviest a variable font goes; none for a face of
+    /// one weight.
+    fn weight_axis(&self, cache: &mut Cache, id: fontdb::ID) -> Option<(f32, f32)> {
+        let (data, index) = self.data(cache, id)?;
+        let face = ttf_parser::Face::parse((*data).as_ref(), index).ok()?;
+        face.variation_axes()
+            .into_iter()
+            .find(|axis| axis.tag == WEIGHT_AXIS)
+            .map(|axis| (axis.min_value, axis.max_value.max(axis.min_value)))
+    }
+
+    /// Whether a face is bold, or can be set so along its weight `axis`.
+    fn is_bold(&self, id: fontdb::ID, axis: Option<(f32, f32)>) -> bool {
+        match axis {
+            Some((_, heaviest)) => f64::from(heaviest) >= BOLD,
+            None => self
+                .db
+                .face(id)
+                .is_some_and(|info| f64::from(info.weight.0) >= BOLD),
+        }
+    }
+
     /// The faces a title is set in and which of them sets each character.
     #[cfg(test)]
     fn cast(&self, style: &TitleStyle) -> Result<Casting, Error> {
@@ -677,21 +728,25 @@ impl Fonts {
         looks: &[Look],
         look_of: &[usize],
     ) -> Result<Casting, Error> {
-        // Each look's own face, once each however many looks share it; the
-        // title's is first, so index 0 is always the style's face.
-        let mut ids: Vec<fontdb::ID> = Vec::new();
-        let mut owns = Vec::with_capacity(looks.len());
-        for look in looks {
-            let id = self.pick_face(&style.font_family, look.weight, look.italic)?;
-            owns.push(match ids.iter().position(|&held| held == id) {
-                Some(index) => index,
-                None => {
-                    ids.push(id);
-                    ids.len() - 1
-                }
-            });
-        }
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        // Each look's own face, once each however many looks share it - a
+        // variable font once a weight; the title's is first, so index 0 is
+        // always the style's face.
+        let mut ids: Vec<fontdb::ID> = Vec::new();
+        let mut weights: Vec<Option<f32>> = Vec::new();
+        let mut owns = Vec::with_capacity(looks.len());
+        let mut leant = Vec::with_capacity(looks.len());
+        for look in looks {
+            let cut = self.cut(&mut cache, &style.font_family, look)?;
+            let held = (0..ids.len()).find(|&at| ids[at] == cut.id && weights[at] == cut.weight);
+            let own = held.unwrap_or_else(|| {
+                ids.push(cut.id);
+                weights.push(cut.weight);
+                ids.len() - 1
+            });
+            owns.push(own);
+            leant.push(cut.leans.then_some(own));
+        }
         let own = self.data(&mut cache, ids[0]).ok_or(Error::BadFont)?;
         // A run's face that will not open sets its characters in the
         // title's: the right weight lost, the words still there.
@@ -746,10 +801,14 @@ impl Fonts {
             // face instead: boxes, but in the right places.
             faces.push(self.data(&mut cache, id).unwrap_or_else(|| own.clone()));
         }
+        // A borrowed face is set as its file has it.
+        weights.resize(faces.len(), None);
         Ok(Casting {
             faces,
+            weights,
             paragraphs,
             owns,
+            leant,
         })
     }
 
@@ -891,6 +950,26 @@ impl Fonts {
     }
 }
 
+/// A variable font's weight axis, on the CSS scale a look's weight is on.
+const WEIGHT_AXIS: ttf_parser::Tag = ttf_parser::Tag::from_bytes(b"wght");
+
+/// From what weight a look is bold: where CSS starts making up a bold a
+/// family lacks.
+const BOLD: f64 = 600.0;
+
+/// How far an upright face leans when it stands in for an italic, across
+/// for each pixel up: the twelve degrees or so an italic is drawn at.
+const LEAN: f32 = 0.21;
+
+/// A look's own face, as [`Fonts::cut`] has it set.
+struct Cut {
+    id: fontdb::ID,
+    /// Where on its weight axis, for a variable font.
+    weight: Option<f32>,
+    /// An upright face the look wants italic.
+    leans: bool,
+}
+
 /// The weight and slant a borrowed face should come closest to.
 #[derive(Clone, Copy)]
 struct Want {
@@ -903,11 +982,17 @@ struct Casting {
     /// Each face's bytes and index in its collection: each look's own
     /// first, the style's at 0, then the ones borrowed.
     faces: Vec<(FaceData, u32)>,
+    /// Per face, where on its weight axis it is set; none for a face as its
+    /// file has it.
+    weights: Vec<Option<f32>>,
     /// Per line of the content, per byte, the index of the face that sets
     /// it.
     paragraphs: Vec<Vec<usize>>,
     /// Per look, the index of its own face.
     owns: Vec<usize>,
+    /// Per look, its own face again where that has to lean to be italic.
+    /// What the look borrows stands as it is.
+    leant: Vec<Option<usize>>,
 }
 
 /// One look a title's characters are set in, resolved: the title's own,
@@ -1084,36 +1169,38 @@ fn colour(hex: &str) -> Option<Color> {
 struct Outliner<'a> {
     builder: &'a mut PathBuilder,
     scale: f32,
+    /// How far across a point goes for each pixel it is above the baseline.
+    lean: f32,
     x: f32,
     y: f32,
 }
 
+impl Outliner<'_> {
+    /// Where a point of the font's own lands on the canvas.
+    fn at(&self, x: f32, y: f32) -> (f32, f32) {
+        (
+            self.x + (x + y * self.lean) * self.scale,
+            self.y - y * self.scale,
+        )
+    }
+}
+
 impl ttf_parser::OutlineBuilder for Outliner<'_> {
     fn move_to(&mut self, x: f32, y: f32) {
-        self.builder
-            .move_to(self.x + x * self.scale, self.y - y * self.scale);
+        let (x, y) = self.at(x, y);
+        self.builder.move_to(x, y);
     }
     fn line_to(&mut self, x: f32, y: f32) {
-        self.builder
-            .line_to(self.x + x * self.scale, self.y - y * self.scale);
+        let (x, y) = self.at(x, y);
+        self.builder.line_to(x, y);
     }
     fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
-        self.builder.quad_to(
-            self.x + x1 * self.scale,
-            self.y - y1 * self.scale,
-            self.x + x * self.scale,
-            self.y - y * self.scale,
-        );
+        let ((x1, y1), (x, y)) = (self.at(x1, y1), self.at(x, y));
+        self.builder.quad_to(x1, y1, x, y);
     }
     fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
-        self.builder.cubic_to(
-            self.x + x1 * self.scale,
-            self.y - y1 * self.scale,
-            self.x + x2 * self.scale,
-            self.y - y2 * self.scale,
-            self.x + x * self.scale,
-            self.y - y * self.scale,
-        );
+        let ((x1, y1), (x2, y2), (x, y)) = (self.at(x1, y1), self.at(x2, y2), self.at(x, y));
+        self.builder.cubic_to(x1, y1, x2, y2, x, y);
     }
     fn close(&mut self) {
         self.builder.close();
@@ -1132,6 +1219,8 @@ struct Setter<'a> {
     em: f32,
     tracking: f32,
     looks: &'a [Look],
+    /// Per look, the face that leans for it; see [`Casting::leant`].
+    leant: &'a [Option<usize>],
     /// How many colours its letters take in turn; none or one for no turns.
     turns: usize,
     /// Per look, its own face's ascent and descent at the look's size.
@@ -1354,6 +1443,7 @@ impl Setter<'_> {
             for piece in pieces {
                 let face = &self.faces[para.face_of[piece.start]];
                 let look = look_at(piece.start);
+                let leans = self.leant[look] == Some(para.face_of[piece.start]);
                 let em = self.em * self.looks[look].scale;
                 let scale = em / face.units_per_em() as f32;
                 let mut buffer = rustybuzz::UnicodeBuffer::new();
@@ -1401,6 +1491,7 @@ impl Setter<'_> {
                                 builder: builders[look * turns + turn]
                                     .get_or_insert_with(PathBuilder::new),
                                 scale,
+                                lean: if leans { LEAN } else { 0.0 },
                                 x,
                                 y,
                             };
@@ -1710,6 +1801,21 @@ struct Laid<'a> {
     pad_y: f32,
 }
 
+/// A face ready to shape with, set at `weight` along its weight axis where
+/// one is given, and what its colour glyph pictures are kept under.
+fn open_face(
+    data: &FaceData,
+    index: u32,
+    weight: Option<f32>,
+) -> Option<(rustybuzz::Face<'_>, FaceKey)> {
+    let bytes = (**data).as_ref();
+    let mut face = rustybuzz::Face::from_slice(bytes, index)?;
+    if let Some(weight) = weight {
+        face.set_variation(WEIGHT_AXIS, weight);
+    }
+    Some((face, FaceKey::of(bytes, index, weight)))
+}
+
 /// Shapes `style`'s lines for a `width` by `height` frame and hands them to
 /// `then`: what painting a title and finding its letters both start from,
 /// so a caret stands where the letters are painted. `told` asks for where
@@ -1730,25 +1836,16 @@ fn laid<R>(
     let (looks, look_of) = looks_of(style);
     let turn_of = turns_of(&style.content, style.finish.as_ref());
     let casting = fonts.cast_looks(style, &looks, &look_of)?;
-    let own = {
-        let (data, index) = &casting.faces[0];
-        rustybuzz::Face::from_slice((**data).as_ref(), *index).ok_or(Error::BadFont)?
-    };
     // A borrowed face that will not parse sets its characters in the
     // style's own: boxes, but the line still holds together.
-    let own_key = {
-        let (data, index) = &casting.faces[0];
-        FaceKey::of((**data).as_ref(), *index)
-    };
+    let (data, index) = &casting.faces[0];
+    let own = open_face(data, *index, casting.weights[0]).ok_or(Error::BadFont)?;
     let (faces, keys): (Vec<rustybuzz::Face<'_>>, Vec<FaceKey>) = casting
         .faces
         .iter()
-        .map(|(data, index)| {
-            let bytes = (**data).as_ref();
-            match rustybuzz::Face::from_slice(bytes, *index) {
-                Some(face) => (face, FaceKey::of(bytes, *index)),
-                None => (own.clone(), own_key),
-            }
+        .zip(&casting.weights)
+        .map(|((data, index), &weight)| {
+            open_face(data, *index, weight).unwrap_or_else(|| own.clone())
         })
         .unzip();
     // A line's metrics are its looks' own faces', whatever they borrow:
@@ -1806,6 +1903,7 @@ fn laid<R>(
         em,
         tracking,
         looks: &looks,
+        leant: &casting.leant,
         turns: style.finish.as_ref().map_or(0, |finish| finish.turns.len()),
         metrics: &metrics,
         told,
@@ -2883,6 +2981,125 @@ mod tests {
             (moved / still - 1.0).abs() < 0.03,
             "{moved} against {still}"
         );
+    }
+
+    /// `text` in white on nothing, in `family` at `weight`, upright or not,
+    /// as its first word's ink and width, and how far the top half of that
+    /// word sits to the right of its bottom half.
+    fn set_as(family: &str, weight: f64, italic: bool, text: &str) -> (usize, u32, f64) {
+        let mut asked = style(text);
+        asked.font_family = family.to_owned();
+        asked.font_weight = weight;
+        asked.italic = italic;
+        asked.font_size = 0.4;
+        asked.shadow = false;
+        let frame = render_frame(&Fonts::bundled(), &asked, 1920, 1080).expect("renders");
+        let mut inked = Vec::new();
+        for (at, px) in frame.rgba.chunks_exact(4).enumerate() {
+            if px[3] > 200 {
+                let at = at as u32;
+                inked.push((at % frame.width, at / frame.width));
+            }
+        }
+        let top = inked.iter().map(|&(_, y)| y).min().expect("ink");
+        let bottom = inked.iter().map(|&(_, y)| y).max().expect("ink");
+        let middle = |upper: bool| {
+            let half: Vec<f64> = inked
+                .iter()
+                .filter(|&&(_, y)| (y < (top + bottom) / 2) == upper)
+                .map(|&(x, _)| f64::from(x))
+                .collect();
+            half.iter().sum::<f64>() / half.len() as f64
+        };
+        (
+            inked.len(),
+            frame.words[0].width,
+            middle(true) - middle(false),
+        )
+    }
+
+    /// Bold and italic together are both. Hanken Grotesk and Inter come
+    /// with a bold and with an italic but no bold italic, and the slant
+    /// alone used to be kept: the words went thin again (#1077).
+    #[test]
+    fn a_bold_italic_is_bold_where_the_family_has_no_bold_italic() {
+        for family in [BUNDLED_FAMILY, "Inter"] {
+            let bold = set_as(family, 700.0, false, "HIH");
+            let italic = set_as(family, 400.0, true, "HIH");
+            let both = set_as(family, 700.0, true, "HIH");
+            assert!(
+                both.0 as f64 > italic.0 as f64 * 1.2,
+                "{family}: {} of ink, the italic alone has {}",
+                both.0,
+                italic.0
+            );
+            assert_eq!(both.1, bold.1, "{family}: as wide as its bold");
+            assert!(both.2 > bold.2 + 10.0, "{family}: and it leans");
+        }
+    }
+
+    /// The italic a family does have is the one it is set in: a face drawn
+    /// slanted is never passed over for an upright one pushed over.
+    #[test]
+    fn a_familys_own_italic_is_used_where_it_is_as_heavy() {
+        let fonts = Fonts::bundled();
+        for (family, weight) in [(BUNDLED_FAMILY, 400.0), ("DM Serif Display", 700.0)] {
+            let mut asked = style("words");
+            asked.font_family = family.to_owned();
+            asked.font_weight = weight;
+            asked.italic = true;
+            let own = fonts.pick(&asked).expect("a face");
+            assert_eq!(
+                fonts.db.face(own).expect("known").style,
+                fontdb::Style::Italic
+            );
+            let casting = fonts.cast(&asked).expect("casts");
+            assert_eq!(casting.leant, [None], "{family}");
+        }
+    }
+
+    /// A family with no italic at all leans its upright face, as a browser
+    /// does, where asking for one used to change nothing.
+    #[test]
+    fn a_family_with_no_italic_leans() {
+        let upright = set_as("Montserrat", 700.0, false, "HIH");
+        let italic = set_as("Montserrat", 700.0, true, "HIH");
+        assert!(
+            italic.2 > upright.2 + 10.0,
+            "{} against {}",
+            italic.2,
+            upright.2
+        );
+        assert_eq!(italic.1, upright.1, "the pen moves as it did");
+    }
+
+    /// A variable font is drawn at the weight asked for, not only at its
+    /// default one, and two weights of it stand in one title (#1077).
+    #[test]
+    fn a_variable_font_is_set_at_its_weight() {
+        for family in ["Pixelify Sans", "Google Sans Code"] {
+            let regular = set_as(family, 400.0, false, "HIH");
+            let bold = set_as(family, 700.0, false, "HIH");
+            assert!(
+                bold.0 as f64 > regular.0 as f64 * 1.1,
+                "{family}: {} of ink, the regular has {}",
+                bold.0,
+                regular.0
+            );
+        }
+        let mut mixed = style("HIH HIH");
+        mixed.font_family = "Pixelify Sans".to_owned();
+        mixed.font_weight = 400.0;
+        mixed.shadow = false;
+        mixed.runs = vec![TitleRun {
+            start: 4,
+            end: 7,
+            font_weight: Some(700.0),
+            ..TitleRun::default()
+        }];
+        let frame = render_frame(&Fonts::bundled(), &mixed, 1920, 1080).expect("renders");
+        let ink = |word: usize| pixels_in(&frame, frame.words[word], is_white);
+        assert!(ink(1) > ink(0), "{} against {}", ink(1), ink(0));
     }
 
     /// Runs count characters, not bytes: a run over "été" covers those
