@@ -15,10 +15,11 @@
 //! the stage - stay with the controller: one gesture spans the lanes and
 //! the stage, and an echo of the document, and moves next.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use concat_doc::commands::Command;
 
+use crate::doc_view::Kind;
 use crate::studio::Studio;
 use crate::ui::{TimelineTool, TrackSize};
 
@@ -44,6 +45,43 @@ impl Default for LaneView {
             size: TrackSize::Auto,
         }
     }
+}
+
+/// A lane height as the settings file writes it; Auto is written as none.
+pub fn size_name(size: TrackSize) -> Option<&'static str> {
+    match size {
+        TrackSize::Auto => None,
+        TrackSize::Small => Some("small"),
+        TrackSize::Medium => Some("medium"),
+        TrackSize::Large => Some("large"),
+    }
+}
+
+/// A lane height the settings file wrote; a word it does not know is
+/// none, which is Auto.
+pub fn size_named(name: &str) -> Option<TrackSize> {
+    match name {
+        "small" => Some(TrackSize::Small),
+        "medium" => Some(TrackSize::Medium),
+        "large" => Some(TrackSize::Large),
+        _ => None,
+    }
+}
+
+/// What a lane holds, for the height a new one starts at: "audio" for a
+/// lane of sound alone, "picture" for anything else, and none for a lane
+/// with nothing on it yet.
+pub fn lane_class(kinds: impl IntoIterator<Item = Kind>) -> Option<&'static str> {
+    let mut class = None;
+    for kind in kinds {
+        match kind {
+            Kind::Audio | Kind::SoundLayer => {
+                class.get_or_insert("audio");
+            }
+            _ => return Some("picture"),
+        }
+    }
+    class
 }
 
 /// Everything that can happen to the view.
@@ -104,6 +142,11 @@ pub struct TimelinePane {
     /// Hand tool: wheel and drag pan time instead of scrolling the stack.
     pub pan_mode: bool,
     pub lane_view: HashMap<String, LaneView>,
+    /// The lanes that had something on them, or a height of their own,
+    /// when the project opened, and those met since: a lane missing here
+    /// that has something on it is new, and starts at the height last
+    /// picked for its kind.
+    pub known_lanes: HashSet<String>,
     /// The lanes' width on screen, in logical pixels; zero until Slint has
     /// said, and then every clip is published.
     pub width: f32,
@@ -118,6 +161,7 @@ impl Default for TimelinePane {
             snap: true,
             pan_mode: false,
             lane_view: HashMap::new(),
+            known_lanes: HashSet::new(),
             width: 0.0,
         }
     }
@@ -203,6 +247,7 @@ impl TimelinePane {
             TimelineMsg::Reset => {
                 self.scroll_left = 0.0;
                 self.lane_view.clear();
+                self.known_lanes.clear();
             }
         }
     }
@@ -352,5 +397,23 @@ mod tests {
         view.zoom(0.0, 0.0);
         view.zoom(-2.0, 0.0);
         assert_eq!(view.seconds_per_pixel, before);
+    }
+
+    #[test]
+    fn a_lane_height_round_trips_through_its_name_and_auto_has_none() {
+        for size in [TrackSize::Small, TrackSize::Medium, TrackSize::Large] {
+            let name = size_name(size).expect("a picked height has a name");
+            assert_eq!(size_named(name), Some(size), "{name}");
+        }
+        assert_eq!(size_name(TrackSize::Auto), None);
+        assert_eq!(size_named("huge"), None, "an unknown word is Auto");
+    }
+
+    #[test]
+    fn a_lane_is_audio_only_when_it_holds_sound_alone() {
+        assert_eq!(lane_class([]), None, "an empty lane is not yet either");
+        assert_eq!(lane_class([Kind::Audio, Kind::SoundLayer]), Some("audio"));
+        assert_eq!(lane_class([Kind::Audio, Kind::Video]), Some("picture"));
+        assert_eq!(lane_class([Kind::Text]), Some("picture"));
     }
 }
