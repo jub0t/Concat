@@ -954,6 +954,9 @@ export component ConfigPane inherits Rectangle {
                     selected: root.selected;
                     help: root.is-sound-layer ? I18n.t("clipInspector.soundLayerTreatsTheMix")
                         : I18n.t("clipInspector.layerTreatsEverythingUnder");
+                    knobs: root.transition-knobs;
+                    choices: root.transition-choices;
+                    param-set(key, value) => { root.transition-param-set(key, value); }
                     set(field, value) => { root.clip-set(field, value); }
                     commit => { root.clip-commit(); }
                 }

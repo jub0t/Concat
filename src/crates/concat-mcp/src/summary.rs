@@ -158,6 +158,21 @@ fn packages(chain: &[Entry<Effect>]) -> Vec<Value> {
         .collect()
 }
 
+/// A transition: its package, and the knobs of it that were set. The rest
+/// are at the package's defaults, which `effects_list` gives.
+fn transition_of(effect: &Effect) -> Value {
+    let mut out = json!({ "id": effect.package });
+    let params: Map<String, Value> = effect
+        .params
+        .iter()
+        .filter_map(|(key, param)| Some((key.clone(), json!(round(param.value?, 4)))))
+        .collect();
+    if !params.is_empty() {
+        out["params"] = Value::Object(params);
+    }
+    out
+}
+
 /// One clip: where it is, what it is, and whatever about it is not the
 /// default.
 fn clip_of(doc: &Model, project: &Value, id: ItemId, item: &Item) -> Value {
@@ -206,6 +221,9 @@ fn clip_of(doc: &Model, project: &Value, id: ItemId, item: &Item) -> Value {
         Content::Shape(style) => {
             out.insert("shape".into(), json!(shape_name(&style.kind)));
         }
+        Content::Transition(effect) => {
+            out.insert("transition".into(), transition_of(effect));
+        }
         _ => {}
     }
     let picture = &item.picture;
@@ -235,13 +253,9 @@ fn clip_of(doc: &Model, project: &Value, id: ItemId, item: &Item) -> Value {
         }
     }
     if let Some(cut_in) = &item.cut_in {
-        out.insert(
-            "transitionIn".into(),
-            json!({
-                "id": cut_in.effect.package,
-                "duration": round(cut_in.len.dur().display_seconds(), 4),
-            }),
-        );
+        let mut transition = transition_of(&cut_in.effect);
+        transition["duration"] = json!(round(cut_in.len.dur().display_seconds(), 4));
+        out.insert("transitionIn".into(), transition);
     }
     let keyed = |value: &Animated<f64>| !value.keys.is_empty();
     let keyframed: Vec<&str> = [
@@ -362,6 +376,48 @@ mod tests {
         );
         assert_eq!(summary["media"][0]["hasAudio"], true);
         assert_eq!(summary["media"][0]["duration"], 12.5);
+    }
+
+    /// A transition's own knobs are in the summary, both on the cut into a
+    /// clip and on one placed as a clip: an agent that set one and did not
+    /// see it there took it for dropped (#1108).
+    #[test]
+    fn a_transition_says_what_its_knobs_are_set_to() {
+        let project: Value = serde_json::from_str(
+            r##"{"concat-project":1,
+"mint":{"0":12},
+"view":{"showing":"tl1","tabs":["tl1"]},
+"media":{"m2":{"path":"/a.mp4","name":"a.mp4","length":8820000000,"rate":{"num":30,"den":1},"size":{"width":1920,"height":1080}}},
+"sequences":{"tl1":{"name":"One","frame":{"width":1920,"height":1080,"rate":{"num":30,"den":1}}}},
+"lanes":{"t3":{"sequence":"tl1","order":"i"},"t4":{"sequence":"tl1","order":"r"}},
+"items":{
+  "c5":{"lane":"t3","start":0,"len":3528000000,"content":{"media":{"media":"m2","time":{"linear":{"src_in":0,"speed":{"num":1,"den":1}}}}},"cut_in":{"effect":{"id":"fx6","package":"concat.push","params":{"direction":2}},"len":352800000}},
+  "c7":{"lane":"t4","start":705600000,"len":705600000,"content":{"transition":{"id":"fx8","package":"concat.linear-wipe","params":{"direction":3,"softness":0.25}}}},
+  "c9":{"lane":"t4","start":2116800000,"len":705600000,"content":{"transition":{"id":"fx10","package":"concat.push"}}}
+}
+}"##,
+        )
+        .expect("the document is JSON");
+        let summary = super::view(&json!({
+            "project": project, "canUndo": false, "canRedo": false,
+            "settings": { "name": "P", "width": 1920, "height": 1080, "rateNum": 30, "rateDen": 1 }
+        }));
+        assert!(summary.get("unread").is_none(), "{summary}");
+        let clips = summary["timeline"]["clips"].as_array().expect("clips");
+        assert_eq!(
+            clips[0]["transitionIn"],
+            json!({ "id": "concat.push", "duration": 0.5, "params": { "direction": 2.0 } })
+        );
+        assert_eq!(clips[1]["kind"], "transition");
+        assert_eq!(
+            clips[1]["transition"],
+            json!({ "id": "concat.linear-wipe", "params": { "direction": 3.0, "softness": 0.25 } })
+        );
+        assert_eq!(
+            clips[2]["transition"],
+            json!({ "id": "concat.push" }),
+            "one left at its defaults has none to say"
+        );
     }
 
     #[test]

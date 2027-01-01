@@ -347,6 +347,7 @@ pub(super) fn match_commands(source: &Item, copy: ItemId, shift: TickDur) -> Vec
         own_title: title.is_some().then_some(source.own_title),
         title,
         cut_in: Some(None),
+        transition: doc_view::transition(source).map(|effect| shifted_effect(effect, shift)),
         volume: Some(source.sound.volume.value),
     };
     edits.push(Command::UpdateClip { item: copy, patch });

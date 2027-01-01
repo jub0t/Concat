@@ -2804,6 +2804,57 @@ export component EnhancePanel inherits VerticalLayout {
     }
 }
 
+/// A transition's own knobs, whether it rides on a cut or is a clip of its
+/// own: a choice as segments, a number as a slider.
+component TransitionKnobs inherits VerticalLayout {
+    in property <[AppliedParamData]> knobs;
+    in property <[TransitionChoiceData]> choices;
+
+    /// One of them moved.
+    callback param-set(key: string, value: float);
+
+    for choice in root.choices: VerticalLayout {
+        padding-left: Theme.pad;
+        padding-right: Theme.pad;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        spacing: 4px;
+
+        Text {
+            text: choice.label;
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+        }
+        SegmentedControl {
+            options: choice.options;
+            // A press assigns `current` inside the control, so an undo or
+            // another transition picked is written back to it, not bound.
+            property <int> shown: choice.current;
+            current: self.shown;
+            changed shown => { self.current = self.shown; }
+            changed(index) => { root.param-set(choice.key, choice.values[index]); }
+        }
+    }
+
+    for p in root.knobs: Rectangle {
+        property <AppliedParamData> data: p;
+        height: knob.preferred-height;
+        changed data => { knob.value = self.data.value; }
+
+        knob := Param {
+            unit: p.unit;
+            label: p.label;
+            value: p.value;
+            minimum: p.min;
+            maximum: p.max;
+            step: p.step;
+            default-value: p.default-value;
+            fmt: p.fmt;
+            changed(v) => { root.param-set(p.key, v); }
+        }
+    }
+}
+
 /// A transition picked on its own on the lanes: what it is, the clip it
 /// rides into, its length, and the way to take it off. Its own panel and
 /// not a section of the clip's, since it belongs to the cut between two
@@ -2883,41 +2934,10 @@ export component TransitionPanel inherits VerticalLayout {
                 changed(v) => { root.duration-set(v); }
             }
 
-            for choice in root.choices: VerticalLayout {
-                padding-left: Theme.pad;
-                padding-right: Theme.pad;
-                padding-top: 4px;
-                padding-bottom: 4px;
-                spacing: 4px;
-
-                Text {
-                    text: choice.label;
-                    color: Theme.fg-muted;
-                    font-size: Theme.fs-sm;
-                }
-                SegmentedControl {
-                    options: choice.options;
-                    current: choice.current;
-                    changed(index) => { root.param-set(choice.key, choice.values[index]); }
-                }
-            }
-
-            for p in root.knobs: Rectangle {
-                property <AppliedParamData> data: p;
-                height: knob.preferred-height;
-                changed data => { knob.value = self.data.value; }
-
-                knob := Param {
-                    unit: p.unit;
-                    label: p.label;
-                    value: p.value;
-                    minimum: p.min;
-                    maximum: p.max;
-                    step: p.step;
-                    default-value: p.default-value;
-                    fmt: p.fmt;
-                    changed(v) => { root.param-set(p.key, v); }
-                }
+            TransitionKnobs {
+                knobs: root.knobs;
+                choices: root.choices;
+                param-set(key, value) => { root.param-set(key, value); }
             }
         }
     }
@@ -3505,8 +3525,14 @@ export component FilterPanel inherits VerticalLayout {
     /// layer's, the panel being the same for both.
     in property <string> help: I18n.t("clipInspector.layerTreatsEverythingUnder");
 
+    /// A transition clip's own knobs; nothing for any other layer.
+    in property <[AppliedParamData]> knobs;
+    in property <[TransitionChoiceData]> choices;
+
     callback set(field: ClipField, value: float);
     callback commit();
+    /// One of the transition's knobs moved.
+    callback param-set(key: string, value: float);
 
     /// A ramp longer than half the layer would overlap the other one.
     property <float> ramp-limit: Math.max(0.1, Math.min(10, root.selected.duration / 2));
@@ -3550,6 +3576,21 @@ export component FilterPanel inherits VerticalLayout {
                 unit: "%";
                 unit-scale: 100;
                 changed(v) => { root.set(ClipField.opacity, v); root.commit(); }
+            }
+        }
+    }
+
+    if root.knobs.length > 0 || root.choices.length > 0: Section {
+        own := SectionHeader {
+            title: I18n.t("clipInspector.transition");
+            collapsible: true;
+        }
+
+        if own.open: SectionBody {
+            TransitionKnobs {
+                knobs: root.knobs;
+                choices: root.choices;
+                param-set(key, value) => { root.param-set(key, value); }
             }
         }
     }

@@ -24,6 +24,38 @@ fn kind_now(plan: &DropPlan) -> ClipKind {
     }
 }
 
+/// The transition a clip's knobs belong to: what it runs when it is a
+/// transition itself, and the one on the cut into it otherwise.
+pub(super) fn transition_of(clip: &Item) -> Option<&model::Effect> {
+    doc_view::transition(clip).or_else(|| clip.cut_in.as_ref().map(|cut| &cut.effect))
+}
+
+/// The edit that sets one knob of a clip's transition (see
+/// [`transition_of`]), held inside the range its package gives it. A knob
+/// the package does not have is refused rather than stored.
+pub(super) fn transition_knob(clip: &Item, key: &str, value: f64) -> Option<ItemPatch> {
+    let mut effect = transition_of(clip)?.clone();
+    let package = Catalogue::builtin().get(&effect.package)?;
+    let param = package.manifest.param(key)?;
+    if !value.is_finite() {
+        return None;
+    }
+    doc_view::set_param(&mut effect, key, value.clamp(param.min, param.max));
+    Some(match &clip.cut_in {
+        Some(cut) if !clip.is_transition() => ItemPatch {
+            cut_in: Some(Some(CutIn {
+                effect,
+                len: cut.len,
+            })),
+            ..ItemPatch::default()
+        },
+        _ => ItemPatch {
+            transition: Some(effect),
+            ..ItemPatch::default()
+        },
+    })
+}
+
 impl Studio {
     // ── placing things ──
 
@@ -779,7 +811,7 @@ impl Studio {
 
     /// The clip a transition verb acts on: the selected transition's, or
     /// the one selected clip's.
-    fn transition_target(&self) -> Option<String> {
+    pub(super) fn transition_target(&self) -> Option<String> {
         if self.selected_transition().is_some() {
             return self.transition_selected.clone();
         }
@@ -812,9 +844,8 @@ impl Studio {
         self.set_clip_transition_duration(&clip_id, seconds);
     }
 
-    /// Sets one of the selected transition's own knobs, held inside the
-    /// range its package gives it. A knob the package does not have is
-    /// refused rather than stored.
+    /// Sets one of the selected transition's own knobs: the one on a cut,
+    /// or a transition placed as a clip.
     pub fn set_transition_param(&mut self, key: &str, value: f64) {
         let Some(clip_id) = self.transition_target() else {
             return;
@@ -822,33 +853,16 @@ impl Studio {
         let Some(item) = doc_view::parse::<ItemId>(&clip_id) else {
             return;
         };
-        let Some(existing) = self.clip(&clip_id).and_then(|clip| clip.cut_in.clone()) else {
-            return;
-        };
-        let Some(param) = Catalogue::builtin()
-            .get(&existing.effect.package)
-            .and_then(|package| package.manifest.param(key).cloned())
+        let Some(patch) = self
+            .clip(&clip_id)
+            .and_then(|clip| transition_knob(clip, key, value))
         else {
             return;
         };
-        if !value.is_finite() {
-            return;
-        }
-        let mut effect = existing.effect.clone();
-        doc_view::set_param(&mut effect, key, value.clamp(param.min, param.max));
         // One undo step a drag, not one a tick of it.
         self.apply_within(
             &format!("transition-knob:{clip_id}:{key}"),
-            Command::UpdateClip {
-                item,
-                patch: ItemPatch {
-                    cut_in: Some(Some(CutIn {
-                        effect,
-                        len: existing.len,
-                    })),
-                    ..ItemPatch::default()
-                },
-            },
+            Command::UpdateClip { item, patch },
         );
     }
 
@@ -885,5 +899,80 @@ impl Studio {
         } else {
             self.chain_remove(false, (row - 1).max(0));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::doc_view::bench::Bench;
+    use crate::studio::keyframes::transition_rows;
+
+    /// A transition placed as a clip shows every knob its package has, the
+    /// choices with the numbers, and each can be set: a linear wipe's way
+    /// across could not be (#1108). One riding on a cut is set as before.
+    #[test]
+    fn a_transition_s_knobs_show_and_set_on_a_clip_of_its_own_and_on_a_cut() {
+        let mut bench = Bench::new();
+        let media = bench.add_media("a.mov", MediaKind::Video, 4.0);
+        let lane = bench.main_lane();
+        let shot = bench.add_clip(media, lane, 0.0);
+        let wipe = bench
+            .apply(&Command::AddTransitionClip {
+                start: doc_view::tick(1.0),
+                len: None,
+                package: "concat.linear-wipe".to_owned(),
+                name: "Linear wipe".to_owned(),
+                lane: None,
+            })
+            .created
+            .and_then(|id| id.typed::<ItemId>())
+            .expect("a transition");
+        let effect = transition_of(bench.doc().items.get(wipe).expect("the wipe"))
+            .expect("what it runs")
+            .clone();
+        bench.apply(&Command::UpdateClip {
+            item: shot,
+            patch: ItemPatch {
+                cut_in: Some(Some(CutIn {
+                    effect,
+                    len: doc_view::len(0.5),
+                })),
+                ..ItemPatch::default()
+            },
+        });
+
+        for id in [wipe, shot] {
+            for (key, value) in [("direction", 2.0), ("softness", 900.0)] {
+                let item = bench.doc().items.get(id).expect("it is there").clone();
+                let patch = transition_knob(&item, key, value).expect("a knob it has");
+                bench.apply(&Command::UpdateClip { item: id, patch });
+            }
+            let item = bench.doc().items.get(id).expect("it is there").clone();
+            let (knobs, choices) = transition_rows(transition_of(&item).expect("a transition"));
+            assert_eq!(choices.len(), 1);
+            assert_eq!(choices[0].key, "direction");
+            assert_eq!(choices[0].current, 2);
+            assert_eq!(knobs.len(), 1);
+            assert_eq!(knobs[0].key, "softness");
+            assert_eq!(knobs[0].value, 100.0, "held to the package's range");
+
+            assert!(transition_knob(&item, "nothing", 1.0).is_none());
+            assert!(transition_knob(&item, "direction", f64::NAN).is_none());
+        }
+        let cut = bench.doc().items.get(shot).and_then(|i| i.cut_in.clone());
+        assert_eq!(cut.map(|cut| cut.len), Some(doc_view::len(0.5)));
+    }
+
+    /// A clip with no transition has no knobs to set.
+    #[test]
+    fn a_plain_clip_has_no_transition_knob() {
+        let mut bench = Bench::new();
+        let media = bench.add_media("a.mov", MediaKind::Video, 4.0);
+        let lane = bench.main_lane();
+        let shot = bench.add_clip(media, lane, 0.0);
+        let item = bench.doc().items.get(shot).expect("the shot").clone();
+        assert!(transition_of(&item).is_none());
+        assert!(transition_knob(&item, "direction", 1.0).is_none());
     }
 }

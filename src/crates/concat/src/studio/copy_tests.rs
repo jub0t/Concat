@@ -11,7 +11,7 @@
 use concat_doc::commands::{Command, Edge, speed_from_decimal, speed_graph};
 use concat_doc::model::SpeedPoint;
 use concat_doc::model::{
-    Effect, Item, ItemId, Key, LaneId, Mask, MediaId, MediaKind, Model, TimeMap,
+    Content, Effect, Item, ItemId, Key, LaneId, Mask, MediaId, MediaKind, Model, TimeMap,
 };
 use concat_doc::{Document, Tick, TickDur};
 
@@ -482,6 +482,37 @@ fn a_whole_copy_lands_on_the_lane_asked_for() {
     assert_eq!(copy.name, format!("{} copy", tail.name));
     let lane = copier.lane;
     assert_eq!(doc_view::on_lane(copier.doc(), lane).count(), 2);
+}
+
+/// A transition placed as a clip keeps its own knobs in a copy of it: one
+/// set to push up is not back to pushing left once it is pasted (#1108).
+#[test]
+fn a_copy_of_a_transition_keeps_its_knobs() {
+    let mut copier = Copier::new(MediaKind::Video, 10.0);
+    copier.lay(0.0);
+    let over = copier.other_lane();
+    let laid = copier
+        .run(Command::AddTransitionClip {
+            start: doc_view::tick(1.0),
+            len: Some(doc_view::len(1.0)),
+            package: "concat.push".to_owned(),
+            name: "Push".to_owned(),
+            lane: Some(over),
+        })
+        .expect("a transition over the shot");
+    let mut source = copier.clip(laid);
+    let Content::Transition(effect) = &mut source.content else {
+        panic!("a transition");
+    };
+    doc_view::set_param(effect, "direction", 2.0);
+
+    let copy = copier.copy(&source, over, 4.0);
+
+    let Content::Transition(effect) = copier.clip(copy).content else {
+        panic!("the copy is a transition");
+    };
+    assert_eq!(effect.package, "concat.push");
+    assert_eq!(doc_view::param(&effect, "direction"), Some(2.0));
 }
 
 /// A start before the timeline's beginning is the beginning.

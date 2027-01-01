@@ -3132,6 +3132,73 @@ mod tests {
         assert!((width - 0.7).abs() < 1e-9, "the key rides: {width}");
     }
 
+    /// A transition placed as a clip has knobs of its own, which way it
+    /// pushes among them, and `updateClip` is how a caller sets them: the
+    /// ones it names, leaving the rest as they were. A clip that is not a
+    /// transition has none to set and says so (#1108).
+    #[test]
+    fn a_transition_clip_s_own_knobs_are_set_through_the_api() {
+        let (mut api, scratch, _) = api();
+        let path = project(&mut api, &scratch, "Wiped");
+        let added = view(ok(api.dispatch(Request::EditApply {
+            path: path.clone(),
+            command: Box::new(Command::AddMedia {
+                item: still("/nowhere/still.png"),
+            }),
+        })));
+        let edit = |api: &mut Api, command: serde_json::Value| {
+            let request: Request = serde_json::from_value(json!({
+                "method": "edit.apply", "path": path, "command": command
+            }))
+            .expect("parses");
+            api.dispatch(request)
+        };
+        let shot = view(ok(edit(
+            &mut api,
+            json!({ "op": "addClipAtFirstFree", "start": 0.0,
+                    "mediaId": added.created_id.expect("minted") }),
+        )))
+        .created_id
+        .expect("a clip");
+        let wipe = view(ok(edit(
+            &mut api,
+            json!({ "op": "addTransitionClip", "start": 1.0, "name": "Linear wipe",
+                    "transitionId": "concat.linear-wipe" }),
+        )))
+        .created_id
+        .expect("a transition");
+
+        for params in [json!({ "softness": 0.25 }), json!({ "direction": 2 })] {
+            ok(edit(
+                &mut api,
+                json!({ "op": "updateClip", "clipId": wipe,
+                        "patch": { "transitionParams": params } }),
+            ));
+        }
+
+        let held = clips(&api, &path)
+            .into_iter()
+            .find_map(|(_, item)| match item.content {
+                dm::Content::Transition(effect) => Some(effect),
+                _ => None,
+            })
+            .expect("the transition");
+        assert_eq!(held.package, "concat.linear-wipe");
+        let value = |key: &str| held.params.get(key).and_then(|param| param.value);
+        assert_eq!(value("direction"), Some(2.0));
+        assert_eq!(value("softness"), Some(0.25), "the one not named is kept");
+
+        let refused = err(edit(
+            &mut api,
+            json!({ "op": "updateClip", "clipId": shot,
+                    "patch": { "transitionParams": { "direction": 2 } } }),
+        ));
+        assert!(
+            refused.to_string().contains("not a transition"),
+            "{refused}"
+        );
+    }
+
     /// A SubRip file's subtitles go on the timeline where the file times
     /// them, in one undo step; a file with none is refused (#918).
     #[test]
