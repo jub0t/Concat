@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Jareer Abdullah
+
+# A probe is drawn at the first instant of its clip, where nothing has been
+# let in yet and no flake has been thrown: the colour is kept and the alpha
+# is none, whatever the duration. That the layer comes back as it went in
+# once the duration is up is held in concat-render's suite, which can ask
+# for a later instant.
+
+[[probe]]
+name = "default, nothing shown at the start"
+input = [0.8, 0.5, 0.3, 1]
+expect = [0.8, 0.5, 0.3, 0]
+
+[[probe]]
+name = "default, half transparent"
+input = [0.5, 0.2, 0.1, 0.5]
+expect = [0.5, 0.2, 0.1, 0]
+
+[[probe]]
+name = "minimum, nothing shown at the start"
+at = "min"
+input = [0.05, 0.15, 0.4, 1]
+expect = [0.05, 0.15, 0.4, 0]
+
+[[probe]]
+name = "maximum, nothing shown at the start"
+at = "max"
+input = [4, 1, 0.05, 1]
+expect = [4, 1, 0.05, 0]
