@@ -391,11 +391,21 @@ pub(crate) fn av_ticks(seconds: Rational) -> i64 {
     scaled.floor()
 }
 
-/// Seeks a file's sound to `at` seconds on the file's clock: the packet of
-/// stream `stream` at or before it, on the sound's own timestamps, never
-/// one after it. The reader cuts exactly at `at`, so a landing short of it
-/// costs a little decoding and a landing past it is sound the cut can never
-/// reach.
+/// How long before a cut its sound is read from, in seconds.
+///
+/// A lossy codec's blocks lean on the ones before them: they overlap, so
+/// the first a decoder is given comes out faded in, and an MP3's may keep
+/// its data in earlier frames, without which it is silent. A decoder
+/// started right at a cut opened it with a dip, or with nothing at all
+/// (#1140). A quarter of a second is past the eighty milliseconds Opus asks
+/// for, and past the frames a 32 kbit/s MP3 reaches back over.
+const RUN_UP: f64 = 0.25;
+
+/// Seeks a file's sound for a cut at `at` seconds on the file's clock: the
+/// packet of stream `stream` at or before [`RUN_UP`] short of it, on the
+/// sound's own timestamps, never one after it. The reader cuts exactly at
+/// `at`, so a landing short of it costs a little decoding and a landing
+/// past it is sound the cut can never reach.
 ///
 /// The wrapper's `seek` cannot ask this. It seeks by the file's default
 /// stream - the picture, in a file with both - and for the first packet
@@ -448,6 +458,7 @@ pub(crate) fn seek_audio(
             return Ok(());
         }
     }
+    let from = (at - RUN_UP).max(0.0);
     // SAFETY: the input is open for the reader's lifetime, so its format
     // pointer is valid; the stream index was found in that same input, and
     // `AVSEEK_FLAG_BACKWARD` is a plain integer.
@@ -455,7 +466,7 @@ pub(crate) fn seek_audio(
         ffmpeg::sys::av_seek_frame(
             input.as_mut_ptr(),
             stream as libc::c_int,
-            (at * f64::from(time_base.denominator()) / f64::from(time_base.numerator())) as i64,
+            (from * f64::from(time_base.denominator()) / f64::from(time_base.numerator())) as i64,
             ffmpeg::sys::AVSEEK_FLAG_BACKWARD,
         )
     };
