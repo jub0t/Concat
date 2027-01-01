@@ -462,6 +462,118 @@ pub fn settle(words: &mut [Word], speech: &[(f64, f64)]) {
     }
 }
 
+// ── Where words end ──────────────────────────────────────────────────────
+
+/// How long one loudness window is, in seconds.
+const WINDOW: f64 = 0.010;
+/// The rate the sound is heard at: 16 kHz mono, like every recogniser's.
+const RATE: f64 = 16_000.0;
+/// The furthest before the end of a stretch of speech the voice is looked
+/// for: the voice detector lets go of a word's tail about a tenth of a
+/// second late, and never more than this.
+const LOOK_BACK: f64 = 0.20;
+/// A window is voice when it is this many times louder than a pause, and
+/// at least this share of the word's own loudest window.
+const OVER_PAUSE: f64 = 2.0;
+const OVER_PEAK: f64 = 0.02;
+/// A word whose loudest window is under this many times the pause level is
+/// sitting in noise: the pause level says nothing about where its voice
+/// stops there, so its end is left as it was heard.
+const NOISE: f64 = 5.0;
+
+/// The loudness of `samples` in windows [`WINDOW`] long: the RMS of each,
+/// the last one however short it is.
+fn loudness(samples: &[f32]) -> Vec<f64> {
+    let size = ((RATE * WINDOW).round() as usize).max(1);
+    samples
+        .chunks(size)
+        .map(|window| {
+            let power: f64 = window.iter().map(|&x| f64::from(x) * f64::from(x)).sum();
+            (power / window.len() as f64).sqrt()
+        })
+        .collect()
+}
+
+/// The level a pause sits at: the median loudness of the windows outside
+/// every stretch of `speech`. `None` when there is no sound outside them.
+fn pause_level(levels: &[f64], speech: &[(f64, f64)]) -> Option<f64> {
+    let mut outside: Vec<f64> = levels
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| {
+            let at = (*index as f64 + 0.5) * WINDOW;
+            !speech.iter().any(|&(from, to)| at >= from && at < to)
+        })
+        .map(|(_, level)| *level)
+        .collect();
+    if outside.is_empty() {
+        return None;
+    }
+    outside.sort_by(|a, b| a.total_cmp(b));
+    let middle = outside.len() / 2;
+    Some(if outside.len().is_multiple_of(2) {
+        (outside[middle - 1] + outside[middle]) / 2.0
+    } else {
+        outside[middle]
+    })
+}
+
+/// The loudest window of the sound between `from` and `to`, in seconds.
+fn peak_level(levels: &[f64], from: f64, to: f64) -> f64 {
+    let first = (from / WINDOW).floor().max(0.0) as usize;
+    let last = ((to / WINDOW).ceil().max(0.0) as usize).min(levels.len());
+    levels
+        .get(first..last)
+        .map_or(0.0, |part| part.iter().copied().fold(0.0_f64, f64::max))
+}
+
+/// The words end where the voice stops. A recogniser holds the last word
+/// before a pause into the pause - the fast model by about a third of a
+/// second, whisper by a tenth - and the voice detector lets go about a
+/// tenth of a second late, so the word's own heard end cannot be trusted
+/// there either. The sound is measured in windows [`WINDOW`] long, and the
+/// last word of each stretch of `speech` is ended at the last window that
+/// is still voice: louder than [`OVER_PAUSE`] times the pause level, and
+/// than [`OVER_PEAK`] of the word's own loudest window, looking back at
+/// most [`LOOK_BACK`] from the stretch's end. An end only ever moves
+/// earlier. A word sitting in noise - its loudest window under [`NOISE`]
+/// times the pause level - keeps the end it was heard with; with no pause
+/// to measure, nothing moves. `samples` is the sound the words were heard
+/// in, 16 kHz mono, and `speech` its stretches in the words' own seconds.
+pub fn settle_ends(words: &mut [Word], samples: &[f32], speech: &[(f64, f64)]) {
+    if words.is_empty() || speech.is_empty() || samples.is_empty() {
+        return;
+    }
+    let levels = loudness(samples);
+    let Some(pause) = pause_level(&levels, speech) else {
+        return;
+    };
+    for &(from, to) in speech {
+        let Some(index) = words
+            .iter()
+            .rposition(|word| word.start < to && word.end > from)
+        else {
+            continue;
+        };
+        let word = &mut words[index];
+        let peak = peak_level(&levels, word.start, word.end);
+        if peak < NOISE * pause {
+            continue;
+        }
+        let voice = (OVER_PAUSE * pause).max(OVER_PEAK * peak);
+        let earliest = (to - LOOK_BACK).max(from).max(0.0);
+        let first = (earliest / WINDOW).floor().max(0.0) as usize;
+        let last = ((to / WINDOW).ceil().max(0.0) as usize).min(levels.len());
+        let found = (first..last)
+            .rev()
+            .find(|&at| levels[at] > voice)
+            .map(|at| ((at as f64 + 1.0) * WINDOW).min(to));
+        if let Some(end) = found.filter(|end| *end < word.end) {
+            word.end = end.max(word.start);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -841,5 +953,73 @@ mod tests {
         for layout in [Layout::SHORT, Layout::TWO_LINES, Layout::ONE_WORD] {
             assert!(captions(&[], layout).is_empty());
         }
+    }
+
+    /// `seconds` of the recognisers' 16 kHz mono sound: a quiet room at
+    /// zero, or a steady tone at `level`.
+    fn sound(out: &mut Vec<f32>, seconds: f64, level: f32) {
+        let count = (seconds * 16_000.0).round() as usize;
+        for at in 0..count {
+            let t = at as f32 / 16_000.0;
+            out.push(level * (2.0 * std::f32::consts::PI * 220.0 * t).sin());
+        }
+    }
+
+    /// A word held into the pause after it ends where the voice stops: the
+    /// detector lets go of the stretch about a tenth of a second late, and
+    /// the word's heard end came with it.
+    #[test]
+    fn the_last_word_before_a_pause_ends_where_the_voice_stops() {
+        let mut samples = Vec::new();
+        sound(&mut samples, 1.0, 0.0); // quiet room
+        sound(&mut samples, 1.0, 0.3); // 1.0..2.0  voice
+        sound(&mut samples, 1.0, 0.0); // 2.0..3.0  pause
+        sound(&mut samples, 0.6, 0.3); // 3.0..3.6  voice
+        sound(&mut samples, 1.0, 0.0);
+        let speech = [(1.0, 2.10), (3.0, 3.70)];
+        let mut words = vec![heard(1.0, 2.05), heard(3.0, 3.64)];
+        settle_ends(&mut words, &samples, &speech);
+        let near = |a: f64, b: f64| (a - b).abs() <= 0.011;
+        assert!(near(words[0].end, 2.0), "ends at 2.0: {}", words[0].end);
+        assert!(near(words[1].end, 3.6), "ends at 3.6: {}", words[1].end);
+        assert_eq!(words[0].start, 1.0);
+        assert_eq!(words[1].start, 3.0);
+    }
+
+    /// A word whose heard end was already before the sound stopped keeps
+    /// it: the end only ever moves earlier.
+    #[test]
+    fn an_end_is_never_moved_later() {
+        let mut samples = Vec::new();
+        sound(&mut samples, 1.0, 0.0);
+        sound(&mut samples, 1.0, 0.3); // 1.0..2.0  voice
+        sound(&mut samples, 1.0, 0.0);
+        let mut words = vec![heard(1.0, 1.5)];
+        settle_ends(&mut words, &samples, &[(1.0, 2.05)]);
+        assert_eq!(words[0].end, 1.5);
+    }
+
+    /// In a noisy room the voice barely rises over the pause level, which
+    /// cannot say where the word's voice stops: the heard end is kept.
+    #[test]
+    fn a_word_in_loud_noise_keeps_its_heard_end() {
+        let mut samples = Vec::new();
+        sound(&mut samples, 1.0, 0.1); // noisy room
+        sound(&mut samples, 1.0, 0.2); // voice, twice the noise
+        sound(&mut samples, 1.0, 0.1);
+        let mut words = vec![heard(1.0, 2.04)];
+        settle_ends(&mut words, &samples, &[(1.0, 2.05)]);
+        assert_eq!(words[0].end, 2.04);
+    }
+
+    /// With no sound outside the speech there is no pause level to measure,
+    /// so nothing moves.
+    #[test]
+    fn no_sound_outside_the_speech_moves_nothing() {
+        let mut samples = Vec::new();
+        sound(&mut samples, 1.0, 0.3);
+        let mut words = vec![heard(0.0, 0.95)];
+        settle_ends(&mut words, &samples, &[(0.0, 1.0)]);
+        assert_eq!(words[0].end, 0.95);
     }
 }
