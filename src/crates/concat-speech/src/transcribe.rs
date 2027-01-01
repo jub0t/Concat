@@ -1257,7 +1257,15 @@ impl Transcriber {
 
         if fast_hears(dirs, fast_chosen, language) {
             drop(loaded);
-            return run_fast(dirs, &reel, &speech, language, &cancel, &mut progress);
+            return run_fast(
+                dirs,
+                &reel,
+                &samples,
+                &speech,
+                language,
+                &cancel,
+                &mut progress,
+            );
         }
 
         let whisper_id = if fast_chosen {
@@ -1428,8 +1436,13 @@ impl Transcriber {
         } else {
             lines
         };
-        // Laid out as every recogniser's words are.
-        let words: Vec<Word> = lines.into_iter().flat_map(|line| line.words).collect();
+        // Laid out as every recogniser's words are. Whisper's token times
+        // are rough: after a pause it hears a word early, as the fast model
+        // did, so the speech detector's spans move the starts on, and the
+        // last word before each pause ends where the voice stops.
+        let mut words: Vec<Word> = lines.into_iter().flat_map(|line| line.words).collect();
+        crate::words::settle(&mut words, &speech);
+        crate::words::settle_ends(&mut words, &samples, &speech);
         Ok(captions(&words, Layout::default()))
     }
 
@@ -1613,13 +1626,16 @@ fn fast_model_status(dirs: &AppDirs) -> Option<ModelStatus> {
 
 /// The fast model over `reel`: its words timed in the sound, those heard
 /// in the quiet before a stretch of `speech` moved on to where it begins
-/// ([`settle`](crate::words::settle)), laid into captions. Progress is the share of the speech heard - seconds of it
+/// ([`settle`](crate::words::settle)), each word before a pause ended where
+/// the voice stops ([`settle_ends`](crate::words::settle_ends)), laid into
+/// captions. Progress is the share of the speech heard - seconds of it
 /// done over the seconds the voice detector found - and the step under way
 /// is the next window's worth.
 #[cfg(feature = "parakeet")]
 fn run_fast(
     dirs: &AppDirs,
     reel: &SpeechReel<'_>,
+    samples: &[f32],
     speech: &[(f64, f64)],
     language: Option<&str>,
     cancel: &AtomicBool,
@@ -1653,6 +1669,7 @@ fn run_fast(
         })
         .collect();
     crate::words::settle(&mut words, speech);
+    crate::words::settle_ends(&mut words, samples, speech);
     Ok(captions(&words, Layout::default()))
 }
 
@@ -1660,6 +1677,7 @@ fn run_fast(
 fn run_fast(
     _dirs: &AppDirs,
     _reel: &SpeechReel<'_>,
+    _samples: &[f32],
     _speech: &[(f64, f64)],
     _language: Option<&str>,
     _cancel: &AtomicBool,
