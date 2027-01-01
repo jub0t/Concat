@@ -1865,6 +1865,10 @@ pub struct ClipPatch {
         skip_serializing_if = "Option::is_none"
     )]
     pub transition_in: Option<Option<Transition>>,
+    /// The knobs of a transition placed as a clip, by key: the ones given
+    /// are set and the rest left alone. Only such a clip takes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition_params: Option<BTreeMap<String, f64>>,
     /// The picture effects, whole.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub video_effects: Option<Vec<AppliedFilter>>,
@@ -2663,6 +2667,24 @@ fn patch(item: &m::Item, model: &Model, patch: &ClipPatch) -> Result<doc::ItemPa
                         })
                     })
                     .transpose()
+            })
+            .transpose()?,
+        transition: patch
+            .transition_params
+            .as_ref()
+            .map(|params| {
+                let m::Content::Transition(held) = &item.content else {
+                    return Err("transitionParams: the clip is not a transition; \
+                         transitionIn sets the one on its cut"
+                        .to_owned());
+                };
+                let mut effect = held.clone();
+                for (name, value) in params {
+                    effect
+                        .params
+                        .insert(name.clone(), m::Param::fixed(Some(finite(*value, name)?)));
+                }
+                Ok(effect)
             })
             .transpose()?,
         volume: patch

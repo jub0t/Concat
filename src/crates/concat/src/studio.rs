@@ -2269,7 +2269,10 @@ fn patch_words(patch: &ItemPatch) -> String {
         (patch.motion.is_some(), "animation"),
         (patch.filters.is_some(), "audio effects"),
         (patch.effects.is_some(), "effects"),
-        (patch.cut_in.is_some(), "transition"),
+        (
+            patch.cut_in.is_some() || patch.transition.is_some(),
+            "transition",
+        ),
         (patch.title.is_some(), "text"),
         (patch.shape.is_some(), "shape"),
         (patch.stream.is_some(), "audio track"),

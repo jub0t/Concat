@@ -13,7 +13,7 @@ use concat_doc::commands::{
 use concat_doc::model::{
     Background, BeatMarks, CaptionLook, Color, ColorRange, Content, Cover, Crop, Cutout,
     CutoutMode, Ease, Effect, EffectId, FolderId, Frame, Item, ItemId, LaneId, LinkKind, Mask,
-    MaskId, Media, MediaId, MediaKind, Model, Motion, Move, SequenceId, ShapeStyle, Size,
+    MaskId, Media, MediaId, MediaKind, Model, Motion, Move, Param, SequenceId, ShapeStyle, Size,
     SpeedGraph, SpeedPoint, Stabilize, Stroke, Subject, Take, TimeCurve, TimeMap, Title, VoiceKind,
     VoiceMix,
 };
@@ -650,6 +650,31 @@ fn shapes_layers_and_transitions() {
     ));
     assert!(item(&h, t).is_transition());
     assert_eq!(item(&h, t).len, len(1.0));
+    // Its knobs are the item's own to change, and its effect is the same
+    // one after; a clip that is no transition is left as it was.
+    let Content::Transition(mut push) = item(&h, t).content else {
+        panic!("a transition");
+    };
+    let held = push.id;
+    push.id = placeholder();
+    push.params
+        .insert("direction".into(), Param::fixed(Some(2.0)));
+    let plain = item(&h, s);
+    for id in [t, s] {
+        exec(
+            &mut h,
+            Command::UpdateClip {
+                item: id,
+                patch: ItemPatch {
+                    transition: Some(push.clone()),
+                    ..ItemPatch::default()
+                },
+            },
+        );
+    }
+    assert_eq!(item(&h, s), plain);
+    push.id = held;
+    assert_eq!(item(&h, t).content, Content::Transition(push));
     // Over nothing is refused, and changes nothing.
     let rev = h.current().revision();
     let refused = try_exec(

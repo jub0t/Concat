@@ -624,6 +624,14 @@ pub fn shape_mut(item: &mut Item) -> Option<&mut ShapeStyle> {
     }
 }
 
+/// What a transition placed as a clip runs, if the item is one.
+pub fn transition(item: &Item) -> Option<&Effect> {
+    match &item.content {
+        Content::Transition(effect) => Some(effect),
+        _ => None,
+    }
+}
+
 /// The package a layer runs first, or a transition is: what names it.
 pub fn package(item: &Item) -> Option<&str> {
     match &item.content {

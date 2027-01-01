@@ -306,6 +306,9 @@ pub struct ItemPatch {
     /// The transition on the cut into it. Its package keeps the id the
     /// one there had.
     pub cut_in: Option<Option<CutIn>>,
+    /// The package a transition placed as an item runs, and its knobs;
+    /// only such an item takes it. It keeps the id the one there had.
+    pub transition: Option<Effect>,
     /// Its gain; below zero is zero.
     pub volume: Option<f64>,
 }

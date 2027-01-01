@@ -340,6 +340,14 @@ impl Ed<'_> {
             if let Some(cut_in) = p.cut_in {
                 item.cut_in = cut_in;
             }
+            if let Some(transition) = p.transition
+                && let Content::Transition(old) = &mut item.content
+            {
+                *old = crate::model::Effect {
+                    id: old.id,
+                    ..transition
+                };
+            }
             if let Some(volume) = p.volume.filter(|v| v.is_finite()) {
                 item.sound.volume.value = volume.max(0.0);
             }
