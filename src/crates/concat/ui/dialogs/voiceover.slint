@@ -556,7 +556,7 @@ export component VoiceoverPanel inherits Rectangle {
                     if !root.taking && root.draft == "" && !script.has-focus: Text {
                         x: 0;
                         y: script-box.pad-y;
-                        width: parent.width;
+                        width: script-box.view-width;
                         text: I18n.t("voiceover.scriptPlaceholder");
                         color: Theme.fg-dim;
                         font-size: Theme.fs-input;
@@ -568,7 +568,7 @@ export component VoiceoverPanel inherits Rectangle {
                     // larger, so it reads from arm's length.
                     if root.taking: Text {
                         x: 0;
-                        width: parent.width;
+                        width: script-box.view-width;
                         y: script-box.height / 3
                             - Math.min(root.seconds * root.prompt-rate * 1px, self.preferred-height);
                         text: root.data.prompt;
