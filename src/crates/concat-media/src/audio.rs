@@ -2038,17 +2038,55 @@ mod tests {
         let _ = std::fs::remove_file(&output);
     }
 
-    /// A tone cut in two sounds as it did whole: neither piece under the
-    /// other, nor a gap between them, on a whole second and on a frame of
-    /// the picture that falls between two milliseconds (#1140).
-    #[test]
-    fn a_clip_cut_in_two_sounds_as_it_did_whole() {
+    /// What a file sounds like from `start` on, mono at the mix's rate.
+    fn heard_from(path: &Path, start: Option<f64>) -> Vec<f32> {
         use crate::samples::{AudioDecoder, AudioOptions, SampleFormat};
-        let dir = std::env::temp_dir();
-        let source = dir.join("concat-cut-tone.wav");
-        tone_wav(&source, 3.0);
-        let piece = |start: f64, duration: f64| AudioClip {
-            path: source.clone(),
+        let options = AudioOptions {
+            start,
+            rate: MIX_RATE,
+            channels: 1,
+            format: SampleFormat::F32,
+            ..AudioOptions::default()
+        };
+        let mut decoder = AudioDecoder::open(path, &options).expect("opens");
+        let mut samples = Vec::new();
+        while let Some(frame) = decoder.next_frame().expect("decodes") {
+            let bytes = &frame.data(0)[..frame.samples() * 4];
+            samples.extend(
+                bytes
+                    .chunks_exact(4)
+                    .map(|b| f32::from_ne_bytes([b[0], b[1], b[2], b[3]])),
+            );
+        }
+        samples
+    }
+
+    /// The loudest sample of each ten milliseconds of `samples`, for a
+    /// fifth of a second from `from` seconds in.
+    fn peaks(samples: &[f32], from: f64) -> Vec<f32> {
+        let from = (from * f64::from(MIX_RATE)).round() as usize;
+        samples[from..from + 9600]
+            .chunks(480)
+            .map(|some| some.iter().fold(0.0_f32, |most, one| most.max(one.abs())))
+            .collect()
+    }
+
+    /// Three seconds of a tone as WAV, AAC and Opus files, named for the
+    /// test that asks.
+    fn tones(name: &str) -> [std::path::PathBuf; 3] {
+        let files = ["wav", "m4a", "opus"]
+            .map(|extension| std::env::temp_dir().join(format!("concat-{name}.{extension}")));
+        tone_wav(&files[0], 3.0);
+        for coded in &files[1..] {
+            mix_to_file(&[piece(&files[0], 0.0, 3.0)], 3.0, coded).expect("the tone, compressed");
+        }
+        files
+    }
+
+    /// `duration` seconds of `source` from `start`, where they were in it.
+    fn piece(source: &Path, start: f64, duration: f64) -> AudioClip {
+        AudioClip {
+            path: source.to_path_buf(),
             stream: None,
             start,
             duration,
@@ -2061,48 +2099,65 @@ mod tests {
             fade_in: 0.0,
             fade_out: 0.0,
             filter_chain: String::new(),
-        };
-        let heard = |clips: &[AudioClip]| -> Vec<f32> {
-            let output = dir.join(format!("concat-cut-tone-{}.m4a", clips.len()));
+        }
+    }
+
+    /// Whole seconds, a frame of the picture that falls between two
+    /// milliseconds, and anywhere.
+    const CUTS: [f64; 3] = [1.0, 31.0 / 30.0, 1.2345];
+
+    /// A tone cut in two sounds as it did whole: neither piece under the
+    /// other, nor a gap between them, nor, in a compressed file, a dip
+    /// where the second piece's decoder starts (#1140).
+    #[test]
+    fn a_clip_cut_in_two_sounds_as_it_did_whole() {
+        let sources = tones("cut-tone");
+        let output = std::env::temp_dir().join("concat-cut-tone-mix.m4a");
+        let heard = |clips: &[AudioClip]| {
             mix_to_file(clips, 2.0, &output).expect("mixes");
-            let options = AudioOptions {
-                rate: MIX_RATE,
-                channels: 1,
-                format: SampleFormat::F32,
-                ..AudioOptions::default()
-            };
-            let mut decoder = AudioDecoder::open(&output, &options).expect("opens the mix");
-            let mut samples = Vec::new();
-            while let Some(frame) = decoder.next_frame().expect("decodes") {
-                let bytes = &frame.data(0)[..frame.samples() * 4];
-                samples.extend(
-                    bytes
-                        .chunks_exact(4)
-                        .map(|b| f32::from_ne_bytes([b[0], b[1], b[2], b[3]])),
-                );
-            }
-            let _ = std::fs::remove_file(&output);
-            samples
+            heard_from(&output, None)
         };
-        // The loudest sample of each ten milliseconds round the cut.
-        let peaks = |samples: &[f32], cut: f64| -> Vec<f32> {
-            let from = ((cut - 0.05) * f64::from(MIX_RATE)) as usize;
-            samples[from..from + 9600]
-                .chunks(480)
-                .map(|some| some.iter().fold(0.0_f32, |most, one| most.max(one.abs())))
-                .collect()
-        };
-        let whole = heard(&[piece(0.0, 2.0)]);
-        for cut in [1.0, 31.0 / 30.0] {
-            let pieces = heard(&[piece(0.0, cut), piece(cut, 2.0 - cut)]);
-            for (uncut, joined) in peaks(&whole, cut).iter().zip(peaks(&pieces, cut)) {
-                assert!(
-                    (joined / uncut - 1.0).abs() < 0.05,
-                    "cut at {cut}: {joined} where the whole tone is {uncut}"
-                );
+        for source in &sources {
+            let whole = heard(&[piece(source, 0.0, 2.0)]);
+            for cut in CUTS {
+                let pieces = heard(&[piece(source, 0.0, cut), piece(source, cut, 2.0 - cut)]);
+                let (whole, pieces) = (peaks(&whole, cut - 0.05), peaks(&pieces, cut - 0.05));
+                for (uncut, joined) in whole.iter().zip(pieces) {
+                    assert!(
+                        (joined / uncut - 1.0).abs() < 0.05,
+                        "{} cut at {cut}: {joined} where the whole tone is {uncut}",
+                        source.display()
+                    );
+                }
             }
         }
-        let _ = std::fs::remove_file(&source);
+        for file in sources.iter().chain([&output]) {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+
+    /// Reading a file from a cut gives what reading it whole gives from
+    /// there on, at its full level from the first sample: what the preview
+    /// plays, where the mix is what an export writes (#1140).
+    #[test]
+    fn a_file_read_from_a_cut_opens_at_full_level() {
+        let sources = tones("cut-read");
+        for source in &sources {
+            let whole = heard_from(source, None);
+            for cut in CUTS {
+                let opened = peaks(&heard_from(source, Some(cut)), 0.0);
+                for (uncut, opened) in peaks(&whole, cut).iter().zip(opened) {
+                    assert!(
+                        (opened / uncut - 1.0).abs() < 0.05,
+                        "{} read from {cut}: {opened} where the whole file has {uncut}",
+                        source.display()
+                    );
+                }
+            }
+        }
+        for file in &sources {
+            let _ = std::fs::remove_file(file);
+        }
     }
 
     /// A trimmed clip's mix ends when the timeline does. Two pieces of one
