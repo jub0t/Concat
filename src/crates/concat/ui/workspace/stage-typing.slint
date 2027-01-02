@@ -21,6 +21,7 @@ export struct StageTypingData {
     caret-x: float,
     caret-y: float,
     caret-h: float,
+    caret-turn: float,
     /// The title's box and its turn, for the pointer over it.
     cx: float,
     cy: float,
@@ -32,10 +33,10 @@ export struct StageTypingData {
 /// One box over selected characters, turned as the title is, or the rule
 /// under ones an input method is composing.
 export struct StageSpanData {
-    cx: float,
-    cy: float,
-    w: float,
-    h: float,
+    tl-x: float, tl-y: float,
+    tr-x: float, tr-y: float,
+    br-x: float, br-y: float,
+    bl-x: float, bl-y: float,
     composing: bool,
 }
 
@@ -171,20 +172,26 @@ export component StageField inherits Rectangle {
 /// The selection and the caret, over the picture and the size of it.
 export component StageLetters inherits Rectangle {
     background: transparent;
-    property <angle> turn: StageTyping.data.rotation * 1deg;
 
-    for span in StageTyping.spans: Rectangle {
-        x: span.cx * root.width - self.width / 2;
-        y: span.cy * root.height - self.height / 2;
-        width: span.w * root.width;
-        height: span.h * root.height;
-        transform-rotation: root.turn;
-        background: span.composing ? transparent : Theme.accent.with-alpha(0.45);
-        if span.composing: Rectangle {
-            y: parent.height - self.height;
-            height: 1.5px;
-            background: Theme.accent;
+    for span in StageTyping.spans: Path {
+        x: 0; y: 0;
+        width: root.width; height: root.height;
+        viewbox-width: root.width / 1px;
+        viewbox-height: root.height / 1px;
+        fill: span.composing ? transparent : Theme.accent.with-alpha(0.45);
+        stroke: span.composing ? Theme.accent : transparent;
+        stroke-width: span.composing ? 1.5px : 0px;
+        MoveTo { x: span.bl-x * root.width / 1px; y: span.bl-y * root.height / 1px; }
+        LineTo { x: span.br-x * root.width / 1px; y: span.br-y * root.height / 1px; }
+        LineTo {
+            x: (span.composing ? span.br-x : span.tr-x) * root.width / 1px;
+            y: (span.composing ? span.br-y : span.tr-y) * root.height / 1px;
         }
+        LineTo {
+            x: (span.composing ? span.bl-x : span.tl-x) * root.width / 1px;
+            y: (span.composing ? span.bl-y : span.tl-y) * root.height / 1px;
+        }
+        Close { }
     }
 
     // White in a dark edge: it is over a picture, which may be any colour.
@@ -193,7 +200,7 @@ export component StageLetters inherits Rectangle {
         y: StageTyping.data.caret-y * root.height - self.height / 2;
         width: 4px;
         height: Math.max(8px, StageTyping.data.caret-h * root.height);
-        transform-rotation: root.turn;
+        transform-rotation: StageTyping.data.caret-turn * 1deg;
         background: #000000a0;
         border-radius: 1px;
 

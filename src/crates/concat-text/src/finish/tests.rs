@@ -33,6 +33,7 @@ fn title(content: &str, finish: Finish) -> TitleStyle {
         tracking: 0.0,
         max_width: 0.0,
         max_height: 0.0,
+        corners: None,
         runs: Vec::new(),
         finish: Some(finish),
     }

@@ -169,15 +169,28 @@ impl Stance {
     }
 
     /// One of the letters' boxes, as the stage draws it.
-    fn span(&self, (left, top, right, bottom): (f32, f32, f32, f32)) -> StageSpanData {
-        let (left, top) = (f64::from(left), f64::from(top));
-        let (right, bottom) = (f64::from(right), f64::from(bottom));
-        let (cx, cy) = self.place(((left + right) / 2.0, (top + bottom) / 2.0));
+    fn span(
+        &self,
+        letters: &Lettering,
+        (left, top, right, bottom): (f32, f32, f32, f32),
+    ) -> StageSpanData {
+        let corner = |x: f32, y: f32| {
+            let (x, y) = self.place(letters.project((f64::from(x), f64::from(y))));
+            (x as f32, y as f32)
+        };
+        let (tl_x, tl_y) = corner(left, top);
+        let (tr_x, tr_y) = corner(right, top);
+        let (br_x, br_y) = corner(right, bottom);
+        let (bl_x, bl_y) = corner(left, bottom);
         StageSpanData {
-            cx: cx as f32,
-            cy: cy as f32,
-            w: ((right - left) * self.scale / self.frame.0) as f32,
-            h: ((bottom - top) * self.scale / self.frame.1) as f32,
+            tl_x,
+            tl_y,
+            tr_x,
+            tr_y,
+            br_x,
+            br_y,
+            bl_x,
+            bl_y,
             composing: false,
         }
     }
@@ -276,7 +289,7 @@ impl Studio {
             .is_some_and(|taken| taken.elapsed() < THIRD_PRESS);
         let on_it = self
             .clip(&typing.clip)
-            .is_some_and(|clip| self.footprint(clip).contains(x, y, self.output_size()));
+            .is_some_and(|clip| self.stage_contains(clip, x, y));
         let hit = on_it.then(|| self.typing_hit(x, y)).flatten();
         let Some(at) = hit else {
             self.end_typing();
@@ -419,7 +432,7 @@ impl Studio {
     /// The place among the field's words nearest a point of the frame.
     fn typing_hit(&self, x: f64, y: f64) -> Option<usize> {
         let (letters, stance) = self.typing_letters()?;
-        let (x, y) = stance.read((x, y));
+        let (x, y) = letters.unproject(stance.read((x, y)));
         let typing = self.typing.now.as_ref()?;
         Some(typing.typed_at(letters.hit(x as f32, y as f32)))
     }
@@ -476,7 +489,7 @@ impl Studio {
             .boxes(typing.drawn_at(from), typing.drawn_at(to))
             .into_iter()
             .filter(|_| from < to)
-            .map(|span| stance.span(span))
+            .map(|span| stance.span(&letters, span))
             .collect();
         if !typing.composing.is_empty() {
             let end = typing.cursor + typing.composing.len();
@@ -486,12 +499,14 @@ impl Studio {
                     .into_iter()
                     .map(|span| StageSpanData {
                         composing: true,
-                        ..stance.span(span)
+                        ..stance.span(&letters, span)
                     }),
             );
         }
         let (x, top, bottom) = letters.caret(typing.drawn_at(typing.cursor));
-        let caret = stance.span((x, top, x, bottom));
+        let caret = stance.span(&letters, (x, top, x, bottom));
+        let dx = (caret.bl_x - caret.tl_x) * stance.frame.0 as f32;
+        let dy = (caret.bl_y - caret.tl_y) * stance.frame.1 as f32;
         let mark = self
             .clip(&typing.clip)
             .map(|clip| self.footprint(clip))
@@ -509,9 +524,10 @@ impl Studio {
             anchor: typing.anchor as i32,
             cursor: typing.cursor as i32,
             caret: from == to,
-            caret_x: caret.cx,
-            caret_y: caret.cy,
-            caret_h: caret.h,
+            caret_x: (caret.tl_x + caret.bl_x) * 0.5,
+            caret_y: (caret.tl_y + caret.bl_y) * 0.5,
+            caret_h: dx.hypot(dy) / stance.frame.1 as f32,
+            caret_turn: (-dx).atan2(dy).to_degrees(),
             cx: mark.cx as f32,
             cy: mark.cy as f32,
             w: mark.w as f32,
@@ -579,6 +595,7 @@ mod tests {
             tracking: 0.0,
             max_width: 0.0,
             max_height: 0.0,
+            corners: None,
             runs: Vec::new(),
             finish: None,
         };

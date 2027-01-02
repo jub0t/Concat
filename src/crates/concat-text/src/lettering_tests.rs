@@ -11,6 +11,20 @@ fn letters(style: &TitleStyle) -> Lettering {
     lettering(&Fonts::bundled(), style, FRAME.0, FRAME.1).expect("laid out")
 }
 
+#[test]
+fn a_click_on_a_projected_caret_finds_its_letter() {
+    let mut title = style("tilted text");
+    title.corners = Some([[0.0, 0.25], [1.1, -0.1], [0.9, 1.1], [0.1, 0.8]]);
+    let letters = letters(&title);
+    let (x, top, bottom) = letters.caret(3);
+    let at = (f64::from(x), f64::from(top + bottom) / 2.0);
+    let painted = letters.project(at);
+    assert_ne!(at, painted);
+    let (x, y) = letters.unproject(painted);
+    assert!((x - at.0).abs() < 1e-6 && (y - at.1).abs() < 1e-6);
+    assert_eq!(letters.hit(x as f32, y as f32), 3);
+}
+
 /// The words' boxes the painter reports are the boxes of a selection of
 /// each word, in every alignment, wrapped, and with a bigger word among them.
 #[test]
